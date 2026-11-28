@@ -1,6 +1,7 @@
 package article_models_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -46,24 +47,28 @@ func TestUpdateArticleInput_ValidateAndNormalize(t *testing.T) {
 
 	// Missing ID
 	noID := article_models.UpdateArticleInput{}
-	assert.Error(t, noID.ValidateAndNormalize())
+	assertArticleBadRequest(t, noID.ValidateAndNormalize())
 
 	// Empty Title
 	emptyTitle := "   "
 	badTitle := article_models.UpdateArticleInput{ArticleID: 123, Title: &emptyTitle}
-	assert.Error(t, badTitle.ValidateAndNormalize())
+	assertArticleBadRequest(t, badTitle.ValidateAndNormalize())
+
+	// Oversized Summary
+	longSummary := strings.Repeat("s", variables.MaxArticleSummaryLength+1)
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, Summary: &longSummary}).ValidateAndNormalize())
 
 	// Negative cover_media_id / non-positive markdown_media_id
 	negCover := int64(-1)
-	assert.Error(t, (&article_models.UpdateArticleInput{ArticleID: 123, CoverMediaID: &negCover}).ValidateAndNormalize())
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, CoverMediaID: &negCover}).ValidateAndNormalize())
 	zeroMD := int64(0)
-	assert.Error(t, (&article_models.UpdateArticleInput{ArticleID: 123, MarkdownMediaID: &zeroMD}).ValidateAndNormalize())
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, MarkdownMediaID: &zeroMD}).ValidateAndNormalize())
 
 	// Invalid visibility / negative expires_at / invalid expected_updated_at
 	badVis := variables.ArticleVisibilitySoftDeleted
-	assert.Error(t, (&article_models.UpdateArticleInput{ArticleID: 123, Visibility: &badVis}).ValidateAndNormalize())
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, Visibility: &badVis}).ValidateAndNormalize())
 	negExp := int64(-5)
-	assert.Error(t, (&article_models.UpdateArticleInput{ArticleID: 123, ExpiresAt: &negExp}).ValidateAndNormalize())
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, ExpiresAt: &negExp}).ValidateAndNormalize())
 	zeroConc := int64(0)
-	assert.Error(t, (&article_models.UpdateArticleInput{ArticleID: 123, ExpectedUpdatedAt: &zeroConc}).ValidateAndNormalize())
+	assertArticleBadRequest(t, (&article_models.UpdateArticleInput{ArticleID: 123, ExpectedUpdatedAt: &zeroConc}).ValidateAndNormalize())
 }

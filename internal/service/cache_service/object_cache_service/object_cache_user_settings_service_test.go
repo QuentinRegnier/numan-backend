@@ -3,7 +3,6 @@ package object_cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -27,7 +26,7 @@ func TestUserSettings_NormalizeAndL1Hit(t *testing.T) {
 	assertAppError(t, errMiss, http.StatusNotFound, numan_error.CodeNotFound)
 
 	// Redis GET error in getUserSettings returns 500 CodeCacheError AppError
-	srv.SetFailCmd("GET", errors.New("get err"))
+	srv.SetFailCmd("GET", numan_error.New("get err"))
 	_, errGet := getUserSettings(ctx, 9999)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
@@ -54,7 +53,7 @@ func TestUserSettings_NormalizeAndL1Hit(t *testing.T) {
 	}
 
 	// Redis SET error
-	srv.SetFailCmd("SET", errors.New("set err"))
+	srv.SetFailCmd("SET", numan_error.New("set err"))
 	assertAppError(t, SetUserSettings(ctx, s), http.StatusInternalServerError, numan_error.CodeCacheError)
 }
 
@@ -93,8 +92,14 @@ func TestGetUserSettingsCascade_L2MongoAndL3Postgres(t *testing.T) {
 		}
 
 		// 2. L3 Postgres fallback when not in L1 or L2
-		vecVal, _ := pq.Array([]float32{0.1, 0.2}).Value()
-		tagsVal, _ := pq.Array([]string{"tech"}).Value()
+		vecVal, err := pq.Array([]float32{0.1, 0.2}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array vector failed: %v", err)
+		}
+		tagsVal, err := pq.Array([]string{"tech"}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array tags failed: %v", err)
+		}
 		now := domain.NowMillis()
 		cols := []string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp"}
 
@@ -102,7 +107,7 @@ func TestGetUserSettingsCascade_L2MongoAndL3Postgres(t *testing.T) {
 		failPg := false
 		test.SetupMockDB(mt.T, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if failPg {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}
 			if returnEmptyPg {
 				return test.NewMockRows(cols, nil), nil

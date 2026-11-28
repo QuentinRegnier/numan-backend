@@ -23,6 +23,7 @@ func DispatchEmail(ctx context.Context, userID int64, targetEmail string, templa
 		Data:           data,
 	}
 	if errVal := payload.Validate(); errVal != nil {
+		// Error already wrapped by EmailPayload.Validate; propagate it without wrapping again.
 		return errVal
 	}
 
@@ -75,6 +76,7 @@ func DispatchSecurityEmail(ctx context.Context, targetEmail string, templateName
 		Data:           data,
 	}
 	if errVal := payload.Validate(); errVal != nil {
+		// Error already wrapped by EmailPayload.Validate; propagate it without wrapping again.
 		return errVal
 	}
 	payloadBytes, errMarshal := json.Marshal(payload)

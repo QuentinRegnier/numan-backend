@@ -2,9 +2,11 @@ package like_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"net/http"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/like_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -29,7 +31,7 @@ func assertLikeBadRequest(t *testing.T, err error) {
 
 func TestLikeServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	seedPost := post_models.PostPayload{
@@ -75,4 +77,38 @@ func TestLikeServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, initialQueueKeys, queueKeys)
+}
+
+func TestLikeServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	// 1. ToggleCommentLike rejects soft-deleted comment with 404 NotFound
+	require.NoError(t, object_cache_service.SetCommentInObjectCache(ctx, comment_models.CommentPayload{
+		ID:         9150,
+		PostID:     9100,
+		UserID:     301,
+		Content:    "deleted",
+		Visibility: variables.CommentVisibilitySoftDelete,
+	}))
+	errSoftDel := like_service.ToggleCommentLike(ctx, 302, like_models.LikeCommentInput{CommentID: 9150, Action: "like"})
+	appErrSoftDel, okSoftDel := numan_error.AsAppError(errSoftDel)
+	require.True(t, okSoftDel)
+	assert.Equal(t, http.StatusNotFound, appErrSoftDel.HTTPStatus)
+	assert.Equal(t, numan_error.CodeNotFound, appErrSoftDel.Code)
+
+	// 2. GetPostLikes propagates L3 postgres AppError without double-wrapping
+	_, cleanupDB := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		return nil, numan_error.New("postgres unreachable")
+	}, nil)
+	defer cleanupDB()
+	_, errL3 := like_service.GetPostLikes(ctx, like_models.GetPostLikesInput{CallerID: 302, PostID: 99999, Limit: 10})
+	appErrL3, okL3 := numan_error.AsAppError(errL3)
+	require.True(t, okL3)
+	assert.Equal(t, http.StatusInternalServerError, appErrL3.HTTPStatus)
+	assert.Equal(t, numan_error.CodeDatabaseError, appErrL3.Code)
+	nestedL3, innerIsAppErr := numan_error.AsAppError(appErrL3.Unwrap())
+	assert.Nil(t, nestedL3)
+	assert.False(t, innerIsAppErr, "L3 AppError must not be double-wrapped")
 }

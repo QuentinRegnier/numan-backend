@@ -19,14 +19,17 @@ func SetCommunityPartner(
 	input community_recommendation_models.SetPartnerInput,
 ) (community_recommendation_models.SetPartnerOutput, error) {
 	if err := security_service.LeftAdmin(ctx, adminID); err != nil {
+		// Error already wrapped by security_service.LeftAdmin; propagate it without wrapping again.
 		return community_recommendation_models.SetPartnerOutput{}, err
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by community_recommendation_models.SetPartnerInput.Validate; propagate it without wrapping again.
 		return community_recommendation_models.SetPartnerOutput{}, err
 	}
 
 	res, err := postgres.FuncSetCommunityPartner(ctx, input.ConversationID, input.IsPartner)
 	if err != nil {
+		// Error already wrapped by postgres.FuncSetCommunityPartner; propagate it without wrapping again.
 		return community_recommendation_models.SetPartnerOutput{}, err
 	}
 

@@ -276,7 +276,9 @@ func runObjectPoolMorningPrewarm(ctx context.Context, cp scheduler_models.JobChe
 	}
 	cp.ItemsTotal = int64(len(ids))
 	if ctx.Err() == nil {
-		_, _ = object_cache_service.GetPostsView(ctx, ids)
+		if _, errPrewarm := object_cache_service.GetPostsView(ctx, ids); errPrewarm != nil {
+			numan_log.Warn(ctx).Err(errPrewarm).Int("post_count", len(ids)).Msg("Scheduler: avertissement lors du pre-warm matinal Object Pool")
+		}
 		cp.ItemsDone = int64(len(ids))
 	}
 	return cp, true, nil

@@ -28,6 +28,7 @@ func GetCommunityRecommendations(
 		)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by community_recommendation_models.GetCommunityRecommendationsInput.Validate; propagate it without wrapping again.
 		return community_recommendation_models.GetCommunityRecommendationsOutput{}, err
 	}
 
@@ -37,6 +38,7 @@ func GetCommunityRecommendations(
 	// 2. Lecture du ZSET global précalculé (L1 Redis)
 	rankedEntries, errRanked := cache_service.GetRankedCommunitiesByLang(ctx, resolvedLang)
 	if errRanked != nil {
+		// Error already wrapped by cache_service.GetRankedCommunitiesByLang; propagate it without wrapping again.
 		return community_recommendation_models.GetCommunityRecommendationsOutput{}, errRanked
 	}
 

@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -61,7 +61,7 @@ func TestFuncLoadTimelineSeedPaginated(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("query failed")
+			return nil, numan_error.New("query failed")
 		}, nil)
 
 		seeds, err := FuncLoadTimelineSeedPaginated(ctx, 10, 0)
@@ -73,7 +73,7 @@ func TestFuncLoadTimelineSeedPaginated(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(1001), int64(201), now},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		seeds, err := FuncLoadTimelineSeedPaginated(ctx, 10, 0)

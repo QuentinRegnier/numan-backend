@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -65,20 +64,20 @@ func TestPostObjectCache_CRUDAndExists(t *testing.T) {
 	assertAppError(t, errAfterDel, http.StatusNotFound, numan_error.CodeNotFound)
 
 	// Error paths
-	srv.SetFailCmd("GET", errors.New("get failed"))
+	srv.SetFailCmd("GET", numan_error.New("get failed"))
 	_, errGet := GetPostFromObjectCache(ctx, postID)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
 
-	srv.SetFailCmd("SET", errors.New("set failed"))
+	srv.SetFailCmd("SET", numan_error.New("set failed"))
 	assertAppError(t, SetPostInObjectCache(ctx, post), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("SET", nil)
 
-	srv.SetFailCmd("DEL", errors.New("del failed"))
+	srv.SetFailCmd("DEL", numan_error.New("del failed"))
 	assertAppError(t, DeletePostFromObjectCache(ctx, postID), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("DEL", nil)
 
-	srv.SetFailCmd("EXISTS", errors.New("exists failed"))
+	srv.SetFailCmd("EXISTS", numan_error.New("exists failed"))
 	if IsPostInObjectCache(ctx, postID) {
 		t.Errorf("expected false when EXISTS fails")
 	}

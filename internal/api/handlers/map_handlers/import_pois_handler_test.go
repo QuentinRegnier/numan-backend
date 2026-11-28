@@ -19,7 +19,7 @@ import (
 func TestImportPOIsHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	r := gin.New()
 	r.POST("/admin/map/poi/import", func(c *gin.Context) {
@@ -28,7 +28,7 @@ func TestImportPOIsHandler(t *testing.T) {
 		ImportPOIsHandler(c)
 	})
 
-	body, _ := json.Marshal(map_models.ImportPOIsInput{
+	body, err := json.Marshal(map_models.ImportPOIsInput{
 		POIs: []map_models.CreatePOIItemInput{
 			{
 				ID:          601,
@@ -42,6 +42,7 @@ func TestImportPOIsHandler(t *testing.T) {
 			},
 		},
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/map/poi/import", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

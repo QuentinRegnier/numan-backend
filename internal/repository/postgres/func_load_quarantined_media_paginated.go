@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
@@ -18,7 +17,7 @@ func FuncLoadQuarantinedMediaPaginated(ctx context.Context, limit, offset int64)
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 	const query = `SELECT id, owner_id, storage_path, visibility, created_at, updated_at FROM moderation.func_load_quarantined_media_paginated($1::integer, $2::integer)`

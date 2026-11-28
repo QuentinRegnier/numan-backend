@@ -7,7 +7,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
@@ -25,6 +24,7 @@ func GetBannedMembers(ctx context.Context, callerID int64, input member_models.G
 		return member_models.GetBannedMembersOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.GetBannedMembersOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -34,6 +34,7 @@ func GetBannedMembers(ctx context.Context, callerID int64, input member_models.G
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.GetBannedMembersOutput{}, errSecurity
 	}
 
@@ -46,8 +47,8 @@ func GetBannedMembers(ctx context.Context, callerID int64, input member_models.G
 	// pour économiser la RAM, on interroge donc directement le stockage à froid.
 	bannedMembersPayloads, errPg := postgres.FuncLoadMembersByRolePaginated(ctx, input.ConversationID, variables.MemberRoleBanned, input.Limit, input.Offset)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("conv_id", input.ConversationID).Msg("Échec L3 lors de la récupération de la liste des bannis")
-		return member_models.GetBannedMembersOutput{}, numan_error.NewInternal()
+		// Error already wrapped by postgres.FuncLoadMembersByRolePaginated; propagate it without wrapping again.
+		return member_models.GetBannedMembersOutput{}, errPg
 	}
 
 	// ── ÉTAPE 3 : HYDRATATION EN MASSE DES PROFILS ──────────────────────────

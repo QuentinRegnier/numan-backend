@@ -27,6 +27,7 @@ func GetConversations(ctx context.Context, callerID int64, input conversation_mo
 		return conversation_models.GetInboxOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.GetInboxOutput{}, err
 	}
 
@@ -64,12 +65,16 @@ func GetConversations(ctx context.Context, callerID int64, input conversation_mo
 				// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 				go func(c conversation_models.ConversationPayload) {
 					bgCtx := context.Background()
-					_ = redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo)
+					if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(bgCtx).Err(errQueue).Int64("conv_id", c.ID).Msg("Échec d'auto-guérison L3->L2 de la conversation lors de GetConversations")
+					}
 				}(conversationPayload)
 			}
 
 			// AUTO-GUÉRISON L3/L2 -> L1 (Immédiate en RAM)
-			_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec d'auto-guérison L1 de la conversation lors de GetConversations")
+			}
 		}
 
 		// ── ÉTAPE 3 : HYDRATATION DYNAMIQUE (TITRE ET PRÉSENCE POUR MP) ───────

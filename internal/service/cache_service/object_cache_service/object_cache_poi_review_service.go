@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -29,7 +28,7 @@ func GetPOIReviewFromObjectCache(ctx context.Context, reviewID int64) (map_model
 	var review map_models.POIReviewPayload
 	errRedis := redis.POIReviews.GetObject(ctx, reviewID, &review)
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return map_models.POIReviewPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Avis POI introuvable dans le cache.", errRedis)
 		}
 		return map_models.POIReviewPayload{}, numan_error.NewAppError(
@@ -68,6 +67,7 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 		}
 		var review map_models.POIReviewPayload
 		if errUnmarshal := msgpack.Unmarshal(rawBytes, &review); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Entity("poi_review", id).Msg("Échec du décodage MessagePack d'un avis POI en L1")
 			missingIDs = append(missingIDs, id)
 			continue
 		}
@@ -129,7 +129,7 @@ func DeletePOIReviewFromObjectCache(ctx context.Context, reviewID int64) error {
 func GetUserPOIReviewID(ctx context.Context, poiID, userID int64) (int64, error) {
 	id, err := redis.POIReviewUserIndex.GetInt64(ctx, userPOIReviewIndexKey(poiID, userID))
 	if err != nil {
-		if errors.Is(err, redis.ErrNotFound) {
+		if numan_error.Is(err, redis.ErrNotFound) {
 			return 0, numan_error.NewNotFound(numan_error.CodeNotFound, "Index utilisateur/avis POI introuvable dans le cache.", err)
 		}
 		return 0, numan_error.NewAppError(
@@ -227,9 +227,13 @@ func PurgePOIReviewsFromL1(ctx context.Context, poiID int64) {
 		numan_log.Warn(ctx).Err(errRedis).Int64("poi_id", poiID).Msg("Impossible de lister les avis du ZSET POI pour purge L1")
 	} else if len(idStrings) > 0 {
 		reviewIDs := pkg.ParseInt64List(idStrings)
-		if foundMap, _, errBatch := GetPOIReviewsBatchFromObjectCache(ctx, reviewIDs); errBatch == nil {
+		if foundMap, _, errBatch := GetPOIReviewsBatchFromObjectCache(ctx, reviewIDs); errBatch != nil {
+			numan_log.Warn(ctx).Err(errBatch).Int64("poi_id", poiID).Action(numan_log.ActionEvict).Msg("Impossible de lire le lot d'avis POI pour purger les index utilisateurs L1")
+		} else {
 			for _, r := range foundMap {
-				_ = DeleteUserPOIReviewID(ctx, poiID, r.UserID)
+				if errDelIdx := DeleteUserPOIReviewID(ctx, poiID, r.UserID); errDelIdx != nil {
+					numan_log.Warn(ctx).Err(errDelIdx).Int64("poi_id", poiID).Int64("user_id", r.UserID).Action(numan_log.ActionEvict).Msg("Impossible de supprimer l'index utilisateur/avis POI en L1")
+				}
 			}
 		}
 		if errDelBatch := redis.POIReviews.DeleteMany(ctx, reviewIDs); errDelBatch != nil {

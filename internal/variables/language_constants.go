@@ -1,8 +1,9 @@
 package variables
 
 import (
-	"fmt"
 	"strings"
+
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 )
 
 // ############################################################################
@@ -135,7 +136,7 @@ func LangToISO(code int) string {
 func ParseLanguageISO(iso string) (int, error) {
 	cleaned := strings.ToLower(strings.TrimSpace(iso))
 	if cleaned == "" {
-		return DefaultContentLanguage, fmt.Errorf("empty language code")
+		return DefaultContentLanguage, numan_error.New("empty language code")
 	}
 	// Gestion des locales composées (ex: "fr-FR", "en_US")
 	if idx := strings.IndexAny(cleaned, "-_"); idx > 0 {
@@ -144,7 +145,7 @@ func ParseLanguageISO(iso string) (int, error) {
 	if code, ok := langISOToCode[cleaned]; ok {
 		return code, nil
 	}
-	return DefaultContentLanguage, fmt.Errorf("unsupported language code: %s", iso)
+	return DefaultContentLanguage, numan_error.Errorf("unsupported language code: %s", iso)
 }
 
 // SnowballLanguageForCode retourne le nom du stemmer Snowball correspondant au code de langue,
@@ -167,14 +168,14 @@ func SnowballLanguageForCode(code int) string {
 func ResolveContentLanguage(explicitLang *int, explicitISO string, userSettingsLang int) (int, error) {
 	if explicitLang != nil {
 		if !IsSupportedLanguage(*explicitLang) {
-			return DefaultContentLanguage, fmt.Errorf("unsupported language code: %d", *explicitLang)
+			return DefaultContentLanguage, numan_error.Errorf("unsupported language code: %d", *explicitLang)
 		}
 		return *explicitLang, nil
 	}
 	if strings.TrimSpace(explicitISO) != "" {
 		code, err := ParseLanguageISO(explicitISO)
 		if err != nil || !IsSupportedLanguage(code) {
-			return DefaultContentLanguage, fmt.Errorf("unsupported language ISO: %s", explicitISO)
+			return DefaultContentLanguage, numan_error.Errorf("unsupported language ISO: %s", explicitISO)
 		}
 		return code, nil
 	}

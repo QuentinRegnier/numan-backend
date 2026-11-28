@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
@@ -20,7 +19,7 @@ func FuncLoadUserSessionsView(ctx context.Context, userID int64) ([]auth_models.
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 

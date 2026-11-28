@@ -374,7 +374,7 @@ func loadSocialMailboxIntoBaskets(ctx context.Context, userID int64, socialQuota
 	if len(membersToRemove) > 0 {
 		if errRem := redis.FeedsMailbox.ZRem(ctx, userID, membersToRemove...); errRem != nil {
 			numan_log.Error(ctx).Err(errRem).Int64("user_id", userID).Int("count", len(membersToRemove)).Msg("loadSocialMailbox: Échec de la suppression sélective dans la boîte aux lettres")
-			return addedCount, numan_error.NewInternal()
+			return addedCount, numan_error.NewInternal(errRem)
 		}
 	}
 

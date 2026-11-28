@@ -132,6 +132,7 @@ func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobC
 		}
 		deleted, err := repoPostgres.FuncPurgeOldSoftDeletes(ctx, cutoffMs, batchSize)
 		if err != nil {
+			// Error already wrapped by repoPostgres.FuncPurgeOldSoftDeletes; propagate it without wrapping again.
 			return cp, false, err
 		}
 		cp.ItemsDone += deleted
@@ -162,6 +163,7 @@ func runCounterSelfHealing(ctx context.Context, cp scheduler_models.JobCheckpoin
 	}
 	fixed, err := repoPostgres.FuncReconcileDerivedCounters(ctx, batchSize)
 	if err != nil {
+		// Error already wrapped by repoPostgres.FuncReconcileDerivedCounters; propagate it without wrapping again.
 		return cp, false, err
 	}
 	cp.ItemsDone += fixed
@@ -191,7 +193,9 @@ func runMongoL2HygieneAndFragmentationAudit(ctx context.Context, cp scheduler_mo
 					Bool("compact_enabled", allowCompact).
 					Msg("Scheduler: fragmentation WiredTiger MongoDB > 40%")
 				if allowCompact {
-					_ = repoMongo.FuncCompactCollectionIfSecondary(ctx, st.Collection)
+					if errCompact := repoMongo.FuncCompactCollectionIfSecondary(ctx, st.Collection); errCompact != nil {
+						numan_log.Warn(ctx).Err(errCompact).Str("collection", st.Collection).Msg("Scheduler: échec de compaction WiredTiger MongoDB L2")
+					}
 				}
 			}
 		}
@@ -211,6 +215,7 @@ func runStorageAbortedMultipartCleanup(ctx context.Context, cp scheduler_models.
 	aborted, err := media_service.CleanupAbortedMultipartUploads(ctx, abortedMultipartMaxAge, maxItems)
 	cp.ItemsDone += aborted
 	if err != nil {
+		// Error already wrapped by media_service.CleanupAbortedMultipartUploads; propagate it without wrapping again.
 		return cp, false, err
 	}
 	return cp, true, nil

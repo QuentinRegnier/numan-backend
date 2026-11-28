@@ -18,15 +18,85 @@ type Error *AppError
 
 // Error implémente l'interface native 'error' de Go.
 func (e *AppError) Error() string {
+	if e == nil {
+		return ""
+	}
 	if e.Err != nil {
 		return fmt.Sprintf("[%s] %s -> %v", e.Code, e.Message, e.Err)
 	}
 	return fmt.Sprintf("[%s] %s", e.Code, e.Message)
 }
 
-// unwrap permet au moteur Go de remonter la chaîne d'erreurs (Error Wrapping).
-func (e *AppError) unwrap() error {
+// Unwrap permet au moteur Go (Is/As/Unwrap) et à numan_log de remonter la chaîne d'erreurs.
+func (e *AppError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
 	return e.Err
+}
+
+// GetCode retourne le code métier standardisé de l'erreur (utilisé par numan_log.LogBuilder.Err).
+func (e *AppError) GetCode() string {
+	if e == nil {
+		return ""
+	}
+	return e.Code
+}
+
+// GetHTTPStatus retourne le statut HTTP associé à l'erreur (utilisé par numan_log.LogBuilder.Err).
+func (e *AppError) GetHTTPStatus() int {
+	if e == nil {
+		return 0
+	}
+	return e.HTTPStatus
+}
+
+// ############################################################################
+// # PRIMITIVES D'ERREURS NUMAN (ENCAPSULATION EXCLUSIVE DE STDLIB errors/fmt)
+// # Aucun autre package de internal/ ou cmd/ ne doit importer "errors" ou appeler fmt.Errorf.
+// ############################################################################
+
+// New crée une erreur technique/sentinelle bas niveau encapsulant errors.New.
+func New(text string) error {
+	return errors.New(text)
+}
+
+// Errorf formate et/ou encapsule (%w) une erreur bas niveau via fmt.Errorf.
+// Ne doit jamais être utilisé pour re-wrapper un *AppError déjà construit.
+func Errorf(format string, args ...any) error {
+	return fmt.Errorf(format, args...)
+}
+
+// Is rapporte si une erreur de la chaîne correspond à target (encapsule errors.Is).
+func Is(err, target error) bool {
+	return errors.Is(err, target)
+}
+
+// As recherche la première erreur de la chaîne assignable à target (encapsule errors.As).
+func As(err error, target any) bool {
+	return errors.As(err, target)
+}
+
+// Join combine plusieurs erreurs non-nil en une seule chaîne (encapsule errors.Join).
+func Join(errs ...error) error {
+	return errors.Join(errs...)
+}
+
+// Unwrap retourne le résultat de l'appel à la méthode Unwrap d'une erreur si présente (encapsule errors.Unwrap).
+func Unwrap(err error) error {
+	return errors.Unwrap(err)
+}
+
+// AsAppError vérifie si err (ou une erreur de sa chaîne) est déjà un *AppError et le retourne.
+func AsAppError(err error) (*AppError, bool) {
+	if err == nil {
+		return nil, false
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) && appErr != nil {
+		return appErr, true
+	}
+	return nil, false
 }
 
 // ############################################################################
@@ -44,13 +114,11 @@ const (
 	CodeConflict              = "RESOURCE_CONFLICT"
 	CodeTooManyRequests       = "TOO_MANY_REQUESTS"
 	CodePayloadTooLarge       = "PAYLOAD_TOO_LARGE"
-	CodeUnsupportedMedia      = "UNSUPPORTED_MEDIA_TYPE"
 	CodeServiceUnavailable    = "SERVICE_UNAVAILABLE"
 	CodeTelemetrySyncRequired = "TELEMETRY_SYNC_REQUIRED"
 	CodeMissingFile           = "MISSING_FILE"
 	CodeFileReadError         = "FILE_READ_ERROR"
 	CodeUserIsNotIdentified   = "USER_NOT_IDENTIFIED"
-	CodeTwoFactorRequired     = "TWO_FACTOR_REQUIRED"
 	CodeTwoFactorInvalid      = "TWO_FACTOR_INVALID_PROOF"
 	CodeTwoFactorExpired      = "TWO_FACTOR_SESSION_EXPIRED"
 	CodePasskeyCloneAlert     = "PASSKEY_CLONE_DETECTED"
@@ -58,6 +126,23 @@ const (
 	CodeMediaUnderReview      = "MEDIA_UNDER_REVIEW"
 	CodeMediaRejected         = "MEDIA_REJECTED"
 	CodeSteganoBanned         = "STEGANO_IDENTITY_BANNED"
+
+	// Codes publics contractuels (Auth JWT, Ratchet HMAC, WebSocket, Media Signing — documentés dans Swagger)
+	CodeMissingToken            = "MISSING_TOKEN"
+	CodeInvalidSigningAlgorithm = "INVALID_SIGNING_ALGORITHM"
+	CodeInvalidToken            = "INVALID_TOKEN"
+	CodeInvalidClaims           = "INVALID_CLAIMS"
+	CodeExpiredToken            = "EXPIRED_TOKEN"
+	CodeObsoleteToken           = "OBSOLETE_TOKEN"
+	CodeMissingHeaders          = "MISSING_HEADERS"
+	CodeMissingContext          = "MISSING_CONTEXT"
+	CodeMissingDeviceID         = "MISSING_DEVICE_ID"
+	CodeInvalidSession          = "INVALID_SESSION"
+	CodeInvalidTimestamp        = "INVALID_TIMESTAMP"
+	CodeRequestExpired          = "REQUEST_EXPIRED"
+	CodeReadBodyError           = "READ_BODY_ERROR"
+	CodeInvalidHMAC             = "INVALID_HMAC"
+	CodeAmbiguousContext        = "AMBIGUOUS_CONTEXT"
 )
 
 // ############################################################################

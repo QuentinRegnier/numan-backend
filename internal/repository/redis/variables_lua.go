@@ -2,7 +2,6 @@ package redis
 
 import (
 	"context"
-	"errors"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	goredis "github.com/redis/go-redis/v9"
@@ -93,7 +92,7 @@ func (c *Collection) LoadVariablesStateAtomic(
 
 	slice, ok := res.([]any)
 	if !ok || len(slice) != 2 {
-		return nil, 0, numan_error.NewInternal(errors.New("réponse Lua inattendue pour LoadVariablesStateAtomic"))
+		return nil, 0, numan_error.NewInternal(numan_error.New("réponse Lua inattendue pour LoadVariablesStateAtomic"))
 	}
 
 	version, _ := slice[0].(int64)

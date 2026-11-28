@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/community_recommendation_models"
@@ -21,7 +20,7 @@ func FuncLoadActiveCommunitiesForReco(ctx context.Context) ([]community_recommen
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 

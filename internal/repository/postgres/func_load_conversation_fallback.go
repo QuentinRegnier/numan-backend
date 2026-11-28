@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
@@ -24,7 +23,7 @@ func FuncLoadConversationFallback(ctx context.Context, userID int64, convIDs []i
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -38,7 +37,7 @@ func FuncLoadConversationFallback(ctx context.Context, userID int64, convIDs []i
 		pq.Array(convIDs),
 	).Scan(&b)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return []inboxFallbackResult{}, nil
 		}
 		return nil, numan_error.NewAppError(

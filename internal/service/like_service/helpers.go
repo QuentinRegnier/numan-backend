@@ -2,6 +2,7 @@ package like_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -28,25 +29,34 @@ func getCommentCascade(ctx context.Context, commentID int64) (comment_models.Com
 	// ── ÉTAPE 2 : TENTATIVE L2 (MONGODB WARM STORAGE) ───────────────────────
 	commentsFromMongo, errMongo := mongo.MongoLoadComments(ctx, []int64{commentID})
 	if errMongo == nil && len(commentsFromMongo) > 0 {
-		_ = object_cache_service.SetCommentInObjectCache(ctx, commentsFromMongo[0])
+		if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentsFromMongo[0]); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentID).Msg("Échec de la réhydratation L1 du commentaire depuis L2")
+		}
 		return commentsFromMongo[0], nil
 	}
 
 	// ── ÉTAPE 3 : TENTATIVE L3 (POSTGRESQL COLD STORAGE) ────────────────────
 	commentFromPostgres, errPg := postgres.FuncGetComment(ctx, commentID)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("comment_id", commentID).Msg("Erreur L3 lors de la récupération du commentaire en cascade")
-		return comment_models.CommentPayload{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errPg); !ok || appErr.HTTPStatus >= http.StatusInternalServerError {
+			numan_log.Error(ctx).Err(errPg).Int64("comment_id", commentID).Msg("Erreur L3 lors de la récupération du commentaire en cascade")
+		}
+		// Error already wrapped by postgres.FuncGetComment; propagate it without wrapping again.
+		return comment_models.CommentPayload{}, errPg
 	}
 
 	if commentFromPostgres.ID != 0 {
 		// AUTO-GUÉRISON L1 (Synchrone)
-		_ = object_cache_service.SetCommentInObjectCache(ctx, commentFromPostgres)
+		if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentFromPostgres); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentID).Msg("Échec de la réhydratation L1 du commentaire depuis L3")
+		}
 
 		// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 		go func(c comment_models.CommentPayload) {
 			bgCtx := context.Background()
-			_ = redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo)
+			if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+				numan_log.Warn(bgCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de la réhydratation L2 du commentaire depuis L3")
+			}
 		}(commentFromPostgres)
 
 		return commentFromPostgres, nil

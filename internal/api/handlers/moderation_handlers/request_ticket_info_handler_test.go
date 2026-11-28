@@ -37,10 +37,11 @@ func TestRequestTicketInfoHandler(t *testing.T) {
 	}
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 
-	body, _ := json.Marshal(moderation_models.RequestTicketInfoInput{
+	body, err := json.Marshal(moderation_models.RequestTicketInfoInput{
 		ReportID: ticketID,
 		Question: "Pouvez-vous préciser le contexte ?",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/info/request", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

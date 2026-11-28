@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -24,7 +23,7 @@ func GetCommentFromObjectCache(ctx context.Context, commentID int64) (comment_mo
 
 	errRedis := redis.Comments.GetObject(ctx, commentID, &commentPayload)
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return comment_models.CommentPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Commentaire introuvable dans le cache.", errRedis)
 		}
 		return comment_models.CommentPayload{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de récupérer le commentaire depuis l'Object Cache.", errRedis)

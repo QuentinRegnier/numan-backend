@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,6 +38,17 @@ func TestFuncSchedulerMaintenance_AllFunctions(t *testing.T) {
 		ids, err := FuncReconcileExpiredTempBans(ctx, 1700000000000, 500)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{101, 202}, ids)
+	})
+
+	t.Run("ReconcileExpiredTempBans_RowsErrWrapped", func(t *testing.T) {
+		_, cleanup := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return test.NewMockRowsWithErr([]string{"user_id"}, [][]driver.Value{{int64(101)}}, numan_error.New("cursor stream failed")), nil
+		}, nil)
+		defer cleanup()
+
+		ids, err := FuncReconcileExpiredTempBans(ctx, 1700000000000, 500)
+		assert.Nil(t, ids)
+		test.AssertDatabaseError_Postgres(t, err)
 	})
 
 	t.Run("PurgeOldSoftDeletes", func(t *testing.T) {
@@ -73,7 +85,7 @@ func TestFuncSchedulerMaintenance_AllFunctions(t *testing.T) {
 
 		// Disallowed table must be rejected immediately
 		err := FuncVacuumAnalyzeTable(ctx, "auth.users; DROP TABLE auth.users", 10*time.Second)
-		require.Error(t, err)
+		test.AssertBadRequestError_Postgres(t, err)
 
 		// Allowlisted table runs VACUUM (ANALYZE) and NEVER VACUUM FULL
 		require.NoError(t, FuncVacuumAnalyzeTable(ctx, "content.posts", 15*time.Second))
@@ -81,5 +93,41 @@ func TestFuncSchedulerMaintenance_AllFunctions(t *testing.T) {
 		assert.Contains(t, joined, "SET statement_timeout")
 		assert.Contains(t, joined, "VACUUM (ANALYZE) content.posts")
 		assert.NotContains(t, strings.ToUpper(joined), "VACUUM FULL")
+	})
+
+	t.Run("VacuumAnalyzeTable_ResetTimeoutErrorLoggedAndNonFatal", func(t *testing.T) {
+		_, cleanup := test.SetupMockDB(t, nil, func(query string, args []driver.NamedValue) (driver.Result, error) {
+			if strings.Contains(query, "RESET statement_timeout") {
+				return nil, numan_error.New("reset timeout failed")
+			}
+			return driver.RowsAffected(0), nil
+		})
+		defer cleanup()
+
+		require.NoError(t, FuncVacuumAnalyzeTable(ctx, "content.posts", 15*time.Second))
+	})
+
+	t.Run("AcquireSchedulerAdvisoryLock_Paths", func(t *testing.T) {
+		// Query failure
+		_, cleanupErr := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return nil, numan_error.New("advisory lock query error")
+		}, nil)
+		rel, acquired, hasDB, err := FuncAcquireSchedulerAdvisoryLock(ctx, 9001)
+		assert.Nil(t, rel)
+		assert.False(t, acquired)
+		assert.True(t, hasDB)
+		test.AssertDatabaseError_Postgres(t, err)
+		cleanupErr()
+
+		// Lock already held
+		_, cleanupHeld := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return test.NewMockRows([]string{"func_try_scheduler_advisory_lock"}, [][]driver.Value{{false}}), nil
+		}, nil)
+		rel, acquired, hasDB, err = FuncAcquireSchedulerAdvisoryLock(ctx, 9001)
+		assert.Nil(t, rel)
+		assert.False(t, acquired)
+		assert.True(t, hasDB)
+		require.NoError(t, err)
+		cleanupHeld()
 	})
 }

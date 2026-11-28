@@ -23,6 +23,7 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 		return sync_models.SyncActivityOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by sync_models.SyncActivityInput.Validate; propagate it without wrapping again.
 		return sync_models.SyncActivityOutput{}, err
 	}
 
@@ -42,7 +43,8 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 	recentNotificationViews, errFetch := notification_service.GetNotifications(ctx, callerID, requestPayload)
 	if errFetch != nil {
 		numan_log.Error(ctx).Err(errFetch).Int64("user_id", callerID).Msg("Erreur critique lors du Fetch L1/L2 pour le SyncActivity")
-		return syncOutput, numan_error.NewInternal()
+		// Error already wrapped by notification_service.GetNotifications; propagate it without wrapping again.
+		return syncOutput, errFetch
 	}
 
 	if len(recentNotificationViews) == 0 {

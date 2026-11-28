@@ -26,7 +26,7 @@ func assertNotifServiceBadRequest(t *testing.T, err error) {
 
 func TestNotificationServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	initialKeys, err := repoRedis.ScanKeys(ctx, "*", 200)
@@ -60,4 +60,45 @@ func TestNotificationServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.Empty(t, queueKeys)
+}
+
+func TestNotificationServices_ErrorPaths(t *testing.T) {
+	mr := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	t.Run("MarkNotificationsAsRead returns CodeCacheError when Redis SET fails", func(t *testing.T) {
+		mr.SetFailCmd("SET", numan_error.New("simulated cursor write failure"))
+		t.Cleanup(func() { mr.SetFailCmd("SET", nil) })
+
+		_, err := notification_service.MarkNotificationsAsRead(ctx, 42, notification_models.ReadNotificationsInput{ReadUpToID: 99})
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	})
+
+	t.Run("MarkNotificationsAsRead succeeds when WS broadcast fails (best-effort)", func(t *testing.T) {
+		mr.SetFailCmd("PUBLISH", numan_error.New("simulated ws publish failure"))
+		t.Cleanup(func() { mr.SetFailCmd("PUBLISH", nil) })
+
+		out, err := notification_service.MarkNotificationsAsRead(ctx, 42, notification_models.ReadNotificationsInput{ReadUpToID: 100})
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, out.ActivityUpdateAt, int64(0))
+	})
+
+	t.Run("DispatchNotification propagates EnqueueDB AppError without double-wrapping", func(t *testing.T) {
+		mr.SetFailCmd("RPUSH", numan_error.New("simulated queue failure"))
+		t.Cleanup(func() { mr.SetFailCmd("RPUSH", nil) })
+
+		err := notification_service.DispatchNotification(ctx, 100, 200, "post_like", 300)
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+		innerAppErr, innerIsAppErr := numan_error.AsAppError(appErr.Unwrap())
+		assert.Nil(t, innerAppErr)
+		assert.False(t, innerIsAppErr)
+	})
 }

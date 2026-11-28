@@ -36,13 +36,18 @@ func shouldSendPush(ctx context.Context, conversationID int64, targetUserID int6
 
 	// ── FILTRE 2 : PARAMÈTRES GLOBAUX UTILISATEUR L1 (O(1)) ─────────────────
 	userSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, targetUserID)
-	if errSettings != nil || !userSettingsPayload.Notifications.MasterPushEnabled {
+	if errSettings != nil {
+		numan_log.Warn(ctx).Err(errSettings).Int64("conversation_id", conversationID).Int64("user_id", targetUserID).Msg("Échec de lecture des paramètres utilisateur pour le filtrage Push")
+		return false
+	}
+	if !userSettingsPayload.Notifications.MasterPushEnabled {
 		return false // L'utilisateur a désactivé toutes les notifications.
 	}
 
 	// ── FILTRE 3 : PARAMÈTRES LOCAUX DE LA CONVERSATION L1 (O(1)) ───────────
 	memberPayload, errMember := object_cache_service.GetMemberFromObjectCache(ctx, conversationID, targetUserID)
 	if errMember != nil {
+		numan_log.Warn(ctx).Err(errMember).Int64("conversation_id", conversationID).Int64("user_id", targetUserID).Msg("Échec de lecture L1 du membre pour le filtrage Push")
 		return false // Impossible de charger le membre, on bloque par sécurité.
 	}
 
@@ -118,9 +123,11 @@ func dispatchPushNotifications(messageView message_models.MessageView, recipient
 
 				// Envoi dans la file FIFO du Worker Firebase via l'abstraction DDD
 				if jobBytes, errMarshal := json.Marshal(pushTask); errMarshal == nil {
-					_ = redis.WorkerQueue.LPush(backgroundContext, "firebase", jobBytes)
+					if errPush := redis.WorkerQueue.LPush(backgroundContext, variables.WorkerQueueFirebase, jobBytes); errPush != nil {
+						numan_log.Warn(backgroundContext).Err(errPush).Int64("user_id", recipientID).Int64("conversation_id", messageView.ConversationID).Int64("message_id", messageView.ID).Str("event_type", eventType).Msg("Échec de l'enfilement du Job FCM")
+					}
 				} else {
-					numan_log.Warn(backgroundContext).Err(errMarshal).Int64("user_id", recipientID).Msg("Impossible de sérialiser le Job FCM")
+					numan_log.Warn(backgroundContext).Err(errMarshal).Int64("user_id", recipientID).Int64("conversation_id", messageView.ConversationID).Int64("message_id", messageView.ID).Msg("Impossible de sérialiser le Job FCM")
 				}
 			}
 		}

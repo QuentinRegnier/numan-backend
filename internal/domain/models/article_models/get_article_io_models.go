@@ -1,8 +1,6 @@
 package article_models
 
 import (
-	"fmt"
-
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 )
 
@@ -26,7 +24,7 @@ func (in GetArticleInput) Validate() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant de l'article (article_id) est requis et doit être strictement positif.",
-			fmt.Errorf("invalid article_id: %d", in.ResolvedID()),
+			numan_error.Errorf("invalid article_id: %d", in.ResolvedID()),
 		)
 	}
 	return nil

@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -56,7 +55,7 @@ func TestSessionCacheService(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
 
 		// Error paths in Set, Load, Delete
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, SetSessionInCache(ctx, sess), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
@@ -66,13 +65,13 @@ func TestSessionCacheService(t *testing.T) {
 
 		// Re-populate index only, fail GET on session object
 		require.NoError(t, redis.SessionIndexes.SetPrimitive(ctx, "10:fid-abc", 100))
-		srv.SetFailCmd("GET", errors.New("get err"))
+		srv.SetFailCmd("GET", numan_error.New("get err"))
 		_, err = LoadSessionFromCache(ctx, 10, "fid-abc", "")
 		require.ErrorAs(t, err, &appErr)
 		srv.SetFailCmd("GET", nil)
 
 		// DEL failure in DeleteSessionFromCache
-		srv.SetFailCmd("DEL", errors.New("del err"))
+		srv.SetFailCmd("DEL", numan_error.New("del err"))
 		require.ErrorAs(t, DeleteSessionFromCache(ctx, 100, 10, "fid-abc"), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		require.ErrorAs(t, DeleteSessionFromCache(ctx, 100, 0, ""), &appErr)
@@ -138,7 +137,7 @@ func TestSessionCacheService(t *testing.T) {
 				), nil
 			}, nil)
 
-			srv.SetFailCmd("SMEMBERS", errors.New("smembers warn"))
+			srv.SetFailCmd("SMEMBERS", numan_error.New("smembers warn"))
 			_, err := GetFirebaseInstallationIDsCascade(ctx, 404)
 			srv.SetFailCmd("SMEMBERS", nil)
 			var appErr *numan_error.AppError
@@ -152,7 +151,7 @@ func TestSessionCacheService(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 1, Message: "mongo err"}))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}, nil)
 
 			_, err := GetFirebaseInstallationIDsCascade(ctx, 500)

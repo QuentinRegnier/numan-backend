@@ -2,11 +2,9 @@ package article_service
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -20,6 +18,7 @@ import (
 func CreateArticleService(ctx context.Context, adminID int64, input article_models.CreateArticleInput) (article_models.CreateArticleOutput, error) {
 	now := domain.NowMillis()
 	if err := input.ValidateAndNormalize(now); err != nil {
+		// Error already wrapped by input.ValidateAndNormalize; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, err
 	}
 
@@ -35,6 +34,7 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 		input.MarkdownMediaID,
 		input.AttachmentMediaIDs,
 	); errMedia != nil {
+		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMedia; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errMedia
 	}
 
@@ -58,24 +58,24 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 	}
 
 	if errVal := payload.ValidateAndNormalize(); errVal != nil {
+		// Error already wrapped by payload.ValidateAndNormalize; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errVal
 	}
 
 	// 1. Écriture synchrone dans l'index Redis L1 persistant (TTL 0)
 	if errCache := object_cache_service.SetArticleInCache(ctx, payload); errCache != nil {
+		// Error already wrapped by object_cache_service.SetArticleInCache; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errCache
 	}
 
 	// 2. Enqueue Write-Behind vers MongoDB L2 et PostgreSQL L3 (avec rollback L1 si la file échoue)
 	if errQ := redis.EnqueueDB(ctx, payload.ID, payload.ID, redis.EntityArticle, redis.ActionCreate, payload, redis.TargetAll); errQ != nil {
-		_ = object_cache_service.DeleteArticleFromCache(ctx, payload.ID)
+		if errRollback := object_cache_service.DeleteArticleFromCache(ctx, payload.ID); errRollback != nil {
+			numan_log.Warn(ctx).Err(errRollback).Int64("article_id", payload.ID).Msg("Échec du rollback L1 après échec EnqueueDB lors de la création d'article")
+		}
 		numan_log.Error(ctx).Err(errQ).Int64("article_id", payload.ID).Msg("Échec EnqueueDB lors de la création d'article, rollback L1 effectué")
-		return article_models.CreateArticleOutput{}, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de planifier la sauvegarde de l'article.",
-			errQ,
-		)
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return article_models.CreateArticleOutput{}, errQ
 	}
 
 	numan_log.Info(ctx).

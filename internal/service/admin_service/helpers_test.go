@@ -2,10 +2,12 @@ package admin_service
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/moderation_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -21,8 +23,8 @@ func TestHelpers_ClampTrustUnit(t *testing.T) {
 }
 
 func TestHelpers_PublishTrustScoreEvent(t *testing.T) {
-	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	srv := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	err := PublishTrustScoreEvent(ctx, 123, variables.TrustTriggerMajorInfraction, 456, "Test reason")
@@ -33,6 +35,14 @@ func TestHelpers_PublishTrustScoreEvent(t *testing.T) {
 	require.NoError(t, errPop)
 	assert.Contains(t, raw, variables.TrustTriggerMajorInfraction)
 	assert.Contains(t, raw, "Test reason")
+
+	// Vérification du wrapping CodeCacheError en cas d'échec LPUSH
+	srv.SetFailCmd("LPUSH", numan_error.New("redis lpush unavailable"))
+	errFail := PublishTrustScoreEvent(ctx, 123, variables.TrustTriggerMajorInfraction, 456, "Test reason")
+	appErr, ok := numan_error.AsAppError(errFail)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 }
 
 func TestHelpers_ToPublicTicketView(t *testing.T) {

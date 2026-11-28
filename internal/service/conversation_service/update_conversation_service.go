@@ -41,6 +41,7 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		return conversation_models.UpdateConversationOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de conversation ne correspond pas à la cible.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.UpdateConversationOutput{}, err
 	}
 
@@ -48,6 +49,7 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 
 	conversationPayload, errSecurity := security_service.LeftConversation(ctx, conversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftConversation; propagate it without wrapping again.
 		return conversation_models.UpdateConversationOutput{}, errSecurity
 	}
 
@@ -119,6 +121,7 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	conversationPayload.UpdatedAt = domain.NowMillis()
 
 	if err := conversationPayload.Validate(); err != nil {
+		// Error already wrapped by conversationPayload.Validate; propagate it without wrapping again.
 		return conversation_models.UpdateConversationOutput{}, err
 	}
 
@@ -126,17 +129,22 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	if hasLangChanged && infraPostgres.PostgresDB != nil {
 		if _, errPgLang := pgRepo.FuncUpdateCommunityLang(ctx, conversationPayload.ID, conversationPayload.Lang); errPgLang != nil {
 			numan_log.Error(ctx).Err(errPgLang).Int64("conv_id", conversationPayload.ID).Str("old_lang", oldLang).Str("new_lang", conversationPayload.Lang).Msg("Échec L3 de mise à jour atomique de la langue de communauté")
+			// Error already wrapped by pgRepo.FuncUpdateCommunityLang; propagate it without wrapping again.
 			return conversation_models.UpdateConversationOutput{}, errPgLang
 		}
 	}
 
 	// ── ÉTAPE 3 : MISE À JOUR IMMÉDIATE L1 (RAM OBJECT & SPEED CACHE) ───────
 
-	_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
+		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", conversationPayload.ID).Msg("Échec de mise en cache L1 lors de la modification de la conversation")
+	}
 
 	if hasTitleChanged || hasDescriptionChanged || hasAvatarChanged || hasSettingsChanged || hasLinkChanged || hasLangChanged {
 		liteConversationRequest := service.ToConvLiteRequest(conversationPayload)
-		_ = redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest)
+		if errSetMeta := redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest); errSetMeta != nil {
+			numan_log.Warn(ctx).Err(errSetMeta).Int64("conv_id", conversationPayload.ID).Msg("Échec de mise à jour ConvMeta lors de la modification de la conversation")
+		}
 	}
 
 	// ── ÉTAPE 3B : RÉCONCILIATION REDIS RECOMMANDATION SUR CHANGEMENT DE LANGUE
@@ -190,7 +198,8 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	errQueue := redis.EnqueueDB(ctx, conversationPayload.ID, conversationPayload.ID, redis.EntityConversation, redis.ActionUpdate, conversationPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("conv_id", conversationPayload.ID).Msg("Échec du Write-Behind lors de la modification de la conversation")
-		return conversation_models.UpdateConversationOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return conversation_models.UpdateConversationOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 5 : DÉLÉGATION WEBSOCKETS ET ROUTINES DE FOND ─────────────────
@@ -205,9 +214,15 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		}
 
 		// B. SYNC LEDGER (Trigger d'Invalition Mutuelle Global)
-		participantsStringList, _ := redis.ConvParticipants.SMembers(backgroundContext, convID)
-		syncTargetIDs := pkg.ParseInt64List(participantsStringList)
-		_ = cache_service.RecordConversationMutation(backgroundContext, convID, syncTargetIDs)
+		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, convID)
+		if errMembers != nil {
+			numan_log.Warn(backgroundContext).Err(errMembers).Int64("conv_id", convID).Msg("Échec de lecture des participants pour le registre de synchronisation après mise à jour")
+		} else {
+			syncTargetIDs := pkg.ParseInt64List(participantsStringList)
+			if errSync := cache_service.RecordConversationMutation(backgroundContext, convID, syncTargetIDs); errSync != nil {
+				numan_log.Warn(backgroundContext).Err(errSync).Int64("conv_id", convID).Msg("Échec d'enregistrement de mutation de conversation dans le registre de synchronisation")
+			}
+		}
 
 		// C. Traitement massif des membres si la communauté vient d'être passée en "Entrée Libre"
 		if dropApproval {

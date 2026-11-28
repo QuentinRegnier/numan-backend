@@ -54,7 +54,7 @@ func setupUploadRouter(userID int64) *gin.Engine {
 
 func TestUploadMediaHandler_NewUserGoesToQuarantine(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	fakeMinio, minioClient := test.SetupTestMinio(t)
 	fakeMinio.SeedObject("test-bucket", "placeholder", []byte("test"))
 	infraMinio.MinioClient = minioClient
@@ -113,7 +113,7 @@ func TestUploadMediaHandler_NewUserGoesToQuarantine(t *testing.T) {
 
 func TestUploadMediaHandler_EstablishedUserPending(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	fakeMinio, minioClient := test.SetupTestMinio(t)
 	fakeMinio.SeedObject("test-bucket", "placeholder", []byte("test"))
 	infraMinio.MinioClient = minioClient
@@ -162,7 +162,7 @@ func TestUploadMediaHandler_EstablishedUserPending(t *testing.T) {
 
 func TestUploadMediaHandler_InvalidIAScore(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	imgBytes := createDummyPNG(t)
 	body := &bytes.Buffer{}

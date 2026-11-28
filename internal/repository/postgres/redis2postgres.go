@@ -1,8 +1,6 @@
 package postgres
 
 import (
-	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -15,7 +13,7 @@ type postgresTarget struct {
 }
 
 // redis2Postgres fait le pont entre le domaine (Redis EntityType) et le schéma physique SQL.
-func redis2Postgres(ctx context.Context, entity redis.EntityType) (postgresTarget, error) {
+func redis2Postgres(entity redis.EntityType) (postgresTarget, error) {
 	switch entity {
 	case redis.EntityUser:
 		return postgresTarget{Schema: "auth", Table: "users"}, nil
@@ -48,7 +46,7 @@ func redis2Postgres(ctx context.Context, entity redis.EntityType) (postgresTarge
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Entité non supportée.",
-			fmt.Errorf("unsupported entity type for PostgreSQL resolution: %s", entity),
+			numan_error.Errorf("unsupported entity type for PostgreSQL resolution: %s", entity),
 		)
 	}
 }

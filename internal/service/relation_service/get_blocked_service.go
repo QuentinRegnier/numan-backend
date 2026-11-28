@@ -18,6 +18,7 @@ func GetBlockedUsers(ctx context.Context, callerID int64, input relation_models.
 		return relation_models.GetBlockedOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by relation_models.GetBlockedInput.Validate; propagate it without wrapping again.
 		return relation_models.GetBlockedOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -27,7 +28,8 @@ func GetBlockedUsers(ctx context.Context, callerID int64, input relation_models.
 	// La cible est l'appelant lui-même, on cherche les relations sortantes (outgoing) bloquées.
 	blockedUsersViews, errFetch := fetchRelationsHydrated(ctx, callerID, callerID, variables.RelationStateBlocked, "outgoing", input.Limit, input.Offset)
 	if errFetch != nil {
-		return relation_models.GetBlockedOutput{}, numan_error.NewInternal()
+		// Error already wrapped by fetchRelationsHydrated; propagate it without wrapping again.
+		return relation_models.GetBlockedOutput{}, errFetch
 	}
 
 	return relation_models.GetBlockedOutput{

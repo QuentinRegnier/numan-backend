@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -20,7 +19,7 @@ func FuncLoadLikes(ctx context.Context, targetType int, targetID int64, userID i
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 

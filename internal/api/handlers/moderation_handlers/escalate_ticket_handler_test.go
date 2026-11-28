@@ -38,11 +38,12 @@ func TestEscalateTicketHandler(t *testing.T) {
 	}
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 
-	body, _ := json.Marshal(moderation_models.EscalateTicketInput{
+	body, err := json.Marshal(moderation_models.EscalateTicketInput{
 		ReportID:       ticketID,
 		EscalationType: "hard_ban_request",
 		Reason:         "Menace terroriste explicite et imminente",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/escalate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

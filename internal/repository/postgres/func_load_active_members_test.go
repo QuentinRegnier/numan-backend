@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -80,7 +80,7 @@ func TestFuncLoadActiveMembers(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db error")
+			return nil, numan_error.New("db error")
 		}, nil)
 
 		members, err := FuncLoadActiveMembers(ctx)
@@ -92,7 +92,7 @@ func TestFuncLoadActiveMembers(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(100), int64(200), 1, "{}", 0, nil, nil, nil, now},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		members, err := FuncLoadActiveMembers(ctx)

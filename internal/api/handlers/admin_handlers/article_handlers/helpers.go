@@ -1,8 +1,6 @@
 package article_handlers
 
 import (
-	"errors"
-
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/gin-gonic/gin"
 )
@@ -13,7 +11,7 @@ func rejectQueryParameters(c *gin.Context) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Les paramètres d'URL (query parameters) sont interdits. Utilisez le corps de la requête.",
-			errors.New("unexpected query parameters in request URL"),
+			numan_error.New("unexpected query parameters in request URL"),
 		)
 	}
 	return nil

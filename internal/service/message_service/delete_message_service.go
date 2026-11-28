@@ -27,6 +27,7 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 		return message_models.DeleteMessageOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return message_models.DeleteMessageOutput{}, err
 	}
 
@@ -34,6 +35,7 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 
 	messagePayload, errSecurity := security_service.LeftMessage(ctx, input.MessageID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMessage; propagate it without wrapping again.
 		return message_models.DeleteMessageOutput{}, errSecurity // Renvoie CodeNotFound ou CodeForbidden
 	}
 
@@ -45,18 +47,22 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 	// ── ÉTAPE 3 : PURGE INSTANTANÉE DU CACHE L1 (RAM) ───────────────────────
 
 	// A. Destruction totale de l'objet JSON (Libération de la RAM pour les autres objets LFU)
-	_ = object_cache_service.DeleteMessageFromObjectCache(ctx, messagePayload.ID)
+	if errDelObj := object_cache_service.DeleteMessageFromObjectCache(ctx, messagePayload.ID); errDelObj != nil {
+		numan_log.Warn(ctx).Err(errDelObj).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("Échec de la suppression du message dans l'Object Cache")
+	}
 
 	// B. Retrait de l'ID du ZSET de l'historique de la conversation pour éviter de créer un "trou" (nil) au prochain GET.
-	_ = redis.MessagesIndex.ZRem(ctx, messagePayload.ConversationID, strconv.FormatInt(messagePayload.ID, 10))
+	if errZRem := redis.MessagesIndex.ZRem(ctx, messagePayload.ConversationID, strconv.FormatInt(messagePayload.ID, 10)); errZRem != nil {
+		numan_log.Warn(ctx).Err(errZRem).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("Échec du retrait du message de l'index MessagesIndex")
+	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
 	// On demande une ActionUpdate avec le Visibility flag = false.
 	errQueue := redis.EnqueueDB(ctx, messagePayload.ID, messagePayload.ConversationID, redis.EntityMessage, redis.ActionUpdate, messagePayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("msg_id", messagePayload.ID).Msg("Échec du Write-Behind lors de la suppression d'un message")
-		return message_models.DeleteMessageOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return message_models.DeleteMessageOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 5 : SYNCHRONISATION TEMPS RÉEL (ASYNCHRONE) ───────────────────
@@ -66,13 +72,19 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.deleted", messagePayload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de la diffusion WebSocket pour message.deleted")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.deleted")
 		}
 
 		// SYNC LEDGER (Trigger granulaire pour muter le SQLite des clients hors ligne)
-		participantsStringList, _ := redis.ConvParticipants.SMembers(backgroundCtx, messagePayload.ConversationID)
+		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundCtx, messagePayload.ConversationID)
+		if errMembers != nil {
+			numan_log.Warn(backgroundCtx).Err(errMembers).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de lecture des participants pour le Sync Ledger")
+			return
+		}
 		syncTargetIDs := pkg.ParseInt64List(participantsStringList)
-		_ = cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, syncTargetIDs)
+		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, syncTargetIDs); errLedger != nil {
+			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+		}
 	}()
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

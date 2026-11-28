@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
@@ -19,7 +18,7 @@ func FuncLoadUserPostsKeyset(ctx context.Context, userID int64, beforeCreatedAt 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -40,5 +39,6 @@ func FuncLoadUserPostsKeyset(ctx context.Context, userID int64, beforeCreatedAt 
 		}
 	}()
 
+	// Error already wrapped by scanPosts; propagate it without wrapping again.
 	return scanPosts(ctx, rows)
 }

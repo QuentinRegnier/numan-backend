@@ -89,7 +89,8 @@ func TestGetArticleHandler_VisibilityAndURLHydration(t *testing.T) {
 	adminRouter := buildGetTestRouter(true, 9001, variables.UserGradeAdmin)
 
 	t.Run("regular user reads published article with public URLs and no raw markdown", func(t *testing.T) {
-		body, _ := json.Marshal(article_models.GetArticleInput{ArticleID: 8101})
+		body, err := json.Marshal(article_models.GetArticleInput{ArticleID: 8101})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, "/articles/get", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -106,7 +107,8 @@ func TestGetArticleHandler_VisibilityAndURLHydration(t *testing.T) {
 
 	t.Run("regular user gets 404 on draft and expired articles", func(t *testing.T) {
 		for _, id := range []int64{8102, 8103} {
-			body, _ := json.Marshal(article_models.GetArticleInput{ArticleID: id})
+			body, err := json.Marshal(article_models.GetArticleInput{ArticleID: id})
+			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodPost, "/articles/get", bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
@@ -117,7 +119,8 @@ func TestGetArticleHandler_VisibilityAndURLHydration(t *testing.T) {
 
 	t.Run("admin gets 200 on draft and expired articles", func(t *testing.T) {
 		for _, id := range []int64{8102, 8103} {
-			body, _ := json.Marshal(article_models.GetArticleInput{ID: id})
+			body, err := json.Marshal(article_models.GetArticleInput{ID: id})
+			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodPost, "/articles/get", bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()

@@ -28,7 +28,7 @@ import (
 
 func TestCreatePost_Wiring_QuarantineOnHighRiskAI(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	authorID := int64(8001)
@@ -75,7 +75,7 @@ func TestCreatePost_Wiring_QuarantineOnHighRiskAI(t *testing.T) {
 
 func TestCreatePost_Wiring_AutoQuarantineNewUser(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	newUserID := int64(8002)
@@ -120,7 +120,7 @@ func TestCreatePost_Wiring_AutoQuarantineNewUser(t *testing.T) {
 
 func TestCreatePost_Wiring_CleanPostEstablishedUser(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	establishedUserID := int64(8003)
@@ -163,7 +163,7 @@ func TestCreatePost_Wiring_CleanPostEstablishedUser(t *testing.T) {
 
 func TestCreatePost_Wiring_ModeratorValidationGrantsBonusAndExitsQuarantine(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	userID := int64(8004)
@@ -248,7 +248,7 @@ func TestCreatePost_Wiring_ModeratorValidationGrantsBonusAndExitsQuarantine(t *t
 
 func TestOnboarding_FourValidationsStepToExit(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	onboardingUserID := int64(8888)

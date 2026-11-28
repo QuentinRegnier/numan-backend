@@ -2,6 +2,7 @@ package conversation_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
@@ -26,18 +27,27 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 		return conversation_models.ReadReceiptOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := (&conversation_models.ReadReceiptInput{ConversationID: conversationID}).Validate(); err != nil {
+		// Error already wrapped by ReadReceiptInput.Validate; propagate it without wrapping again.
 		return conversation_models.ReadReceiptOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
 	memberPayload, errSecurity := security_service.LeftMember(ctx, conversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return conversation_models.ReadReceiptOutput{}, errSecurity
 	}
 
 	// ── ÉTAPE 2 : RÉCUPÉRATION L1 DU DERNIER MESSAGE ─────────────────────────
 	conversationPayload, errConv := object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
-	if errConv != nil || conversationPayload.ID == 0 {
+	if errConv != nil {
+		if appErr, ok := numan_error.AsAppError(errConv); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+			// Error already wrapped by object_cache_service.GetConversationFromObjectCache; propagate it without wrapping again.
+			return conversation_models.ReadReceiptOutput{}, errConv
+		}
+		return conversation_models.ReadReceiptOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", nil)
+	}
+	if conversationPayload.ID == 0 {
 		return conversation_models.ReadReceiptOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", nil)
 	}
 
@@ -56,15 +66,21 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 		hasChangedSomething = true
 
 		// ENREGISTREMENT INSTANTANÉ DANS LE HASH REDIS L1 (O(1))
-		_ = cache_service.SetWatermarkInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID)
+		if errWatermark := cache_service.SetWatermarkInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID); errWatermark != nil {
+			numan_log.Warn(ctx).Err(errWatermark).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec d'enregistrement du watermark dans le Speed Cache")
+		}
 	}
 
 	// ── ÉTAPE 3 : SAUVEGARDE ET PERSISTANCE (Seulement en cas de mutation) ──
 	if hasChangedSomething {
 		memberPayload.UpdatedAt = domain.NowMillis()
 
-		_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
-		_ = cache_service.ResetMemberUnreadCountInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID)
+		if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+			numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors du marquage de lecture")
+		}
+		if errResetUnread := cache_service.ResetMemberUnreadCountInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID); errResetUnread != nil {
+			numan_log.Warn(ctx).Err(errResetUnread).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de réinitialisation des non-lus dans le Speed Cache")
+		}
 
 		errQueue := redis.EnqueueDB(ctx, memberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 		if errQueue != nil {
@@ -80,18 +96,21 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 	if errSettings == nil && userSettingsPayload.Privacy.SendReadReceipts {
 
 		// LE VIDEUR (CAPPING) : Vérification O(1) de la taille du groupe
-		activeParticipantCount, _ := redis.ConvParticipants.SCard(ctx, conversationID)
-
-		// Règle d'infrastructure : on bloque le broadcast si > 50 membres
-		// pour prévenir la saturation réseau (Tempête d'acquittements / ACK Storm).
-		if activeParticipantCount <= int64(variables.MaxActiveParticipantsForBroadcast) {
+		activeParticipantCount, errCard := redis.ConvParticipants.SCard(ctx, conversationID)
+		if errCard != nil {
+			numan_log.Warn(ctx).Err(errCard).Int64("conv_id", conversationID).Msg("Échec de vérification du nombre de participants avant diffusion conversation.read")
+		} else if activeParticipantCount <= int64(variables.MaxActiveParticipantsForBroadcast) {
+			// Règle d'infrastructure : on bloque le broadcast si > 50 membres
+			// pour prévenir la saturation réseau (Tempête d'acquittements / ACK Storm).
 			websocketPayload := map[string]any{
 				"conversation_id":      conversationID,
 				"user_id":              callerID,
 				"last_read_message_id": memberPayload.LastReadMessageID,
 			}
 
-			_ = realtime_service.BroadcastToConversation(ctx, conversationID, "conversation.read", websocketPayload)
+			if errBroadcast := realtime_service.BroadcastToConversation(ctx, conversationID, "conversation.read", websocketPayload); errBroadcast != nil {
+				numan_log.Warn(ctx).Err(errBroadcast).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de diffusion WebSocket conversation.read")
+			}
 		}
 	}
 

@@ -3,7 +3,6 @@ package badge_models
 import (
 	"database/sql/driver"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -45,6 +44,7 @@ func (b *UserBadges) Validate() error {
 		}
 		metaCopy := meta
 		if err := metaCopy.Validate(); err != nil {
+			// Error already wrapped by BadgeMetadata.Validate; propagate it without wrapping again.
 			return err
 		}
 	}
@@ -64,7 +64,7 @@ func (b *UserBadges) Scan(value any) error {
 	case string:
 		bytes = []byte(v)
 	default:
-		return fmt.Errorf("failed to scan UserBadges: incompatible type %T", value)
+		return numan_error.Errorf("failed to scan UserBadges: incompatible type %T", value)
 	}
 
 	if len(bytes) == 0 || string(bytes) == "null" {

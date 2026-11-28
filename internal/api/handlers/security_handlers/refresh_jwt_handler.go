@@ -12,7 +12,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/security_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -97,7 +96,7 @@ func RefreshJWT(c *gin.Context) {
 
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("READ_BODY_ERROR", "Erreur lecture body.", err))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Erreur lecture body.", err))
 		return
 	}
 
@@ -112,7 +111,7 @@ func RefreshJWT(c *gin.Context) {
 	clientTs := c.GetHeader("X-Timestamp")
 
 	if authHeader == "" || clientSecret == "" || clientHMAC == "" || clientTs == "" {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("MISSING_HEADERS", "Headers de sécurité manquants.", nil))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Headers de sécurité manquants.", nil))
 		return
 	}
 
@@ -121,31 +120,31 @@ func RefreshJWT(c *gin.Context) {
 	// Parsing "Unverified" : on utilise l'ancien JWT uniquement comme transport de claims
 	token, _, err := new(jwt.Parser).ParseUnverified(authHeader, jwt.MapClaims{})
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("INVALID_JWT", "Token illisible.", err))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Token illisible.", err))
 		return
 	}
 
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("INVALID_CLAIMS", "Claims JWT invalides.", nil))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Claims JWT invalides.", nil))
 		return
 	}
 
 	sub, err := claims.GetSubject()
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("MISSING_SUBJECT", "UserID manquant dans le token.", err))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserID manquant dans le token.", err))
 		return
 	}
 
 	userID, err := pkg.ParseInt64Strict(sub)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("INVALID_SUBJECT", "Format UserID invalide.", err))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format UserID invalide.", err))
 		return
 	}
 
 	firebaseInstallationID, ok := claims["dev"].(string)
 	if !ok || firebaseInstallationID == "" {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("MISSING_DEVICE_ID", "FirebaseInstallationID manquant dans le token.", nil))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "FirebaseInstallationID manquant dans le token.", nil))
 		return
 	}
 
@@ -155,7 +154,7 @@ func RefreshJWT(c *gin.Context) {
 	stringToSign := security.BuildStringToSign(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign)
 
 	if !security.CheckHMAC(stringToSign, clientSecret, clientHMAC) {
-		numan_error.RespondWithError(c, numan_error.NewForbidden("INVALID_HMAC", "Signature HMAC invalide.", nil))
+		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Signature HMAC invalide.", nil))
 		return
 	}
 
@@ -163,15 +162,17 @@ func RefreshJWT(c *gin.Context) {
 
 	newJWT, err := pkg.GenerateToken(userID, firebaseInstallationID, variables.JWTExpirationSeconds)
 	if err != nil {
-		numan_log.Error(c).Err(err).Msg("Échec de la génération du JWT")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		if appErr, ok := numan_error.AsAppError(err); ok {
+			numan_error.RespondWithError(c, appErr)
+		} else {
+			numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec de la génération du JWT: %w", err)))
+		}
 		return
 	}
 
 	// RotateRatchet effectue l'avancement mathématique de la clé de session et gère la persistance
 	if err := security.RotateRatchet(c, userID, firebaseInstallationID, clientSecret, authHeader); err != nil {
-		numan_log.Error(c).Err(err).Msg("Échec de la rotation cryptographique (RotateRatchet)")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		numan_error.RespondWithError(c, err)
 		return
 	}
 
@@ -184,8 +185,7 @@ func RefreshJWT(c *gin.Context) {
 
 	respBytes, err := json.Marshal(respData)
 	if err != nil {
-		numan_log.Error(c).Err(err).Msg("Échec de la sérialisation JSON de la réponse")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec de la sérialisation JSON de la réponse: %w", err)))
 		return
 	}
 
@@ -194,7 +194,10 @@ func RefreshJWT(c *gin.Context) {
 
 	// La réponse est signée avec le secret fourni par le client pour prouver l'authenticité du serveur
 	h := hmac.New(sha256.New, []byte(clientSecret))
-	h.Write([]byte(stringToSignResp))
+	if _, err := h.Write([]byte(stringToSignResp)); err != nil {
+		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec du calcul de signature HMAC de la réponse: %w", err)))
+		return
+	}
 	respSig := hex.EncodeToString(h.Sum(nil))
 
 	c.Header("X-Timestamp", respTs)

@@ -20,7 +20,7 @@ import (
 func TestDeletePOIHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	require.NoError(t, object_cache_service.SetPOIInObjectCache(t.Context(), map_models.POIPayload{
 		ID:        901,
@@ -37,9 +37,10 @@ func TestDeletePOIHandler(t *testing.T) {
 		DeletePOIHandler(c)
 	})
 
-	body, _ := json.Marshal(map_models.DeletePOIInput{
+	body, err := json.Marshal(map_models.DeletePOIInput{
 		POIIDs: []int64{901},
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodDelete, "/admin/map/poi/delete", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

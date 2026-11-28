@@ -2,9 +2,9 @@ package health_service_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/service/health_service"
 	"github.com/stretchr/testify/assert"
 )
@@ -16,7 +16,7 @@ func TestCheckReadiness(t *testing.T) {
 	})
 
 	okFn := func(context.Context) error { return nil }
-	errFn := func(context.Context) error { return errors.New("boom") }
+	errFn := func(context.Context) error { return numan_error.New("boom") }
 
 	t.Run("returns ready when all critical dependencies succeed and object pool degrades gracefully", func(t *testing.T) {
 		health_service.SetNodeIdentity("dc-eu-1", "api_node", 1)

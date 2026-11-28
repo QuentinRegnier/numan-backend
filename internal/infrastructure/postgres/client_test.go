@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -129,20 +129,32 @@ func TestResolvePostgresReadConfig_ExplicitReadDSNAndClamp(t *testing.T) {
 	assert.Equal(t, 6, cfg.MaxIdleConns)
 }
 
-type noopConnector struct{}
+type noopConnector struct {
+	closeErr error
+}
 
-func (noopConnector) Connect(context.Context) (driver.Conn, error) { return noopConn{}, nil }
-func (noopConnector) Driver() driver.Driver                        { return noopDriver{} }
+func (c noopConnector) Connect(context.Context) (driver.Conn, error) {
+	return noopConn{closeErr: c.closeErr}, nil
+}
+func (noopConnector) Driver() driver.Driver { return noopDriver{} }
 
 type noopDriver struct{}
 
-func (noopDriver) Open(string) (driver.Conn, error) { return nil, errors.New("not implemented") }
+func (noopDriver) Open(string) (driver.Conn, error) {
+	return nil, numan_error.New("not implemented")
+}
 
-type noopConn struct{}
+type noopConn struct {
+	closeErr error
+}
 
-func (noopConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not implemented") }
-func (noopConn) Close() error                        { return nil }
-func (noopConn) Begin() (driver.Tx, error)           { return nil, errors.New("not implemented") }
+func (noopConn) Prepare(string) (driver.Stmt, error) {
+	return nil, numan_error.New("not implemented")
+}
+func (c noopConn) Close() error { return c.closeErr }
+func (noopConn) Begin() (driver.Tx, error) {
+	return nil, numan_error.New("not implemented")
+}
 
 func TestReadDBAndWriteDB_AccessorsAndFallback(t *testing.T) {
 	prevW, prevR := PostgresDB, PostgresReadDB
@@ -154,8 +166,12 @@ func TestReadDBAndWriteDB_AccessorsAndFallback(t *testing.T) {
 	primary := sql.OpenDB(noopConnector{})
 	replica := sql.OpenDB(noopConnector{})
 	t.Cleanup(func() {
-		_ = primary.Close()
-		_ = replica.Close()
+		if err := primary.Close(); err != nil {
+			t.Errorf("failed to close primary DB: %v", err)
+		}
+		if err := replica.Close(); err != nil {
+			t.Errorf("failed to close replica DB: %v", err)
+		}
 	})
 
 	// Fallback quand PostgresReadDB est nil
@@ -201,4 +217,19 @@ func TestClosePostgres_NilSafeAndDualPool(t *testing.T) {
 	PostgresDB = primary
 	PostgresReadDB = replica
 	assert.NoError(t, ClosePostgres())
+
+	// Mode 2 pools distincts avec erreurs de fermeture jointes
+	errPrimaryClose := numan_error.New("primary close failure")
+	errReplicaClose := numan_error.New("replica close failure")
+	failingPrimary := sql.OpenDB(noopConnector{closeErr: errPrimaryClose})
+	failingReplica := sql.OpenDB(noopConnector{closeErr: errReplicaClose})
+	require.NoError(t, failingPrimary.Ping())
+	require.NoError(t, failingReplica.Ping())
+	PostgresDB = failingPrimary
+	PostgresReadDB = failingReplica
+
+	joinedErr := ClosePostgres()
+	require.Error(t, joinedErr)
+	assert.True(t, numan_error.Is(joinedErr, errPrimaryClose))
+	assert.True(t, numan_error.Is(joinedErr, errReplicaClose))
 }

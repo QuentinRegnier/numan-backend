@@ -2,8 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -16,7 +14,7 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Relations' is not initialized"),
+			numan_error.New("MongoDB collection 'Relations' is not initialized"),
 		)
 	}
 
@@ -26,21 +24,17 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 		"target_id": targetID,
 	}
 
-	docs, err := Relations.GetPaginated(filter, nil, 0, 1)
+	docs, err := Relations.GetPaginatedContext(ctx, filter, nil, 0, 1)
 	if err != nil {
-		return 0, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de vérifier l'état de la relation.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return 0, err
 	}
 
 	if len(docs) == 0 {
 		return 0, numan_error.NewNotFound(
-			"RELATION_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Relation introuvable dans mongo",
-			fmt.Errorf("relation between caller %d and target %d was not found in Warm Storage (L2)", callerID, targetID),
+			numan_error.Errorf("relation between caller %d and target %d was not found in Warm Storage (L2)", callerID, targetID),
 		)
 	}
 
@@ -62,6 +56,6 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 		http.StatusInternalServerError,
 		numan_error.CodeDatabaseError,
 		"Format de relation invalide.",
-		errors.New("invalid 'state' format in MongoDB relations collection"),
+		numan_error.New("invalid 'state' format in MongoDB relations collection"),
 	)
 }

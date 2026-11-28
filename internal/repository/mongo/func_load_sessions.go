@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
@@ -18,7 +17,7 @@ func MongoLoadSession(ctx context.Context, ID int64, FirebaseInstallationID stri
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Sessions' is not initialized"),
+			numan_error.New("MongoDB collection 'Sessions' is not initialized"),
 		)
 	}
 
@@ -43,25 +42,21 @@ func MongoLoadSession(ctx context.Context, ID int64, FirebaseInstallationID stri
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Critères de recherche invalides.",
-			errors.New("no valid search criteria provided to load session"),
+			numan_error.New("no valid search criteria provided to load session"),
 		)
 	}
 
-	docs, err := Sessions.Get(filter, nil)
+	docs, err := Sessions.GetContext(ctx, filter, nil)
 	if err != nil {
-		return s, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations de session.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return s, err
 	}
 
 	if len(docs) == 0 {
 		return s, numan_error.NewNotFound(
-			"SESSION_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Session introuvable (Storage L2).",
-			errors.New("session was not found in Warm Storage (L2)"),
+			numan_error.New("session was not found in Warm Storage (L2)"),
 		)
 	}
 

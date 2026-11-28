@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -28,7 +27,7 @@ func TestSpeedCacheWatermarkService(t *testing.T) {
 		assert.Equal(t, map[int64]int64{100: 5000, 200: 6000}, wm)
 
 		// RefreshTTL failure logs warning but succeeds
-		srv.SetFailCmd("EXPIRE", errors.New("expire warn"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire warn"))
 		require.NoError(t, SetWatermarkInSpeedCache(ctx, 10, 100, 5001))
 		wm, err = GetWatermarksFromSpeedCache(ctx, 10)
 		require.NoError(t, err)
@@ -40,12 +39,12 @@ func TestSpeedCacheWatermarkService(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 		var appErr *numan_error.AppError
 
-		srv.SetFailCmd("HSET", errors.New("hset err"))
+		srv.SetFailCmd("HSET", numan_error.New("hset err"))
 		require.ErrorAs(t, SetWatermarkInSpeedCache(ctx, 10, 100, 5000), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("HSET", nil)
 
-		srv.SetFailCmd("HGETALL", errors.New("hgetall err"))
+		srv.SetFailCmd("HGETALL", numan_error.New("hgetall err"))
 		_, err := GetWatermarksFromSpeedCache(ctx, 10)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

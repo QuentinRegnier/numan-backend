@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -71,7 +70,7 @@ func TestMediaObjectCache_CompletePayloadFidelityAndErrors(t *testing.T) {
 		_, errMiss := GetMediaFromObjectCache(ctx, 101)
 		assertAppError(t, errMiss, http.StatusNotFound, numan_error.CodeNotFound)
 
-		srv.SetFailCmd("SET", errors.New("redis set failure"))
+		srv.SetFailCmd("SET", numan_error.New("redis set failure"))
 		errSet := SetMediaInObjectCache(ctx, media_models.MediaPayload{
 			ID:          103,
 			OwnerID:     10,
@@ -81,7 +80,7 @@ func TestMediaObjectCache_CompletePayloadFidelityAndErrors(t *testing.T) {
 		srv.SetFailCmd("SET", nil)
 		assertAppError(t, errSet, http.StatusInternalServerError, numan_error.CodeCacheError)
 
-		srv.SetFailCmd("DEL", errors.New("redis del failure"))
+		srv.SetFailCmd("DEL", numan_error.New("redis del failure"))
 		errDel := DeleteMediaFromObjectCache(ctx, 101)
 		srv.SetFailCmd("DEL", nil)
 		assertAppError(t, errDel, http.StatusInternalServerError, numan_error.CodeCacheError)
@@ -159,8 +158,8 @@ func TestNotificationObjectCache_CompletePayloadAndBSONFidelity(t *testing.T) {
 
 		// Wait for async L2 -> L1 promotion goroutine and verify L1 now serves notification 2
 		waitForCondition(mt, 250*time.Millisecond, func() bool {
-			ok, _ := repoRedis.NotificationsObj.Exists(ctx, int64(2))
-			return ok
+			ok, errExists := repoRedis.NotificationsObj.Exists(ctx, int64(2))
+			return errExists == nil && ok
 		})
 
 		resPromoted, err := GetNotificationsView(ctx, []int64{2})
@@ -172,7 +171,7 @@ func TestNotificationObjectCache_CompletePayloadAndBSONFidelity(t *testing.T) {
 		}
 
 		// SetNotificationInObjectCache returns 500 AppError when Redis SET fails
-		srv.SetFailCmd("SET", errors.New("redis set error"))
+		srv.SetFailCmd("SET", numan_error.New("redis set error"))
 		errSet := SetNotificationInObjectCache(ctx, notification_models.NotificationPayload{
 			ID:        3,
 			UserID:    100,

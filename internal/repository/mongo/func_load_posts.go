@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
@@ -17,7 +16,7 @@ func MongoLoadPosts(ctx context.Context, ids []int64) ([]post_models.PostPayload
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Posts' is not initialized"),
+			numan_error.New("MongoDB collection 'Posts' is not initialized"),
 		)
 	}
 
@@ -29,14 +28,10 @@ func MongoLoadPosts(ctx context.Context, ids []int64) ([]post_models.PostPayload
 		"id": map[string]any{"$in": ids},
 	}
 
-	docs, err := Posts.Get(filter, nil)
+	docs, err := Posts.GetContext(ctx, filter, nil)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les posts.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return nil, err
 	}
 
 	posts := make([]post_models.PostPayload, 0, len(docs))

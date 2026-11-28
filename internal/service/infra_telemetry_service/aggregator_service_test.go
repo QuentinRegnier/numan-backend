@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/infra_telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/scheduler_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/infra_telemetry_service"
@@ -16,7 +17,7 @@ import (
 )
 
 func TestRunTelemetryAggregationOnceAndGeoIPAdvisor(t *testing.T) {
-	_ = test.SetupTestRedis(t)
+	srv := test.SetupTestRedis(t)
 	ctx := context.Background()
 
 	// Enregistrer un heartbeat simulé avec trafic US à latence élevée (>150ms)
@@ -80,4 +81,15 @@ func TestRunTelemetryAggregationOnceAndGeoIPAdvisor(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, scheduler_models.RegimeOverload, snap2.SchedulerRegime)
+
+	// Dégradation gracieuse si Redis échoue sur SCAN et SET (aucun panic, snapshot mémoire conservé)
+	srv.SetFailCmd("SCAN", numan_error.New("simulated redis scan error"))
+	srv.SetFailCmd("SET", numan_error.New("simulated redis set error"))
+	snapDegraded, errDegraded := infra_telemetry_service.RunTelemetryAggregationOnce(ctx, infra_telemetry_service.AggregatorConfig{
+		DatacenterID: "dc-eu-1",
+		Scheduler:    eng,
+	})
+	require.NoError(t, errDegraded)
+	require.NotNil(t, snapDegraded)
+	assert.Equal(t, "dc-eu-1", snapDegraded.Datacenter)
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -18,6 +17,7 @@ import (
 
 func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagInput) (search_models.AutocompleteTagOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by search_models.AutocompleteTagInput.Validate; propagate it without wrapping again.
 		return search_models.AutocompleteTagOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -36,7 +36,8 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 	lexicographicTags, errRedis := cache_service.SearchTagsByPrefix(ctx, sanitizedQuery, input.Offset, input.Limit)
 	if errRedis != nil {
 		numan_log.Error(ctx).Err(errRedis).Str("query", sanitizedQuery).Msg("Erreur L1 lors de la recherche lexicographique des tags")
-		return search_models.AutocompleteTagOutput{}, numan_error.NewInternal()
+		// Error already wrapped by cache_service.SearchTagsByPrefix; propagate it without wrapping again.
+		return search_models.AutocompleteTagOutput{}, errRedis
 	}
 
 	isExactTagMatch := false

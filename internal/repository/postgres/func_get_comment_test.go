@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -56,12 +56,12 @@ func TestFuncGetComment(t *testing.T) {
 
 		c, err := FuncGetComment(ctx, 999)
 		assert.Empty(t, c.ID)
-		test.AssertNotFoundError_Postgres(t, err, "COMMENT_NOT_FOUND")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("returns_structured_error_on_database_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db error")
+			return nil, numan_error.New("db error")
 		}, nil)
 
 		c, err := FuncGetComment(ctx, 100)

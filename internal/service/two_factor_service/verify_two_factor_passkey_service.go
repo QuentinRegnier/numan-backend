@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -18,10 +19,12 @@ import (
 // VerifyTwoFactorPasskey valide une preuve cryptographique FIDO2/WebAuthn (Assertion au Login, Registration au SignUp).
 func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyTwoFactorPasskeyInput) (two_factor_models.VerifyTwoFactorOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by VerifyTwoFactorPasskeyInput.Validate; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 	preAuth, err := cache_service.GetPreAuthSession(ctx, input.PreAuthToken)
 	if err != nil {
+		// Error already wrapped by GetPreAuthSession; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 
@@ -43,6 +46,7 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 		)
 		if errReg != nil {
 			if errInc := cache_service.IncrementPreAuthAttempts(ctx, preAuth); errInc != nil {
+				// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 				return two_factor_models.VerifyTwoFactorOutput{}, errInc
 			}
 			return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Échec de validation de la Passkey.", errReg)
@@ -67,10 +71,14 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 			UpdatedAt:       nowMs,
 		}
 		if err := newPasskey.Validate(); err != nil {
+			// Error already wrapped by PasskeyPayload.Validate; propagate it without wrapping again.
 			return two_factor_models.VerifyTwoFactorOutput{}, err
 		}
 
-		_ = cache_service.DeletePreAuthSession(ctx, preAuth.Token)
+		if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après inscription Passkey")
+		}
+		// Error already wrapped by finalizeSignupAfterTwoFactor; propagate it without wrapping again.
 		return finalizeSignupAfterTwoFactor(ctx, preAuth, variables.TwoFactorMethodPasskey, &newPasskey)
 	}
 
@@ -81,7 +89,13 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 
 	passkeyPayload, errPk := object_cache_service.GetPasskeyByCredentialIDCascade(ctx, input.PasskeyAssertion.CredentialID)
 	if errPk != nil || passkeyPayload.ID == 0 || passkeyPayload.UserID != preAuth.UserID {
+		if errPk != nil {
+			if appErr, ok := numan_error.AsAppError(errPk); !ok || appErr.Code != numan_error.CodeNotFound {
+				numan_log.Warn(ctx).Err(errPk).Int64("user_id", preAuth.UserID).Msg("Erreur lors de la résolution de la Passkey en cascade")
+			}
+		}
 		if errInc := cache_service.IncrementPreAuthAttempts(ctx, preAuth); errInc != nil {
+			// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 			return two_factor_models.VerifyTwoFactorOutput{}, errInc
 		}
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Passkey non reconnue pour ce compte.", nil)
@@ -96,11 +110,14 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 		input.PasskeyAssertion.Signature,
 	)
 	if isCloned {
-		_ = cache_service.DeletePreAuthSession(ctx, preAuth.Token)
+		if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après détection de clonage Passkey")
+		}
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewForbidden(numan_error.CodePasskeyCloneAlert, "Alerte de sécurité : Anomalie de compteur détectée sur votre Passkey (suspicion de clonage).", errAssert)
 	}
 	if errAssert != nil {
 		if errInc := cache_service.IncrementPreAuthAttempts(ctx, preAuth); errInc != nil {
+			// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 			return two_factor_models.VerifyTwoFactorOutput{}, errInc
 		}
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Signature Passkey invalide.", errAssert)
@@ -110,17 +127,26 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 	passkeyPayload.SignCount = newSignCount
 	passkeyPayload.UpdatedAt = domain.NowMillis()
 	if err := passkeyPayload.Validate(); err != nil {
+		// Error already wrapped by PasskeyPayload.Validate; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
-	_ = object_cache_service.SetPasskeyInObjectCache(ctx, passkeyPayload)
-	_ = redis.EnqueueDB(ctx, passkeyPayload.ID, passkeyPayload.UserID, redis.EntityPasskey, redis.ActionUpdate, passkeyPayload, redis.TargetAll)
+	if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, passkeyPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Int64("user_id", passkeyPayload.UserID).Int64("passkey_id", passkeyPayload.ID).Msg("Échec de mise à jour L1 du compteur de signature Passkey")
+	}
+	if errQueue := redis.EnqueueDB(ctx, passkeyPayload.ID, passkeyPayload.UserID, redis.EntityPasskey, redis.ActionUpdate, passkeyPayload, redis.TargetAll); errQueue != nil {
+		numan_log.Error(ctx).Err(errQueue).Int64("user_id", passkeyPayload.UserID).Int64("passkey_id", passkeyPayload.ID).Msg("Échec Write-Behind de mise à jour du compteur de signature Passkey")
+	}
 
-	_ = cache_service.DeletePreAuthSession(ctx, preAuth.Token)
+	if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
+		numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après validation Passkey")
+	}
 
 	userPayload, errUser := loadUserByIDCascade(ctx, preAuth.UserID)
 	if errUser != nil {
+		// Error already wrapped by loadUserByIDCascade; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, errUser
 	}
 
+	// Error already wrapped by finalizeLoginSession; propagate it without wrapping again.
 	return finalizeLoginSession(ctx, userPayload, preAuth.LoginData, preAuth.IPAddresses)
 }

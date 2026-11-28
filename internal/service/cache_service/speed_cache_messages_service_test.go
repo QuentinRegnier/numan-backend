@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
@@ -49,7 +48,7 @@ func TestGetMessageIDsFromSpeedCache(t *testing.T) {
 			return test.NewMockRows([]string{"id"}, [][]driver.Value{{int64(101)}, {int64(102)}}), nil
 		}, nil)
 
-		srv.SetFailCmd("ZREVRANGEBYSCORE", errors.New("redis err"))
+		srv.SetFailCmd("ZREVRANGEBYSCORE", numan_error.New("redis err"))
 		ids, err := GetMessageIDsFromSpeedCache(ctx, convID, 0, 5, "top", 0)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{101, 102}, ids)
@@ -57,8 +56,8 @@ func TestGetMessageIDsFromSpeedCache(t *testing.T) {
 		srv.SetFailCmd("ZREVRANGEBYSCORE", nil)
 
 		// Test async rehydration error logging
-		srv.SetFailCmd("ZADD", errors.New("zadd warn"))
-		srv.SetFailCmd("EXPIRE", errors.New("expire warn"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd warn"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire warn"))
 		ids, err = GetMessageIDsFromSpeedCache(ctx, convID, 0, 5, "top", 0)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{101, 102}, ids)
@@ -68,7 +67,7 @@ func TestGetMessageIDsFromSpeedCache(t *testing.T) {
 	t.Run("L3 Postgres Error propagated directly", func(t *testing.T) {
 		_ = test.SetupTestRedis(t)
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg down")
+			return nil, numan_error.New("pg down")
 		}, nil)
 
 		_, err := GetMessageIDsFromSpeedCache(ctx, 99, 0, 5, "top", 0)

@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
@@ -20,18 +19,14 @@ func MongoUpsertArticle(ctx context.Context, article article_models.ArticlePaylo
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Articles' is not initialized"),
+			numan_error.New("MongoDB collection 'Articles' is not initialized"),
 		)
 	}
 	article.Normalize()
 	doc, err := pkg.ToMap(article)
 	if err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de sérialiser l'article pour MongoDB L2.",
-			err,
-		)
+		// Error already wrapped by pkg.ToMap; propagate it without wrapping again.
+		return err
 	}
 	doc["last_use"] = domain.NowTime()
 

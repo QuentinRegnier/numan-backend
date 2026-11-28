@@ -14,7 +14,9 @@ import (
 // SQLAdvisoryLockID calcule un identifiant int64 positif déterministe pour util.func_try_scheduler_advisory_lock.
 func SQLAdvisoryLockID(jobName string) int64 {
 	h := fnv.New64a()
-	_, _ = h.Write([]byte("numan:scheduler:" + jobName))
+	if _, errWrite := h.Write([]byte("numan:scheduler:" + jobName)); errWrite != nil {
+		numan_log.Warn(context.Background()).Err(errWrite).Str("job", jobName).Msg("Erreur inattendue lors du hachage FNV-1a du verrou SQL scheduler")
+	}
 	return int64(h.Sum64() & 0x7fffffffffffffff)
 }
 
@@ -28,6 +30,7 @@ func AcquireJobLock(ctx context.Context, jobName string, scope scheduler_models.
 		lockID := SQLAdvisoryLockID(jobName)
 		rel, ok, hasDB, errPG := repoPostgres.FuncAcquireSchedulerAdvisoryLock(ctx, lockID)
 		if errPG != nil {
+			// Error already wrapped by repoPostgres.FuncAcquireSchedulerAdvisoryLock; propagate it without wrapping again.
 			return nil, false, errPG
 		}
 		if hasDB {

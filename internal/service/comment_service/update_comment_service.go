@@ -23,6 +23,7 @@ func UpdateComment(ctx context.Context, callerID int64, input comment_models.Upd
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD D'ENTRÉE ────────────────────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by comment_models.UpdateCommentInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -31,6 +32,7 @@ func UpdateComment(ctx context.Context, callerID int64, input comment_models.Upd
 	// LeftComment s'occupe de renvoyer CodeNotFound ou CodeForbidden proprement
 	commentPayload, errSecurity := security_service.LeftComment(ctx, input.CommentID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftComment; propagate it without wrapping again.
 		return errSecurity
 	}
 
@@ -45,6 +47,7 @@ func UpdateComment(ctx context.Context, callerID int64, input comment_models.Upd
 	commentPayload.UpdatedAt = domain.NowTime().Format(time.RFC3339)
 
 	if err := commentPayload.Validate(); err != nil {
+		// Error already wrapped by comment_models.CommentPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -59,7 +62,8 @@ func UpdateComment(ctx context.Context, callerID int64, input comment_models.Upd
 	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, 0, redis.EntityComment, redis.ActionUpdate, commentPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", commentPayload.ID).Msg("Échec critique : Impossible d'enqueue la modification du commentaire")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

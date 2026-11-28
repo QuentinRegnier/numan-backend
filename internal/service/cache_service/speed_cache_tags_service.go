@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -65,7 +64,7 @@ func IsTagTrending(ctx context.Context, targetTag string) bool {
 	// Le Leaderboard stocke les tags avec leur score de hype.
 	// Si le ZScore renvoie une valeur (err == nil), c'est que le tag est dans le classement.
 	_, errRedis := redis.HashtagLeaderboard.ZScore(ctx, "global", targetTag)
-	if errRedis != nil && !errors.Is(errRedis, redis.ErrNotFound) {
+	if errRedis != nil && !numan_error.Is(errRedis, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errRedis).Str("tag", targetTag).Msg("Erreur Redis ZScore lors de la vérification de tendance du tag")
 	}
 

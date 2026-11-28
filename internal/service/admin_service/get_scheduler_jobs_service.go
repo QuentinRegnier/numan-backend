@@ -24,6 +24,7 @@ func GetSchedulerJobsService(ctx context.Context, callerID int64, adminGrade int
 		input = &admin_models.GetSchedulerJobsInput{}
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by admin_models.GetSchedulerJobsInput.Validate; propagate it without wrapping again.
 		return admin_models.GetSchedulerJobsOutput{}, err
 	}
 

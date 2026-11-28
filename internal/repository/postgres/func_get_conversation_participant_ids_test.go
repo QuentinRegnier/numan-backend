@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -57,7 +57,7 @@ func TestFuncGetConversationParticipantIDs(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db error")
+			return nil, numan_error.New("db error")
 		}, nil)
 
 		ids, err := FuncGetConversationParticipantIDs(ctx, 123)
@@ -67,7 +67,7 @@ func TestFuncGetConversationParticipantIDs(t *testing.T) {
 
 	t.Run("handles_row_iteration_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(10)}}, errors.New("stream err")), nil
+			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(10)}}, numan_error.New("stream err")), nil
 		}, nil)
 
 		ids, err := FuncGetConversationParticipantIDs(ctx, 123)

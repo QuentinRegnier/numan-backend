@@ -23,17 +23,22 @@ func (p *typingPayload) Validate() error {
 func HandleTyping(ctx context.Context, callerID int64, rawPayload []byte, isTyping bool) error {
 	var input typingPayload
 	if err := json.Unmarshal(rawPayload, &input); err != nil {
-		return numan_error.NewBadRequest("INVALID_PAYLOAD", "Payload invalide.", err)
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Payload invalide.", err)
 	}
 
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by typingPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	// 1. SÉCURITÉ ZERO-TRUST : L1 Speed Cache
 	mem, err := security_service.LeftMember(ctx, input.ConversationID, callerID)
-	if err != nil || mem.Role < 0 {
-		return numan_error.NewForbidden("ACCESS_DENIED", "Accès refusé.", err)
+	if err != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		return err
+	}
+	if mem.Role < 0 {
+		return numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé.", nil)
 	}
 
 	// 2. CHOIX DE L'ÉVÉNEMENT
@@ -48,5 +53,6 @@ func HandleTyping(ctx context.Context, callerID int64, rawPayload []byte, isTypi
 		"user_id":         callerID,
 	}
 
+	// Error already wrapped by realtime_service.BroadcastToConversation; propagate it without wrapping again.
 	return realtime_service.BroadcastToConversation(ctx, input.ConversationID, eventType, broadcastPayload)
 }

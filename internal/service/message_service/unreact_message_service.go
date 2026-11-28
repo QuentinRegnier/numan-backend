@@ -24,6 +24,7 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -31,27 +32,39 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 
 	messagePayload, errSecurityMsg := security_service.LeftMessage(ctx, input.MessageID, callerID)
 	if errSecurityMsg != nil {
+		// Error already wrapped by security_service.LeftMessage; propagate it without wrapping again.
 		return errSecurityMsg
 	}
 
 	callerMemberPayload, errSecurityMem := security_service.LeftMember(ctx, messagePayload.ConversationID, callerID)
-	if errSecurityMem != nil || callerMemberPayload.Role < variables.MemberRoleNormal {
-		return numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : vous ne faites pas partie de cette conversation.", errSecurityMem)
+	if errSecurityMem != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		return errSecurityMem
+	}
+	if callerMemberPayload.Role < variables.MemberRoleNormal {
+		return numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : vous ne faites pas partie de cette conversation.", nil)
 	}
 
 	// ── ÉTAPE 2 : VÉRIFICATION DE PRÉSENCE (IDEMPOTENCE L1) ─────────────────
 
-	previousEmoji, _ := cache_service.GetUserReaction(ctx, messagePayload.ID, callerID)
+	previousEmoji, errPrev := cache_service.GetUserReaction(ctx, messagePayload.ID, callerID)
+	if errPrev != nil {
+		numan_log.Warn(ctx).Err(errPrev).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Msg("Échec de lecture L1 de la réaction utilisateur")
+	}
 	if previousEmoji == "" {
 		return nil // L'utilisateur n'avait pas réagi, ou la réaction a déjà été retirée
 	}
 
 	// ── ÉTAPE 3 : MISE À JOUR DES COMPTEURS (RAM L1 & WORKER BATCH) ─────────
 
-	_ = cache_service.IncrementReactionCount(ctx, messagePayload.ID, previousEmoji, -1)
+	if errDec := cache_service.IncrementReactionCount(ctx, messagePayload.ID, previousEmoji, -1); errDec != nil {
+		numan_log.Warn(ctx).Err(errDec).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de décrémentation L1 de la réaction")
+	}
 	worker.RegisterMessageReaction(messagePayload.ID, previousEmoji, -1)
 
-	_ = cache_service.DeleteUserReaction(ctx, messagePayload.ID, callerID)
+	if errDelReact := cache_service.DeleteUserReaction(ctx, messagePayload.ID, callerID); errDelReact != nil {
+		numan_log.Warn(ctx).Err(errDelReact).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Action(numan_log.ActionDelete).Msg("Échec de suppression L1 de la réaction utilisateur")
+	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
@@ -63,15 +76,18 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 
 	errQueue := redis.EnqueueDB(ctx, messagePayload.ID, messagePayload.ConversationID, redis.EntityMessageReaction, redis.ActionDelete, reactionPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("message_id", messagePayload.ID).Msg("Échec du Write-Behind pour UnreactToMessage")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	// ── ÉTAPE 5 : DIFFUSION TEMPS RÉEL (WEBSOCKETS) ─────────────────────────
 
 	go func() {
 		backgroundCtx := context.Background()
-		reactionCountsMap, _ := cache_service.GetMessageReactionCounts(backgroundCtx, messagePayload.ID)
+		reactionCountsMap, errCounts := cache_service.GetMessageReactionCounts(backgroundCtx, messagePayload.ID)
+		if errCounts != nil {
+			numan_log.Warn(backgroundCtx).Err(errCounts).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de lecture L1 des compteurs de réactions pour le broadcast")
+		}
 
 		messageViewDto := message_models.MessageView{
 			MessagePayload: messagePayload,
@@ -80,12 +96,14 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.unreacted", messageViewDto)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de la diffusion WebSocket pour message.unreacted")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.unreacted")
 		}
 
 		// SYNC LEDGER : Trigger granulaire pour la base SQLite des clients
 		participantIDs := getParticipantIDsForLedgerSync(backgroundCtx, messagePayload.ConversationID)
-		_ = cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs)
+		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs); errLedger != nil {
+			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+		}
 	}()
 
 	return nil

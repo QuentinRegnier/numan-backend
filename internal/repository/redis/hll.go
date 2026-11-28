@@ -2,9 +2,9 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -38,14 +38,14 @@ func (c *Collection) PFCount(ctx context.Context, ids ...any) (int64, error) {
 		for i, k := range keys {
 			cmds[i] = pipe.PFCount(ctx, k)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return 0, err
 		}
 		var total int64
 		for _, cmd := range cmds {
 			n, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return 0, err
@@ -95,7 +95,7 @@ func (c *Collection) PFCountBatch(ctx context.Context, idGroups [][]any) ([]int6
 				}
 				cmds[i] = pipe.PFCount(ctx, keys...)
 			}
-			if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+			if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 				return nil, err
 			}
 			for i, cmd := range cmds {
@@ -104,7 +104,7 @@ func (c *Collection) PFCountBatch(ctx context.Context, idGroups [][]any) ([]int6
 				}
 				n, err := cmd.Result()
 				if err != nil {
-					if errors.Is(err, goredis.Nil) {
+					if numan_error.Is(err, goredis.Nil) {
 						continue
 					}
 					return nil, err
@@ -127,7 +127,7 @@ func (c *Collection) PFCountBatch(ctx context.Context, idGroups [][]any) ([]int6
 			}
 			groupCmds[i] = cmds
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmds := range groupCmds {
@@ -135,7 +135,7 @@ func (c *Collection) PFCountBatch(ctx context.Context, idGroups [][]any) ([]int6
 			for _, cmd := range cmds {
 				n, err := cmd.Result()
 				if err != nil {
-					if errors.Is(err, goredis.Nil) {
+					if numan_error.Is(err, goredis.Nil) {
 						continue
 					}
 					return nil, err

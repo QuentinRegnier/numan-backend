@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/redis/go-redis/v9"
 )
@@ -498,9 +499,10 @@ func CollectTierEvictedKeys(ctx context.Context, client redis.UniversalClient) (
 	if clusterClient, ok := client.(*redis.ClusterClient); ok {
 		var total int64
 		var found bool
-		_ = clusterClient.ForEachMaster(ctx, func(c context.Context, master *redis.Client) error {
+		if err := clusterClient.ForEachMaster(ctx, func(c context.Context, master *redis.Client) error {
 			info, err := master.Info(c, "stats").Result()
 			if err != nil {
+				numan_log.Warn(c).Err(err).Msg("Impossible de collecter INFO stats sur un master Redis Cluster")
 				return nil
 			}
 			if v, ok := ParseEvictedKeys(info); ok {
@@ -508,7 +510,9 @@ func CollectTierEvictedKeys(ctx context.Context, client redis.UniversalClient) (
 				found = true
 			}
 			return nil
-		})
+		}); err != nil {
+			numan_log.Warn(ctx).Err(err).Msg("Échec d'itération sur les masters Redis Cluster pour CollectTierEvictedKeys")
+		}
 		return total, found
 	}
 	info, err := client.Info(ctx, "stats").Result()
@@ -562,7 +566,7 @@ func CollectTierTelemetry(ctx context.Context, tierName string, client redis.Uni
 
 	if clusterClient, ok := client.(*redis.ClusterClient); ok {
 		idx := 0
-		_ = clusterClient.ForEachMaster(ctx, func(c context.Context, master *redis.Client) error {
+		if err := clusterClient.ForEachMaster(ctx, func(c context.Context, master *redis.Client) error {
 			idx++
 			addr := ""
 			if opts := master.Options(); opts != nil {
@@ -574,7 +578,9 @@ func CollectTierTelemetry(ctx context.Context, tierName string, client redis.Uni
 			snap.TotalMaxBytes += sh.MaxBytes
 			snap.TotalEvictedKeys += sh.EvictedKeys
 			return nil
-		})
+		}); err != nil {
+			numan_log.Warn(ctx).Err(err).Str("redis_tier", tierName).Msg("Échec d'itération sur les masters Redis Cluster pour CollectTierTelemetry")
+		}
 	} else if stdClient, ok := client.(*redis.Client); ok {
 		addr := ""
 		if opts := stdClient.Options(); opts != nil {
@@ -596,24 +602,10 @@ func CollectTierTelemetry(ctx context.Context, tierName string, client redis.Uni
 	return snap
 }
 
-// GetWithTimeout récupère une valeur avec un timeout custom sur Redis Core.
-func GetWithTimeout(key string, timeout time.Duration) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return CoreClient().Get(ctx, key).Result()
-}
-
-// SetWithTimeout ajoute une valeur avec un timeout custom sur Redis Core.
-func SetWithTimeout(key string, value interface{}, expiration time.Duration, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return CoreClient().Set(ctx, key, value, expiration).Err()
-}
-
 // CloseRedis ferme proprement tous les clients Redis distincts lors d'un arrêt gracieux.
 func CloseRedis() error {
 	seen := make(map[redis.UniversalClient]struct{}, 3)
-	var firstErr error
+	var closeErrs []error
 	for _, c := range []redis.UniversalClient{RdbCore, Rdb, RdbObjects, RdbPubSub} {
 		if c == nil {
 			continue
@@ -622,9 +614,9 @@ func CloseRedis() error {
 			continue
 		}
 		seen[c] = struct{}{}
-		if err := c.Close(); err != nil && firstErr == nil {
-			firstErr = err
+		if err := c.Close(); err != nil {
+			closeErrs = append(closeErrs, err)
 		}
 	}
-	return firstErr
+	return numan_error.Join(closeErrs...)
 }

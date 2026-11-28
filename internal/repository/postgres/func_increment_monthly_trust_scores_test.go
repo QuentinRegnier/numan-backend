@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -57,7 +57,7 @@ func TestFuncIncrementMonthlyTrustScores(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db query failure")
+			return nil, numan_error.New("db query failure")
 		}, nil)
 
 		rewards, err := FuncIncrementMonthlyTrustScores(ctx)
@@ -69,7 +69,7 @@ func TestFuncIncrementMonthlyTrustScores(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(1), float64(0.42)},
-			}, errors.New("stream interrupted")), nil
+			}, numan_error.New("stream interrupted")), nil
 		}, nil)
 
 		rewards, err := FuncIncrementMonthlyTrustScores(ctx)

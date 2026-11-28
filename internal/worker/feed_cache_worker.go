@@ -24,18 +24,28 @@ import (
 // processScheduledWarmups identifie et régénère les flux des utilisateurs dont le cache L1 a expiré.
 func processScheduledWarmups(ctx context.Context) {
 	lockToken, acquired, errLock := redis.AcquireCronLock(ctx, "cron:feed_warmup", variables.FeedWarmupCronInterval)
-	if errLock != nil || !acquired {
+	if errLock != nil {
+		numan_log.Warn(ctx).Err(errLock).Str("worker", "feed_warmup").Str("lock", "cron:feed_warmup").Msg("Warm-up Feed : Échec acquisition du verrou distribué Redis")
+		return
+	}
+	if !acquired {
 		return
 	}
 	defer func() {
-		_ = redis.ReleaseCronLock(ctx, "cron:feed_warmup", lockToken)
+		if errRel := redis.ReleaseCronLock(ctx, "cron:feed_warmup", lockToken); errRel != nil {
+			numan_log.Warn(ctx).Err(errRel).Str("worker", "feed_warmup").Str("lock", "cron:feed_warmup").Msg("Warm-up Feed : Échec libération du verrou distribué Redis")
+		}
 	}()
 
 	now := domain.TimeToMillis(domain.NowTime())
 
 	// ── ÉTAPE 1 : EXTRACTION CHIRURGICALE DES UTILISATEURS (L1) ─────────────
 	expiredUserIDs, err := redis.FeedSchedule.ZRangeByScoreWithLimit(ctx, "global", now, variables.FeedWarmupBatchSize)
-	if err != nil || len(expiredUserIDs) == 0 {
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Str("worker", "feed_warmup").Msg("Warm-up Feed : Échec lecture du planning FeedSchedule Redis")
+		return
+	}
+	if len(expiredUserIDs) == 0 {
 		return // Personne n'est arrivé à échéance
 	}
 
@@ -50,7 +60,9 @@ func processScheduledWarmups(ctx context.Context) {
 
 		// Coupe-circuit : Si l'utilisateur est en ligne, le Feed est géré en direct.
 		if isOnline {
-			_ = redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.TimeToMillis(domain.NowTime().Add(1*time.Hour))), userID)
+			if errAdd := redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.TimeToMillis(domain.NowTime().Add(1*time.Hour))), userID); errAdd != nil {
+				numan_log.Warn(ctx).Err(errAdd).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec replanification (+1h) pour utilisateur en ligne")
+			}
 			continue
 		}
 
@@ -61,21 +73,29 @@ func processScheduledWarmups(ctx context.Context) {
 			// NIVEAU 1 : Inactivité récente (< 2 jours) -> Régénération soutenue (12h)
 			executeBackgroundGeneration(ctx, userID)
 			nextRun := domain.TimeToMillis(domain.NowTime().Add(12 * time.Hour))
-			_ = redis.FeedSchedule.ZAdd(ctx, "global", float64(nextRun), userID)
+			if errAdd := redis.FeedSchedule.ZAdd(ctx, "global", float64(nextRun), userID); errAdd != nil {
+				numan_log.Warn(ctx).Err(errAdd).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec replanification (+12h) niveau 1")
+			}
 
 		} else if inactivityDuration >= 2*24*time.Hour && inactivityDuration < 7*24*time.Hour {
 			// NIVEAU 2 : Absent temporaire (2-7 jours) -> Régénération dégradée (48h)
 			executeBackgroundGeneration(ctx, userID)
 			nextRun := domain.TimeToMillis(domain.NowTime().Add(48 * time.Hour))
-			_ = redis.FeedSchedule.ZAdd(ctx, "global", float64(nextRun), userID)
+			if errAdd := redis.FeedSchedule.ZAdd(ctx, "global", float64(nextRun), userID); errAdd != nil {
+				numan_log.Warn(ctx).Err(errAdd).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec replanification (+48h) niveau 2")
+			}
 
 		} else {
 			// NIVEAU 3 : Mode Dormant (>= 7 jours) -> Éviction absolue
 			// Protection RAM : L'utilisateur a abandonné l'app, on libère l'espace.
 			numan_log.Info(ctx).Int64("user_id", userID).Msg("Warm-up Feed : Utilisateur classé DORMANT. Éviction de la RAM L1 en cours.")
 
-			_ = algorithm_service.DeleteUserFeedState(ctx, userID)
-			_ = redis.FeedSchedule.ZRem(ctx, "global", userID)
+			if errDel := algorithm_service.DeleteUserFeedState(ctx, userID); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec éviction de l'état feed dormant (L1)")
+			}
+			if errRem := redis.FeedSchedule.ZRem(ctx, "global", userID); errRem != nil {
+				numan_log.Warn(ctx).Err(errRem).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec retrait de l'utilisateur dormant de FeedSchedule")
+			}
 		}
 	}
 }
@@ -90,7 +110,9 @@ func executeBackgroundGeneration(ctx context.Context, userID int64) {
 	}
 
 	// Appel transparent au Service Unifié
-	_, _, _, _ = feed_service.GetFeed(ctx, userID, input)
+	if _, _, _, errFeed := feed_service.GetFeed(ctx, userID, input); errFeed != nil {
+		numan_log.Warn(ctx).Err(errFeed).Str("worker", "feed_warmup").Int64("user_id", userID).Msg("Warm-up Feed : Échec pré-calcul du flux en arrière-plan")
+	}
 }
 
 // getTelemetryData interroge les caches L1 pour déterminer le statut d'activité d'un profil.
@@ -128,10 +150,16 @@ func isAuthorFanOutThrottled(ctx context.Context, authorID, postID int64) bool {
 	}
 
 	cutoffMs := domain.TimeToMillis(domain.NowTime().Add(-variables.ShortTTL))
-	_ = redis.FanOutAuthorWindows.ZRemRangeByScore(ctx, authorID, "-inf", strconv.FormatInt(cutoffMs, 10))
+	if errTrim := redis.FanOutAuthorWindows.ZRemRangeByScore(ctx, authorID, "-inf", strconv.FormatInt(cutoffMs, 10)); errTrim != nil {
+		numan_log.Warn(ctx).Err(errTrim).Str("worker", "feed_fanout").Int64("author_id", authorID).Int64("post_id", postID).Msg("FanOut : Échec purge de la fenêtre glissante anti-flood")
+	}
 
 	count, err := redis.FanOutAuthorWindows.ZCard(ctx, authorID)
-	if err != nil || count < int64(maxPerDay) {
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Str("worker", "feed_fanout").Int64("author_id", authorID).Int64("post_id", postID).Msg("FanOut : Échec lecture cardinalité fenêtre anti-flood (fail-open)")
+		return false
+	}
+	if count < int64(maxPerDay) {
 		return false
 	}
 
@@ -148,8 +176,12 @@ func recordAuthorFanOut(ctx context.Context, authorID, postID int64) {
 		return
 	}
 	nowMs := float64(domain.NowMillis())
-	_ = redis.FanOutAuthorWindows.ZAdd(ctx, authorID, nowMs, strconv.FormatInt(postID, 10))
-	_ = redis.FanOutAuthorWindows.Expire(ctx, authorID, variables.ShortTTL)
+	if errAdd := redis.FanOutAuthorWindows.ZAdd(ctx, authorID, nowMs, strconv.FormatInt(postID, 10)); errAdd != nil {
+		numan_log.Warn(ctx).Err(errAdd).Str("worker", "feed_fanout").Int64("author_id", authorID).Int64("post_id", postID).Msg("FanOut : Échec enregistrement dans la fenêtre anti-flood auteur")
+	}
+	if errExp := redis.FanOutAuthorWindows.Expire(ctx, authorID, variables.ShortTTL); errExp != nil {
+		numan_log.Warn(ctx).Err(errExp).Str("worker", "feed_fanout").Int64("author_id", authorID).Int64("post_id", postID).Msg("FanOut : Échec mise à jour du TTL de la fenêtre anti-flood auteur")
+	}
 }
 
 // handleSocialFanOut intercepte les créations de posts pour distribuer l'ID

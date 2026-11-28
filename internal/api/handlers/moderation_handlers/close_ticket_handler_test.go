@@ -23,7 +23,7 @@ import (
 func TestCloseTicketHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	modID := int64(3001)
@@ -54,7 +54,8 @@ func TestCloseTicketHandler(t *testing.T) {
 			IsDismiss: true,
 			Rationale: "Signalement abusif sans fondement réel.",
 		}
-		body, _ := json.Marshal(input)
+		body, err := json.Marshal(input)
+		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/close", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -95,7 +96,8 @@ func TestCloseTicketHandler(t *testing.T) {
 			IsDismiss: false,
 			Rationale: "Contenu traité et sanctionné conformément aux règles.",
 		}
-		body, _ := json.Marshal(input)
+		body, err := json.Marshal(input)
+		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/close", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")

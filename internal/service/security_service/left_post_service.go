@@ -39,7 +39,9 @@ func LeftPost(ctx context.Context, postID int64, userID int64) (post_models.Post
 			// AUTO-GUÉRISON L1 (Immédiat en RAM dans une goroutine pour libérer le thread)
 			go func(p post_models.PostPayload) {
 				backgroundCtx := context.Background()
-				_ = object_cache_service.SetPostInObjectCache(backgroundCtx, p)
+				if errSet := object_cache_service.SetPostInObjectCache(backgroundCtx, p); errSet != nil {
+					numan_log.Warn(backgroundCtx).Err(errSet).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L1 du post depuis L2")
+				}
 			}(postPayload)
 
 		} else {
@@ -48,7 +50,7 @@ func LeftPost(ctx context.Context, postID int64, userID int64) (post_models.Post
 
 			pgPostsList, errPg := postgres.FuncLoadPosts(ctx, []int64{postID}, 1, 0)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("post_id", postID).Msg("Erreur L3 lors de la vérification de sécurité d'un post")
+				// Error already wrapped by FuncLoadPosts; propagate it without wrapping again.
 				return post_models.PostPayload{}, errPg
 			}
 
@@ -57,13 +59,17 @@ func LeftPost(ctx context.Context, postID int64, userID int64) (post_models.Post
 				isPostFound = true
 
 				// AUTO-GUÉRISON L1 (Immédiat en RAM)
-				_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+				if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L3")
+				}
 
 				// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 				go func(p post_models.PostPayload) {
 					backgroundCtx := context.Background()
 					// PartitionKey = UserID pour le sharding des posts
-					_ = redis.EnqueueDB(backgroundCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo)
+					if errQueue := redis.EnqueueDB(backgroundCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(backgroundCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L3->L2 du post")
+					}
 				}(postPayload)
 			}
 		}

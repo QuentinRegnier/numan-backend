@@ -26,13 +26,18 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 		return user_settings_models.UpdatePrivacyOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by UpdatePrivacyInput.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdatePrivacyOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : RÉCUPÉRATION DES PARAMÈTRES (CASCADE L1 -> L2 -> L3) ──────
 	userSettingsPayload, errCache := object_cache_service.GetUserSettingsCascade(ctx, userID)
-	if errCache != nil || userSettingsPayload.ID == 0 {
-		return user_settings_models.UpdatePrivacyOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", errCache)
+	if errCache != nil {
+		// Error already wrapped by GetUserSettingsCascade; propagate it without wrapping again.
+		return user_settings_models.UpdatePrivacyOutput{}, errCache
+	}
+	if userSettingsPayload.ID == 0 {
+		return user_settings_models.UpdatePrivacyOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", nil)
 	}
 
 	// ── ÉTAPE 2 : REMPLACEMENT INTÉGRAL (MÉTHODE PUT) ───────────────────────
@@ -51,6 +56,7 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 	userSettingsPayload.UpdatedAt = domain.NowMillis()
 
 	if err := userSettingsPayload.Validate(); err != nil {
+		// Error already wrapped by UserSettingsPayload.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdatePrivacyOutput{}, err
 	}
 
@@ -62,13 +68,15 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE DU SPEED CACHE ──────────────────────
 	// Indispensable pour que les autres utilisateurs puissent voir la mise à jour
 	// des permissions instantanément sans devoir charger l'objet entier.
-	_ = cache_service.UpdateUserSpeedCachePrivacy(
+	if errSpeed := cache_service.UpdateUserSpeedCachePrivacy(
 		ctx,
 		userSettingsPayload.UserID,
 		userSettingsPayload.Privacy.ConversationPermission,
 		userSettingsPayload.Privacy.AddGroupPermission,
 		userSettingsPayload.Privacy.HideConnections,
-	)
+	); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("user_id", userID).Msg("Impossible de mettre à jour la confidentialité dans le Speed Cache L1")
+	}
 
 	// ── ÉTAPE 5 : NOTIFICATION TEMPS RÉEL (WEBSOCKET) ───────────────────────
 	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, []int64{userID})
@@ -79,8 +87,8 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, userID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", userID).Msg("Échec du Write-Behind lors de la mise à jour de la confidentialité")
-		return user_settings_models.UpdatePrivacyOutput{}, numan_error.NewInternal()
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return user_settings_models.UpdatePrivacyOutput{}, errQueue
 	}
 
 	return user_settings_models.UpdatePrivacyOutput{

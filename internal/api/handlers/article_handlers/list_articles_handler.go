@@ -1,7 +1,6 @@
 package article_handlers
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
@@ -140,13 +139,13 @@ func ListArticlesHandler(c *gin.Context) {
 	}
 
 	var input article_models.GetArticlesInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil && !errors.Is(errBind, io.EOF) {
+	if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", errBind))
 		return
 	}
 
 	isAdmin := isCallerAdmin(c, callerID)
-	out, errSvc := article_service.ListArticlesService(c.Request.Context(), callerID, isAdmin, input)
+	out, errSvc := article_service.ListArticlesService(c.Request.Context(), isAdmin, input)
 	if errSvc != nil {
 		numan_error.RespondWithError(c, errSvc)
 		return

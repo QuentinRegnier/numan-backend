@@ -37,7 +37,9 @@ func LeftMessage(ctx context.Context, messageID int64, userID int64) (message_mo
 			isMessageFound = true
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
-			_ = object_cache_service.SetMessageInObjectCache(ctx, messagePayload)
+			if errSet := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("message_id", messagePayload.ID).Msg("Échec de l'auto-guérison L1 du message depuis L2")
+			}
 
 		} else {
 
@@ -45,7 +47,7 @@ func LeftMessage(ctx context.Context, messageID int64, userID int64) (message_mo
 
 			pgMessagesList, errPg := postgres.FuncLoadMessagesByIDs(ctx, []int64{messageID})
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("message_id", messageID).Msg("Erreur L3 lors de la vérification de sécurité d'un message")
+				// Error already wrapped by FuncLoadMessagesByIDs; propagate it without wrapping again.
 				return message_models.MessagePayload{}, errPg
 			}
 
@@ -54,13 +56,17 @@ func LeftMessage(ctx context.Context, messageID int64, userID int64) (message_mo
 				isMessageFound = true
 
 				// AUTO-GUÉRISON L1 (Immédiat en RAM)
-				_ = object_cache_service.SetMessageInObjectCache(ctx, messagePayload)
+				if errSet := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Int64("message_id", messagePayload.ID).Msg("Échec de l'auto-guérison L1 du message depuis L3")
+				}
 
 				// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 				go func(msg message_models.MessagePayload) {
 					backgroundCtx := context.Background()
 					// PartitionKey = ConversationID pour grouper les messages chronologiquement
-					_ = redis.EnqueueDB(backgroundCtx, msg.ID, msg.ConversationID, redis.EntityMessage, redis.ActionUpdate, msg, redis.TargetMongo)
+					if errQueue := redis.EnqueueDB(backgroundCtx, msg.ID, msg.ConversationID, redis.EntityMessage, redis.ActionUpdate, msg, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(backgroundCtx).Err(errQueue).Int64("message_id", msg.ID).Msg("Échec de l'auto-guérison L3->L2 du message")
+					}
 				}(messagePayload)
 			}
 		}

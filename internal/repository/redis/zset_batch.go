@@ -2,8 +2,8 @@ package redis
 
 import (
 	"context"
-	"errors"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -33,13 +33,13 @@ func (c *Collection) ZRevRangeBatch(ctx context.Context, ids []any, start, stop 
 		for i, id := range chunk {
 			cmds[i] = pipe.ZRevRange(ctx, c.Key(id), start, stop)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {
 			vals, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return nil, err
@@ -79,14 +79,14 @@ func (c *Collection) ZScores(ctx context.Context, id any, members []string) ([]f
 			cmds[i] = pipe.ZScore(ctx, key, member)
 		}
 
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 
 		for i, cmd := range cmds {
 			val, errCmd := cmd.Result()
 			if errCmd != nil {
-				if errors.Is(errCmd, goredis.Nil) {
+				if numan_error.Is(errCmd, goredis.Nil) {
 					scores[start+i] = 0
 					continue
 				}

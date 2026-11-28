@@ -27,6 +27,7 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 	}
 	saveInput := saved_models.SaveActionInput{PostID: postID}
 	if err := saveInput.Validate(); err != nil {
+		// Error already wrapped by saved_models.SaveActionInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	if requestedAction != variables.SavedActionSave && requestedAction != variables.SavedActionUnsave {
@@ -48,6 +49,7 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 		CreatedAt: domain.TimeToMillis(currentTime),
 	}
 	if err := savedRecordPayload.Validate(); err != nil {
+		// Error already wrapped by saved_models.SavedPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -58,10 +60,14 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 	if requestedAction == variables.SavedActionSave {
 		redisActionType = redis.ActionCreate
 		zsetScore := float64(domain.TimeToMillis(currentTime))
-		_ = object_cache_service.AddSavedToZSET(ctx, userID, postID, zsetScore)
+		if errCache := object_cache_service.AddSavedToZSET(ctx, userID, postID, zsetScore); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("post_id", postID).Msg("Échec de l'ajout du favori dans le ZSET L1")
+		}
 	} else {
 		redisActionType = redis.ActionDelete
-		_ = object_cache_service.RemoveSavedFromZSET(ctx, userID, postID)
+		if errCache := object_cache_service.RemoveSavedFromZSET(ctx, userID, postID); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("post_id", postID).Msg("Échec du retrait du favori du ZSET L1")
+		}
 	}
 
 	// ── ÉTAPE 3 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -70,7 +76,8 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 	errQueue := redis.EnqueueDB(ctx, savedRecordPayload.ID, userID, redis.EntitySaved, redisActionType, savedRecordPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("post_id", postID).Msg("Échec du Write-Behind pour ToggleSaved")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -22,7 +21,7 @@ func FuncGetArticleByID(ctx context.Context, articleID int64) (article_models.Ar
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -49,6 +48,7 @@ func FuncGetArticleByID(ctx context.Context, articleID int64) (article_models.Ar
 
 	articles, errScan := scanArticleRows(rows)
 	if errScan != nil {
+		// Error already wrapped by scanArticleRows; propagate it without wrapping again.
 		return article_models.ArticlePayload{}, false, errScan
 	}
 	if len(articles) == 0 {

@@ -96,10 +96,16 @@ func TestWidgetVisuals_Validate(t *testing.T) {
 func TestParseWidgetPayload(t *testing.T) {
 	_, err := message_models.ParseWidgetPayload(nil)
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "le payload du widget est manquant")
+	_, isAppErr := numan_error.AsAppError(err)
+	assert.False(t, isAppErr)
 
 	var nilPtr *message_models.WidgetPayload
 	_, err = message_models.ParseWidgetPayload(nilPtr)
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "le payload du widget est manquant")
+	_, isAppErr = numan_error.AsAppError(err)
+	assert.False(t, isAppErr)
 
 	expected := message_models.WidgetPayload{
 		Type:  "poll",

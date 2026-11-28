@@ -1,7 +1,6 @@
 package pkg
 
 import (
-	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -36,7 +35,7 @@ func ValidateStruct(obj any) error {
 		http.StatusInternalServerError,
 		numan_error.CodeInternalError,
 		"Le moteur de validation est momentanément indisponible.",
-		errors.New("binding.Validator.Engine is not a *validator.Validate"),
+		numan_error.New("binding.Validator.Engine is not a *validator.Validate"),
 	)
 }
 
@@ -64,7 +63,7 @@ func GenerateToken(userID int64, firebaseInstallationID string, expirationSecond
 			http.StatusInternalServerError,
 			numan_error.CodeInternalError,
 			"Impossible de générer le jeton de sécurité.",
-			errors.New("variable d'environnement JWT_SECRET manquante lors de la génération"),
+			numan_error.New("variable d'environnement JWT_SECRET manquante lors de la génération"),
 		)
 	}
 	return token.SignedString([]byte(secret))
@@ -84,7 +83,7 @@ func ToMap(in any) (map[string]any, error) {
 			http.StatusInternalServerError,
 			numan_error.CodeInternalError,
 			"Erreur de traitement des données internes.",
-			fmt.Errorf("ToMap attend une struct en paramètre, type reçu : %s", v.Kind().String()),
+			numan_error.Errorf("ToMap attend une struct en paramètre, type reçu : %s", v.Kind().String()),
 		)
 	}
 
@@ -167,7 +166,7 @@ func GetUserIDFromContext(c *gin.Context) (int64, error) {
 		return 0, numan_error.NewUnauthorized(
 			numan_error.CodeUserIsNotIdentified,
 			"Utilisateur non identifié dans le contexte.",
-			errors.New("clé 'userID' introuvable dans le contexte Gin"),
+			numan_error.New("clé 'userID' introuvable dans le contexte Gin"),
 		)
 	}
 
@@ -192,7 +191,7 @@ func GetUserIDFromContext(c *gin.Context) (int64, error) {
 		return 0, numan_error.NewUnauthorized(
 			numan_error.CodeUnauthorized,
 			"Session invalide ou corrompue.",
-			fmt.Errorf("type inattendu pour le userID extrait du contexte : %T", val),
+			numan_error.Errorf("type inattendu pour le userID extrait du contexte : %T", val),
 		)
 	}
 }

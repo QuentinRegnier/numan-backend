@@ -20,6 +20,7 @@ func GetDeltas(ctx context.Context, callerID int64, input sync_models.GetDeltasI
 		return sync_models.GetDeltasOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by sync_models.GetDeltasInput.Validate; propagate it without wrapping again.
 		return sync_models.GetDeltasOutput{}, err
 	}
 
@@ -28,7 +29,8 @@ func GetDeltas(ctx context.Context, callerID int64, input sync_models.GetDeltasI
 	modifiedConversationIDs, errCache := cache_service.GetModifiedConversationIDs(ctx, callerID, input.SinceMs)
 	if errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Int64("user_id", callerID).Msg("Échec L1 lors de la récupération des deltas de conversation")
-		return sync_models.GetDeltasOutput{}, numan_error.NewInternal()
+		// Error already wrapped by cache_service.GetModifiedConversationIDs; propagate it without wrapping again.
+		return sync_models.GetDeltasOutput{}, errCache
 	}
 
 	// ── ÉTAPE 2 : PRÉVENTION JSON (SÉCURITÉ NULL) ───────────────────────────

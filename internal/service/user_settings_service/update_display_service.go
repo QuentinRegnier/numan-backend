@@ -24,13 +24,18 @@ func UpdateDisplay(ctx context.Context, userID int64, input user_settings_models
 		return user_settings_models.UpdateDisplayOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by UpdateDisplayInput.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateDisplayOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : RÉCUPÉRATION DU PAYLOAD (CASCADE L1 -> L2 -> L3) ──────────
 	userSettingsPayload, errCache := object_cache_service.GetUserSettingsCascade(ctx, userID)
-	if errCache != nil || userSettingsPayload.ID == 0 {
-		return user_settings_models.UpdateDisplayOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", errCache)
+	if errCache != nil {
+		// Error already wrapped by GetUserSettingsCascade; propagate it without wrapping again.
+		return user_settings_models.UpdateDisplayOutput{}, errCache
+	}
+	if userSettingsPayload.ID == 0 {
+		return user_settings_models.UpdateDisplayOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", nil)
 	}
 
 	// ── ÉTAPE 2 : APPLICATION DES MODIFICATIONS ─────────────────────────────
@@ -41,6 +46,7 @@ func UpdateDisplay(ctx context.Context, userID int64, input user_settings_models
 	userSettingsPayload.UpdatedAt = domain.NowMillis()
 
 	if err := userSettingsPayload.Validate(); err != nil {
+		// Error already wrapped by UserSettingsPayload.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateDisplayOutput{}, err
 	}
 
@@ -61,8 +67,8 @@ func UpdateDisplay(ctx context.Context, userID int64, input user_settings_models
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, userID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", userID).Msg("Échec du Write-Behind lors de la mise à jour de l'affichage")
-		return user_settings_models.UpdateDisplayOutput{}, numan_error.NewInternal()
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return user_settings_models.UpdateDisplayOutput{}, errQueue
 	}
 
 	return user_settings_models.UpdateDisplayOutput{

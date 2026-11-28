@@ -31,7 +31,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant de l'article est invalide.",
-			fmt.Errorf("invalid article ID: %d", a.ID),
+			numan_error.Errorf("invalid article ID: %d", a.ID),
 		)
 	}
 
@@ -41,7 +41,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("Le titre de l'article est requis et ne doit pas dépasser %d caractères.", variables.MaxArticleTitleLength),
-			fmt.Errorf("invalid article title length: %d", titleLen),
+			numan_error.Errorf("invalid article title length: %d", titleLen),
 		)
 	}
 
@@ -51,7 +51,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("Le résumé de l'article ne doit pas dépasser %d caractères.", variables.MaxArticleSummaryLength),
-			fmt.Errorf("invalid article summary length: %d", summaryLen),
+			numan_error.Errorf("invalid article summary length: %d", summaryLen),
 		)
 	}
 
@@ -59,7 +59,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant du média de couverture ne peut pas être négatif.",
-			fmt.Errorf("negative cover_media_id: %d", a.CoverMediaID),
+			numan_error.Errorf("negative cover_media_id: %d", a.CoverMediaID),
 		)
 	}
 
@@ -67,7 +67,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant du document Markdown ne peut pas être négatif.",
-			fmt.Errorf("negative markdown_media_id: %d", a.MarkdownMediaID),
+			numan_error.Errorf("negative markdown_media_id: %d", a.MarkdownMediaID),
 		)
 	}
 
@@ -77,18 +77,20 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"La visibilité de l'article est invalide (0 = publié, 1 = brouillon, -1 = supprimé).",
-			fmt.Errorf("invalid article visibility: %d", a.Visibility),
+			numan_error.Errorf("invalid article visibility: %d", a.Visibility),
 		)
 	}
 
 	normalizedPartnerURL, errURL := NormalizeAndValidatePartnerURL(a.PartnerURL)
 	if errURL != nil {
+		// Error already wrapped by NormalizeAndValidatePartnerURL; propagate it without wrapping again.
 		return errURL
 	}
 	a.PartnerURL = normalizedPartnerURL
 
 	dedupAttachments, errAtt := DeduplicateAndValidateAttachmentIDs(a.AttachmentMediaIDs)
 	if errAtt != nil {
+		// Error already wrapped by DeduplicateAndValidateAttachmentIDs; propagate it without wrapping again.
 		return errAtt
 	}
 	a.AttachmentMediaIDs = dedupAttachments
@@ -103,7 +105,7 @@ func (a *ArticlePayload) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Les horodatages de l'article doivent être strictement positifs.",
-			fmt.Errorf("invalid timestamps: created_at=%d, updated_at=%d", a.CreatedAt, a.UpdatedAt),
+			numan_error.Errorf("invalid timestamps: created_at=%d, updated_at=%d", a.CreatedAt, a.UpdatedAt),
 		)
 	}
 
@@ -159,7 +161,7 @@ func NormalizeAndValidatePartnerURL(raw string) (string, error) {
 		return "", numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("L'URL partenaire ne doit pas dépasser %d caractères.", variables.MaxArticlePartnerURLLength),
-			fmt.Errorf("partner_url length %d exceeds max %d", len(trimmed), variables.MaxArticlePartnerURLLength),
+			numan_error.Errorf("partner_url length %d exceeds max %d", len(trimmed), variables.MaxArticlePartnerURLLength),
 		)
 	}
 
@@ -167,7 +169,7 @@ func NormalizeAndValidatePartnerURL(raw string) (string, error) {
 		return "", numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'URL partenaire contient des caractères invalides.",
-			fmt.Errorf("partner_url contains whitespace or control character"),
+			numan_error.New("partner_url contains whitespace or control character"),
 		)
 	}
 
@@ -185,7 +187,7 @@ func NormalizeAndValidatePartnerURL(raw string) (string, error) {
 		return "", numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'URL partenaire doit utiliser exclusivement le protocole HTTP ou HTTPS.",
-			fmt.Errorf("forbidden partner_url scheme: %q", parsed.Scheme),
+			numan_error.Errorf("forbidden partner_url scheme: %q", parsed.Scheme),
 		)
 	}
 
@@ -194,7 +196,7 @@ func NormalizeAndValidatePartnerURL(raw string) (string, error) {
 		return "", numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'URL partenaire doit comporter un nom d'hôte valide.",
-			fmt.Errorf("empty partner_url host"),
+			numan_error.New("empty partner_url host"),
 		)
 	}
 
@@ -215,7 +217,7 @@ func DeduplicateAndValidateAttachmentIDs(ids []int64) ([]int64, error) {
 			return nil, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Tous les identifiants de pièces jointes doivent être strictement positifs.",
-				fmt.Errorf("invalid attachment_media_id: %d", id),
+				numan_error.Errorf("invalid attachment_media_id: %d", id),
 			)
 		}
 		if _, exists := seen[id]; !exists {
@@ -228,7 +230,7 @@ func DeduplicateAndValidateAttachmentIDs(ids []int64) ([]int64, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("Un article ne peut pas contenir plus de %d pièces jointes.", variables.MaxArticleAttachments),
-			fmt.Errorf("too many attachments: %d > %d", len(dedup), variables.MaxArticleAttachments),
+			numan_error.Errorf("too many attachments: %d > %d", len(dedup), variables.MaxArticleAttachments),
 		)
 	}
 

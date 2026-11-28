@@ -102,7 +102,8 @@ func RunTimeDecayDeepPass(ctx context.Context) (processed int64, err error) {
 		}
 		posts, errLoad := postgres.FuncLoadPostsForTimeDecay(ctx, tier[0], tier[1])
 		if errLoad != nil {
-			numan_log.Warn(ctx).Err(errLoad).Str("min_age", tier[0]).Str("max_age", tier[1]).Msg("Time-Decay Deep Pass : échec lecture L3")
+			numan_log.Warn(ctx).Err(errLoad).Str("worker", "time_decay").Str("min_age", tier[0]).Str("max_age", tier[1]).Msg("Time-Decay Deep Pass : échec lecture L3")
+			// Error already wrapped by postgres.FuncLoadPostsForTimeDecay; propagate it without wrapping again.
 			return processed, errLoad
 		}
 		for _, p := range posts {
@@ -148,6 +149,9 @@ func runTierCron(ctx context.Context, jobs chan<- scoreJob, interval time.Durati
 			return
 		case <-ticker.C:
 			token, acquired, errLock := redis.AcquireCronLock(ctx, lockName, interval/2)
+			if errLock != nil {
+				numan_log.Warn(ctx).Err(errLock).Str("worker", "time_decay").Str("lock", lockName).Msg("Time-Decay Worker : Échec acquisition du verrou distribué Redis")
+			}
 			if errLock == nil && !acquired && token == "" && redis.CronLocks.IsReady() {
 				continue // Une autre instance worker_node exécute déjà ce tier
 			}
@@ -155,7 +159,9 @@ func runTierCron(ctx context.Context, jobs chan<- scoreJob, interval time.Durati
 			// ── FALLBACK L3 STRICT : CONTINUITÉ DE LA DONNÉE ────────────────
 			posts, err := postgres.FuncLoadPostsForTimeDecay(ctx, minAge, maxAge)
 			if token != "" {
-				_ = redis.ReleaseCronLock(ctx, lockName, token)
+				if errRel := redis.ReleaseCronLock(ctx, lockName, token); errRel != nil {
+					numan_log.Warn(ctx).Err(errRel).Str("worker", "time_decay").Str("lock", lockName).Msg("Time-Decay Worker : Échec libération du verrou distribué Redis")
+				}
 			}
 			if err != nil {
 				numan_log.Error(ctx).

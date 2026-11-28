@@ -2,6 +2,7 @@ package member_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
@@ -29,12 +30,14 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 		return member_models.BanMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.BanMemberOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ET HIERARCHIE ────────────────────────────
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.BanMemberOutput{}, errSecurity
 	}
 	if callerMemberPayload.Role < variables.MemberRoleAdmin {
@@ -44,7 +47,11 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 	targetMemberPayload, errTargetSecurity := security_service.LeftMember(ctx, input.ConversationID, input.TargetUserID)
 	if errTargetSecurity != nil {
 		// S'il est déjà banni (-2) ou s'il a déjà quitté (-1), LeftMember renvoie une erreur.
-		return member_models.BanMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur ciblé n'est pas un membre actif de ce groupe.", errTargetSecurity)
+		if appErr, ok := numan_error.AsAppError(errTargetSecurity); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+			return member_models.BanMemberOutput{}, errTargetSecurity
+		}
+		return member_models.BanMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur ciblé n'est pas un membre actif de ce groupe.", nil)
 	}
 
 	// Validation de la hiérarchie : On ne peut pas bannir un supérieur ou un égal
@@ -86,8 +93,14 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 	// Détermination du plafond de gel (FrozenMessageID)
 	frozenMessageID := createMessageOutput.MessageID
 	if errCreateMsg != nil || createMessageOutput.MessageID == 0 {
+		if errCreateMsg != nil {
+			numan_log.Warn(ctx).Err(errCreateMsg).Int64("conversation_id", input.ConversationID).Int64("target_user_id", input.TargetUserID).Msg("Échec de création du message système member.banned, fallback sur LastMessageID")
+		}
 		// Fallback de sécurité : Si le message système échoue, on gèle sur le dernier message connu
-		conversationPayload, _ := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
+		conversationPayload, errConvCache := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
+		if errConvCache != nil {
+			numan_log.Warn(ctx).Err(errConvCache).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 de la conversation pour le fallback FrozenMessageID")
+		}
 		frozenMessageID = conversationPayload.LastMessageID
 	}
 
@@ -97,11 +110,14 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 	targetMemberPayload.UpdatedAt = domain.NowMillis()
 
 	if err := targetMemberPayload.Validate(); err != nil {
+		// Error already wrapped by targetMemberPayload.Validate; propagate it without wrapping again.
 		return member_models.BanMemberOutput{}, err
 	}
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE RAM L1 ──────────────────────────────
-	_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre banni")
+	}
 
 	// Met à jour l'index Speed Cache (et retire implicitement le membre des listes de Fan-Out)
 	liteMemberRequest := lite_models.MemberLiteRequest{
@@ -114,7 +130,9 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre banni")
+	}
 
 	if errIdx := cache_service.RemoveUserPublicCommunity(ctx, targetMemberPayload.UserID, input.ConversationID); errIdx != nil {
 		numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de retrait de user:public_comms lors du bannissement")
@@ -123,15 +141,16 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", targetMemberPayload.UserID).Msg("Échec du Write-Behind pour le bannissement d'un membre")
-		return member_models.BanMemberOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return member_models.BanMemberOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 6 : DIFFUSION WEBSOCKET (ASYNCHRONE) ──────────────────────────
 	go func() {
-		errBroadcast := realtime_service.BroadcastToConversation(context.Background(), input.ConversationID, "member.banned", targetMemberPayload)
+		bgCtx := context.Background()
+		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.banned", targetMemberPayload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de diffusion WebSocket pour le bannissement")
+			numan_log.Warn(bgCtx).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket pour le bannissement")
 		}
 	}()
 

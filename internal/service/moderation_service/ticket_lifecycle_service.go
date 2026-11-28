@@ -20,10 +20,12 @@ import (
 // ClaimTicketService permet à un modérateur de réclamer un ticket Pending pour traitement exclusif (verrou 48h).
 func ClaimTicketService(ctx context.Context, modID int64, reportID int64) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := (&moderation_models.ClaimTicketInput{ReportID: reportID}).Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ClaimTicketInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, reportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStatePending {
@@ -35,13 +37,16 @@ func ClaimTicketService(ctx context.Context, modID int64, reportID int64) (*mode
 
 	acquired, errLock := cache_service.AcquireTicketLock(ctx, reportID, modID, lockExpiresAtMs, variables.ModerationLockTTL)
 	if errLock != nil {
+		// Error already wrapped by cache_service.AcquireTicketLock; propagate it without wrapping again.
 		return nil, errLock
 	}
 	if !acquired {
 		return nil, numan_error.NewConflict(numan_error.CodeConflict, "Ce ticket est déjà pris en charge par un autre modérateur.", nil)
 	}
 
-	_ = cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueActive, reportID)
+	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueActive, reportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", reportID).Msg("Échec du retrait du ticket de la file active lors de la prise en charge")
+	}
 
 	ticket.State = variables.ReportStateInProgress
 	ticket.ClaimedByModID = modID
@@ -49,7 +54,10 @@ func ClaimTicketService(ctx context.Context, modID int64, reportID int64) (*mode
 	ticket.UpdatedAt = nowMs
 
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
-		_ = cache_service.ReleaseTicketLock(ctx, reportID)
+		if errRel := cache_service.ReleaseTicketLock(ctx, reportID); errRel != nil {
+			numan_log.Warn(ctx).Err(errRel).Int64("report_id", reportID).Msg("Échec de libération du verrou après erreur de sauvegarde du ticket")
+		}
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return nil, errSave
 	}
 
@@ -65,10 +73,12 @@ func ClaimTicketService(ctx context.Context, modID int64, reportID int64) (*mode
 // ReleaseTicketService permet au modérateur détenteur de libérer volontairement un ticket InProgress et le remettre en Pending.
 func ReleaseTicketService(ctx context.Context, modID int64, modGrade int, reportID int64) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := (&moderation_models.ReleaseTicketInput{ReportID: reportID}).Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ReleaseTicketInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, reportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStateInProgress {
@@ -78,15 +88,22 @@ func ReleaseTicketService(ctx context.Context, modID int64, modGrade int, report
 		return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous n'êtes pas le modérateur assigné à ce ticket.", nil)
 	}
 
-	_ = cache_service.ReleaseTicketLock(ctx, reportID)
+	if errRel := cache_service.ReleaseTicketLock(ctx, reportID); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Int64("report_id", reportID).Msg("Échec de libération du verrou exclusif lors de la remise en file")
+	}
 
 	ticket.State = variables.ReportStatePending
 	ticket.ClaimedByModID = 0
 	ticket.LockExpiresAtMs = 0
 	ticket.UpdatedAt = domain.NowMillis()
 
-	_ = cache_service.SaveModerationTicket(ctx, ticket)
-	_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, reportID, ticket.PriorityScore)
+	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+		return nil, errSave
+	}
+	if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, reportID, ticket.PriorityScore); errIdx != nil {
+		numan_log.Warn(ctx).Err(errIdx).Int64("report_id", reportID).Msg("Échec de ré-indexation du ticket libéré dans la file active")
+	}
 
 	numan_log.Info(ctx).
 		Entity("report", reportID).
@@ -100,10 +117,12 @@ func ReleaseTicketService(ctx context.Context, modID int64, modGrade int, report
 // RequestTicketInfoService gèle un ticket InProgress en attente d'un complément d'information du plaignant (minuteur 7j).
 func RequestTicketInfoService(ctx context.Context, modID int64, modGrade int, input moderation_models.RequestTicketInfoInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.RequestTicketInfoInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStateInProgress {
@@ -117,8 +136,12 @@ func RequestTicketInfoService(ctx context.Context, modID int64, modGrade int, in
 	waitingUntilMs := nowMs + int64(variables.ModerationWaitingInfoTTL.Milliseconds())
 
 	// Libération du verrou InProgress et enregistrement de l'échéance de 7 jours
-	_ = cache_service.ReleaseTicketLock(ctx, input.ReportID)
-	_ = cache_service.ScheduleTicketWaitingInfoExpiration(ctx, input.ReportID, waitingUntilMs)
+	if errRel := cache_service.ReleaseTicketLock(ctx, input.ReportID); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Int64("report_id", input.ReportID).Msg("Échec de libération du verrou lors de la demande d'information")
+	}
+	if errSched := cache_service.ScheduleTicketWaitingInfoExpiration(ctx, input.ReportID, waitingUntilMs); errSched != nil {
+		numan_log.Warn(ctx).Err(errSched).Int64("report_id", input.ReportID).Msg("Échec de planification de l'expiration WaitingForInfo")
+	}
 
 	ticket.State = variables.ReportStateWaitingForInfo
 	ticket.InfoRequestMessage = pkg.CleanStr(input.Question)
@@ -126,6 +149,7 @@ func RequestTicketInfoService(ctx context.Context, modID int64, modGrade int, in
 	ticket.UpdatedAt = nowMs
 
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return nil, errSave
 	}
 
@@ -136,10 +160,12 @@ func RequestTicketInfoService(ctx context.Context, modID int64, modGrade int, in
 // ReplyTicketInfoService permet au plaignant de répondre, ce qui réactive immédiatement le ticket en InProgress pour le même modérateur.
 func ReplyTicketInfoService(ctx context.Context, callerID int64, callerGrade int, input moderation_models.ReplyTicketInfoInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ReplyTicketInfoInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStateWaitingForInfo {
@@ -160,9 +186,13 @@ func ReplyTicketInfoService(ctx context.Context, callerID int64, callerGrade int
 	nowMs := domain.NowMillis()
 	lockExpiresAtMs := nowMs + int64(variables.ModerationLockTTL.Milliseconds())
 
-	_ = cache_service.ClearTicketWaitingInfoExpiration(ctx, input.ReportID)
+	if errClear := cache_service.ClearTicketWaitingInfoExpiration(ctx, input.ReportID); errClear != nil {
+		numan_log.Warn(ctx).Err(errClear).Int64("report_id", input.ReportID).Msg("Échec du nettoyage de l'expiration WaitingForInfo après réponse")
+	}
 	if ticket.ClaimedByModID > 0 {
-		_, _ = cache_service.AcquireTicketLock(ctx, input.ReportID, ticket.ClaimedByModID, lockExpiresAtMs, variables.ModerationLockTTL)
+		if _, errLock := cache_service.AcquireTicketLock(ctx, input.ReportID, ticket.ClaimedByModID, lockExpiresAtMs, variables.ModerationLockTTL); errLock != nil {
+			numan_log.Warn(ctx).Err(errLock).Int64("report_id", input.ReportID).Msg("Échec de ré-acquisition du verrou après réponse du plaignant")
+		}
 	}
 
 	ticket.State = variables.ReportStateInProgress
@@ -172,6 +202,7 @@ func ReplyTicketInfoService(ctx context.Context, callerID int64, callerGrade int
 	ticket.UpdatedAt = nowMs
 
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return nil, errSave
 	}
 
@@ -182,10 +213,12 @@ func ReplyTicketInfoService(ctx context.Context, callerID int64, callerGrade int
 // ProposeBlameService initie la procédure de blâme Four-Eyes (Modérateur A -> PendingPeerReview avec pseudonyme HMAC).
 func ProposeBlameService(ctx context.Context, modID int64, modGrade int, input moderation_models.ProposeBlameInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ProposeBlameInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStateInProgress {
@@ -197,7 +230,9 @@ func ProposeBlameService(ctx context.Context, modID int64, modGrade int, input m
 
 	nowMs := domain.NowMillis()
 
-	_ = cache_service.ReleaseTicketLock(ctx, input.ReportID)
+	if errRel := cache_service.ReleaseTicketLock(ctx, input.ReportID); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Int64("report_id", input.ReportID).Msg("Échec de libération du verrou lors de la proposition de blâme")
+	}
 
 	ticket.State = variables.ReportStatePendingPeerReview
 	ticket.ProposerModID = modID
@@ -207,11 +242,14 @@ func ProposeBlameService(ctx context.Context, modID int64, modGrade int, input m
 	ticket.UpdatedAt = nowMs
 
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return nil, errSave
 	}
 
 	// Indexation dans la sous-file de validation croisée
-	_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueuePeerReview, ticket.ReportID, ticket.PriorityScore)
+	if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueuePeerReview, ticket.ReportID, ticket.PriorityScore); errIdx != nil {
+		numan_log.Warn(ctx).Err(errIdx).Int64("report_id", ticket.ReportID).Msg("Échec d'indexation du ticket dans la file de validation croisée")
+	}
 
 	numan_log.Info(ctx).
 		Entity("report", input.ReportID).
@@ -224,10 +262,12 @@ func ProposeBlameService(ctx context.Context, modID int64, modGrade int, input m
 // ReviewBlameProposalService permet au Modérateur B de valider ou contredire la proposition de blâme sans connaître l'identité de Mod A.
 func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, input moderation_models.ReviewBlameInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ReviewBlameInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStatePendingPeerReview {
@@ -240,12 +280,15 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 	}
 
 	nowMs := domain.NowMillis()
-	_ = cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueuePeerReview, input.ReportID)
+	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueuePeerReview, input.ReportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", input.ReportID).Msg("Échec du retrait du ticket de la file de validation croisée")
+	}
 
 	// CAS 1 : CONSENSUS ATTEINT (Validation du blâme)
 	if input.Decision == "validate" {
 		targetStats, errStats := cache_service.GetOrInitModeratorStats(ctx, ticket.TargetOwnerID, 0)
 		if errStats != nil {
+			// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
 			return nil, errStats
 		}
 
@@ -261,11 +304,16 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 		targetStats.BlameHistory = append(targetStats.BlameHistory, newBlame)
 		targetStats.BlameCount++
 		targetStats.UpdatedAt = nowMs
-		_ = cache_service.SaveModeratorStats(ctx, targetStats)
+		if errSaveStats := cache_service.SaveModeratorStats(ctx, targetStats); errSaveStats != nil {
+			// Error already wrapped by cache_service.SaveModeratorStats; propagate it without wrapping again.
+			return nil, errSaveStats
+		}
 
 		// Sanction sur le contenu cible (Soft-Delete) et sur le Trust Score de l'auteur
 		applyContentSoftDelete(ctx, ticket.TargetType, ticket.TargetID)
-		_ = PublishTrustScoreEvent(ctx, ticket.TargetOwnerID, variables.TrustTriggerMinorInfraction, ticket.TargetID, "Blâme confirmé par consensus Four-Eyes")
+		if errTrust := PublishTrustScoreEvent(ctx, ticket.TargetOwnerID, variables.TrustTriggerMinorInfraction, ticket.TargetID, "Blâme confirmé par consensus Four-Eyes"); errTrust != nil {
+			numan_log.Warn(ctx).Err(errTrust).Int64("report_id", ticket.ReportID).Int64("target_owner_id", ticket.TargetOwnerID).Msg("Échec de publication de l'événement TrustScore après validation de blâme")
+		}
 
 		// AUDIT DES 3 BLÂMES (§C.11) : Si le quota est atteint, émettre un Super-Report Système en Escalated
 		if targetStats.BlameCount == variables.BlameQuotaForAudit {
@@ -278,12 +326,19 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 		ticket.ResolutionOutcome = "blame_validated"
 		ticket.UpdatedAt = nowMs
 
-		_ = cache_service.SaveModerationTicket(ctx, ticket)
-		_ = postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme validé par consensus modérateur : %s", ticket.BlameMotivation))
+		if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+			// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+			return nil, errSave
+		}
+		if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme validé par consensus modérateur : %s", ticket.BlameMotivation)); errArch != nil {
+			numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec d'archivage PostgreSQL L3 du ticket de blâme validé")
+		}
 
 		// Récompense les signaleurs initiaux
 		for _, repID := range ticket.ReporterIDs {
-			_ = PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié validé par modération")
+			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié validé par modération"); errTrust != nil {
+				numan_log.Warn(ctx).Err(errTrust).Int64("report_id", ticket.ReportID).Int64("reporter_id", repID).Msg("Échec de publication de l'événement TrustScore pour le signaleur")
+			}
 		}
 
 		view := ToPublicTicketView(ticket, false)
@@ -300,14 +355,24 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 	if delegationEnabled {
 		// Délégation active : redirection vers la file Super-Modérateurs (T_mod > 0.90)
 		ticket.State = variables.ReportStatePendingFinalVote
-		_ = cache_service.SaveModerationTicket(ctx, ticket)
-		_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueFinalVote, ticket.ReportID, ticket.PriorityScore)
+		if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+			// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+			return nil, errSave
+		}
+		if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueFinalVote, ticket.ReportID, ticket.PriorityScore); errIdx != nil {
+			numan_log.Warn(ctx).Err(errIdx).Int64("report_id", ticket.ReportID).Msg("Échec d'indexation du ticket dans la file de vote final")
+		}
 		numan_log.Warn(ctx).Entity("report", ticket.ReportID).Msg("Contradiction de blâme : déléguée au vote final des Super-Modérateurs.")
 	} else {
 		// Délégation inactive : escalade directe vers les Administrateurs (Grade 4)
 		ticket.State = variables.ReportStateEscalated
-		_ = cache_service.SaveModerationTicket(ctx, ticket)
-		_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID, ticket.PriorityScore)
+		if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+			// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+			return nil, errSave
+		}
+		if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID, ticket.PriorityScore); errIdx != nil {
+			numan_log.Warn(ctx).Err(errIdx).Int64("report_id", ticket.ReportID).Msg("Échec d'indexation du ticket dans la file Administrateur")
+		}
 		numan_log.Warn(ctx).Entity("report", ticket.ReportID).Msg("Contradiction de blâme : escaladée à la file Administrateur.")
 	}
 
@@ -318,10 +383,12 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 // ResolveFinalVoteService permet à un Super-Modérateur indépendant (T_mod > 0.90) ou à un Admin de trancher une contradiction.
 func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, input moderation_models.FinalVoteBlameInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.FinalVoteBlameInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStatePendingFinalVote && ticket.State != variables.ReportStateEscalated {
@@ -336,6 +403,7 @@ func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, inp
 	// Vérification de la qualification Super-Modérateur (T_mod > 0.90)
 	modStats, errStats := cache_service.GetOrInitModeratorStats(ctx, modID, modGrade)
 	if errStats != nil {
+		// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
 		return nil, errStats
 	}
 	if modStats.ModeratorTrustScore <= variables.SuperModeratorTrustThreshold && modGrade != variables.UserGradeAdmin {
@@ -343,8 +411,12 @@ func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, inp
 	}
 
 	nowMs := domain.NowMillis()
-	_ = cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueFinalVote, input.ReportID)
-	_ = cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueAdmin, input.ReportID)
+	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueFinalVote, input.ReportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", input.ReportID).Msg("Échec du retrait du ticket de la file de vote final")
+	}
+	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueAdmin, input.ReportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", input.ReportID).Msg("Échec du retrait du ticket de la file Administrateur")
+	}
 
 	ticket.FinalVoterModID = modID
 	ticket.State = variables.ReportStateClosed
@@ -352,7 +424,11 @@ func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, inp
 	ticket.UpdatedAt = nowMs
 
 	if input.Decision == "confirm_blame" {
-		targetStats, _ := cache_service.GetOrInitModeratorStats(ctx, ticket.TargetOwnerID, 0)
+		targetStats, errTargetStats := cache_service.GetOrInitModeratorStats(ctx, ticket.TargetOwnerID, 0)
+		if errTargetStats != nil {
+			// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
+			return nil, errTargetStats
+		}
 		targetStats.BlameHistory = append(targetStats.BlameHistory, moderation_models.BlameRecord{
 			ReportID:        ticket.ReportID,
 			TargetType:      ticket.TargetType,
@@ -365,21 +441,33 @@ func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, inp
 		})
 		targetStats.BlameCount++
 		targetStats.UpdatedAt = nowMs
-		_ = cache_service.SaveModeratorStats(ctx, targetStats)
+		if errSaveStats := cache_service.SaveModeratorStats(ctx, targetStats); errSaveStats != nil {
+			// Error already wrapped by cache_service.SaveModeratorStats; propagate it without wrapping again.
+			return nil, errSaveStats
+		}
 
 		applyContentSoftDelete(ctx, ticket.TargetType, ticket.TargetID)
-		_ = PublishTrustScoreEvent(ctx, ticket.TargetOwnerID, variables.TrustTriggerMinorInfraction, ticket.TargetID, "Blâme confirmé par arbitrage final")
+		if errTrust := PublishTrustScoreEvent(ctx, ticket.TargetOwnerID, variables.TrustTriggerMinorInfraction, ticket.TargetID, "Blâme confirmé par arbitrage final"); errTrust != nil {
+			numan_log.Warn(ctx).Err(errTrust).Int64("report_id", ticket.ReportID).Int64("target_owner_id", ticket.TargetOwnerID).Msg("Échec de publication de l'événement TrustScore après arbitrage final")
+		}
 
 		if targetStats.BlameCount == variables.BlameQuotaForAudit {
 			triggerThreeBlameSystemAudit(ctx, ticket.TargetOwnerID, targetStats.BlameHistory)
 		}
-		_ = postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme confirmé lors du vote final : %s", input.Rationale))
+		if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme confirmé lors du vote final : %s", input.Rationale)); errArch != nil {
+			numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec d'archivage PostgreSQL L3 du ticket confirmé lors du vote final")
+		}
 	} else {
 		// Rejet du blâme : clôture sans pénalité sur la cible
-		_ = postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme rejeté lors du vote final : %s", input.Rationale))
+		if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Blâme rejeté lors du vote final : %s", input.Rationale)); errArch != nil {
+			numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec d'archivage PostgreSQL L3 du ticket rejeté lors du vote final")
+		}
 	}
 
-	_ = cache_service.SaveModerationTicket(ctx, ticket)
+	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+		return nil, errSave
+	}
 
 	view := ToPublicTicketView(ticket, false)
 	return &view, nil
@@ -388,10 +476,12 @@ func ResolveFinalVoteService(ctx context.Context, modID int64, modGrade int, inp
 // EscalateTicketService escalade un ticket InProgress vers la file Administrateur pour hard ban ou clarification CGU.
 func EscalateTicketService(ctx context.Context, modID int64, modGrade int, input moderation_models.EscalateTicketInput) (*moderation_models.ModerationTicketPublicView, error) {
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.EscalateTicketInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	if ticket.State != variables.ReportStateInProgress {
@@ -403,7 +493,9 @@ func EscalateTicketService(ctx context.Context, modID int64, modGrade int, input
 
 	nowMs := domain.NowMillis()
 
-	_ = cache_service.ReleaseTicketLock(ctx, input.ReportID)
+	if errRel := cache_service.ReleaseTicketLock(ctx, input.ReportID); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Int64("report_id", input.ReportID).Msg("Échec de libération du verrou lors de l'escalade du ticket")
+	}
 
 	ticket.State = variables.ReportStateEscalated
 	ticket.EscalationType = input.EscalationType
@@ -413,10 +505,13 @@ func EscalateTicketService(ctx context.Context, modID int64, modGrade int, input
 	ticket.UpdatedAt = nowMs
 
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return nil, errSave
 	}
 
-	_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID, ticket.PriorityScore)
+	if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID, ticket.PriorityScore); errIdx != nil {
+		numan_log.Warn(ctx).Err(errIdx).Int64("report_id", ticket.ReportID).Msg("Échec d'indexation du ticket escaladé dans la file Administrateur")
+	}
 
 	numan_log.Warn(ctx).
 		Entity("report", input.ReportID).
@@ -435,10 +530,12 @@ func CloseTicketService(ctx context.Context, _ int64, isDismiss bool, rationale 
 		Rationale: rationale,
 	}
 	if errVal := closeInput.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.CloseTicketInput.Validate; propagate it without wrapping again.
 		return nil, errVal
 	}
 	ticket, err := cache_service.GetModerationTicket(ctx, reportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return nil, err
 	}
 	nowMs := domain.NowMillis()
@@ -452,20 +549,35 @@ func CloseTicketService(ctx context.Context, _ int64, isDismiss bool, rationale 
 		outcome = "dismissed"
 		ticket.ResolutionOutcome = outcome
 		for _, repID := range ticket.ReporterIDs {
-			_ = PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerAbusiveReport, ticket.TargetID, "Signalement rejeté comme infondé ou abusif")
+			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerAbusiveReport, ticket.TargetID, "Signalement rejeté comme infondé ou abusif"); errTrust != nil {
+				numan_log.Warn(ctx).Err(errTrust).Int64("report_id", ticket.ReportID).Int64("reporter_id", repID).Msg("Échec de publication de l'événement TrustScore pour signalement abusif")
+			}
 		}
 	} else {
 		ticket.ResolutionOutcome = outcome
 		for _, repID := range ticket.ReporterIDs {
-			_ = PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié confirmé par modérateur")
+			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié confirmé par modérateur"); errTrust != nil {
+				numan_log.Warn(ctx).Err(errTrust).Int64("report_id", ticket.ReportID).Int64("reporter_id", repID).Msg("Échec de publication de l'événement TrustScore pour signalement justifié")
+			}
 		}
 	}
 
-	_ = cache_service.SaveModerationTicket(ctx, ticket)
-	_ = postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, rationale)
-	_ = cache_service.RemoveTicketFromAllModerationQueues(ctx, ticket.ReportID)
-	_ = cache_service.ReleaseTicketLock(ctx, ticket.ReportID)
-	_ = cache_service.ClearTicketWaitingInfoExpiration(ctx, ticket.ReportID)
+	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
+		return nil, errSave
+	}
+	if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, rationale); errArch != nil {
+		numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec d'archivage PostgreSQL L3 lors de la clôture du ticket")
+	}
+	if errRem := cache_service.RemoveTicketFromAllModerationQueues(ctx, ticket.ReportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", ticket.ReportID).Msg("Échec du retrait du ticket clôturé des files de modération")
+	}
+	if errRel := cache_service.ReleaseTicketLock(ctx, ticket.ReportID); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Int64("report_id", ticket.ReportID).Msg("Échec de libération du verrou lors de la clôture du ticket")
+	}
+	if errClear := cache_service.ClearTicketWaitingInfoExpiration(ctx, ticket.ReportID); errClear != nil {
+		numan_log.Warn(ctx).Err(errClear).Int64("report_id", ticket.ReportID).Msg("Échec du nettoyage de l'expiration WaitingForInfo lors de la clôture du ticket")
+	}
 
 	return &moderation_models.CloseTicketOutput{
 		ReportID:   ticket.ReportID,
@@ -520,9 +632,15 @@ func triggerThreeBlameSystemAudit(ctx context.Context, targetUserID int64, histo
 		return
 	}
 
-	_ = cache_service.SaveModerationTicket(ctx, superReport)
-	_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, superReportID, superReport.PriorityScore)
-	_ = redis.EnqueueDB(ctx, superReportID, 0, redis.EntityReport, redis.ActionCreate, reportPayload, redis.TargetPostgres)
+	if errSave := cache_service.SaveModerationTicket(ctx, superReport); errSave != nil {
+		numan_log.Warn(ctx).Err(errSave).Int64("super_report_id", superReportID).Msg("Échec de sauvegarde L1 du Super-Report d'audit")
+	}
+	if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueAdmin, superReportID, superReport.PriorityScore); errIdx != nil {
+		numan_log.Warn(ctx).Err(errIdx).Int64("super_report_id", superReportID).Msg("Échec d'indexation L1 du Super-Report d'audit en file Administrateur")
+	}
+	if errQ := redis.EnqueueDB(ctx, superReportID, 0, redis.EntityReport, redis.ActionCreate, reportPayload, redis.TargetPostgres); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Int64("super_report_id", superReportID).Msg("Échec du Write-Behind lors de la génération du Super-Report d'audit")
+	}
 
 	numan_log.Warn(ctx).
 		Int64("super_report_id", superReportID).
@@ -533,9 +651,15 @@ func triggerThreeBlameSystemAudit(ctx context.Context, targetUserID int64, histo
 func applyContentSoftDelete(ctx context.Context, targetType int, targetID int64) {
 	if targetType == variables.ReportTargetPost {
 		post, err := object_cache_service.GetPostFromObjectCache(ctx, targetID)
-		if err == nil {
-			post.Visibility = variables.PostVisibilitySoftDeleted
-			_ = object_cache_service.SetPostInObjectCache(ctx, post)
+		if err != nil {
+			if !numan_error.Is(err, redis.ErrNotFound) {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", targetID).Msg("Échec de lecture L1 du post lors du soft-delete de modération")
+			}
+			return
+		}
+		post.Visibility = variables.PostVisibilitySoftDeleted
+		if errSet := object_cache_service.SetPostInObjectCache(ctx, post); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("post_id", targetID).Msg("Échec de mise à jour L1 du post lors du soft-delete de modération")
 		}
 	}
 }

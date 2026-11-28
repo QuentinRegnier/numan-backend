@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -17,7 +16,7 @@ func MongoLoadArticlesByIDs(ctx context.Context, ids []int64) ([]article_models.
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Articles' is not initialized"),
+			numan_error.New("MongoDB collection 'Articles' is not initialized"),
 		)
 	}
 	if len(ids) == 0 {
@@ -27,14 +26,10 @@ func MongoLoadArticlesByIDs(ctx context.Context, ids []int64) ([]article_models.
 	filter := map[string]any{
 		"id": map[string]any{"$in": ids},
 	}
-	docs, err := Articles.Get(filter, nil)
+	docs, err := Articles.GetContext(ctx, filter, nil)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les articles depuis le stockage L2.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return nil, err
 	}
 
 	articles := make([]article_models.ArticlePayload, 0, len(docs))

@@ -39,7 +39,7 @@ func TestCollection_NilReceiver(t *testing.T) {
 	test.AssertDatabaseError_Mongo(t, err)
 
 	// validate
-	err = nilColl.ValidateForTest(context.Background(), map[string]any{"id": int64(1)}, false)
+	err = nilColl.ValidateForTest(map[string]any{"id": int64(1)}, false)
 	test.AssertDatabaseError_Mongo(t, err)
 
 	// mongo.Collection with nil DB
@@ -63,19 +63,19 @@ func TestCollection_Validate(t *testing.T) {
 	coll := &mongo.Collection{Name: "test", Schema: schema}
 
 	// Missing required field (partial = false)
-	err := coll.ValidateForTest(context.Background(), map[string]any{"id": int64(1)}, false)
+	err := coll.ValidateForTest(map[string]any{"id": int64(1)}, false)
 	test.AssertDatabaseError_Mongo(t, err)
 
 	// Inconsistent type
-	err = coll.ValidateForTest(context.Background(), map[string]any{"id": "not an int", "name": "foo"}, false)
+	err = coll.ValidateForTest(map[string]any{"id": "not an int", "name": "foo"}, false)
 	test.AssertDatabaseError_Mongo(t, err)
 
 	// Partial valid
-	err = coll.ValidateForTest(context.Background(), map[string]any{"id": int64(2)}, true)
+	err = coll.ValidateForTest(map[string]any{"id": int64(2)}, true)
 	assert.NoError(t, err)
 
 	// Complete valid
-	err = coll.ValidateForTest(context.Background(), map[string]any{"id": int64(2), "name": "hello"}, false)
+	err = coll.ValidateForTest(map[string]any{"id": int64(2), "name": "hello"}, false)
 	assert.NoError(t, err)
 }
 
@@ -183,5 +183,28 @@ func TestCollection_Operations(t *testing.T) {
 		docs, err = coll.GetPaginated(map[string]any{"id": int64(1)}, map[string]any{"id": 1}, 0, 10)
 		assert.NoError(t, err)
 		require.Len(t, docs, 1)
+	})
+
+	mt.Run("GetContext and GetPaginatedContext propagate cancellation", func(mt *mtest.T) {
+		coll := test.NewMockCollection(mt, "items", schema)
+
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		docs, err := coll.GetContext(canceledCtx, map[string]any{"id": int64(1)}, nil)
+		assert.Nil(t, docs)
+		test.AssertDatabaseError_Mongo(t, err)
+
+		docs, err = coll.GetPaginatedContext(canceledCtx, map[string]any{"id": int64(1)}, nil, 0, 10)
+		assert.Nil(t, docs)
+		test.AssertDatabaseError_Mongo(t, err)
+
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.items", mtest.FirstBatch, bson.D{
+			{Key: "id", Value: int64(42)},
+		}))
+		docs, err = coll.GetContext(context.Background(), map[string]any{"id": int64(42)}, nil)
+		require.NoError(t, err)
+		require.Len(t, docs, 1)
+		assert.Equal(t, int64(42), docs[0]["id"])
 	})
 }

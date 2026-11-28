@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -62,7 +62,7 @@ func TestFuncLoadQuarantinedMediaPaginated(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db query error")
+			return nil, numan_error.New("db query error")
 		}, nil)
 
 		mediaList, err := FuncLoadQuarantinedMediaPaginated(ctx, 10, 0)
@@ -74,7 +74,7 @@ func TestFuncLoadQuarantinedMediaPaginated(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(90), int64(10), "uploads/q1.avif", int64(2), now, now},
-			}, errors.New("iteration failed")), nil
+			}, numan_error.New("iteration failed")), nil
 		}, nil)
 
 		mediaList, err := FuncLoadQuarantinedMediaPaginated(ctx, 10, 0)

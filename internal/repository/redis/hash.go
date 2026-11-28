@@ -2,9 +2,9 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -136,13 +136,13 @@ func (c *Collection) HMGetBatch(ctx context.Context, ids []any, fields []string)
 		for i, id := range chunk {
 			cmds[i] = pipe.HMGet(ctx, c.Key(id), fields...)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {
 			vals, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return nil, err
@@ -312,13 +312,4 @@ func HLenOnObjects(ctx context.Context, fullKey string) (int64, error) {
 		return 0, ErrNotInitialized
 	}
 	return obj.HLen(ctx, fullKey).Result()
-}
-
-// HExistsOnObjects vérifie l'existence d'un champ dans un HASH sur Tier 2 Redis Object Pool (fail-fast: ErrNotInitialized).
-func HExistsOnObjects(ctx context.Context, fullKey, field string) (bool, error) {
-	obj := redisgo.ObjectClient()
-	if obj == nil {
-		return false, ErrNotInitialized
-	}
-	return obj.HExists(ctx, fullKey, field).Result()
 }

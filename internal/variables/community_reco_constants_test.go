@@ -10,8 +10,8 @@ import (
 )
 
 func TestCommunityRecoVariables_All18RegisteredWithDefaults(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	_, details, _ := GetSnapshot()
 
@@ -60,8 +60,8 @@ func TestCommunityRecoVariables_All18RegisteredWithDefaults(t *testing.T) {
 }
 
 func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	t.Run("accepts valid patch and resets cleanly", func(t *testing.T) {
 		patch, err := ValidateAndPreparePatch(map[string]json.RawMessage{
@@ -73,7 +73,7 @@ func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
 		})
 		require.NoError(t, err)
 		ApplyPreparedPatchInMemory(patch, GetVersion()+1)
-		t.Cleanup(resetAllVariablesForTest)
+		t.Cleanup(func() { resetAllVariablesForTest(t) })
 
 		assert.Equal(t, 0.4, CommunityRecoFriendBoostGamma)
 		assert.Equal(t, 300, CommunityRecoFriendEvalCap)

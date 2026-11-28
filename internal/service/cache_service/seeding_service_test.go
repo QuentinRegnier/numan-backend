@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"strings"
 	"testing"
 
@@ -79,35 +78,66 @@ func TestSeedingService(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows([]string{"slug"}, [][]driver.Value{{"golang"}}), nil
 		}, nil)
-		srv.SetFailCmd("SADD", errors.New("sadd err"))
+		srv.SetFailCmd("SADD", numan_error.New("sadd err"))
 		require.ErrorAs(t, SeedMostCache(ctx), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SADD", nil)
 
-		// 2. FuncLoadPostsPaginated error propagated directly
+		// 2. FuncLoadPostsPaginated error propagated directly without double wrapping
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "func_load_all_tags") {
-				return nil, errors.New("tags pg err")
+				return nil, numan_error.New("tags pg err")
 			}
-			return nil, errors.New("posts pg err")
+			return nil, numan_error.New("posts pg err")
 		}, nil)
 		require.ErrorAs(t, SeedMostCache(ctx), &appErr)
 		assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
+		nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+		assert.False(t, isDouble)
+		assert.Nil(t, nestedErr)
 
 		// 3. SCAN failure
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(postColumns, nil), nil
 		}, nil)
-		srv.SetFailCmd("SCAN", errors.New("scan err"))
+		srv.SetFailCmd("SCAN", numan_error.New("scan err"))
 		require.ErrorAs(t, SeedMostCache(ctx), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SCAN", nil)
 
 		// 4. Maintenance SetPrimitive failure
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, SeedMostCache(ctx), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SET", nil)
+
+		// 5. EnqueueDB failure propagated directly without double wrapping
+		require.NoError(t, redis.ZAddOnCore(ctx, "trend:global", 10, "101"))
+		paginatedCalls := 0
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			switch {
+			case strings.Contains(query, "func_load_all_tags"):
+				return test.NewMockRows([]string{"slug"}, nil), nil
+			case strings.Contains(query, "func_load_posts_paginated"):
+				paginatedCalls++
+				if paginatedCalls == 1 {
+					return test.NewMockRows(postColumns, [][]driver.Value{samplePostRow}), nil
+				}
+				return test.NewMockRows(postColumns, nil), nil
+			case strings.Contains(query, "func_load_posts("):
+				return test.NewMockRows(postColumns, [][]driver.Value{samplePostRow}), nil
+			default:
+				return test.NewMockRows(postColumns, nil), nil
+			}
+		}, nil)
+		srv.SetFailCmd("HINCRBY", numan_error.New("enqueue pipeline err"))
+		err := SeedMostCache(ctx)
+		srv.SetFailCmd("HINCRBY", nil)
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, numan_error.CodeInternalError, appErr.Code)
+		nestedEnq, isDoubleEnq := numan_error.AsAppError(appErr.Err)
+		assert.False(t, isDoubleEnq, "must not double-wrap AppError from redis.EnqueueDB")
+		assert.Nil(t, nestedEnq)
 	})
 
 	t.Run("SeedSpeedCache and SeedUserCache", func(t *testing.T) {
@@ -180,7 +210,7 @@ func TestSeedingService(t *testing.T) {
 
 		// Error resilience in SeedSpeedCache and SeedUserCache when Postgres fails
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg down")
+			return nil, numan_error.New("pg down")
 		}, nil)
 		require.NoError(t, SeedSpeedCache(ctx))
 		require.NoError(t, SeedUserCache(ctx))
@@ -270,7 +300,7 @@ func TestSeedingService(t *testing.T) {
 			require.NoError(mt, SeedArticles(ctx))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg fail")
+				return nil, numan_error.New("pg fail")
 			}, nil)
 			assert.Error(mt, SeedArticles(ctx))
 		})

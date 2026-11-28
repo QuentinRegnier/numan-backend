@@ -26,7 +26,7 @@ func assertSyncServiceBadRequest(t *testing.T, err error) {
 
 func TestSyncServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	initialKeys, err := repoRedis.ScanKeys(ctx, "*", 200)

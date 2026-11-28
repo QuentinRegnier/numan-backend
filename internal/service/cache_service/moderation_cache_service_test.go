@@ -110,3 +110,31 @@ func TestModerationCacheService_TicketQueuesLocksAndExpirations(t *testing.T) {
 	require.ErrorAs(t, errNotFound, &appErr)
 	assert.Equal(t, numan_error.CodeNotFound, appErr.Code)
 }
+
+func TestModerationCacheService_ErrorStandardizationAndNoDoubleWrapping(t *testing.T) {
+	srv := test.SetupTestRedis(t)
+	ctx := context.Background()
+
+	// ListModerationQueueRecords propagates ListModerationQueueTicketIDs AppError without double wrapping
+	srv.SetFailCmd("ZREVRANGE", numan_error.New("zrevrange down"))
+	_, err := ListModerationQueueRecords(ctx, variables.ModerationQueueActive, 0, 10)
+	srv.SetFailCmd("ZREVRANGE", nil)
+
+	appErr, ok := numan_error.AsAppError(err)
+	require.True(t, ok)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+	assert.False(t, isDouble, "must not double-wrap AppError from ListModerationQueueTicketIDs")
+	assert.Nil(t, nestedErr)
+
+	// DeleteModerationTicket tolerates best-effort queue ZREM failures while still deleting ticket
+	require.NoError(t, SaveModerationTicket(ctx, &moderation_models.ModerationTicketRecord{
+		ReportID:   999,
+		TargetType: variables.ReportTargetPost,
+		TargetID:   555,
+	}))
+	srv.SetFailCmd("ZREM", numan_error.New("zrem degraded"))
+	errDel := DeleteModerationTicket(ctx, 999)
+	srv.SetFailCmd("ZREM", nil)
+	require.NoError(t, errDel)
+}

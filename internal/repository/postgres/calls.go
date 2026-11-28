@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/lib/pq"
 )
 
@@ -17,7 +18,15 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 		return []post_models.PostPayload{}, nil
 	}
 
-	cols, _ := rows.Columns()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible de lire les colonnes des résultats des publications.",
+			err,
+		)
+	}
 	hasLangCol := len(cols) >= 23
 
 	posts := make([]post_models.PostPayload, 0)
@@ -56,6 +65,7 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 		err := rows.Scan(scanDest...)
 
 		if err != nil {
+			numan_log.Warn(ctx).Err(err).Msg("Ligne de publication corrompue ignorée lors du scan SQL")
 			continue // On ignore la ligne corrompue et on passe à la suivante
 		}
 

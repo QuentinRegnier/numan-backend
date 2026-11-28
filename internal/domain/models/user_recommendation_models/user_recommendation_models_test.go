@@ -1,7 +1,6 @@
 package user_recommendation_models_test
 
 import (
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ func assertBadRequest(t *testing.T, err error) {
 	t.Helper()
 	require.Error(t, err)
 	var appErr *numan_error.AppError
-	require.True(t, errors.As(err, &appErr), "attendu AppError, reçu: %v", err)
+	require.True(t, numan_error.As(err, &appErr), "attendu AppError, reçu: %v", err)
 	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
 	assert.Equal(t, numan_error.CodeInvalidPayload, appErr.Code)
 }

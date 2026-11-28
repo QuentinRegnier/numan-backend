@@ -2,10 +2,11 @@ package mongo_test
 
 import (
 	"context"
-	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
@@ -45,7 +46,7 @@ func TestMongoGetDirectConversation(t *testing.T) {
 
 		c, err := mongo.MongoGetDirectConversation(ctx, 1, 2)
 		assert.Empty(mt, c.ID)
-		test.AssertNotFoundError_Mongo(mt, err, "CONV_NOT_FOUND")
+		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
 	})
 
 	// 4. Type assertion error for "conv"

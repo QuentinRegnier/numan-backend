@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -52,12 +51,12 @@ func TestMemberObjectCache_SetAndGet(t *testing.T) {
 	}
 
 	// Error branches
-	srv.SetFailCmd("GET", errors.New("get failed"))
+	srv.SetFailCmd("GET", numan_error.New("get failed"))
 	_, errGet := GetMemberFromObjectCache(ctx, 10, 20)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
 
-	srv.SetFailCmd("SET", errors.New("set failed"))
+	srv.SetFailCmd("SET", numan_error.New("set failed"))
 	errSet := SetMemberInObjectCache(ctx, mem)
 	assertAppError(t, errSet, http.StatusInternalServerError, numan_error.CodeCacheError)
 }

@@ -2,12 +2,12 @@ package article_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
@@ -19,7 +19,7 @@ import (
 func TestCreateArticleService_SuccessCrossAdminAndActivation(t *testing.T) {
 	ctx := context.Background()
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	t.Setenv("PUBLIC_MEDIA_BASE_URL", "https://cdn.numan.app/public")
 
 	adminA := int64(9001)
@@ -65,7 +65,7 @@ func TestCreateArticleService_SuccessCrossAdminAndActivation(t *testing.T) {
 func TestCreateArticleService_ValidationAndRollbackOnQueueFailure(t *testing.T) {
 	ctx := context.Background()
 	fakeRedis := test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	adminID := int64(9001)
 
@@ -83,13 +83,18 @@ func TestCreateArticleService_ValidationAndRollbackOnQueueFailure(t *testing.T) 
 		Visibility:  variables.MediaVisibilityPending,
 		CreatedAt:   domain.NowMillis(),
 	}))
-	fakeRedis.SetFailCmd("RPUSH", errors.New("queue down"))
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
 	_, errFailCreate := CreateArticleService(ctx, adminID, article_models.CreateArticleInput{
 		ID:              5999,
 		Title:           "Should Rollback",
 		MarkdownMediaID: 3999,
 	})
-	assert.Error(t, errFailCreate)
+	require.Error(t, errFailCreate)
+	appErr, ok := numan_error.AsAppError(errFailCreate)
+	require.True(t, ok)
+	nestedErr, nested := numan_error.AsAppError(appErr.Unwrap())
+	assert.Nil(t, nestedErr)
+	assert.False(t, nested, "EnqueueDB AppError must not be double-wrapped")
 	fakeRedis.SetFailCmd("RPUSH", nil)
 
 	_, errRolledBack := object_cache_service.GetArticleFromCache(ctx, 5999)

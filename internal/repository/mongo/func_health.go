@@ -13,7 +13,7 @@ import (
 // afin d'éviter d'évincer les pods pendant une brève élection Raft (<2s).
 func FuncPingMongo(ctx context.Context) error {
 	if infraMongo.MongoClient == nil {
-		return numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeDatabaseError, "Client MongoDB non initialisé.", nil)
+		return numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeDatabaseError, "Client MongoDB non initialisé.", numan_error.New("MongoDB client is not initialized"))
 	}
 	if err := infraMongo.MongoClient.Ping(ctx, readpref.PrimaryPreferred()); err != nil {
 		return numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeDatabaseError, "MongoDB L2 indisponible.", err)

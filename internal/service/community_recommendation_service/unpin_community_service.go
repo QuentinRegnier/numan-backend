@@ -20,14 +20,17 @@ func UnpinCommunity(
 	input community_recommendation_models.UnpinCommunityInput,
 ) (community_recommendation_models.UnpinCommunityOutput, error) {
 	if err := security_service.LeftAdmin(ctx, adminID); err != nil {
+		// Error already wrapped by security_service.LeftAdmin; propagate it without wrapping again.
 		return community_recommendation_models.UnpinCommunityOutput{}, err
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by community_recommendation_models.UnpinCommunityInput.Validate; propagate it without wrapping again.
 		return community_recommendation_models.UnpinCommunityOutput{}, err
 	}
 
 	res, err := postgres.FuncUnsetCommunityPin(ctx, input.ConversationID)
 	if err != nil {
+		// Error already wrapped by postgres.FuncUnsetCommunityPin; propagate it without wrapping again.
 		return community_recommendation_models.UnpinCommunityOutput{}, err
 	}
 
@@ -64,7 +67,9 @@ func UnpinCommunity(
 		})
 	} else if res.ConvLang != "" {
 		// Nettoyage défensif en cas de divergence L1/L3
-		_ = cache_service.RemoveCommunityPinByConversationID(ctx, res.ConvLang, input.ConversationID)
+		if errRem := cache_service.RemoveCommunityPinByConversationID(ctx, res.ConvLang, input.ConversationID); errRem != nil {
+			numan_log.Warn(ctx).Err(errRem).Int64("conversation_id", input.ConversationID).Str("lang", res.ConvLang).Msg("Échec du nettoyage défensif du pin en cache L1")
+		}
 	}
 
 	numan_log.Info(ctx).

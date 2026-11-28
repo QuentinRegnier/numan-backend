@@ -1,64 +1,64 @@
 package variables
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 )
 
 func init() {
 	positiveInt := func(v int) error {
 		if v <= 0 {
-			return errors.New("la valeur doit être strictement positive (> 0)")
+			return numan_error.New("la valeur doit être strictement positive (> 0)")
 		}
 		return nil
 	}
 	nonNegativeInt := func(v int) error {
 		if v < 0 {
-			return errors.New("la valeur doit être positive ou nulle (>= 0)")
+			return numan_error.New("la valeur doit être positive ou nulle (>= 0)")
 		}
 		return nil
 	}
 	negativeInt := func(v int) error {
 		if v >= 0 {
-			return errors.New("la valeur de rétention de rang ZSET doit être strictement négative (< 0)")
+			return numan_error.New("la valeur de rétention de rang ZSET doit être strictement négative (< 0)")
 		}
 		return nil
 	}
 	positiveInt64 := func(v int64) error {
 		if v <= 0 {
-			return errors.New("la valeur doit être strictement positive (> 0)")
+			return numan_error.New("la valeur doit être strictement positive (> 0)")
 		}
 		return nil
 	}
 	positiveFloat := func(v float64) error {
 		if v <= 0 {
-			return errors.New("la valeur doit être strictement positive (> 0)")
+			return numan_error.New("la valeur doit être strictement positive (> 0)")
 		}
 		return nil
 	}
 	nonNegativeFloat := func(v float64) error {
 		if v < 0 {
-			return errors.New("la valeur doit être positive ou nulle (>= 0)")
+			return numan_error.New("la valeur doit être positive ou nulle (>= 0)")
 		}
 		return nil
 	}
 	unitRatioFloat := func(v float64) error {
 		if v < 0 || v > 1 {
-			return errors.New("la valeur doit être comprise dans l'intervalle [0.0, 1.0]")
+			return numan_error.New("la valeur doit être comprise dans l'intervalle [0.0, 1.0]")
 		}
 		return nil
 	}
 	positiveDuration := func(d time.Duration) error {
 		if d <= 0 {
-			return errors.New("la durée doit être strictement positive (> 0)")
+			return numan_error.New("la durée doit être strictement positive (> 0)")
 		}
 		return nil
 	}
 	nonEmptyString := func(s string) error {
 		if strings.TrimSpace(s) == "" {
-			return errors.New("la chaîne ne peut pas être vide")
+			return numan_error.New("la chaîne ne peut pas être vide")
 		}
 		return nil
 	}
@@ -117,13 +117,13 @@ func init() {
 	registerInt("MediaMaxWidth", "media", &MediaMaxWidth, positiveInt)
 	registerInt("MediaAvifQuality", "media", &MediaAvifQuality, func(v int) error {
 		if v < 1 || v > 100 {
-			return errors.New("la qualité AVIF doit être comprise entre 1 et 100")
+			return numan_error.New("la qualité AVIF doit être comprise entre 1 et 100")
 		}
 		return nil
 	})
 	registerInt("MediaAvifSpeed", "media", &MediaAvifSpeed, func(v int) error {
 		if v < 0 || v > 10 {
-			return errors.New("la vitesse AVIF doit être comprise entre 0 et 10")
+			return numan_error.New("la vitesse AVIF doit être comprise entre 0 et 10")
 		}
 		return nil
 	})
@@ -134,11 +134,11 @@ func init() {
 	// 10. message_constants.go
 	registerStringSlice("AllowedWidgetTypes", "message", &AllowedWidgetTypes, func(s []string) error {
 		if len(s) == 0 {
-			return errors.New("la liste des types de widgets autorisés ne peut pas être vide")
+			return numan_error.New("la liste des types de widgets autorisés ne peut pas être vide")
 		}
 		for _, item := range s {
 			if strings.TrimSpace(item) == "" {
-				return errors.New("un type de widget ne peut pas être vide")
+				return numan_error.New("un type de widget ne peut pas être vide")
 			}
 		}
 		return nil
@@ -317,7 +317,7 @@ func init() {
 	boundedFloat := func(minVal, maxVal float64) func(float64) error {
 		return func(v float64) error {
 			if v < minVal || v > maxVal {
-				return fmt.Errorf("doit être compris entre %g et %g", minVal, maxVal)
+				return numan_error.Errorf("doit être compris entre %g et %g", minVal, maxVal)
 			}
 			return nil
 		}
@@ -325,7 +325,7 @@ func init() {
 	boundedPositiveFloat := func(maxVal float64) func(float64) error {
 		return func(v float64) error {
 			if v <= 0 || v > maxVal {
-				return fmt.Errorf("doit être strictement positif et <= %g", maxVal)
+				return numan_error.Errorf("doit être strictement positif et <= %g", maxVal)
 			}
 			return nil
 		}
@@ -333,14 +333,14 @@ func init() {
 	boundedInt := func(minVal, maxVal int) func(int) error {
 		return func(v int) error {
 			if v < minVal || v > maxVal {
-				return fmt.Errorf("doit être compris entre %d et %d", minVal, maxVal)
+				return numan_error.Errorf("doit être compris entre %d et %d", minVal, maxVal)
 			}
 			return nil
 		}
 	}
 	boundedCronDuration := func(v time.Duration) error {
 		if v < CommunityRecoMinCronInterval || v > CommunityRecoMaxCronInterval {
-			return fmt.Errorf("doit être compris entre %s et %s", CommunityRecoMinCronInterval, CommunityRecoMaxCronInterval)
+			return numan_error.Errorf("doit être compris entre %s et %s", CommunityRecoMinCronInterval, CommunityRecoMaxCronInterval)
 		}
 		return nil
 	}

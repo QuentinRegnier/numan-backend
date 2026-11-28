@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -39,7 +38,9 @@ func TestPasskeyObjectCache_SetAndDelete(t *testing.T) {
 	}
 
 	// Pre-populate user list key to verify SetPasskeyInObjectCache invalidates it
-	_ = repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(pk.UserID), []two_factor_models.PasskeyPayload{pk})
+	if err := repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(pk.UserID), []two_factor_models.PasskeyPayload{pk}); err != nil {
+		t.Fatalf("Passkeys.SetObject failed: %v", err)
+	}
 
 	if err := SetPasskeyInObjectCache(ctx, pk); err != nil {
 		t.Fatalf("SetPasskeyInObjectCache failed: %v", err)
@@ -55,22 +56,40 @@ func TestPasskeyObjectCache_SetAndDelete(t *testing.T) {
 		t.Errorf("expected passkey cached by credID, got %+v (err=%v)", byCred, err)
 	}
 
-	if exists, _ := repoRedis.Passkeys.Exists(ctx, passkeyUserKey(pk.UserID)); exists {
+	existsUser, err := repoRedis.Passkeys.Exists(ctx, passkeyUserKey(pk.UserID))
+	if err != nil {
+		t.Fatalf("Passkeys.Exists failed: %v", err)
+	}
+	if existsUser {
 		t.Errorf("expected user passkey list key to be invalidated by SetPasskeyInObjectCache")
 	}
 
 	// DeletePasskeyFromObjectCache evicts all keys
-	_ = repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(pk.UserID), []two_factor_models.PasskeyPayload{pk})
+	if err := repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(pk.UserID), []two_factor_models.PasskeyPayload{pk}); err != nil {
+		t.Fatalf("Passkeys.SetObject failed: %v", err)
+	}
 	if err := DeletePasskeyFromObjectCache(ctx, pk.UserID, pk.ID, pk.CredentialID); err != nil {
 		t.Fatalf("DeletePasskeyFromObjectCache failed: %v", err)
 	}
-	if exists, _ := repoRedis.Passkeys.Exists(ctx, pk.ID); exists {
+	existsID, err := repoRedis.Passkeys.Exists(ctx, pk.ID)
+	if err != nil {
+		t.Fatalf("Passkeys.Exists(ID) failed: %v", err)
+	}
+	if existsID {
 		t.Errorf("expected passkey ID key deleted")
 	}
-	if exists, _ := repoRedis.Passkeys.Exists(ctx, passkeyCredKey(pk.CredentialID)); exists {
+	existsCred, err := repoRedis.Passkeys.Exists(ctx, passkeyCredKey(pk.CredentialID))
+	if err != nil {
+		t.Fatalf("Passkeys.Exists(cred) failed: %v", err)
+	}
+	if existsCred {
 		t.Errorf("expected passkey cred key deleted")
 	}
-	if exists, _ := repoRedis.Passkeys.Exists(ctx, passkeyUserKey(pk.UserID)); exists {
+	existsUserAfter, err := repoRedis.Passkeys.Exists(ctx, passkeyUserKey(pk.UserID))
+	if err != nil {
+		t.Fatalf("Passkeys.Exists(user) failed: %v", err)
+	}
+	if existsUserAfter {
 		t.Errorf("expected passkey user key deleted")
 	}
 
@@ -80,12 +99,12 @@ func TestPasskeyObjectCache_SetAndDelete(t *testing.T) {
 	}
 
 	// Error paths
-	srv.SetFailCmd("SET", errors.New("set failed"))
+	srv.SetFailCmd("SET", numan_error.New("set failed"))
 	errSet := SetPasskeyInObjectCache(ctx, pk)
 	assertAppError(t, errSet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("SET", nil)
 
-	srv.SetFailCmd("DEL", errors.New("del failed"))
+	srv.SetFailCmd("DEL", numan_error.New("del failed"))
 	errSetDel := SetPasskeyInObjectCache(ctx, pk)
 	assertAppError(t, errSetDel, http.StatusInternalServerError, numan_error.CodeCacheError)
 	errDel := DeletePasskeyFromObjectCache(ctx, pk.UserID, pk.ID, pk.CredentialID)
@@ -112,7 +131,9 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 
 	t.Run("L1 hit returns cached list immediately", func(t *testing.T) {
 		test.SetupTestRedis(t)
-		_ = repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(want.UserID), []two_factor_models.PasskeyPayload{want})
+		if err := repoRedis.Passkeys.SetObject(ctx, passkeyUserKey(want.UserID), []two_factor_models.PasskeyPayload{want}); err != nil {
+			t.Fatalf("Passkeys.SetObject failed: %v", err)
+		}
 
 		got, err := GetUserPasskeysCascade(ctx, want.UserID)
 		if err != nil {
@@ -132,7 +153,7 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 		repoMongo.Passkeys = test.NewMockCollection(mt, "auth.user_passkeys", nil)
 
 		// Also exercise L1 warning branch when GET fails with non-Nil error
-		srv.SetFailCmd("GET", errors.New("redis l1 read err"))
+		srv.SetFailCmd("GET", numan_error.New("redis l1 read err"))
 
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.user_passkeys", mtest.FirstBatch, bson.D{
 			{Key: "id", Value: want.ID},
@@ -176,14 +197,17 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 			Message: "mongo down",
 		}))
 
-		transportsVal, _ := pq.Array(want.Transports).Value()
+		transportsVal, err := pq.Array(want.Transports).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array transports failed: %v", err)
+		}
 		cols := []string{"id", "user_id", "credential_id", "public_key", "attestation_type", "aaguid", "sign_count", "device_name", "transports", "created_at", "updated_at"}
 
 		var mode string
 		test.SetupMockDB(mt.T, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			switch mode {
 			case "error":
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			case "empty":
 				return test.NewMockRows(cols, nil), nil
 			default:
@@ -204,8 +228,8 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 
 		// Verify L1 was hydrated from L3
 		waitForCondition(mt, 250*time.Millisecond, func() bool {
-			ok, _ := repoRedis.Passkeys.Exists(ctx, want.ID)
-			return ok
+			ok, errExists := repoRedis.Passkeys.Exists(ctx, want.ID)
+			return errExists == nil && ok
 		})
 
 		// L3 empty
@@ -243,7 +267,9 @@ func TestGetPasskeyByCredentialIDCascade(t *testing.T) {
 
 	t.Run("L1 hit returns cached passkey", func(t *testing.T) {
 		test.SetupTestRedis(t)
-		_ = SetPasskeyInObjectCache(ctx, want)
+		if err := SetPasskeyInObjectCache(ctx, want); err != nil {
+			t.Fatalf("SetPasskeyInObjectCache failed: %v", err)
+		}
 
 		got, err := GetPasskeyByCredentialIDCascade(ctx, want.CredentialID)
 		if err != nil {
@@ -262,7 +288,7 @@ func TestGetPasskeyByCredentialIDCascade(t *testing.T) {
 		defer restore()
 		repoMongo.Passkeys = test.NewMockCollection(mt, "auth.user_passkeys", nil)
 
-		srv.SetFailCmd("GET", errors.New("redis l1 read err"))
+		srv.SetFailCmd("GET", numan_error.New("redis l1 read err"))
 
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.user_passkeys", mtest.FirstBatch, bson.D{
 			{Key: "id", Value: want.ID},
@@ -299,7 +325,10 @@ func TestGetPasskeyByCredentialIDCascade(t *testing.T) {
 		defer restore()
 		repoMongo.Passkeys = test.NewMockCollection(mt, "auth.user_passkeys", nil)
 
-		transportsVal, _ := pq.Array(want.Transports).Value()
+		transportsVal, err := pq.Array(want.Transports).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array transports failed: %v", err)
+		}
 		cols := []string{"id", "user_id", "credential_id", "public_key", "attestation_type", "aaguid", "sign_count", "device_name", "transports", "created_at", "updated_at"}
 
 		var mode string
@@ -308,7 +337,7 @@ func TestGetPasskeyByCredentialIDCascade(t *testing.T) {
 			case "not_found":
 				return nil, sql.ErrNoRows
 			case "error":
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			default:
 				return test.NewMockRows(cols, [][]driver.Value{{
 					want.ID, want.UserID, want.CredentialID, want.PublicKey, want.AttestationType,
@@ -328,8 +357,8 @@ func TestGetPasskeyByCredentialIDCascade(t *testing.T) {
 		}
 
 		waitForCondition(mt, 250*time.Millisecond, func() bool {
-			ok, _ := repoRedis.Passkeys.Exists(ctx, passkeyCredKey(want.CredentialID))
-			return ok
+			ok, errExists := repoRedis.Passkeys.Exists(ctx, passkeyCredKey(want.CredentialID))
+			return errExists == nil && ok
 		})
 
 		// 2. 404 NotFound when L3 returns ID == 0 (sql.ErrNoRows)

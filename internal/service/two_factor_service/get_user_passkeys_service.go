@@ -19,6 +19,7 @@ func GetUserPasskeys(ctx context.Context, userID int64) (two_factor_models.GetPa
 	}
 	passkeys, err := object_cache_service.GetUserPasskeysCascade(ctx, userID)
 	if err != nil {
+		// Error already wrapped by GetUserPasskeysCascade; propagate it without wrapping again.
 		return two_factor_models.GetPasskeysOutput{}, err
 	}
 

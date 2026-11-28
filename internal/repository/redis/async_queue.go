@@ -3,7 +3,6 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"strconv"
@@ -46,7 +45,6 @@ const (
 	EntityMessage            EntityType = "Messages"
 	EntityMessageReaction    EntityType = "MessageReactions"
 	EntityView               EntityType = "Views"
-	EntityFeed               EntityType = "Feeds"
 	EntityReport             EntityType = "Reports"
 	EntityTelemetry          EntityType = "Telemetry"
 	EntitySaved              EntityType = "Saved"
@@ -119,7 +117,7 @@ func extractShardStatsKey(queueKey string) string {
 func EnqueueDB(ctx context.Context, id int64, partitionKey int64, entity EntityType, action ActionType, data interface{}, target DBTarget) error {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return numan_error.NewInternal(errors.New("redis core client not initialized"))
+		return numan_error.NewInternal(numan_error.New("redis core client not initialized"))
 	}
 
 	now := domain.NowMillis()
@@ -177,7 +175,7 @@ func PopSmartBatchBlockingMulti(ctx context.Context, shardIDs []int, batchSize i
 	}
 	client := redisgo.CoreClient()
 	if client == nil {
-		return nil, errors.New("redis core client not initialized")
+		return nil, numan_error.New("redis core client not initialized")
 	}
 
 	isCluster := redisgo.IsClusterClient(client)
@@ -204,7 +202,7 @@ func PopSmartBatchBlockingMulti(ctx context.Context, shardIDs []int, batchSize i
 
 	blpopRes, err := client.BLPop(ctx, 2*time.Second, queueKeys...).Result()
 	if err != nil {
-		if errors.Is(err, redis.Nil) {
+		if numan_error.Is(err, redis.Nil) {
 			return nil, nil
 		}
 		return nil, err
@@ -231,7 +229,7 @@ func popClusterMultiShardAdaptive(ctx context.Context, client redis.UniversalCli
 			cmds[i] = pipe.LPop(ctx, k)
 		}
 		_, err := pipe.Exec(ctx)
-		if err != nil && !errors.Is(err, redis.Nil) {
+		if err != nil && !numan_error.Is(err, redis.Nil) {
 			return nil, err
 		}
 
@@ -278,7 +276,7 @@ func drainRemainingAndDecode(ctx context.Context, client redis.UniversalClient, 
 		rest, err := client.LPopCount(ctx, queueKey, int(batchSize)-1).Result()
 		if err == nil && len(rest) > 0 {
 			rawElements = append(rawElements, rest...)
-		} else if err != nil && !errors.Is(err, redis.Nil) {
+		} else if err != nil && !numan_error.Is(err, redis.Nil) {
 			numan_log.Warn(ctx).Err(err).Str("queue_key", queueKey).Msg("Erreur LPopCount secondaire")
 		}
 	}
@@ -310,19 +308,29 @@ func updateDashboardAfterPop(ctx context.Context, client redis.UniversalClient, 
 	pipe.HIncrBy(ctx, statsKey, "count", -poppedCnt)
 	lindexCmd := pipe.LIndex(ctx, queueKey, 0)
 
-	if _, err := pipe.Exec(ctx); err != nil {
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {
+		numan_log.Warn(ctx).Err(err).Str("stats_key", statsKey).Str("queue_key", queueKey).Msg("Erreur pipeline mise à jour dashboard async_queue")
 		return
 	}
 
 	nextHeadVal, err := lindexCmd.Result()
 	if err == nil && nextHeadVal != "" {
 		var nextEvt AsyncEvent
-		if json.Unmarshal([]byte(nextHeadVal), &nextEvt) == nil {
-			client.HSet(ctx, statsKey, "ts", nextEvt.Timestamp)
+		if errUnmarshal := json.Unmarshal([]byte(nextHeadVal), &nextEvt); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Str("queue_key", queueKey).Msg("Erreur décodage tête de file dashboard async_queue")
+		} else if errSet := client.HSet(ctx, statsKey, "ts", nextEvt.Timestamp).Err(); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Str("stats_key", statsKey).Msg("Erreur HSet ts dashboard async_queue")
 		}
 	} else {
-		client.HDel(ctx, statsKey, "ts")
-		client.HSet(ctx, statsKey, "count", 0)
+		if err != nil && !numan_error.Is(err, redis.Nil) {
+			numan_log.Warn(ctx).Err(err).Str("queue_key", queueKey).Msg("Erreur LIndex dashboard async_queue")
+		}
+		if errDel := client.HDel(ctx, statsKey, "ts").Err(); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Str("stats_key", statsKey).Msg("Erreur HDel ts dashboard async_queue")
+		}
+		if errSet := client.HSet(ctx, statsKey, "count", 0).Err(); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Str("stats_key", statsKey).Msg("Erreur HSet count dashboard async_queue")
+		}
 	}
 }
 
@@ -340,14 +348,14 @@ func getShardID(id int64) uint32 {
 func TotalQueueDepth(ctx context.Context) (int64, error) {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return 0, errors.New("redis client not initialized")
+		return 0, numan_error.New("redis client not initialized")
 	}
 	pipe := client.Pipeline()
 	cmds := make([]*redis.IntCmd, 0, QueueShards*2)
 	for i := 0; i < QueueShards; i++ {
 		cmds = append(cmds, pipe.LLen(ctx, QueueShardKey(i)), pipe.LLen(ctx, LegacyQueueShardKey(i)))
 	}
-	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {
 		return 0, err
 	}
 	var total int64
@@ -363,14 +371,14 @@ func TotalQueueDepth(ctx context.Context) (int64, error) {
 func OldestQueueEventAgeSeconds(ctx context.Context) (float64, error) {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return 0, errors.New("redis client not initialized")
+		return 0, numan_error.New("redis client not initialized")
 	}
 	pipe := client.Pipeline()
 	cmds := make([]*redis.StringCmd, 0, QueueShards*2)
 	for i := 0; i < QueueShards; i++ {
 		cmds = append(cmds, pipe.HGet(ctx, StatsShardKey(i), "ts"), pipe.HGet(ctx, fmt.Sprintf("%s%d", statsBasePrefix, i), "ts"))
 	}
-	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {
 		return 0, err
 	}
 

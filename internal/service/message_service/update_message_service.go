@@ -26,6 +26,7 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 		return message_models.UpdateMessageOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return message_models.UpdateMessageOutput{}, err
 	}
 
@@ -33,6 +34,7 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 
 	messagePayload, errSecurity := security_service.LeftMessage(ctx, input.MessageID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMessage; propagate it without wrapping again.
 		return message_models.UpdateMessageOutput{}, errSecurity
 	}
 
@@ -53,20 +55,23 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 	messagePayload.UpdatedAt = domain.NowMillis()
 
 	if err := messagePayload.Validate(); err != nil {
+		// Error already wrapped by messagePayload.Validate; propagate it without wrapping again.
 		return message_models.UpdateMessageOutput{}, err
 	}
 
 	// ── ÉTAPE 4 : MISE À JOUR IMMÉDIATE L1 (OBJECT CACHE) ───────────────────
 
-	_ = object_cache_service.SetMessageInObjectCache(ctx, messagePayload)
+	if errSetMsg := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSetMsg != nil {
+		numan_log.Warn(ctx).Err(errSetMsg).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionUpdate).Msg("Échec de la mise à jour L1 du message dans l'Object Cache")
+	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
 	// PartitionKey = msg.ConversationID pour garantir l'ordre chronologique des opérations sur cette conversation
 	errQueue := redis.EnqueueDB(ctx, messagePayload.ID, messagePayload.ConversationID, redis.EntityMessage, redis.ActionUpdate, messagePayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("msg_id", messagePayload.ID).Msg("Échec du Write-Behind pour UpdateMessage")
-		return message_models.UpdateMessageOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return message_models.UpdateMessageOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 6 : DIFFUSION TEMPS RÉEL (ASYNCHRONE) ─────────────────────────
@@ -76,12 +81,14 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.updated", messagePayload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de la diffusion WebSocket pour message.updated")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.updated")
 		}
 
 		// SYNC LEDGER (Trigger granulaire)
 		participantIDs := getParticipantIDsForLedgerSync(backgroundCtx, messagePayload.ConversationID)
-		_ = cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs)
+		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs); errLedger != nil {
+			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+		}
 	}()
 
 	// ── ÉTAPE 7 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

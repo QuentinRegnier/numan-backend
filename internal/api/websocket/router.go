@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/api/websocket/ws_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
@@ -45,6 +47,9 @@ func (c *client) route(message []byte) {
 	// Cela permet de supporter la rotation de clé HTTP sans couper le WebSocket !
 	session, err := cache_service.LoadSessionFromCache(ctx, c.UserID, c.DeviceID, "")
 	if err != nil || session.ID == 0 {
+		if err != nil {
+			numan_log.Debug(ctx).Err(err).Int64("user_id", c.UserID).Msg("WS Route: Session introuvable en cache L1")
+		}
 		c.sendError(req.RequestID, "Session invalide ou expirée")
 		return
 	}
@@ -112,12 +117,33 @@ func (c *client) route(message []byte) {
 		return
 	}
 
-	// Gestion de la réponse à renvoyer au client
+	// Gestion de la réponse à renvoyer au client (sans jamais fuiter d'erreur interne)
 	if routeErr != nil {
-		c.sendError(req.RequestID, routeErr.Error())
+		c.respondWithRouteError(ctx, req.RequestID, req.Action, routeErr)
 	} else {
 		c.sendSuccess(req.RequestID, resData)
 	}
+}
+
+// respondWithRouteError journalise l'erreur interne de manière structurée et renvoie
+// uniquement un message public sûr au client WebSocket (jamais AppError.Err ni d'erreur brute).
+func (c *client) respondWithRouteError(ctx context.Context, reqID, action string, err error) {
+	if appErr, ok := numan_error.AsAppError(err); ok {
+		if appErr.HTTPStatus >= http.StatusInternalServerError {
+			numan_log.Error(ctx).Err(appErr.Err).Int64("user_id", c.UserID).Str("action", action).Str("code", appErr.Code).Msg(appErr.Message)
+		} else {
+			numan_log.Warn(ctx).Err(appErr.Err).Int64("user_id", c.UserID).Str("action", action).Str("code", appErr.Code).Msg(appErr.Message)
+		}
+		publicMsg := appErr.Message
+		if publicMsg == "" {
+			publicMsg = numan_error.NewInternal(nil).Message
+		}
+		c.sendError(reqID, publicMsg)
+		return
+	}
+
+	numan_log.Error(ctx).Err(err).Int64("user_id", c.UserID).Str("action", action).Msg("WS Route Error: Unhandled internal error")
+	c.sendError(reqID, numan_error.NewInternal(nil).Message)
 }
 
 // Helpers pour standardiser les retours

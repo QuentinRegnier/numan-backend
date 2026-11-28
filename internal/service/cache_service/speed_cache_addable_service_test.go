@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -84,8 +83,8 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 	t.Run("Error Paths", func(t *testing.T) {
 		t.Run("Redis Exists failure", func(t *testing.T) {
 			srv := test.SetupTestRedis(t)
-			srv.SetFailCmd("DEL", errors.New("del err"))
-			srv.SetFailCmd("EXISTS", errors.New("exists err"))
+			srv.SetFailCmd("DEL", numan_error.New("del err"))
+			srv.SetFailCmd("EXISTS", numan_error.New("exists err"))
 
 			_, err := GetAddableUsersFromSpeedCache(ctx, 1, 10, 0, true)
 			var appErr *numan_error.AppError
@@ -97,7 +96,7 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 		t.Run("Postgres error propagated directly", func(t *testing.T) {
 			_ = test.SetupTestRedis(t)
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}, nil)
 
 			_, err := GetAddableUsersFromSpeedCache(ctx, 1, 10, 0, false)
@@ -115,7 +114,7 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 				return test.NewMockRows([]string{"target_id", "state"}, [][]driver.Value{{int64(301), variables.RelationStateFriend}}), nil
 			}, nil)
 
-			srv.SetFailCmd("ZADD", errors.New("zadd fail"))
+			srv.SetFailCmd("ZADD", numan_error.New("zadd fail"))
 			_, err := GetAddableUsersFromSpeedCache(ctx, 30, 10, 0, false)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
@@ -128,8 +127,8 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 				return test.NewMockRows([]string{"target_id", "state"}, [][]driver.Value{{int64(301), variables.RelationStateFriend}}), nil
 			}, nil)
 
-			srv.SetFailCmd("MGET", errors.New("mget fail"))
-			srv.SetFailCmd("EXPIRE", errors.New("expire fail"))
+			srv.SetFailCmd("MGET", numan_error.New("mget fail"))
+			srv.SetFailCmd("EXPIRE", numan_error.New("expire fail"))
 			_, err := GetAddableUsersFromSpeedCache(ctx, 31, 10, 0, false)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
@@ -142,14 +141,14 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 				return test.NewMockRows([]string{"target_id", "state"}, nil), nil
 			}, nil)
 
-			srv.SetFailCmd("ZADD", errors.New("zadd empty fail"))
+			srv.SetFailCmd("ZADD", numan_error.New("zadd empty fail"))
 			_, err := GetAddableUsersFromSpeedCache(ctx, 32, 10, 0, false)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
 			assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
 			srv.SetFailCmd("ZADD", nil)
-			srv.SetFailCmd("EXPIRE", errors.New("expire empty fail"))
+			srv.SetFailCmd("EXPIRE", numan_error.New("expire empty fail"))
 			_, err = GetAddableUsersFromSpeedCache(ctx, 33, 10, 0, false)
 			require.ErrorAs(t, err, &appErr)
 			assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -160,14 +159,14 @@ func TestGetAddableUsersFromSpeedCache(t *testing.T) {
 			zsetKey := redis.SpeedAddable.Key(40)
 			require.NoError(t, redis.ZAdd(ctx, zsetKey, 0, "0_alice_401"))
 
-			srv.SetFailCmd("ZRANGE", errors.New("zrange fail"))
+			srv.SetFailCmd("ZRANGE", numan_error.New("zrange fail"))
 			_, err := GetAddableUsersFromSpeedCache(ctx, 40, 10, 0, false)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
 			assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
 			srv.SetFailCmd("ZRANGE", nil)
-			srv.SetFailCmd("MGET", errors.New("mget final fail"))
+			srv.SetFailCmd("MGET", numan_error.New("mget final fail"))
 			_, err = GetAddableUsersFromSpeedCache(ctx, 40, 10, 0, false)
 			require.ErrorAs(t, err, &appErr)
 			assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

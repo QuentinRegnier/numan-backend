@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -79,14 +78,14 @@ func (c *mockDriverConn) BeginTx(_ context.Context, _ driver.TxOptions) (driver.
 	return &mockTx{}, nil
 }
 
-func (c *mockDriverConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+func (c *mockDriverConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if c.onQuery != nil {
 		return c.onQuery(query, args)
 	}
 	return nil, sql.ErrNoRows
 }
 
-func (c *mockDriverConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+func (c *mockDriverConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if c.onExec != nil {
 		return c.onExec(query, args)
 	}
@@ -107,8 +106,8 @@ func (c *mockConnector) Driver() driver.Driver {
 
 type mockDriver struct{}
 
-func (d *mockDriver) Open(name string) (driver.Conn, error) {
-	return nil, errors.New("open not implemented in mock")
+func (d *mockDriver) Open(_ string) (driver.Conn, error) {
+	return nil, numan_error.New("open not implemented in mock")
 }
 
 type mockRows struct {
@@ -135,14 +134,14 @@ func (r *mockRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-func NewMockRows(cols []string, rows [][]driver.Value) *mockRows {
+func NewMockRows(cols []string, rows [][]driver.Value) driver.Rows {
 	return &mockRows{
 		cols: cols,
 		rows: rows,
 	}
 }
 
-func NewMockRowsWithErr(cols []string, rows [][]driver.Value, errOnNext error) *mockRows {
+func NewMockRowsWithErr(cols []string, rows [][]driver.Value, errOnNext error) driver.Rows {
 	return &mockRows{
 		cols:      cols,
 		rows:      rows,

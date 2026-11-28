@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -20,7 +19,7 @@ func GetUserReaction(ctx context.Context, messageID int64, userID int64) (string
 	emojiString, errRedis := redis.MessageUserReactions.HGet(ctx, messageID, strconv.FormatInt(userID, 10))
 
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return "", nil
 		}
 		return "", numan_error.NewAppError(

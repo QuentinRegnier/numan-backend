@@ -26,11 +26,13 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 		return admin_models.ResolveAdminAuditOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Seul un Administrateur (Grade 4) peut statuer sur un audit de blâmes.", nil)
 	}
 	if errVal := input.Validate(); errVal != nil {
+		// Error already wrapped by admin_models.ResolveAdminAuditInput.Validate; propagate it without wrapping again.
 		return admin_models.ResolveAdminAuditOutput{}, errVal
 	}
 
 	ticket, err := cache_service.GetModerationTicket(ctx, input.ReportID)
 	if err != nil {
+		// Error already wrapped by cache_service.GetModerationTicket; propagate it without wrapping again.
 		return admin_models.ResolveAdminAuditOutput{}, err
 	}
 	if ticket.State != variables.ReportStateEscalated || ticket.EscalationType != "blame_quota_audit" {
@@ -38,7 +40,9 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 	}
 
 	nowMs := domain.NowMillis()
-	_ = cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID)
+	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("report_id", ticket.ReportID).Msg("Échec retrait du ticket de la file admin lors de la résolution d'audit")
+	}
 
 	out := admin_models.ResolveAdminAuditOutput{}
 
@@ -51,6 +55,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 			CGUFeedbackNote: "Sanction validée par l'Administration suite à 3 infractions répétées.",
 		})
 		if errBan != nil {
+			// Error already wrapped by ExecuteAdminHardBanService; propagate it without wrapping again.
 			return admin_models.ResolveAdminAuditOutput{}, errBan
 		}
 		out.TargetBanned = true
@@ -68,10 +73,12 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 		for mID := range modIDsToReward {
 			st, errSt := cache_service.GetOrInitModeratorStats(ctx, mID, variables.UserGradeModerator)
 			if errSt != nil {
+				// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
 				return admin_models.ResolveAdminAuditOutput{}, errSt
 			}
 			st.ModeratorTrustScore = clampTrustUnit(st.ModeratorTrustScore + variables.ModTrustValidationBonus)
 			if errSave := cache_service.SaveModeratorStats(ctx, st); errSave != nil {
+				// Error already wrapped by cache_service.SaveModeratorStats; propagate it without wrapping again.
 				return admin_models.ResolveAdminAuditOutput{}, errSave
 			}
 			out.RewardedModIDs = append(out.RewardedModIDs, mID)
@@ -114,30 +121,35 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 		// Rétablissement ou ajustement du compteur de blâmes de la cible
 		targetStats, errStats := cache_service.GetOrInitModeratorStats(ctx, ticket.TargetOwnerID, 0)
 		if errStats != nil {
+			// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
 			return admin_models.ResolveAdminAuditOutput{}, errStats
 		}
 		targetStats.BlameHistory = retainedBlames
 		targetStats.BlameCount = len(retainedBlames)
 		targetStats.UpdatedAt = nowMs
 		if errSave := cache_service.SaveModeratorStats(ctx, targetStats); errSave != nil {
+			// Error already wrapped by cache_service.SaveModeratorStats; propagate it without wrapping again.
 			return admin_models.ResolveAdminAuditOutput{}, errSave
 		}
 
 		// Récompense de réputation suite à contestation gagnée (§C.13 : +0.08)
 		if len(revokedSet) > 0 && ticket.TargetOwnerID > 0 {
-			_ = PublishTrustScoreEvent(
+			if errTrust := PublishTrustScoreEvent(
 				ctx,
 				ticket.TargetOwnerID,
 				variables.TrustTriggerSuccessfulAppeal,
 				ticket.TargetID,
 				"Contestation gagnée : révocation de blâme injustifié par l'Administration",
-			)
+			); errTrust != nil {
+				numan_log.Warn(ctx).Err(errTrust).Int64("target_user_id", ticket.TargetOwnerID).Int64("report_id", ticket.ReportID).Msg("Échec publication événement TrustScore après révocation de blâme")
+			}
 		}
 
 		// Application de la pénalité sévère T_mod (-0.25) sur les modérateurs des seuls blâmes révoqués
 		for mID := range modIDsToPenalize {
 			st, errSt := cache_service.GetOrInitModeratorStats(ctx, mID, variables.UserGradeModerator)
 			if errSt != nil {
+				// Error already wrapped by cache_service.GetOrInitModeratorStats; propagate it without wrapping again.
 				return admin_models.ResolveAdminAuditOutput{}, errSt
 			}
 			st.ModeratorTrustScore = clampTrustUnit(st.ModeratorTrustScore - variables.ModTrustFalseBlamePenalty)
@@ -155,7 +167,9 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 				// Mise à jour synchrone du cache SPEED L1
 				if uLite, errU := cache_service.GetUserLite(ctx, mID); errU == nil && uLite.ID > 0 {
 					uLite.Grade = variables.UserGradeUser
-					_ = cache_service.UpdateUserLiteInSpeedCache(ctx, uLite)
+					if errUpd := cache_service.UpdateUserLiteInSpeedCache(ctx, uLite); errUpd != nil {
+						numan_log.Warn(ctx).Err(errUpd).Int64("demoted_mod_id", mID).Msg("Échec mise à jour SPEED L1 lors de la rétrogradation d'un modérateur")
+					}
 				}
 
 				// Persistance asynchrone du grade utilisateur via EnqueueDB (PostgreSQL / MongoDB)
@@ -164,9 +178,12 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 					Grade:     variables.UserGradeUser,
 					UpdatedAt: nowMs,
 				}
-				_ = redis.EnqueueDB(ctx, mID, mID, redis.EntityUser, redis.ActionUpdate, uPayload, redis.TargetAll)
+				if errQ := redis.EnqueueDB(ctx, mID, mID, redis.EntityUser, redis.ActionUpdate, uPayload, redis.TargetAll); errQ != nil {
+					numan_log.Error(ctx).Err(errQ).Int64("demoted_mod_id", mID).Msg("Échec EnqueueDB de la rétrogradation du grade modérateur")
+				}
 			}
 			if errSave := cache_service.SaveModeratorStats(ctx, st); errSave != nil {
+				// Error already wrapped by cache_service.SaveModeratorStats; propagate it without wrapping again.
 				return admin_models.ResolveAdminAuditOutput{}, errSave
 			}
 		}
@@ -182,9 +199,12 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 	ticket.ReviewerRationale = pkg.CleanStr(input.Rationale)
 	ticket.UpdatedAt = nowMs
 	if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
+		// Error already wrapped by cache_service.SaveModerationTicket; propagate it without wrapping again.
 		return admin_models.ResolveAdminAuditOutput{}, errSave
 	}
-	_ = postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Résolution Audit Administrateur : %s", ticket.ResolutionOutcome))
+	if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Résolution Audit Administrateur : %s", ticket.ResolutionOutcome)); errArch != nil {
+		numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec archivage PostgreSQL L3 du ticket d'audit résolu")
+	}
 
 	out.Ticket = ToPublicTicketView(ticket, true)
 	return out, nil

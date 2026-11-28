@@ -87,7 +87,7 @@ import (
 func DeleteSessionHandler(c *gin.Context) {
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", err))
+		numan_error.RespondWithError(c, err)
 		return
 	}
 

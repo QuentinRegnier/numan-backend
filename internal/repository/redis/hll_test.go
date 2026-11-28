@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,7 +37,9 @@ func startRedisPre7Stub(t *testing.T) *redisPre7Stub {
 	stub := &redisPre7Stub{ln: ln}
 	go stub.acceptLoop()
 	t.Cleanup(func() {
-		_ = ln.Close()
+		if errClose := ln.Close(); errClose != nil && !numan_error.Is(errClose, net.ErrClosed) {
+			require.NoError(t, errClose)
+		}
 	})
 	return stub
 }
@@ -51,7 +55,11 @@ func (s *redisPre7Stub) acceptLoop() {
 }
 
 func (s *redisPre7Stub) serveConn(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		if errClose := conn.Close(); errClose != nil && !numan_error.Is(errClose, net.ErrClosed) {
+			numan_log.Warn(context.Background()).Err(errClose).Msg("Échec fermeture connexion stub Redis")
+		}
+	}()
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 
@@ -64,30 +72,34 @@ func (s *redisPre7Stub) serveConn(conn net.Conn) {
 			continue
 		}
 
+		var writeErr error
 		cmd := strings.ToUpper(args[0])
 		switch cmd {
 		case "HELLO":
-			_, _ = w.WriteString("-ERR unknown command 'HELLO'\r\n")
+			_, writeErr = w.WriteString("-ERR unknown command 'HELLO'\r\n")
 		case "CLIENT":
-			_, _ = w.WriteString("+OK\r\n")
+			_, writeErr = w.WriteString("+OK\r\n")
 		case "PING":
-			_, _ = w.WriteString("+PONG\r\n")
+			_, writeErr = w.WriteString("+PONG\r\n")
 		case "HINCRBY":
 			n := s.hincrByCalls.Add(1)
-			_, _ = fmt.Fprintf(w, ":%d\r\n", n)
+			_, writeErr = fmt.Fprintf(w, ":%d\r\n", n)
 		case "PFADD":
 			s.pfAddCalls.Add(1)
-			_, _ = w.WriteString(":1\r\n")
+			_, writeErr = w.WriteString(":1\r\n")
 		case "EXPIRE":
 			if len(args) >= 4 && strings.EqualFold(args[3], "NX") {
 				s.expireNXCalls.Add(1)
-				_, _ = w.WriteString("-ERR wrong number of arguments for 'expire' command\r\n")
+				_, writeErr = w.WriteString("-ERR wrong number of arguments for 'expire' command\r\n")
 			} else {
 				s.expirePlainCall.Add(1)
-				_, _ = w.WriteString(":1\r\n")
+				_, writeErr = w.WriteString(":1\r\n")
 			}
 		default:
-			_, _ = w.WriteString("+OK\r\n")
+			_, writeErr = w.WriteString("+OK\r\n")
+		}
+		if writeErr != nil {
+			return
 		}
 		if err := w.Flush(); err != nil {
 			return
@@ -136,7 +148,9 @@ func newStubClient(t *testing.T, addr string) *goredis.Client {
 		MaxRetries: 0,
 	})
 	t.Cleanup(func() {
-		_ = client.Close()
+		if errClose := client.Close(); errClose != nil {
+			require.NoError(t, errClose)
+		}
 	})
 	return client
 }

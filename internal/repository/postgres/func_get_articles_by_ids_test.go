@@ -3,9 +3,9 @@ package postgres_test
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infraPostgres "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoPostgres "github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
@@ -55,7 +55,7 @@ func TestFuncGetArticlesByIDs(t *testing.T) {
 
 	t.Run("query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db query err")
+			return nil, numan_error.New("db query err")
 		}, nil)
 
 		res, err := repoPostgres.FuncGetArticlesByIDs(ctx, []int64{101})

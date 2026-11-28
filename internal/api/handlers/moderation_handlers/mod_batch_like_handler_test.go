@@ -19,7 +19,7 @@ import (
 func TestModBatchLikeHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	r := gin.New()
 	r.POST("/admin/moderation/batch-like", func(c *gin.Context) {
@@ -28,10 +28,11 @@ func TestModBatchLikeHandler(t *testing.T) {
 		ModBatchLikeHandler(c)
 	})
 
-	body, _ := json.Marshal(moderation_models.ModBatchLikeInput{
+	body, err := json.Marshal(moderation_models.ModBatchLikeInput{
 		AuthorUserIDs: []int64{101, 102, 103},
 		Reason:        "Validation de publications remarquables",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/batch-like", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

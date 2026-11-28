@@ -73,28 +73,48 @@ var upgrader = websocket.Upgrader{
 func ServeWS(c *gin.Context) {
 	// L'identité est extraite du JWT validé par le Middleware
 	userID, err := pkg.GetUserIDFromContext(c)
-	if err != nil || userID == 0 {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized("UNAUTHORIZED", "Non autorisé.", err))
+	if err != nil {
+		// Error already wrapped by pkg.GetUserIDFromContext; propagate it without wrapping again.
+		numan_error.RespondWithError(c, err)
+		return
+	}
+	if userID <= 0 {
+		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Non autorisé.", nil))
 		return
 	}
 
-	// NOUVEAU : Récupération du Device ID injecté par le JWTMiddleware
+	// NOUVEAU : Récupération sécurisée du Device ID injecté par le JWTMiddleware
 	deviceIDRaw, exists := c.Get("firebaseInstallationID")
-	if !exists {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized("MISSING_DEVICE_ID", "Device ID introuvable dans le contexte.", nil))
+	deviceID, ok := deviceIDRaw.(string)
+	if !exists || !ok || deviceID == "" {
+		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeMissingDeviceID, "Device ID introuvable dans le contexte.", nil))
+		return
+	}
+
+	globalHubMu.RLock()
+	activeHub := globalHub
+	globalHubMu.RUnlock()
+	if activeHub == nil {
+		numan_error.RespondWithError(c, numan_error.NewAppError(
+			http.StatusServiceUnavailable,
+			numan_error.CodeServiceUnavailable,
+			"Service WebSocket temporairement indisponible.",
+			numan_error.New("globalHub non initialisé"),
+		))
 		return
 	}
 
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
+		numan_log.Warn(c).Err(err).Int64("user_id", userID).Msg("WS ServeWS: Échec de l'upgrade WebSocket")
 		return // L'erreur est gérée par upgrader et renvoyée au client via HTTP
 	}
 
 	client := &client{
-		Hub:      globalHub,
+		Hub:      activeHub,
 		Conn:     conn,
 		UserID:   userID,
-		DeviceID: deviceIDRaw.(string),
+		DeviceID: deviceID,
 		Send:     make(chan []byte, 256),
 	}
 

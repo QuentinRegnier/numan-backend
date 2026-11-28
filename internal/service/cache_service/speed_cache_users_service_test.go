@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -65,27 +64,27 @@ func TestSpeedCacheUsersService(t *testing.T) {
 
 		// Error branches
 		var appErr *numan_error.AppError
-		srv.SetFailCmd("ZADD", errors.New("zadd warn"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd warn"))
 		require.NoError(t, storeUserLiteInSpeedCache(ctx, u1))
 		require.NoError(t, AddUserToSpeedCache(ctx, u2Payload, u2Settings))
 		srv.SetFailCmd("ZADD", nil)
 
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, storeUserLiteInSpeedCache(ctx, u1), &appErr)
 		require.ErrorAs(t, AddUserToSpeedCache(ctx, u2Payload, u2Settings), &appErr)
 		require.ErrorAs(t, UpdateUserSpeedCachePrivacy(ctx, 2, 1, 1, 1), &appErr)
 		srv.SetFailCmd("SET", nil)
 
-		srv.SetFailCmd("GET", errors.New("get warn"))
+		srv.SetFailCmd("GET", numan_error.New("get warn"))
 		require.NoError(t, UpdateUserSpeedCachePrivacy(ctx, 2, 1, 1, 1))
 		srv.SetFailCmd("GET", nil)
 
-		srv.SetFailCmd("ZRANGEBYLEX", errors.New("lex err"))
+		srv.SetFailCmd("ZRANGEBYLEX", numan_error.New("lex err"))
 		_, err = SearchUserByPrefix(ctx, "al", 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		srv.SetFailCmd("ZRANGEBYLEX", nil)
 
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 		_, err = SearchUserByPrefix(ctx, "al", 0, 10)
 		require.ErrorAs(t, err, &appErr)
 	})
@@ -183,7 +182,7 @@ func TestSpeedCacheUsersService(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.users", mtest.FirstBatch))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}, nil)
 
 			_, err := GetUserLite(ctx, 500)

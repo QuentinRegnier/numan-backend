@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/notification_models"
@@ -17,7 +16,7 @@ func MongoLoadNotificationsByIDs(c context.Context, ids []int64) ([]notification
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Notifications' is not initialized"),
+			numan_error.New("MongoDB collection 'Notifications' is not initialized"),
 		)
 	}
 
@@ -27,14 +26,10 @@ func MongoLoadNotificationsByIDs(c context.Context, ids []int64) ([]notification
 
 	filter := map[string]any{"id": map[string]any{"$in": ids}}
 
-	docs, err := Notifications.Get(filter, nil)
+	docs, err := Notifications.GetContext(c, filter, nil)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations des notifications.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return nil, err
 	}
 
 	notifs := make([]notification_models.NotificationPayload, 0, len(docs))

@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -48,16 +47,18 @@ func RateLimiter() gin.HandlerFunc {
 		if count > rateLimitMaxRequests {
 			// Pénalité Trust Score anti-flood automatique si utilisateur authentifié (§C.13 : -0.05)
 			if callerID, errUser := pkg.GetUserIDFromContext(c); errUser == nil && callerID > 0 {
-				_ = moderation_service.PublishTrustScoreEvent(
+				if errPublish := moderation_service.PublishTrustScoreEvent(
 					ctx,
 					callerID,
 					variables.TrustTriggerSpamDetectedAuto,
 					callerID,
 					"Blocage automatique anti-flood / spam applicatif",
-				)
+				); errPublish != nil {
+					numan_log.Warn(ctx).Err(errPublish).Int64("user_id", callerID).Msg("Impossible de publier l'événement Trust Score anti-flood")
+				}
 			}
 
-			errLimit := numan_error.NewAppError(http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "Too many requests. Please calm down.", nil)
+			errLimit := numan_error.NewTooManyRequests("Too many requests. Please calm down.", nil)
 			numan_error.RespondWithError(c, errLimit)
 			c.Abort()
 			return

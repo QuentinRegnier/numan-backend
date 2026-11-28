@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
@@ -24,7 +23,7 @@ func GetMessageFromObjectCache(ctx context.Context, messageID int64) (message_mo
 
 	errRedis := redis.Messages.GetObject(ctx, messageID, &messagePayload)
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return message_models.MessagePayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Message introuvable dans le cache.", errRedis)
 		}
 		return message_models.MessagePayload{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de récupérer le message depuis l'Object Cache.", errRedis)

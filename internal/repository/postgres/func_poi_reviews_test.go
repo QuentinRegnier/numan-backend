@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -84,7 +84,7 @@ func TestFuncPOIReviews(t *testing.T) {
 		infradb.PostgresDB = orig
 
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db failure")
+			return nil, numan_error.New("db failure")
 		}, nil)
 		_, err = FuncGetPOIReviewsPaginated(ctx, 5001, 20, 0)
 		test.AssertDatabaseError_Postgres(t, err)

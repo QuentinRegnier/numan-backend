@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
@@ -20,7 +18,7 @@ func FuncGetMember(ctx context.Context, convID int64, userID int64) (member_mode
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -36,11 +34,11 @@ func FuncGetMember(ctx context.Context, convID int64, userID int64) (member_mode
 	)
 
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return member_models.MemberPayload{}, numan_error.NewNotFound(
-				"MEMBER_NOT_FOUND",
+				numan_error.CodeNotFound,
 				"Membre introuvable.",
-				fmt.Errorf("member (%d, %d) was not found in PostgreSQL (L3)", convID, userID),
+				numan_error.Errorf("member (%d, %d) was not found in PostgreSQL (L3)", convID, userID),
 			)
 		}
 		return member_models.MemberPayload{}, numan_error.NewAppError(

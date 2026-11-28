@@ -6,6 +6,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -15,10 +16,12 @@ import (
 // VerifyTwoFactorTOTP valide une preuve 2FA par code d'application TOTP RFC 6238 (Login ou SignUp).
 func VerifyTwoFactorTOTP(ctx context.Context, input two_factor_models.VerifyTwoFactorTOTPInput) (two_factor_models.VerifyTwoFactorOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by VerifyTwoFactorTOTPInput.Validate; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 	preAuth, err := cache_service.GetPreAuthSession(ctx, input.PreAuthToken)
 	if err != nil {
+		// Error already wrapped by GetPreAuthSession; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 
@@ -28,6 +31,7 @@ func VerifyTwoFactorTOTP(ctx context.Context, input two_factor_models.VerifyTwoF
 
 	if preAuth.TempTOTPSecret == "" || !security.VerifyTOTP(preAuth.TempTOTPSecret, input.Code, domain.NowTime()) {
 		if errInc := cache_service.IncrementPreAuthAttempts(ctx, preAuth); errInc != nil {
+			// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 			return two_factor_models.VerifyTwoFactorOutput{}, errInc
 		}
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Code d'authentification invalide.", nil)
@@ -36,22 +40,28 @@ func VerifyTwoFactorTOTP(ctx context.Context, input two_factor_models.VerifyTwoF
 	// Protection Anti-Rejeu TOTP sur la fenêtre de 90s
 	isFresh, errReplay := cache_service.ConsumeTOTPCode(ctx, preAuth.UserID, input.Code)
 	if errReplay != nil {
+		// Error already wrapped by ConsumeTOTPCode; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, errReplay
 	}
 	if !isFresh {
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewForbidden(numan_error.CodeTwoFactorInvalid, "Ce code TOTP a déjà été utilisé. Attendez le prochain cycle de 30 secondes.", nil)
 	}
 
-	_ = cache_service.DeletePreAuthSession(ctx, preAuth.Token)
+	if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
+		numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après validation TOTP")
+	}
 
 	if preAuth.Flow == "signup" {
+		// Error already wrapped by finalizeSignupAfterTwoFactor; propagate it without wrapping again.
 		return finalizeSignupAfterTwoFactor(ctx, preAuth, variables.TwoFactorMethodTOTP, nil)
 	}
 
 	userPayload, errUser := loadUserByIDCascade(ctx, preAuth.UserID)
 	if errUser != nil {
+		// Error already wrapped by loadUserByIDCascade; propagate it without wrapping again.
 		return two_factor_models.VerifyTwoFactorOutput{}, errUser
 	}
 
+	// Error already wrapped by finalizeLoginSession; propagate it without wrapping again.
 	return finalizeLoginSession(ctx, userPayload, preAuth.LoginData, preAuth.IPAddresses)
 }

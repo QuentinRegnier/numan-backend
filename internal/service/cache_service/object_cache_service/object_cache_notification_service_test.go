@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -49,7 +48,9 @@ func TestSetAndGetNotificationsView(t *testing.T) {
 		}
 
 		// Notification 2 in L1 with corrupt MsgPack -> falls back to L2
-		_ = repoRedis.NotificationsObj.SetPrimitive(ctx, int64(2), "\xff\xfe\xfdcorrupt")
+		if err := repoRedis.NotificationsObj.SetPrimitive(ctx, int64(2), "\xff\xfe\xfdcorrupt"); err != nil {
+			mt.Fatalf("SetPrimitive(2) failed: %v", err)
+		}
 
 		// Notification 2 in L2 MongoDB ("activity.notifications")
 		n2Expected := notification_models.NotificationPayload{
@@ -92,8 +93,13 @@ func TestSetAndGetNotificationsView(t *testing.T) {
 			mt.Errorf("expected notification 2 promoted to L1 (%+v), got %+v (err=%v)", n2Expected, resAfter, err)
 		}
 
+		// Evict notification 2 so we can deterministically wait for the async L2->L1 promotion goroutine below
+		if err := repoRedis.NotificationsObj.DeleteObject(ctx, int64(2)); err != nil {
+			mt.Fatalf("DeleteObject(2) failed: %v", err)
+		}
+
 		// MGET failure falls back to L2
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.activity.notifications", mtest.FirstBatch, bson.D{
 			{Key: "id", Value: n2Expected.ID},
 			{Key: "user_id", Value: n2Expected.UserID},
@@ -108,9 +114,13 @@ func TestSetAndGetNotificationsView(t *testing.T) {
 		if err != nil || len(resMGetErr) != 1 || resMGetErr[0] != n2Expected {
 			mt.Errorf("expected L2 fallback on MGET failure, got %+v (err=%v)", resMGetErr, err)
 		}
+		waitForCondition(mt, 250*time.Millisecond, func() bool {
+			var promoted notification_models.NotificationPayload
+			return repoRedis.NotificationsObj.GetObject(ctx, int64(2), &promoted) == nil && promoted == n2Expected
+		})
 
 		// Error branch on SetNotificationInObjectCache
-		srv.SetFailCmd("SET", errors.New("redis set err"))
+		srv.SetFailCmd("SET", numan_error.New("redis set err"))
 		assertAppError(mt, SetNotificationInObjectCache(ctx, n1), http.StatusInternalServerError, numan_error.CodeCacheError)
 		srv.SetFailCmd("SET", nil)
 	})

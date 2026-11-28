@@ -35,8 +35,8 @@ func resolveConfiguredTwoFactorMethods(ctx context.Context, user auth_models.Use
 	// 3. Vérification Passkeys (Clés matérielles FIDO2 enregistrées)
 	passkeys, errPasskeys := object_cache_service.GetUserPasskeysCascade(ctx, user.ID)
 	if errPasskeys != nil {
-		numan_log.Error(ctx).Err(errPasskeys).Int64("user_id", user.ID).Msg("Échec lors de la récupération en cascade L1->L2->L3 des Passkeys")
-		return nil, nil, numan_error.NewInternal(errPasskeys)
+		// Error already wrapped by GetUserPasskeysCascade; propagate it without wrapping again.
+		return nil, nil, errPasskeys
 	}
 
 	// Sécurité : si TwoFactorEnabled est true mais qu'aucun bit précis n'a matché, on autorise l'Email par défaut
@@ -57,12 +57,17 @@ func initiateLoginTwoFactorChallenge(
 ) (auth_models.LoginResponse, error) {
 	availableMethods, passkeys, err := resolveConfiguredTwoFactorMethods(ctx, userPayload)
 	if err != nil {
+		// Error already wrapped by resolveConfiguredTwoFactorMethods; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, err
 	}
 
 	preAuthToken, errToken := pkg.GenerateToken(userPayload.ID, input.FirebaseInstallationID, 300)
 	if errToken != nil {
-		return auth_models.LoginResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errToken); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.LoginResponse{}, appErr
+		}
+		return auth_models.LoginResponse{}, numan_error.NewInternal(errToken)
 	}
 
 	preAuthSession := auth_models.PreAuthSession{
@@ -96,7 +101,7 @@ func initiateLoginTwoFactorChallenge(
 		challenge, errChal := security.GenerateWebAuthnChallenge()
 		if errChal != nil {
 			numan_log.Error(ctx).Err(errChal).Int64("user_id", userPayload.ID).Msg("Échec génération challenge WebAuthn au Login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
+			return auth_models.LoginResponse{}, numan_error.NewInternal(errChal)
 		}
 		preAuthSession.WebAuthnChallenge = challenge
 
@@ -122,7 +127,7 @@ func initiateLoginTwoFactorChallenge(
 		rawCode, codeHash, errOTP := security.GenerateEmailOTP()
 		if errOTP != nil {
 			numan_log.Error(ctx).Err(errOTP).Int64("user_id", userPayload.ID).Msg("Échec génération OTP Email au Login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
+			return auth_models.LoginResponse{}, numan_error.NewInternal(errOTP)
 		}
 		preAuthSession.CodeHash = codeHash
 
@@ -150,10 +155,12 @@ func initiateLoginTwoFactorChallenge(
 	}
 
 	if err := preAuthSession.Validate(); err != nil {
+		// Error already wrapped by PreAuthSession.Validate; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, err
 	}
 
 	if errCache := cache_service.SavePreAuthSession(ctx, preAuthSession); errCache != nil {
+		// Error already wrapped by SavePreAuthSession; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, errCache
 	}
 
@@ -170,7 +177,11 @@ func initiateSignupTwoFactorChallenge(
 
 	preAuthToken, errToken := pkg.GenerateToken(pendingUserID, input.FirebaseInstallationID, 300)
 	if errToken != nil {
-		return auth_models.SignUpResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errToken); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.SignUpResponse{}, appErr
+		}
+		return auth_models.SignUpResponse{}, numan_error.NewInternal(errToken)
 	}
 
 	preAuthSession := auth_models.PreAuthSession{
@@ -185,6 +196,7 @@ func initiateSignupTwoFactorChallenge(
 		CreatedAt:        domain.NowMillis(),
 	}
 	if err := preAuthSession.Validate(); err != nil {
+		// Error already wrapped by PreAuthSession.Validate; propagate it without wrapping again.
 		return auth_models.SignUpResponse{}, err
 	}
 
@@ -200,11 +212,12 @@ func initiateSignupTwoFactorChallenge(
 		rawCode, codeHash, errOTP := security.GenerateEmailOTP()
 		if errOTP != nil {
 			numan_log.Error(ctx).Err(errOTP).Int64("user_id", pendingUserID).Msg("Échec génération OTP Email au SignUp")
-			return auth_models.SignUpResponse{}, numan_error.NewInternal()
+			return auth_models.SignUpResponse{}, numan_error.NewInternal(errOTP)
 		}
 		preAuthSession.CodeHash = codeHash
 
 		if errCache := cache_service.SavePreAuthSession(ctx, preAuthSession); errCache != nil {
+			// Error already wrapped by SavePreAuthSession; propagate it without wrapping again.
 			return auth_models.SignUpResponse{}, errCache
 		}
 
@@ -233,12 +246,13 @@ func initiateSignupTwoFactorChallenge(
 		totpSecret, errSecret := security.GenerateTOTPSecret()
 		if errSecret != nil {
 			numan_log.Error(ctx).Err(errSecret).Int64("user_id", pendingUserID).Msg("Échec génération secret TOTP au SignUp")
-			return auth_models.SignUpResponse{}, numan_error.NewInternal()
+			return auth_models.SignUpResponse{}, numan_error.NewInternal(errSecret)
 		}
 		qrURI := security.BuildTOTPURI("Numan", input.Username, totpSecret)
 		preAuthSession.TempTOTPSecret = totpSecret
 
 		if errCache := cache_service.SavePreAuthSession(ctx, preAuthSession); errCache != nil {
+			// Error already wrapped by SavePreAuthSession; propagate it without wrapping again.
 			return auth_models.SignUpResponse{}, errCache
 		}
 
@@ -251,11 +265,12 @@ func initiateSignupTwoFactorChallenge(
 		challenge, errChal := security.GenerateWebAuthnChallenge()
 		if errChal != nil {
 			numan_log.Error(ctx).Err(errChal).Int64("user_id", pendingUserID).Msg("Échec génération challenge WebAuthn au SignUp")
-			return auth_models.SignUpResponse{}, numan_error.NewInternal()
+			return auth_models.SignUpResponse{}, numan_error.NewInternal(errChal)
 		}
 		preAuthSession.WebAuthnChallenge = challenge
 
 		if errCache := cache_service.SavePreAuthSession(ctx, preAuthSession); errCache != nil {
+			// Error already wrapped by SavePreAuthSession; propagate it without wrapping again.
 			return auth_models.SignUpResponse{}, errCache
 		}
 

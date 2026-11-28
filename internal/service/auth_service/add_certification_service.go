@@ -2,7 +2,6 @@ package auth_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -24,12 +23,12 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 		return auth_models.AddCertificationOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by AddCertificationInput.Validate; propagate it without wrapping again.
 		return auth_models.AddCertificationOutput{}, err
 	}
 	// ÉTAPE 1 : SIMULATION DE L'APPEL EXTERNE AU PRESTATAIRE
 	httpStatus, errCall := callFederationAPI(ctx, input.Prestataire, input.CertificationID)
 	if errCall != nil || httpStatus != http.StatusOK {
-		numan_log.Warn(ctx).Err(errCall).Str("prestataire", input.Prestataire).Int("http_status", httpStatus).Msg("Échec de la validation auprès de la fédération")
 		return auth_models.AddCertificationOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "La fédération n'a pas pu valider votre certification. Vérifiez votre ID de licence.", errCall)
 	}
 
@@ -38,8 +37,12 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 	if errMongo != nil || userPayload.ID == 0 {
 		var errPg error
 		userPayload, errPg = postgres.FuncLoadUser(ctx, userID, "", "", "")
-		if errPg != nil || userPayload.ID == 0 {
-			return auth_models.AddCertificationOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil introuvable.", errPg)
+		if errPg != nil {
+			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
+			return auth_models.AddCertificationOutput{}, errPg
+		}
+		if userPayload.ID == 0 {
+			return auth_models.AddCertificationOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil introuvable.", nil)
 		}
 	}
 
@@ -67,6 +70,7 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 	}
 	userPayload.UpdatedAt = domain.NowMillis()
 	if err := userPayload.Validate(); err != nil {
+		// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 		return auth_models.AddCertificationOutput{}, err
 	}
 
@@ -77,25 +81,26 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 	// à recharger la donnée fraîche depuis Mongo/Postgres et l'hydrater avec ses nouveaux badges.
 	errCache := redis.UsersLite.DeleteObject(ctx, fmt.Sprintf("%d", userID))
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("user_id", userID).Msg("CRITICAL: Impossible d'évincer l'utilisateur du cache L1 UsersLite")
 		return auth_models.AddCertificationOutput{}, numan_error.NewInternal(errCache)
 	}
 
 	// B. Write-Behind (Propagation Asynchrone vers L2 MongoDB et L3 PostgreSQL)
 	errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", userID).Msg("CRITICAL: Impossible d'enqueue la mise à jour des badges vers la BDD")
-		return auth_models.AddCertificationOutput{}, numan_error.NewInternal()
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return auth_models.AddCertificationOutput{}, errQueue
 	}
 
 	// Bonus Trust Score pour certification officielle d'identité (§C.13 : +0.10)
-	_ = moderation_service.PublishTrustScoreEvent(
+	if errTrust := moderation_service.PublishTrustScoreEvent(
 		ctx,
 		userPayload.ID,
 		variables.TrustTriggerVerifiedIdentity,
 		userPayload.ID,
 		"Certification officielle validée ("+badgeName+")",
-	)
+	); errTrust != nil {
+		numan_log.Warn(ctx).Err(errTrust).Int64("user_id", userPayload.ID).Str("badge", badgeName).Msg("Échec de publication de l'événement TrustScore pour certification")
+	}
 
 	// Succès
 	numan_log.Info(ctx).Int64("user_id", userID).Str("badge", badgeName).Msg("Certification validée et attribuée avec succès.")
@@ -115,7 +120,6 @@ func callFederationAPI(ctx context.Context, prestataire string, certificationID 
 	switch prestataire {
 	case "federation_francaise":
 		// TODO: Remplacer par le véritable appel HTTP vers l'API de la fédération française
-		// ex: req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.federation-francaise.com/verify", body)
 		response = http.StatusOK
 	case "federation_allemande":
 		// TODO: Remplacer par le véritable appel HTTP vers l'API de la fédération allemande
@@ -127,7 +131,7 @@ func callFederationAPI(ctx context.Context, prestataire string, certificationID 
 		// TODO: Remplacer par le véritable appel HTTP vers l'API de la fédération italienne
 		response = http.StatusOK
 	default:
-		return http.StatusBadRequest, errors.New("prestataire non reconnu par le système")
+		return http.StatusBadRequest, numan_error.New("prestataire non reconnu par le système")
 	}
 
 	return response, nil

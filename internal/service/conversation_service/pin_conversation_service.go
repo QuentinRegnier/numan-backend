@@ -29,12 +29,14 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		return conversation_models.PinConversationOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.PinConversationOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
 	memberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return conversation_models.PinConversationOutput{}, errSecurity
 	}
 
@@ -51,7 +53,8 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		var errPg error
 		pinnedIndices, errPg = postgres.FuncGetPinnedIndices(ctx, callerID)
 		if errPg != nil {
-			return conversation_models.PinConversationOutput{}, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncGetPinnedIndices; propagate it without wrapping again.
+			return conversation_models.PinConversationOutput{}, errPg
 		}
 	}
 
@@ -78,7 +81,9 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 	memberPayload.UpdatedAt = domain.NowMillis()
 
 	// ── ÉTAPE 3 : MISE À JOUR SYNCHRONE L1 (OBJECT ET SPEED CACHE) ──────────
-	_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
+	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+		numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors de TogglePinConversation")
+	}
 
 	memberLiteRequest := lite_models.MemberLiteRequest{
 		ConversationID:    memberPayload.ConversationID,
@@ -90,13 +95,16 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise à jour Speed Cache du membre lors de TogglePinConversation")
+	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE ────────────────────────────────────
 	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("member_id", memberPayload.ID).Msg("Échec du Write-Behind pour TogglePinConversation")
-		return conversation_models.PinConversationOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return conversation_models.PinConversationOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 5 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

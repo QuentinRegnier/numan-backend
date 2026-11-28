@@ -3,12 +3,12 @@ package health_handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/health_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/service/health_service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -23,7 +23,7 @@ func TestReadinessHandler(t *testing.T) {
 	})
 
 	okFn := func(context.Context) error { return nil }
-	errFn := func(context.Context) error { return errors.New("down") }
+	errFn := func(context.Context) error { return numan_error.New("down") }
 
 	t.Run("200 OK when critical tiers pass and optional object pool degrades", func(t *testing.T) {
 		health_service.SetNodeIdentity("dc-eu-1", "api_node", 1)

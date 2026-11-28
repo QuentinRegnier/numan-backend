@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -78,7 +77,7 @@ func TestFuncFilterExistingEntityIDs(t *testing.T) {
 
 	t.Run("propagates_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("connection reset")
+			return nil, numan_error.New("connection reset")
 		}, nil)
 
 		res, err := FuncFilterExistingEntityIDs(ctx, OrphanEntityUser, []int64{101})

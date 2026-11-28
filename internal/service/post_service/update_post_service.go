@@ -3,6 +3,7 @@ package post_service
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -27,14 +28,18 @@ import (
 func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePostInput) error {
 	// ── ÉTAPE 0 : VÉRIFICATION DU PAYLOAD ───────────────────────────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by post_models.UpdatePostInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ET RÉCUPÉRATION DE L'OBJET ────
 	postPayload, errSecurity := security_service.LeftPost(ctx, input.PostID, callerID)
 	if errSecurity != nil {
-		numan_log.Error(ctx).Err(errSecurity).Int64("post_id", input.PostID).Int64("user_id", callerID).Msg("Échec de la récupération sécurisée du post")
-		return numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errSecurity); !ok || appErr.HTTPStatus >= http.StatusInternalServerError {
+			numan_log.Error(ctx).Err(errSecurity).Int64("post_id", input.PostID).Int64("user_id", callerID).Msg("Échec de la récupération sécurisée du post")
+		}
+		// Error already wrapped by security_service.LeftPost; propagate it without wrapping again.
+		return errSecurity
 	}
 
 	oldPostSnapshot := postPayload
@@ -81,6 +86,7 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	postPayload.Vector = algorithm_service.ComputeContentVectorFull(ctx, postPayload, nil)
 
 	if err := postPayload.Validate(); err != nil {
+		// Error already wrapped by post_models.PostPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -105,7 +111,8 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	errQueue := redis.EnqueueDB(ctx, postPayload.ID, 0, redis.EntityPost, redis.ActionUpdate, postPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("post_id", postPayload.ID).Msg("Échec du Write-Behind pour la mise à jour du post")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

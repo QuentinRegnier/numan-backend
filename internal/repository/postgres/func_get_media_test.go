@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -68,7 +68,7 @@ func TestFuncGetMedia(t *testing.T) {
 
 		m, err := FuncGetMedia(ctx, 42)
 		assert.Equal(t, -1, int(m.Visibility))
-		test.AssertNotFoundError_Postgres(t, err, "MEDIA_DELETED")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("handles_rejected_moderated_media", func(t *testing.T) {
@@ -90,12 +90,12 @@ func TestFuncGetMedia(t *testing.T) {
 
 		m, err := FuncGetMedia(ctx, 999)
 		assert.Empty(t, m.ID)
-		test.AssertNotFoundError_Postgres(t, err, "MEDIA_NOT_FOUND")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db failure")
+			return nil, numan_error.New("db failure")
 		}, nil)
 
 		m, err := FuncGetMedia(ctx, 42)

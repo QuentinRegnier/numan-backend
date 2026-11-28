@@ -65,13 +65,22 @@ func TrackAndCountAuthorPostsInWindow(ctx context.Context, authorID int64, postI
 	createdMs := domain.TimeToMillis(createdAt)
 	postIDStr := strconv.FormatInt(postID, 10)
 
-	_ = redis.AuthorPostWindows.ZRemRangeByScore(ctx, authorID, "-inf", strconv.FormatInt(cutoffMs, 10))
+	if err := redis.AuthorPostWindows.ZRemRangeByScore(ctx, authorID, "-inf", strconv.FormatInt(cutoffMs, 10)); err != nil {
+		numan_log.Warn(ctx).Err(err).Int64("author_id", authorID).Msg("Échec de purge de la fenêtre 24h auteur dans Redis")
+	}
 	if createdMs >= cutoffMs {
-		_ = redis.AuthorPostWindows.ZAdd(ctx, authorID, float64(createdMs), postIDStr)
-		_ = redis.AuthorPostWindows.Expire(ctx, authorID, variables.AuthorPostWindowTTL)
+		if err := redis.AuthorPostWindows.ZAdd(ctx, authorID, float64(createdMs), postIDStr); err != nil {
+			numan_log.Warn(ctx).Err(err).Int64("author_id", authorID).Int64("post_id", postID).Msg("Échec d'ajout dans la fenêtre 24h auteur dans Redis")
+		}
+		if err := redis.AuthorPostWindows.Expire(ctx, authorID, variables.AuthorPostWindowTTL); err != nil {
+			numan_log.Warn(ctx).Err(err).Int64("author_id", authorID).Msg("Échec d'application du TTL sur la fenêtre 24h auteur")
+		}
 	}
 	count, err := redis.AuthorPostWindows.ZCard(ctx, authorID)
 	if err != nil || count < 1 {
+		if err != nil {
+			numan_log.Warn(ctx).Err(err).Int64("author_id", authorID).Msg("Échec de lecture de la cardinalité de la fenêtre 24h auteur")
+		}
 		return 1
 	}
 	return int(count)
@@ -116,7 +125,9 @@ func EvaluatePostAfterLike(ctx context.Context, postPayload post_models.PostPayl
 		if errRedis != nil {
 			numan_log.Warn(ctx).Err(errRedis).Int64("post_id", postPayload.ID).Msg("Impossible de mettre à jour le classement strict des likes par langue")
 		}
-		_ = redis.RankedPosts.ZAddWithCap(ctx, "strict:likes", float64(postPayload.LikeCount), postIDStr, variables.MaxStrictElements)
+		if errLegacy := redis.RankedPosts.ZAddWithCap(ctx, "strict:likes", float64(postPayload.LikeCount), postIDStr, variables.MaxStrictElements); errLegacy != nil {
+			numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postPayload.ID).Msg("Impossible de mettre à jour le classement strict legacy des likes")
+		}
 	}
 	UpdatePostRecommendationScore(ctx, postPayload)
 }
@@ -135,7 +146,9 @@ func EvaluatePostAfterView(ctx context.Context, postPayload post_models.PostPayl
 		if errRedis != nil {
 			numan_log.Warn(ctx).Err(errRedis).Int64("post_id", postPayload.ID).Msg("Impossible de mettre à jour le classement strict des vues par langue")
 		}
-		_ = redis.RankedPosts.ZAddWithCap(ctx, "strict:views", float64(postPayload.ViewCount), postIDStr, variables.MaxStrictElements)
+		if errLegacy := redis.RankedPosts.ZAddWithCap(ctx, "strict:views", float64(postPayload.ViewCount), postIDStr, variables.MaxStrictElements); errLegacy != nil {
+			numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postPayload.ID).Msg("Impossible de mettre à jour le classement strict legacy des vues")
+		}
 	}
 	UpdatePostRecommendationScore(ctx, postPayload)
 }
@@ -179,8 +192,10 @@ func GetRankedPosts(ctx context.Context, rankType string, offset int64, limit in
 			numan_log.Warn(ctx).Err(errMongo).Str("rank_type", rankType).Msg("Échec L2 lors de la récupération paginée des publications classées")
 			// FALLBACK L3 (PostgreSQL)
 			if hasLang {
+				// Error already wrapped by getPostsFromPostgresPaginated; propagate it without wrapping again.
 				return getPostsFromPostgresPaginated(ctx, rankType, offset, limit, resolvedLang)
 			}
+			// Error already wrapped by getPostsFromPostgresPaginated; propagate it without wrapping again.
 			return getPostsFromPostgresPaginated(ctx, rankType, offset, limit)
 		}
 
@@ -212,6 +227,7 @@ func GetRankedPosts(ctx context.Context, rankType string, offset int64, limit in
 	if err == nil && len(posts) > 0 {
 		return posts, nil
 	}
+	// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
 	return fetchAndHydrateFromCollection(ctx, redis.RankedPosts, variables.StrictRankSubKey(cleanType, resolvedLang), offset, limit)
 }
 
@@ -252,6 +268,7 @@ func GetTagPosts(ctx context.Context, slug string, offset int64, limit int64, la
 				pgIDs, errPg = postgres.FuncLoadPostIDsByTagPaginated(ctx, canonicalSlug, offset, limit)
 			}
 			if errPg != nil {
+				// Error already wrapped by FuncLoadPostIDsByTagPaginated; propagate it without wrapping again.
 				return []post_models.PostPayload{}, errPg
 			}
 			return object_cache_service.GetPostsView(ctx, pgIDs)
@@ -269,6 +286,7 @@ func GetTagPosts(ctx context.Context, slug string, offset int64, limit int64, la
 	if err == nil && len(posts) > 0 {
 		return posts, nil
 	}
+	// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
 	return fetchAndHydrateFromCollection(ctx, redis.TagPosts, variables.TagIndexSubKey(resolvedLang, canonicalSlug), offset, limit)
 }
 
@@ -307,7 +325,9 @@ func updateTrendZSETs(
 				err,
 			)
 		}
-		_ = redis.TrendGlobalHourly.ZAddWithCap(ctx, bucketHour, score, postIDStr, variables.TDDMaxZSET)
+		if errLegacy := redis.TrendGlobalHourly.ZAddWithCap(ctx, bucketHour, score, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
+			numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postID).Str("bucket_hour", bucketHour).Msg("Échec de mise à jour de la tendance horaire legacy")
+		}
 	}
 
 	if includeDaily {
@@ -320,7 +340,9 @@ func updateTrendZSETs(
 				err,
 			)
 		}
-		_ = redis.TrendGlobalDaily.ZAddWithCap(ctx, bucketDate, score, postIDStr, variables.TDDMaxZSET)
+		if errLegacy := redis.TrendGlobalDaily.ZAddWithCap(ctx, bucketDate, score, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
+			numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postID).Str("bucket_date", bucketDate).Msg("Échec de mise à jour de la tendance journalière legacy")
+		}
 	}
 
 	// 2. Buckets par Tags (Directs = 100% du score, Indirects = 65% du score)
@@ -338,8 +360,12 @@ func updateTrendZSETs(
 
 			// Indexation dans redis.TagPosts pour l'UI et la recherche par tag
 			if redis.TagPosts.IsReady() {
-				_ = redis.TagPosts.ZAddWithCap(ctx, variables.TagIndexSubKey(normLang, cleanSlug), createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM)
-				_ = redis.TagPosts.ZAddWithCap(ctx, cleanSlug, createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM)
+				if errTag := redis.TagPosts.ZAddWithCap(ctx, variables.TagIndexSubKey(normLang, cleanSlug), createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM); errTag != nil {
+					numan_log.Warn(ctx).Err(errTag).Int64("post_id", postID).Str("tag", cleanSlug).Msg("Échec d'indexation TagPosts par langue")
+				}
+				if errTagLegacy := redis.TagPosts.ZAddWithCap(ctx, cleanSlug, createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM); errTagLegacy != nil {
+					numan_log.Warn(ctx).Err(errTagLegacy).Int64("post_id", postID).Str("tag", cleanSlug).Msg("Échec d'indexation TagPosts legacy")
+				}
 			}
 
 			if includeDaily {
@@ -354,7 +380,9 @@ func updateTrendZSETs(
 					numan_log.Error(ctx).Err(appErr).Str("tag", cleanSlug).Msg("Échec de l'ajout à la tendance quotidienne")
 					return appErr
 				}
-				_ = redis.TrendTagDaily.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketDate), tagScore, postIDStr, variables.TDDMaxZSET)
+				if errLegacy := redis.TrendTagDaily.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketDate), tagScore, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
+					numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postID).Str("tag", cleanSlug).Msg("Échec de l'ajout à la tendance quotidienne legacy du tag")
+				}
 			}
 
 			if includeWeekly {
@@ -369,16 +397,20 @@ func updateTrendZSETs(
 					numan_log.Error(ctx).Err(appErr).Str("tag", cleanSlug).Msg("Échec de l'ajout à la tendance hebdomadaire")
 					return appErr
 				}
-				_ = redis.TrendTagWeekly.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketWeek), tagScore, postIDStr, variables.TDDMaxZSET)
+				if errLegacy := redis.TrendTagWeekly.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketWeek), tagScore, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
+					numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postID).Str("tag", cleanSlug).Msg("Échec de l'ajout à la tendance hebdomadaire legacy du tag")
+				}
 			}
 		}
 		return nil
 	}
 
 	if err := processTags(directTags, false); err != nil {
+		// Error already wrapped by processTags; propagate it without wrapping again.
 		return err
 	}
 	if err := processTags(indirectTags, true); err != nil {
+		// Error already wrapped by processTags; propagate it without wrapping again.
 		return err
 	}
 
@@ -471,7 +503,9 @@ func UpdateScoreWithMetrics(
 			numan_log.Error(ctx).Err(appErr).Msg("Échec de l'ajout à la liste des éléments récents")
 			return
 		}
-		_ = redis.RankedPosts.ZAddWithCap(ctx, "strict:recent", scoreStrictRecent, postIDStr, variables.MaxStrictElements)
+		if errLegacy := redis.RankedPosts.ZAddWithCap(ctx, "strict:recent", scoreStrictRecent, postIDStr, variables.MaxStrictElements); errLegacy != nil {
+			numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postID).Msg("Échec de l'ajout à la liste legacy des éléments récents")
+		}
 	}
 
 	// Buckets déterministes basés sur la date de création du post (et non NowTime())
@@ -554,16 +588,24 @@ func EvictPostFromPublicTrends(ctx context.Context, post post_models.PostPayload
 	// 1. Purge des classements stricts (par langue + legacy)
 	if redis.RankedPosts.IsReady() {
 		for _, strictType := range []string{variables.StrictTypeLikes, variables.StrictTypeViews, variables.StrictTypeRecent} {
-			_ = redis.RankedPosts.ZRem(ctx, variables.StrictRankSubKey(strictType, normLang), postIDStr)
-			_ = redis.RankedPosts.ZRem(ctx, "strict:"+strictType, postIDStr)
+			if err := redis.RankedPosts.ZRem(ctx, variables.StrictRankSubKey(strictType, normLang), postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("strict_type", strictType).Msg("Échec d'éviction du classement strict par langue")
+			}
+			if err := redis.RankedPosts.ZRem(ctx, "strict:"+strictType, postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("strict_type", strictType).Msg("Échec d'éviction du classement strict legacy")
+			}
 		}
 	}
 
 	// 2. Purge des index de tags (TagPosts)
 	if redis.TagPosts.IsReady() {
 		for tag := range tagSet {
-			_ = redis.TagPosts.ZRem(ctx, variables.TagIndexSubKey(normLang, tag), postIDStr)
-			_ = redis.TagPosts.ZRem(ctx, tag, postIDStr)
+			if err := redis.TagPosts.ZRem(ctx, variables.TagIndexSubKey(normLang, tag), postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Msg("Échec d'éviction TagPosts par langue")
+			}
+			if err := redis.TagPosts.ZRem(ctx, tag, postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Msg("Échec d'éviction TagPosts legacy")
+			}
 		}
 	}
 
@@ -575,22 +617,38 @@ func EvictPostFromPublicTrends(ctx context.Context, post post_models.PostPayload
 		weekStr := fmt.Sprintf("%d-W%02d", year, isoWeek)
 
 		if redis.TrendGlobalHourly.IsReady() {
-			_ = redis.TrendGlobalHourly.ZRem(ctx, variables.TrendGlobalHourlySubKey(normLang, hourStr), postIDStr)
-			_ = redis.TrendGlobalHourly.ZRem(ctx, hourStr, postIDStr)
+			if err := redis.TrendGlobalHourly.ZRem(ctx, variables.TrendGlobalHourlySubKey(normLang, hourStr), postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("bucket_hour", hourStr).Msg("Échec d'éviction TrendGlobalHourly par langue")
+			}
+			if err := redis.TrendGlobalHourly.ZRem(ctx, hourStr, postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("bucket_hour", hourStr).Msg("Échec d'éviction TrendGlobalHourly legacy")
+			}
 		}
 		if redis.TrendGlobalDaily.IsReady() {
-			_ = redis.TrendGlobalDaily.ZRem(ctx, variables.TrendGlobalDailySubKey(normLang, dateStr), postIDStr)
-			_ = redis.TrendGlobalDaily.ZRem(ctx, dateStr, postIDStr)
+			if err := redis.TrendGlobalDaily.ZRem(ctx, variables.TrendGlobalDailySubKey(normLang, dateStr), postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("bucket_date", dateStr).Msg("Échec d'éviction TrendGlobalDaily par langue")
+			}
+			if err := redis.TrendGlobalDaily.ZRem(ctx, dateStr, postIDStr); err != nil {
+				numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("bucket_date", dateStr).Msg("Échec d'éviction TrendGlobalDaily legacy")
+			}
 		}
 
 		for tag := range tagSet {
 			if redis.TrendTagDaily.IsReady() {
-				_ = redis.TrendTagDaily.ZRem(ctx, variables.TrendTagDailySubKey(normLang, tag, dateStr), postIDStr)
-				_ = redis.TrendTagDaily.ZRem(ctx, fmt.Sprintf("%s:%s", tag, dateStr), postIDStr)
+				if err := redis.TrendTagDaily.ZRem(ctx, variables.TrendTagDailySubKey(normLang, tag, dateStr), postIDStr); err != nil {
+					numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Str("bucket_date", dateStr).Msg("Échec d'éviction TrendTagDaily par langue")
+				}
+				if err := redis.TrendTagDaily.ZRem(ctx, fmt.Sprintf("%s:%s", tag, dateStr), postIDStr); err != nil {
+					numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Str("bucket_date", dateStr).Msg("Échec d'éviction TrendTagDaily legacy")
+				}
 			}
 			if redis.TrendTagWeekly.IsReady() {
-				_ = redis.TrendTagWeekly.ZRem(ctx, variables.TrendTagWeeklySubKey(normLang, tag, weekStr), postIDStr)
-				_ = redis.TrendTagWeekly.ZRem(ctx, fmt.Sprintf("%s:%s", tag, weekStr), postIDStr)
+				if err := redis.TrendTagWeekly.ZRem(ctx, variables.TrendTagWeeklySubKey(normLang, tag, weekStr), postIDStr); err != nil {
+					numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Str("bucket_week", weekStr).Msg("Échec d'éviction TrendTagWeekly par langue")
+				}
+				if err := redis.TrendTagWeekly.ZRem(ctx, fmt.Sprintf("%s:%s", tag, weekStr), postIDStr); err != nil {
+					numan_log.Warn(ctx).Err(err).Int64("post_id", post.ID).Str("tag", tag).Str("bucket_week", weekStr).Msg("Échec d'éviction TrendTagWeekly legacy")
+				}
 			}
 		}
 	}

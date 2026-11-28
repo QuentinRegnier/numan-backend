@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"sync/atomic"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/stretchr/testify/assert"
@@ -21,11 +21,11 @@ func TestPostgresReadWriteRouting_PureReadsHitReplicaOnly(t *testing.T) {
 		t,
 		func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			writeHits.Add(1)
-			return nil, errors.New("pure read must not hit Primary WriteDB")
+			return nil, numan_error.New("pure read must not hit Primary WriteDB")
 		},
 		func(query string, args []driver.NamedValue) (driver.Result, error) {
 			writeHits.Add(1)
-			return nil, errors.New("pure read must not exec on Primary WriteDB")
+			return nil, numan_error.New("pure read must not exec on Primary WriteDB")
 		},
 		func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			readHits.Add(1)
@@ -55,7 +55,7 @@ func TestPostgresReadWriteRouting_CriticalAuthReadsAndWritesHitPrimaryOnly(t *te
 			nil,
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				readHits.Add(1)
-				return nil, errors.New("FuncCheckUnique must not hit Read Replica")
+				return nil, numan_error.New("FuncCheckUnique must not hit Read Replica")
 			},
 			nil,
 		)
@@ -78,7 +78,7 @@ func TestPostgresReadWriteRouting_CriticalAuthReadsAndWritesHitPrimaryOnly(t *te
 			nil,
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				readHits.Add(1)
-				return nil, errors.New("FuncLoadSession must not hit Read Replica")
+				return nil, numan_error.New("FuncLoadSession must not hit Read Replica")
 			},
 			nil,
 		)
@@ -101,7 +101,7 @@ func TestPostgresReadWriteRouting_CriticalAuthReadsAndWritesHitPrimaryOnly(t *te
 			nil,
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				readHits.Add(1)
-				return nil, errors.New("FuncGetPasskeyByCredentialID must not hit Read Replica")
+				return nil, numan_error.New("FuncGetPasskeyByCredentialID must not hit Read Replica")
 			},
 			nil,
 		)
@@ -127,11 +127,11 @@ func TestPostgresReadWriteRouting_CriticalAuthReadsAndWritesHitPrimaryOnly(t *te
 			},
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				readHits.Add(1)
-				return nil, errors.New("write mutation must not hit Read Replica")
+				return nil, numan_error.New("write mutation must not hit Read Replica")
 			},
 			func(query string, args []driver.NamedValue) (driver.Result, error) {
 				readHits.Add(1)
-				return nil, errors.New("write mutation must not exec on Read Replica")
+				return nil, numan_error.New("write mutation must not exec on Read Replica")
 			},
 		)
 

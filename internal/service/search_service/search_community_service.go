@@ -6,7 +6,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
@@ -21,6 +20,7 @@ import (
 // via le Speed Cache (O(log(N))) et génère les URL signées pour les avatars.
 func searchCommunities(ctx context.Context, callerID int64, input search_models.CommunitySearchInput) (search_models.CommunitySearchOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by search_models.CommunitySearchInput.Validate; propagate it without wrapping again.
 		return search_models.CommunitySearchOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -34,7 +34,8 @@ func searchCommunities(ctx context.Context, callerID int64, input search_models.
 	liteCommunitiesResults, errRedis := cache_service.SearchCommunitiesByPrefix(ctx, input.Prefix, input.Offset, input.Limit)
 	if errRedis != nil {
 		numan_log.Error(ctx).Err(errRedis).Str("prefix", input.Prefix).Msg("Erreur L1 lors de la recherche des communautés")
-		return search_models.CommunitySearchOutput{}, numan_error.NewInternal()
+		// Error already wrapped by cache_service.SearchCommunitiesByPrefix; propagate it without wrapping again.
+		return search_models.CommunitySearchOutput{}, errRedis
 	}
 
 	if len(liteCommunitiesResults) == 0 {

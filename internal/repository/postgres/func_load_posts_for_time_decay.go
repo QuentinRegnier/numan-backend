@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -35,7 +34,7 @@ func FuncLoadPostsForTimeDecay(ctx context.Context, minAge, maxAge string) ([]ti
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -56,7 +55,15 @@ func FuncLoadPostsForTimeDecay(ctx context.Context, minAge, maxAge string) ([]ti
 		}
 	}()
 
-	cols, _ := rows.Columns()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible de lire les colonnes des publications pour la décroissance temporelle.",
+			err,
+		)
+	}
 	hasExtendedCols := len(cols) >= 14
 
 	posts := make([]timeDecayPost, 0)

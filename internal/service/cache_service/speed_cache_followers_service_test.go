@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
@@ -40,7 +39,7 @@ func TestSpeedCacheFollowersService(t *testing.T) {
 				{Key: "state", Value: int32(variables.RelationStateFollow)},
 			}))
 
-			srv.SetFailCmd("HSET", errors.New("hset warn"))
+			srv.SetFailCmd("HSET", numan_error.New("hset warn"))
 			assert.Equal(t, variables.RelationStateFollow, RelationValue(ctx, 30, 10))
 			srv.SetFailCmd("HSET", nil)
 		})
@@ -64,7 +63,7 @@ func TestSpeedCacheFollowersService(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.relations", mtest.FirstBatch))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}, nil)
 
 			assert.Equal(t, variables.RelationStateNone, RelationValue(ctx, 50, 10))
@@ -101,23 +100,23 @@ func TestSpeedCacheFollowersService(t *testing.T) {
 
 		// Error paths
 		var appErr *numan_error.AppError
-		srv.SetFailCmd("HSET", errors.New("hset err"))
+		srv.SetFailCmd("HSET", numan_error.New("hset err"))
 		require.ErrorAs(t, UpdateRelationState(ctx, 100, 1, variables.RelationStateFollow, 1000), &appErr)
 		srv.SetFailCmd("HSET", nil)
 
-		srv.SetFailCmd("ZREM", errors.New("zrem warn"))
-		srv.SetFailCmd("ZADD", errors.New("zadd err"))
+		srv.SetFailCmd("ZREM", numan_error.New("zrem warn"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 		require.ErrorAs(t, UpdateRelationState(ctx, 100, 1, variables.RelationStateFollow, 1000), &appErr)
 		require.ErrorAs(t, UpdateRelationState(ctx, 100, 1, variables.RelationStateFriend, 1000), &appErr)
 		require.ErrorAs(t, UpdateRelationState(ctx, 100, 1, variables.RelationStateBlocked, 1000), &appErr)
 		srv.SetFailCmd("ZREM", nil)
 		srv.SetFailCmd("ZADD", nil)
 
-		srv.SetFailCmd("ZCARD", errors.New("zcard err"))
+		srv.SetFailCmd("ZCARD", numan_error.New("zcard err"))
 		assert.Equal(t, int64(0), GetFollowerCount(ctx, 100))
 		srv.SetFailCmd("ZCARD", nil)
 
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrev err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
 		_, err = GetSpeedRelationsIndex(ctx, 100)
 		require.ErrorAs(t, err, &appErr)
 		_, err = GetSpeedFriends(ctx, 100)

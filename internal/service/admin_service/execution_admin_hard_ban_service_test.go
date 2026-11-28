@@ -18,7 +18,7 @@ import (
 
 func TestExecuteAdminHardBanService(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	adminID := int64(4001)

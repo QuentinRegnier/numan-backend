@@ -57,7 +57,7 @@ func seedDeleteArticle(t *testing.T, articleID, mdID int64) int64 {
 
 func TestDeleteArticleHandler_SingleAndBatchSuccess(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	ts1 := seedDeleteArticle(t, 7101, 7001)
 	_ = seedDeleteArticle(t, 7102, 7002)
@@ -66,10 +66,11 @@ func TestDeleteArticleHandler_SingleAndBatchSuccess(t *testing.T) {
 	router := buildDeleteTestRouter(true, 9001)
 
 	// 1. Single delete with expected_updated_at -> 200 OK
-	singleBody, _ := json.Marshal(article_models.DeleteArticleInput{
+	singleBody, err := json.Marshal(article_models.DeleteArticleInput{
 		ArticleID:         7101,
 		ExpectedUpdatedAt: &ts1,
 	})
+	require.NoError(t, err)
 	req1 := httptest.NewRequest(http.MethodDelete, "/admin/articles/delete", bytes.NewReader(singleBody))
 	req1.Header.Set("Content-Type", "application/json")
 	w1 := httptest.NewRecorder()
@@ -86,9 +87,10 @@ func TestDeleteArticleHandler_SingleAndBatchSuccess(t *testing.T) {
 	assert.Error(t, errMissing)
 
 	// 2. Batch delete (including one unknown ID gracefully ignored) -> 200 OK
-	batchBody, _ := json.Marshal(article_models.DeleteArticleInput{
+	batchBody, err := json.Marshal(article_models.DeleteArticleInput{
 		ArticleIDs: []int64{7102, 7103, 999999},
 	})
+	require.NoError(t, err)
 	req2 := httptest.NewRequest(http.MethodDelete, "/admin/articles/delete", bytes.NewReader(batchBody))
 	req2.Header.Set("Content-Type", "application/json")
 	w2 := httptest.NewRecorder()
@@ -103,7 +105,7 @@ func TestDeleteArticleHandler_SingleAndBatchSuccess(t *testing.T) {
 
 func TestDeleteArticleHandler_ValidationAndConflictErrors(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	_ = seedDeleteArticle(t, 7201, 7011)
 
@@ -128,10 +130,11 @@ func TestDeleteArticleHandler_ValidationAndConflictErrors(t *testing.T) {
 	t.Run("expected_updated_at with batch IDs returns 400", func(t *testing.T) {
 		router := buildDeleteTestRouter(true, 9001)
 		ts := int64(12345)
-		body, _ := json.Marshal(article_models.DeleteArticleInput{
+		body, err := json.Marshal(article_models.DeleteArticleInput{
 			ArticleIDs:        []int64{7201, 7202},
 			ExpectedUpdatedAt: &ts,
 		})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodDelete, "/admin/articles/delete", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -141,7 +144,8 @@ func TestDeleteArticleHandler_ValidationAndConflictErrors(t *testing.T) {
 
 	t.Run("single missing article returns 404", func(t *testing.T) {
 		router := buildDeleteTestRouter(true, 9001)
-		body, _ := json.Marshal(article_models.DeleteArticleInput{ArticleID: 888888})
+		body, err := json.Marshal(article_models.DeleteArticleInput{ArticleID: 888888})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodDelete, "/admin/articles/delete", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -152,10 +156,11 @@ func TestDeleteArticleHandler_ValidationAndConflictErrors(t *testing.T) {
 	t.Run("stale expected_updated_at returns 409 conflict", func(t *testing.T) {
 		router := buildDeleteTestRouter(true, 9001)
 		stale := int64(1000)
-		body, _ := json.Marshal(article_models.DeleteArticleInput{
+		body, err := json.Marshal(article_models.DeleteArticleInput{
 			ArticleID:         7201,
 			ExpectedUpdatedAt: &stale,
 		})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodDelete, "/admin/articles/delete", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

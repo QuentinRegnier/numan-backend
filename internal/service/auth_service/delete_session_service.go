@@ -5,7 +5,6 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -24,6 +23,7 @@ func RevokeSession(ctx context.Context, callerID int64, targetSessionID int64) e
 	}
 	deleteInput := auth_models.DeleteSessionInput{SessionID: targetSessionID}
 	if err := deleteInput.Validate(); err != nil {
+		// Error already wrapped by DeleteSessionInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	var sessionPayload auth_models.SessionsPayload
@@ -36,8 +36,8 @@ func RevokeSession(ctx context.Context, callerID int64, targetSessionID int64) e
 		// FALLBACK L3 : Si la session n'est plus en RAM, on interroge PostgreSQL (Source de Vérité)
 		sessionPg, errPg := postgres.FuncLoadSession(ctx, targetSessionID, callerID, "", "")
 		if errPg != nil {
-			// Erreur BDD -> On loggue en interne et on renvoie une 500 propre au client
-			return numan_error.NewInternal()
+			// Error already wrapped by FuncLoadSession; propagate it without wrapping again.
+			return errPg
 		}
 		if sessionPg.ID == 0 {
 			return numan_error.NewNotFound(numan_error.CodeNotFound, "La session est introuvable ou a déjà été révoquée.", nil)
@@ -51,27 +51,24 @@ func RevokeSession(ctx context.Context, callerID int64, targetSessionID int64) e
 	}
 
 	// ── ÉTAPE 3 : PURGE DU CACHE L1 (Object + Index) ───────────────────────
-	err := cache_service.DeleteSessionFromCache(ctx, targetSessionID, sessionPayload.UserID, sessionPayload.FirebaseInstallationID)
-	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Impossible de supprimer la session du cache")
-		return numan_error.NewInternal()
+	if err := cache_service.DeleteSessionFromCache(ctx, targetSessionID, sessionPayload.UserID, sessionPayload.FirebaseInstallationID); err != nil {
+		// Error already wrapped by DeleteSessionFromCache; propagate it without wrapping again.
+		return err
 	}
 
 	// ── ÉTAPE 4 : DÉCONNEXION TEMPS RÉEL (WebSockets) ──────────────────────
 	// Le client recevra l'événement et fermera son application ou redirigera vers le login
-	err = realtime_service.DistributeToUsers(ctx, variables.NotificationSessionRevoked, map[string]int64{"session_id": targetSessionID}, []int64{callerID})
-	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Impossible de distribuer la notification de révocation de session")
-		return numan_error.NewInternal()
+	if err := realtime_service.DistributeToUsers(ctx, variables.NotificationSessionRevoked, map[string]int64{"session_id": targetSessionID}, []int64{callerID}); err != nil {
+		// Error already wrapped by DistributeToUsers; propagate it without wrapping again.
+		return err
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (Write-Behind vers BDD) ───────────
 	minimalPayloadForDeletion := auth_models.SessionsPayload{ID: targetSessionID, UserID: callerID}
 
-	errQueue := redis.EnqueueDB(ctx, targetSessionID, callerID, redis.EntitySession, redis.ActionDelete, minimalPayloadForDeletion, redis.TargetAll)
-	if errQueue != nil {
-		// L'action est cruciale. Si la mise en file échoue, on retourne une erreur interne (500).
-		return numan_error.NewInternal()
+	if errQueue := redis.EnqueueDB(ctx, targetSessionID, callerID, redis.EntitySession, redis.ActionDelete, minimalPayloadForDeletion, redis.TargetAll); errQueue != nil {
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

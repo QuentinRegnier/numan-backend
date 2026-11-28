@@ -7,7 +7,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
@@ -26,6 +25,7 @@ func GetMutedMembers(ctx context.Context, callerID int64, input member_models.Ge
 		return member_models.GetMutedMembersOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.GetMutedMembersOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -36,6 +36,7 @@ func GetMutedMembers(ctx context.Context, callerID int64, input member_models.Ge
 
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.GetMutedMembersOutput{}, errSecurity
 	}
 	if callerMemberPayload.Role < variables.MemberRoleAdmin {
@@ -48,8 +49,8 @@ func GetMutedMembers(ctx context.Context, callerID int64, input member_models.Ge
 	// On interroge donc directement le stockage à froid pour filtrer sur "RestrictedUntil".
 	mutedRecords, errPg := postgres.FuncLoadMutedMembersPaginated(ctx, input.ConversationID, input.Limit, input.Offset)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("conv_id", input.ConversationID).Msg("Échec L3 lors de la récupération de la liste des membres mutés")
-		return member_models.GetMutedMembersOutput{}, numan_error.NewInternal()
+		// Error already wrapped by postgres.FuncLoadMutedMembersPaginated; propagate it without wrapping again.
+		return member_models.GetMutedMembersOutput{}, errPg
 	}
 
 	// ── ÉTAPE 3 : HYDRATATION EN MASSE VIA SPEED CACHE (L1) ─────────────────

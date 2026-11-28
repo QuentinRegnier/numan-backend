@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -58,7 +57,7 @@ func updateCommunityMemberCountInSpeedCache(ctx context.Context, communityID int
 
 	// On modifie silencieusement seulement si la communauté est bien présente en L1
 	errGet := redis.SpeedCommunity.GetObject(ctx, communityID, &communityLitePayload)
-	if errGet != nil && !errors.Is(errGet, redis.ErrNotFound) {
+	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errGet).Int64("community_id", communityID).Msg("Erreur Redis lors de la lecture de la communauté en L1")
 	}
 	if errGet == nil && communityLitePayload.ID != 0 {

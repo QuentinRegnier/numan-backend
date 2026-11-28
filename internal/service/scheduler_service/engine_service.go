@@ -2,7 +2,6 @@ package scheduler_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -233,9 +232,13 @@ func (e *Engine) EvaluateSample(ctx context.Context, sample scheduler_models.Act
 	reg, changed := e.tracker.Update(sample)
 
 	if reg == scheduler_models.RegimeOverload {
-		_ = cache_service.SetSchedulerOverloadFlag(ctx, true, 2*time.Minute)
+		if errFlag := cache_service.SetSchedulerOverloadFlag(ctx, true, 2*time.Minute); errFlag != nil {
+			numan_log.Warn(ctx).Err(errFlag).Str("regime", string(reg)).Msg("Échec d'activation du drapeau OVERLOAD du scheduler en cache")
+		}
 	} else if changed {
-		_ = cache_service.SetSchedulerOverloadFlag(ctx, false, 0)
+		if errFlag := cache_service.SetSchedulerOverloadFlag(ctx, false, 0); errFlag != nil {
+			numan_log.Warn(ctx).Err(errFlag).Str("regime", string(reg)).Msg("Échec de désactivation du drapeau OVERLOAD du scheduler en cache")
+		}
 	}
 
 	e.mu.RLock()
@@ -269,6 +272,7 @@ func (e *Engine) Pause(ctx context.Context, ttl time.Duration, reason string) er
 		Reason:     reason,
 	}, ttl)
 	if err != nil {
+		// Error already wrapped by cache_service.SetSchedulerGlobalPause; propagate it without wrapping again.
 		return err
 	}
 	e.mu.Lock()
@@ -283,6 +287,7 @@ func (e *Engine) Pause(ctx context.Context, ttl time.Duration, reason string) er
 // Resume lève la pause globale du Scheduler.
 func (e *Engine) Resume(ctx context.Context) error {
 	if err := cache_service.ClearSchedulerGlobalPause(ctx); err != nil {
+		// Error already wrapped by cache_service.ClearSchedulerGlobalPause; propagate it without wrapping again.
 		return err
 	}
 	e.mu.Lock()
@@ -479,7 +484,7 @@ func (e *Engine) executeJob(parentCtx context.Context, def JobDefinition, trickl
 		st.ProgressPct = 100
 		st.StarvationWarning = false
 		st.NextEligibleAtMs = nowMs + def.MinInterval.Milliseconds()
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (!completed && jobCtx.Err() != nil):
+	case numan_error.Is(err, context.Canceled) || numan_error.Is(err, context.DeadlineExceeded) || (!completed && jobCtx.Err() != nil):
 		st.Status = "preempted"
 		st.PreemptedCount++
 		st.Checkpoint = nextCP
@@ -495,7 +500,9 @@ func (e *Engine) executeJob(parentCtx context.Context, def JobDefinition, trickl
 	statusSnapshot := *st
 	e.mu.Unlock()
 
-	_ = cache_service.SaveSchedulerJobStatus(context.Background(), statusSnapshot, 7*24*time.Hour)
+	if errSave := cache_service.SaveSchedulerJobStatus(context.Background(), statusSnapshot, 7*24*time.Hour); errSave != nil {
+		numan_log.Warn(parentCtx).Err(errSave).Str("job", def.Name).Msg("Échec de sauvegarde du statut du job scheduler en cache")
+	}
 	close(doneCh)
 }
 

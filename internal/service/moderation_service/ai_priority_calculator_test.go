@@ -13,7 +13,7 @@ import (
 
 func TestAIPriorityCalculator_MathematicalProperties(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	t.Run("AggregateMaxIAScore uses MAX across 1 to 4 images", func(t *testing.T) {

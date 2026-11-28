@@ -108,7 +108,7 @@ func TestGenerateAndGetUserRecommendations_FullPipeline(t *testing.T) {
 
 	// - 106: Banned user
 	seedTestUserForReco(t, ctx, 106, "banned_cand", 0, "Paris", true, true, false, 1.0)
-	_ = cache_service.AddUserToLanguageIndex(ctx, 106, 0)
+	require.NoError(t, cache_service.AddUserToLanguageIndex(ctx, 106, 0))
 
 	// - 107: Different language (lang 1)
 	seedTestUserForReco(t, ctx, 107, "other_lang_cand", 1, "Paris", true, false, false, 1.0)

@@ -25,6 +25,7 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD D'ENTRÉE ────────────────────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by like_models.LikeCommentInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	if callerID <= 0 {
@@ -47,10 +48,15 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 	// ── ÉTAPE 2 : RÉCUPÉRATION DU COMMENTAIRE (CASCADE L1->L2->L3) ──────────
 
 	commentPayload, errCascade := getCommentCascade(ctx, input.CommentID)
-	if errCascade != nil || commentPayload.Visibility == variables.CommentVisibilitySoftDelete {
-		// Le commentaire a été supprimé, on annule l'idempotence et on rejette
+	if errCascade != nil {
+		// Le commentaire est introuvable ou inaccessible, on annule l'idempotence et on rejette
 		_ = cache_service.TryRemoveLikeIdempotency(ctx, variables.LikeTargetTypeComment, input.CommentID, callerID)
-		return errCascade // getCommentCascade renvoie déjà un numan_error propre
+		// Error already wrapped by getCommentCascade; propagate it without wrapping again.
+		return errCascade
+	}
+	if commentPayload.Visibility == variables.CommentVisibilitySoftDelete {
+		_ = cache_service.TryRemoveLikeIdempotency(ctx, variables.LikeTargetTypeComment, input.CommentID, callerID)
+		return numan_error.NewNotFound(numan_error.CodeNotFound, "Commentaire introuvable ou supprimé.", nil)
 	}
 
 	// ── ÉTAPE 3 : MISE À JOUR SYNCHRONE (ZSET + RAM L1) ─────────────────────
@@ -69,11 +75,15 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 		commentPayload.LikeCount = 0
 	}
 	commentPayload.Score += int(deltaValue)
-	_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload)
+	if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise à jour L1 du compteur de likes du commentaire")
+	}
 
 	// Vérification opportuniste du Post Parent pour mettre à jour son classement (Tri à bulle)
 	if object_cache_service.IsPostInObjectCache(ctx, commentPayload.PostID) {
-		_ = object_cache_service.IncrementCommentScoreInZSET(ctx, commentPayload.PostID, commentPayload.ID, deltaValue)
+		if errZSet := object_cache_service.IncrementCommentScoreInZSET(ctx, commentPayload.PostID, commentPayload.ID, deltaValue); errZSet != nil {
+			numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise à jour du score du commentaire dans le ZSET L1")
+		}
 	}
 
 	// ── ÉTAPE 4 : DÉLÉGATION DE LA PERSISTANCE AUX WORKERS (WRITE-BEHIND) ───
@@ -87,6 +97,7 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 	}
 
 	if err := likeRecordPayload.Validate(); err != nil {
+		// Error already wrapped by like_models.LikePayload.Validate; propagate it without wrapping again.
 		return err
 	}
 

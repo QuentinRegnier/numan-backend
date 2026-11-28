@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
@@ -21,7 +20,7 @@ func GetPostFromObjectCache(ctx context.Context, postID int64) (post_models.Post
 
 	errRedis := redis.Posts.GetObject(ctx, postID, &postPayload)
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return post_models.PostPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Publication introuvable dans le cache.", errRedis)
 		}
 		return post_models.PostPayload{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de récupérer le post depuis l'Object Cache.", errRedis)

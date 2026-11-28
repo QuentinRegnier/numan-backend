@@ -24,6 +24,7 @@ import (
 // sans faire crasher la liste entière.
 func GetComments(ctx context.Context, callerID int64, input comment_models.GetCommentsInput) ([]comment_models.GetCommentOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by comment_models.GetCommentsInput.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 	if input.Limit == 0 {
@@ -41,13 +42,16 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 		postsFromMongo, errMongo := mongo.MongoLoadPosts(ctx, []int64{input.PostID})
 		if errMongo == nil && len(postsFromMongo) > 0 {
 			postPayload = postsFromMongo[0]
-			_ = object_cache_service.SetPostInObjectCache(ctx, postPayload) // Hydratation L1
+			if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post parent depuis L2 (GetComments)")
+			}
 		} else {
 			// FALLBACK ABSOLU L3 (PostgreSQL)
 			postsFromPostgres, errPg := postgres.FuncLoadPosts(ctx, []int64{input.PostID}, 1, 0)
 			if errPg != nil {
 				numan_log.Error(ctx).Err(errPg).Int64("post_id", input.PostID).Msg("Erreur L3 lors de la vérification du post parent")
-				return nil, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncLoadPosts; propagate it without wrapping again.
+				return nil, errPg
 			}
 			if len(postsFromPostgres) == 0 {
 				return nil, numan_error.NewNotFound(numan_error.CodeNotFound, "Le post parent est introuvable ou a été supprimé.", nil)
@@ -58,8 +62,12 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 			// AUTO-GUÉRISON EN CASCADE (L3 -> L2 -> L1)
 			go func(p post_models.PostPayload) {
 				bgCtx := context.Background()
-				_ = object_cache_service.SetPostInObjectCache(bgCtx, p)
-				_ = redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo)
+				if errSet := object_cache_service.SetPostInObjectCache(bgCtx, p); errSet != nil {
+					numan_log.Warn(bgCtx).Err(errSet).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L1 du post parent depuis L3 (GetComments)")
+				}
+				if errQueue := redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L2 du post parent depuis L3 (GetComments)")
+				}
 			}(postPayload)
 		}
 	}
@@ -87,9 +95,10 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 
 	// On n'utilise le ZSET L1 que pour les premiers commentaires (Offset faible)
 	if input.Offset < int64(variables.MaxZsetPostComment) && object_cache_service.IsPostInObjectCache(ctx, input.PostID) {
-		commentIDs, _ := object_cache_service.GetTopCommentIDs(ctx, input.PostID, input.Offset, input.Limit)
-
-		if len(commentIDs) > 0 {
+		commentIDs, errZSet := object_cache_service.GetTopCommentIDs(ctx, input.PostID, input.Offset, input.Limit)
+		if errZSet != nil {
+			numan_log.Warn(ctx).Err(errZSet).Int64("post_id", input.PostID).Msg("Échec de lecture du ZSET L1 des commentaires, bascule vers L2/L3")
+		} else if len(commentIDs) > 0 {
 			hydratedCommentsMap := fetchCommentsCascade(ctx, commentIDs)
 
 			for _, id := range commentIDs {
@@ -114,10 +123,14 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 	commentsFromMongo, errMongo := mongo.MongoLoadCommentsPaginated(ctx, input.PostID, input.Offset, input.Limit)
 	if errMongo == nil && len(commentsFromMongo) > 0 {
 		for _, commentPayload := range commentsFromMongo {
-			_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload)
+			if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L2")
+			}
 
 			if input.Offset < int64(variables.MaxZsetPostComment) {
-				_ = object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score))
+				if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
+					numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 ZSET du commentaire depuis L2")
+				}
 			}
 			finalResults = append(finalResults, hydrateCommentOutput(ctx, callerID, commentPayload))
 		}
@@ -130,7 +143,8 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 		commentsFromPostgres, errPg := postgres.FuncLoadCommentsKeyset(ctx, input.PostID, input.AfterScore, input.AfterCreatedAt, input.AfterID, input.Limit)
 		if errPg != nil {
 			numan_log.Error(ctx).Err(errPg).Int64("post_id", input.PostID).Msg("Erreur L3 lors de la récupération des commentaires")
-			return nil, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncLoadCommentsKeyset; propagate it without wrapping again.
+			return nil, errPg
 		}
 
 		for _, commentPayload := range commentsFromPostgres {
@@ -138,11 +152,17 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 			// AUTO-GUÉRISON L3 -> L2 & L1
 			go func(c comment_models.CommentPayload) {
 				bgCtx := context.Background()
-				_ = object_cache_service.SetCommentInObjectCache(bgCtx, c)
-				_ = redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo)
+				if errSet := object_cache_service.SetCommentInObjectCache(bgCtx, c); errSet != nil {
+					numan_log.Warn(bgCtx).Err(errSet).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L3")
+				}
+				if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L2 du commentaire depuis L3")
+				}
 			}(commentPayload)
 
-			_ = object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score))
+			if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
+				numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 ZSET du commentaire depuis L3")
+			}
 			finalResults = append(finalResults, hydrateCommentOutput(ctx, callerID, commentPayload))
 		}
 		return finalResults, nil

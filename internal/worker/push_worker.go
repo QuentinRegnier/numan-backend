@@ -74,12 +74,20 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	// ── ÉTAPE 1 : RÉCUPÉRATION DES IDENTIFIANTS D'APPAREILS (FIDS) ──────────
 	// Cascade L1 -> L2 -> L3 pour récupérer tous les appareils actifs de l'utilisateur.
 	fids, errCache := cache_service.GetFirebaseInstallationIDsCascade(ctx, job.UserID)
-	if errCache != nil || len(fids) == 0 {
+	if errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Impossible de récupérer les identifiants d'appareils (FIDs)")
+		return
+	}
+	if len(fids) == 0 {
 		return // L'utilisateur n'a aucun appareil connecté, annulation silencieuse.
 	}
 
 	// ── ÉTAPE 2 : FORMATAGE DU PAYLOAD ET DES MÉTADONNÉES ───────────────────
-	payloadBytes, _ := json.Marshal(job.Payload)
+	payloadBytes, errMarshal := json.Marshal(job.Payload)
+	if errMarshal != nil {
+		numan_log.Warn(ctx).Err(errMarshal).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Échec sérialisation du payload FCM")
+		return
+	}
 	payloadStr := string(payloadBytes)
 
 	title := variables.PushWorkerDefaultTitle
@@ -88,7 +96,9 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	channelAndroid := variables.PushWorkerDefaultChannel
 
 	var payloadMap map[string]interface{}
-	_ = json.Unmarshal(payloadBytes, &payloadMap)
+	if errUnmarshal := json.Unmarshal(payloadBytes, &payloadMap); errUnmarshal != nil {
+		numan_log.Warn(ctx).Err(errUnmarshal).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Impossible de décoder les métadonnées du payload FCM (fallback valeurs par défaut)")
+	}
 
 	// Aiguillage selon le type d'événement pour personnaliser l'affichage OS
 	switch job.EventType {

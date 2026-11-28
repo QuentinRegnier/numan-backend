@@ -19,7 +19,7 @@ import (
 func TestSetPOIHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	r := gin.New()
 	r.POST("/admin/map/poi/set", func(c *gin.Context) {
@@ -28,7 +28,7 @@ func TestSetPOIHandler(t *testing.T) {
 		SetPOIHandler(c)
 	})
 
-	body, _ := json.Marshal(map_models.SetPOIInput{
+	body, err := json.Marshal(map_models.SetPOIInput{
 		ID:          701,
 		Type:        2,
 		Title:       "Les Deux Magots",
@@ -38,6 +38,7 @@ func TestSetPOIHandler(t *testing.T) {
 		Address:     "6 Place Saint-Germain des Prés, 75006 Paris",
 		Rating:      4.5,
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/map/poi/set", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

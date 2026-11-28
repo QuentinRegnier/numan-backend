@@ -50,7 +50,7 @@ func seedMediaL1(t *testing.T, id, ownerID int64, storagePath string, vis int) {
 func TestCreateArticleHandler_SuccessPublishedAndDraft(t *testing.T) {
 	t.Setenv("PUBLIC_MEDIA_BASE_URL", "https://cdn.numan.app/public")
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	mdID := int64(5001)
 	coverID := int64(5002)
@@ -94,7 +94,7 @@ func TestCreateArticleHandler_SuccessPublishedAndDraft(t *testing.T) {
 
 func TestCreateArticleHandler_ValidationAndSecurityErrors(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	t.Run("missing userID returns 401", func(t *testing.T) {
 		router := buildCreateTestRouter(false, 0)
@@ -128,10 +128,11 @@ func TestCreateArticleHandler_ValidationAndSecurityErrors(t *testing.T) {
 		seedMediaL1(t, privateMD, 9001, "users/9001/secret.md", variables.MediaVisibilityPublic)
 
 		router := buildCreateTestRouter(true, 9001)
-		body, _ := json.Marshal(article_models.CreateArticleInput{
+		body, err := json.Marshal(article_models.CreateArticleInput{
 			Title:           "Privé interdit",
 			MarkdownMediaID: privateMD,
 		})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, "/admin/articles/create", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

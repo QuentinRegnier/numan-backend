@@ -27,7 +27,7 @@ import (
 
 func TestTicketLifecycleService_CompleteWorkflow(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -135,7 +135,8 @@ func TestTicketLifecycleService_CompleteWorkflow(t *testing.T) {
 	assert.Equal(t, "blame_validated", viewClosed.ResolutionOutcome)
 
 	// Vérifie que le post est soft-deleted (Visibility = -1)
-	softPost, _ := object_cache_service.GetPostFromObjectCache(ctx, postID)
+	softPost, errPost := object_cache_service.GetPostFromObjectCache(ctx, postID)
+	require.NoError(t, errPost)
 	assert.Equal(t, variables.PostVisibilitySoftDeleted, softPost.Visibility)
 
 	// Vérifie le compteur de blâmes de la cible
@@ -149,7 +150,7 @@ func TestTicketLifecycleService_CompleteWorkflow(t *testing.T) {
 
 func TestTicketLifecycleService_ContradictionRoutingAndSuperModerator(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -220,7 +221,7 @@ func TestTicketLifecycleService_ContradictionRoutingAndSuperModerator(t *testing
 
 func TestTicketLifecycleService_ThreeBlameAuditGeneration(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -279,7 +280,7 @@ func TestTicketLifecycleService_ThreeBlameAuditGeneration(t *testing.T) {
 
 func TestTicketLifecycleService_CloseTicket(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	adminID := int64(4001)
@@ -297,7 +298,7 @@ func TestTicketLifecycleService_CloseTicket(t *testing.T) {
 
 func TestTicketLifecycleService_PeerReviewAnonymity(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {

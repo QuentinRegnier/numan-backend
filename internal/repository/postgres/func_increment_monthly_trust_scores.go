@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
@@ -18,7 +17,7 @@ func FuncIncrementMonthlyTrustScores(ctx context.Context) ([]auth_models.Monthly
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 	const query = `SELECT user_id, new_trust_score FROM auth.func_increment_monthly_trust_scores()`

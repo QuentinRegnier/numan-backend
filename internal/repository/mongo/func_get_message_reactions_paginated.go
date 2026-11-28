@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
@@ -18,21 +17,17 @@ func MongoGetMessageReactionsPaginated(ctx context.Context, messageID int64, lim
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'MessageReactions' is not initialized"),
+			numan_error.New("MongoDB collection 'MessageReactions' is not initialized"),
 		)
 	}
 
 	filter := bson.M{"message_id": messageID}
 	sortMap := map[string]any{"created_at": -1}
 
-	docs, err := MessageReactions.GetPaginated(filter, sortMap, offset, limit)
+	docs, err := MessageReactions.GetPaginatedContext(ctx, filter, sortMap, offset, limit)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les réactions du message.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	reactions := make([]message_models.MessageReactionPayload, 0, len(docs))

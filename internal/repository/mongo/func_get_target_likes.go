@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -16,7 +15,7 @@ func MongoGetTargetLikes(ctx context.Context, targetType int, targetID int64, li
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Likes' is not initialized"),
+			numan_error.New("MongoDB collection 'Likes' is not initialized"),
 		)
 	}
 
@@ -26,14 +25,10 @@ func MongoGetTargetLikes(ctx context.Context, targetType int, targetID int64, li
 	}
 	sort := map[string]any{"created_at": -1}
 
-	docs, err := Likes.GetPaginated(filter, sort, 0, limit)
+	docs, err := Likes.GetPaginatedContext(ctx, filter, sort, 0, limit)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations des likes.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	userIDs := make([]int64, 0, len(docs))
@@ -58,7 +53,7 @@ func MongoHasUserLiked(ctx context.Context, targetType int, targetID int64, user
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Likes' is not initialized"),
+			numan_error.New("MongoDB collection 'Likes' is not initialized"),
 		)
 	}
 
@@ -68,14 +63,10 @@ func MongoHasUserLiked(ctx context.Context, targetType int, targetID int64, user
 		"user_id":     userID,
 	}
 
-	docs, err := Likes.GetPaginated(filter, nil, 0, 1)
+	docs, err := Likes.GetPaginatedContext(ctx, filter, nil, 0, 1)
 	if err != nil {
-		return false, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de vérifier l'existence du like.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return false, err
 	}
 
 	return len(docs) > 0, nil

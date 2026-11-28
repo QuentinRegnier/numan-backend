@@ -2,13 +2,13 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -27,7 +27,7 @@ func MongoLoadConversationPaginated(userID int64, limit int64, offset int64) ([]
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collections 'Members' or 'Conversations' are not initialized"),
+			numan_error.New("MongoDB collections 'Members' or 'Conversations' are not initialized"),
 		)
 	}
 
@@ -63,7 +63,11 @@ func MongoLoadConversationPaginated(userID int64, limit int64, offset int64) ([]
 			err,
 		)
 	}
-	defer cursor.Close(ctx)
+	defer func() {
+		if closeErr := cursor.Close(ctx); closeErr != nil {
+			numan_log.Warn(ctx).Err(closeErr).Str("collection", Members.Name).Msg("Échec de la fermeture du curseur MongoDB (conversations paginated)")
+		}
+	}()
 
 	results := []fullInboxResult{}
 	for cursor.Next(ctx) {
@@ -86,7 +90,7 @@ func MongoLoadConversationPaginated(userID int64, limit int64, offset int64) ([]
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
 				"Format de métadonnées de conversation invalide.",
-				errors.New("failed to cast 'conversation_meta' to bson.M"),
+				numan_error.New("failed to cast 'conversation_meta' to bson.M"),
 			)
 		}
 

@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -134,7 +134,7 @@ func TestFuncLoadConversationPaginated(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("query failed")
+			return nil, numan_error.New("query failed")
 		}, nil)
 
 		results, err := FuncLoadConversationPaginated(ctx, 10, 10, 0)
@@ -151,7 +151,7 @@ func TestFuncLoadConversationPaginated(t *testing.T) {
 					int64(1), int64(100), int64(10), 1, "{}", now,
 					0, nil, nil, now, now,
 				},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		results, err := FuncLoadConversationPaginated(ctx, 10, 10, 0)

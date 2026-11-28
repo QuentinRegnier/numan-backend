@@ -2,6 +2,7 @@ package notification_service
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
@@ -25,6 +26,7 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 		return notification_models.ReadNotificationsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return notification_models.ReadNotificationsOutput{}, err
 	}
 
@@ -32,8 +34,7 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 
 	errRedis := redis.NotificationCursors.SetPrimitive(ctx, userID, input.ReadUpToID)
 	if errRedis != nil {
-		numan_log.Error(ctx).Err(errRedis).Int64("user_id", userID).Msg("Impossible de sauvegarder le curseur de lecture des notifications")
-		return notification_models.ReadNotificationsOutput{}, numan_error.NewInternal()
+		return notification_models.ReadNotificationsOutput{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de sauvegarder le curseur de lecture des notifications.", errRedis)
 	}
 
 	// ── ÉTAPE 2 : SYNCHRONISATION MULTI-APPAREILS (WEBSOCKETS) ──────────────
@@ -45,7 +46,7 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 
 	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationRead, websocketPayload, []int64{userID})
 	if errBroadcast != nil {
-		numan_log.Warn(ctx).Err(errBroadcast).Msg("Échec de la distribution WS pour " + variables.NotificationRead)
+		numan_log.Warn(ctx).Err(errBroadcast).Int64("user_id", userID).Str("event_type", variables.NotificationRead).Msg("Échec de la distribution WS pour " + variables.NotificationRead)
 	}
 
 	// ── ÉTAPE 3 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

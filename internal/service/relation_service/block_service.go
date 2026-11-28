@@ -24,6 +24,7 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by relation_models.RelationActionInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -67,7 +68,8 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 	errCache := cache_service.UpdateRelationState(ctx, input.TargetID, callerID, newRelationState, domain.TimeToMillis(currentTime))
 	if errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Msg("Échec de la mise à jour du Cache L1 lors d'un ToggleBlock")
-		return numan_error.NewInternal()
+		// Error already wrapped by cache_service.UpdateRelationState; propagate it without wrapping again.
+		return errCache
 	}
 
 	// ── ÉTAPE 5 : PURGE DES RECOMMANDATIONS (CUCKOO & FEEDS) ────────────────
@@ -77,8 +79,12 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 		service.ResetCuckooFilter(ctx, callerID)
 		service.ResetCuckooFilter(ctx, input.TargetID)
 
-		_ = redis.FeedsPersonalized.DeleteObject(ctx, callerID)
-		_ = redis.FeedsPersonalized.DeleteObject(ctx, input.TargetID)
+		if errFeed := redis.FeedsPersonalized.DeleteObject(ctx, callerID); errFeed != nil {
+			numan_log.Warn(ctx).Err(errFeed).Int64("user_id", callerID).Msg("Échec de la purge L1 du feed personnalisé de l'appelant lors d'un ToggleBlock")
+		}
+		if errFeed := redis.FeedsPersonalized.DeleteObject(ctx, input.TargetID); errFeed != nil {
+			numan_log.Warn(ctx).Err(errFeed).Int64("target_id", input.TargetID).Msg("Échec de la purge L1 du feed personnalisé de la cible lors d'un ToggleBlock")
+		}
 	}
 
 	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -92,6 +98,7 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 	}
 
 	if err := relationPayload.Validate(); err != nil {
+		// Error already wrapped by relation_models.RelationPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -99,7 +106,8 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 	errQueue := redis.EnqueueDB(ctx, relationPayload.ID, input.TargetID, redis.EntityRelation, redisActionType, relationPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("target_id", input.TargetID).Msg("Échec du Write-Behind pour ToggleBlock")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

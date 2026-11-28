@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -15,7 +14,7 @@ func MongoGetPostLikes(ctx context.Context, postID int64, limit int64, offset in
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Likes' is not initialized"),
+			numan_error.New("MongoDB collection 'Likes' is not initialized"),
 		)
 	}
 
@@ -28,14 +27,10 @@ func MongoGetPostLikes(ctx context.Context, postID int64, limit int64, offset in
 	// On trie par date de création décroissante (les plus récents en premier)
 	sort := map[string]any{"created_at": -1}
 
-	docs, err := Likes.GetPaginated(filter, sort, offset, limit)
+	docs, err := Likes.GetPaginatedContext(ctx, filter, sort, offset, limit)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations des likes.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	userIDs := []int64{}

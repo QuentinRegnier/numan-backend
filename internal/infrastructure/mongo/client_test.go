@@ -35,6 +35,39 @@ func TestEnsureIndexes(t *testing.T) {
 		err := infraMongo.EnsureIndexes(context.Background(), mt.DB)
 		assert.Error(mt, err)
 	})
+
+	mt.Run("propagates_passkeys_and_articles_index_errors", func(mt *mtest.T) {
+		// 14 initial CreateMany/CreateOne calls succeed, then userPasskeys (15th) and articles (16th) fail.
+		for i := 0; i < 14; i++ {
+			mt.AddMockResponses(mtest.CreateSuccessResponse())
+		}
+		mt.AddMockResponses(
+			mtest.CreateCommandErrorResponse(mtest.CommandError{
+				Code:    85,
+				Message: "PasskeysIndexConflict",
+			}),
+			mtest.CreateCommandErrorResponse(mtest.CommandError{
+				Code:    85,
+				Message: "ArticlesIndexConflict",
+			}),
+		)
+		for i := 0; i < 14; i++ {
+			mt.AddMockResponses(mtest.CreateSuccessResponse())
+		}
+
+		err := infraMongo.EnsureIndexes(context.Background(), mt.DB)
+		require.Error(mt, err)
+		assert.Contains(mt, err.Error(), "PasskeysIndexConflict")
+		assert.Contains(mt, err.Error(), "ArticlesIndexConflict")
+	})
+}
+
+func TestCloseMongo_NilSafe(t *testing.T) {
+	prev := infraMongo.MongoClient
+	infraMongo.MongoClient = nil
+	t.Cleanup(func() { infraMongo.MongoClient = prev })
+
+	assert.NoError(t, infraMongo.CloseMongo(context.Background()))
 }
 
 func clearMongoEnv(t *testing.T) {

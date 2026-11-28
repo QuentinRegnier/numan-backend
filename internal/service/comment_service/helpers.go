@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
@@ -74,9 +75,11 @@ func fetchCommentsCascade(ctx context.Context, commentIDs []int64) map[int64]com
 	if errMongo == nil {
 		for _, commentPayload := range commentsFromMongo {
 			commentsMap[commentPayload.ID] = commentPayload
-			_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload) // Auto-guérison L1
+			if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L2")
+			}
 		}
-	} else if errMongo.Error() != "mongo: no documents in result" {
+	} else if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
 		numan_log.Warn(ctx).Err(errMongo).Msg("Avertissement L2 Mongo lors du fetchCommentsCascade")
 	}
 
@@ -101,10 +104,14 @@ func fetchCommentsCascade(ctx context.Context, commentIDs []int64) map[int64]com
 			go func(c comment_models.CommentPayload) {
 				bgCtx := context.Background()
 				// L1 : Hydratation immédiate en RAM
-				_ = object_cache_service.SetCommentInObjectCache(bgCtx, c)
+				if errSet := object_cache_service.SetCommentInObjectCache(bgCtx, c); errSet != nil {
+					numan_log.Warn(bgCtx).Err(errSet).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L3")
+				}
 
 				// L2 : Réplication asynchrone vers Mongo
-				_ = redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo)
+				if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L2 du commentaire depuis L3")
+				}
 			}(commentPayload)
 		} else {
 			numan_log.Error(ctx).Err(errPg).Int64("comment_id", id).Msg("Erreur L3 Postgres lors de la récupération unitaire d'un commentaire")

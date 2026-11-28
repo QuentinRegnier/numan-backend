@@ -6,7 +6,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
@@ -21,6 +20,7 @@ import (
 // et déclenche l'hydratation des avatars à la volée.
 func searchUsers(ctx context.Context, callerID int64, input search_models.UserSearchInput) (search_models.UserSearchOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by search_models.UserSearchInput.Validate; propagate it without wrapping again.
 		return search_models.UserSearchOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -39,7 +39,8 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 	liteUsersResults, errRedis := cache_service.SearchUserByPrefix(ctx, input.Prefix, input.Offset, input.Limit)
 	if errRedis != nil {
 		numan_log.Error(ctx).Err(errRedis).Str("prefix", input.Prefix).Msg("Erreur L1 lors de la recherche des utilisateurs par préfixe")
-		return search_models.UserSearchOutput{}, numan_error.NewInternal()
+		// Error already wrapped by cache_service.SearchUserByPrefix; propagate it without wrapping again.
+		return search_models.UserSearchOutput{}, errRedis
 	}
 
 	// Coupe-circuit sécurisé (Protection contre le retour null)

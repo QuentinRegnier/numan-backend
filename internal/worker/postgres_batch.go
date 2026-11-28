@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -202,6 +201,20 @@ func slowPathDichotomy(ctx context.Context, entity redis.EntityType, action redi
 	return append(left, right...)
 }
 
+// rollbackTx annule une transaction SQL en ignorant sql.ErrTxDone (transaction déjà terminée).
+func rollbackTx(ctx context.Context, tx *sql.Tx, operation string) {
+	if tx == nil {
+		return
+	}
+	if err := tx.Rollback(); err != nil && !numan_error.Is(err, sql.ErrTxDone) {
+		numan_log.Warn(ctx).
+			Err(err).
+			Str("worker", "postgres_batch").
+			Str("operation", operation).
+			Msg("Postgres Worker : Échec rollback de transaction SQL")
+	}
+}
+
 // sendToDLQ place l'événement impossible à exécuter en quarantaine.
 func sendToDLQ(ctx context.Context, entity redis.EntityType, action redis.ActionType, event redis.AsyncEvent, dbErr error) {
 	dlqPayload := map[string]any{
@@ -213,15 +226,31 @@ func sendToDLQ(ctx context.Context, entity redis.EntityType, action redis.Action
 	}
 
 	bytes, err := json.Marshal(dlqPayload)
-	if err == nil {
-		_ = redis.DLQ.LPush(ctx, postgresDLQQueue, bytes)
+	if err != nil {
 		numan_log.Error(ctx).
-			Err(dbErr).
+			Err(err).
+			Str("worker", "postgres_batch").
 			Interface("entity", entity).
 			Interface("action", action).
 			Int64("event_id", event.ID).
-			Msg("Postgres Worker : Événement empoisonné isolé et mis en quarantaine (DLQ)")
+			Msg("Postgres Worker : Échec sérialisation du payload DLQ")
+		return
 	}
+	if errPush := redis.DLQ.LPush(ctx, postgresDLQQueue, bytes); errPush != nil {
+		numan_log.Error(ctx).
+			Err(errPush).
+			Str("worker", "postgres_batch").
+			Interface("entity", entity).
+			Interface("action", action).
+			Int64("event_id", event.ID).
+			Msg("Postgres Worker : Échec critique lors de l'envoi en quarantaine (DLQ)")
+	}
+	numan_log.Error(ctx).
+		Err(dbErr).
+		Interface("entity", entity).
+		Interface("action", action).
+		Int64("event_id", event.ID).
+		Msg("Postgres Worker : Événement empoisonné isolé et mis en quarantaine (DLQ)")
 }
 
 // ============================================================================
@@ -231,20 +260,23 @@ func sendToDLQ(ctx context.Context, entity redis.EntityType, action redis.Action
 func bulkInsertPostgres(ctx context.Context, entity redis.EntityType, events []redis.AsyncEvent) error {
 	// ── CAS PARTICULIER : UPSERT DES RÉACTIONS ──────────────────────────────
 	if entity == redis.EntityMessageReaction {
+		// Error already wrapped by handleMessageReactionUpsert; propagate it without wrapping again.
 		return handleMessageReactionUpsert(ctx, events)
 	}
 	// ── CAS PARTICULIER : UPSERT DES AVIS POI (1 avis par user/POI) ─────────
 	if entity == redis.EntityPOIReview {
+		// Error already wrapped by handlePOIReviewUpsert; propagate it without wrapping again.
 		return handlePOIReviewUpsert(ctx, events)
 	}
 	// ── CAS PARTICULIER : UPSERT IDEMPOTENT DES ARTICLES MARKDOWN ───────────
 	if entity == redis.EntityArticle {
+		// Error already wrapped by handleArticleUpsert; propagate it without wrapping again.
 		return handleArticleUpsert(ctx, events)
 	}
 
 	mapper := getMapper(entity)
 	if mapper == nil {
-		err := errors.New("Aucun mapper Postgres défini pour l'entité")
+		err := numan_error.New("Aucun mapper Postgres défini pour l'entité")
 		return numan_error.NewNotFound(numan_error.CodeNotFound, "Échec BulkInsert : mapper introuvable", err)
 	}
 
@@ -256,7 +288,7 @@ func bulkInsertPostgres(ctx context.Context, entity redis.EntityType, events []r
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "BulkInsert")
 		}
 	}()
 
@@ -275,6 +307,7 @@ func bulkInsertPostgres(ctx context.Context, entity redis.EntityType, events []r
 	for _, e := range events {
 		row, errRow := mapper.ToRow(e.Payload)
 		if errRow != nil {
+			// Error already wrapped by mapper.ToRow; propagate it without wrapping again.
 			return errRow
 		}
 		if _, errExec := stmt.Exec(row...); errExec != nil {
@@ -303,7 +336,7 @@ func handleMessageReactionUpsert(ctx context.Context, events []redis.AsyncEvent)
 
 	stmt, errStmt := tx.Prepare("SELECT messaging.func_upsert_message_reaction($1, $2, $3, $4, $5)")
 	if errStmt != nil {
-		_ = tx.Rollback()
+		rollbackTx(ctx, tx, "MessageReaction Upsert")
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Upsert", errStmt)
 	}
 
@@ -314,12 +347,19 @@ func handleMessageReactionUpsert(ctx context.Context, events []redis.AsyncEvent)
 	}(stmt)
 
 	for _, e := range events {
-		jsonBytes, _ := json.Marshal(e.Payload)
+		jsonBytes, errMarshal := json.Marshal(e.Payload)
+		if errMarshal != nil {
+			rollbackTx(ctx, tx, "MessageReaction Upsert")
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MessageReaction Upsert : Échec sérialisation payload", errMarshal)
+		}
 		var r message_models.MessageReactionPayload
-		_ = json.Unmarshal(jsonBytes, &r)
+		if errUnmarshal := json.Unmarshal(jsonBytes, &r); errUnmarshal != nil {
+			rollbackTx(ctx, tx, "MessageReaction Upsert")
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MessageReaction Upsert : Échec désérialisation payload", errUnmarshal)
+		}
 
 		if _, errExec := stmt.Exec(r.ID, r.MessageID, r.UserID, r.Reaction, r.CreatedAt); errExec != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "MessageReaction Upsert")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution de la ligne Upsert", errExec)
 		}
 	}
@@ -363,7 +403,7 @@ func handlePOIReviewUpsert(ctx context.Context, events []redis.AsyncEvent) error
 
 	stmt, errStmt := tx.Prepare("SELECT content.func_upsert_poi_review($1, $2, $3, $4, $5, $6, $7, $8)")
 	if errStmt != nil {
-		_ = tx.Rollback()
+		rollbackTx(ctx, tx, "POIReview Upsert")
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement POIReview Upsert", errStmt)
 	}
 	defer func(stmt *sql.Stmt) {
@@ -375,7 +415,7 @@ func handlePOIReviewUpsert(ctx context.Context, events []redis.AsyncEvent) error
 	for _, k := range orderedKeys {
 		r := dedup[k]
 		if _, errExec := stmt.Exec(r.ID, r.POIID, r.UserID, r.Rating, r.Content, r.Visibility, r.CreatedAt, r.UpdatedAt); errExec != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "POIReview Upsert")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution ligne POIReview Upsert", errExec)
 		}
 	}
@@ -426,7 +466,7 @@ func handleArticleUpsert(ctx context.Context, events []redis.AsyncEvent) error {
 
 	stmt, errStmt := tx.Prepare("SELECT content.func_upsert_article($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
 	if errStmt != nil {
-		_ = tx.Rollback()
+		rollbackTx(ctx, tx, "Article Upsert")
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Article Upsert", errStmt)
 	}
 	defer func(stmt *sql.Stmt) {
@@ -454,7 +494,7 @@ func handleArticleUpsert(ctx context.Context, events []redis.AsyncEvent) error {
 			a.CreatedAt,
 			a.UpdatedAt,
 		); errExec != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "Article Upsert")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution ligne Article Upsert", errExec)
 		}
 	}
@@ -471,15 +511,17 @@ func handleArticleUpsert(ctx context.Context, events []redis.AsyncEvent) error {
 
 func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []redis.AsyncEvent) error {
 	if entity == redis.EntityPOIReview {
+		// Error already wrapped by handlePOIReviewUpsert; propagate it without wrapping again.
 		return handlePOIReviewUpsert(ctx, events)
 	}
 	if entity == redis.EntityArticle {
+		// Error already wrapped by handleArticleUpsert; propagate it without wrapping again.
 		return handleArticleUpsert(ctx, events)
 	}
 
 	mapper := getMapper(entity)
 	if mapper == nil {
-		err := errors.New("Aucun mapper Postgres défini")
+		err := numan_error.New("Aucun mapper Postgres défini")
 		return numan_error.NewNotFound(numan_error.CodeNotFound, "Échec BulkUpdate : mapper introuvable", err)
 	}
 
@@ -505,7 +547,7 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "BulkUpdate")
 		}
 	}()
 
@@ -532,6 +574,7 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 	for _, e := range dedupEvents {
 		row, errRow := mapper.ToRow(e.Payload)
 		if errRow != nil {
+			// Error already wrapped by mapper.ToRow; propagate it without wrapping again.
 			return errRow
 		}
 		if _, errExec := stmt.Exec(row...); errExec != nil {
@@ -564,7 +607,7 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []redis.AsyncEvent) error {
 	mapper := getMapper(entity)
 	if mapper == nil {
-		err := errors.New("Aucun mapper Postgres défini")
+		err := numan_error.New("Aucun mapper Postgres défini")
 		return numan_error.NewNotFound(numan_error.CodeNotFound, "Échec BulkDelete : mapper introuvable", err)
 	}
 
@@ -577,7 +620,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 
 		stmt, errStmt := tx.Prepare("SELECT content.func_delete_like($1, $2, $3)")
 		if errStmt != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "Like Delete")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Like Delete", errStmt)
 		}
 		defer func(stmt *sql.Stmt) {
@@ -587,16 +630,23 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}(stmt)
 
 		for _, e := range events {
-			jsonBytes, _ := json.Marshal(e.Payload)
-			var l map[string]interface{}
-			_ = json.Unmarshal(jsonBytes, &l)
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				rollbackTx(ctx, tx, "Like Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Like Delete : Échec sérialisation payload", errMarshal)
+			}
+			var l struct {
+				TargetType int   `json:"target_type"`
+				TargetID   int64 `json:"target_id"`
+				UserID     int64 `json:"user_id"`
+			}
+			if errUnmarshal := json.Unmarshal(jsonBytes, &l); errUnmarshal != nil {
+				rollbackTx(ctx, tx, "Like Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Like Delete : Échec désérialisation payload", errUnmarshal)
+			}
 
-			targetType := int(l["target_type"].(float64))
-			targetID := int64(l["target_id"].(float64))
-			userID := int64(l["user_id"].(float64))
-
-			if _, errExec := stmt.Exec(targetType, targetID, userID); errExec != nil {
-				_ = tx.Rollback()
+			if _, errExec := stmt.Exec(l.TargetType, l.TargetID, l.UserID); errExec != nil {
+				rollbackTx(ctx, tx, "Like Delete")
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution Like Delete", errExec)
 			}
 		}
@@ -616,7 +666,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 
 		stmt, errStmt := tx.Prepare("SELECT auth.func_delete_relation($1, $2)")
 		if errStmt != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "Relation Delete")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Relation Delete", errStmt)
 		}
 		defer func(stmt *sql.Stmt) {
@@ -626,14 +676,22 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}(stmt)
 
 		for _, e := range events {
-			jsonBytes, _ := json.Marshal(e.Payload)
-			var r map[string]interface{}
-			_ = json.Unmarshal(jsonBytes, &r)
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				rollbackTx(ctx, tx, "Relation Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Relation Delete : Échec sérialisation payload", errMarshal)
+			}
+			var r struct {
+				PrimaryID   int64 `json:"primary_id"`
+				SecondaryID int64 `json:"secondary_id"`
+			}
+			if errUnmarshal := json.Unmarshal(jsonBytes, &r); errUnmarshal != nil {
+				rollbackTx(ctx, tx, "Relation Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Relation Delete : Échec désérialisation payload", errUnmarshal)
+			}
 
-			primaryID := int64(r["primary_id"].(float64))
-			secondaryID := int64(r["secondary_id"].(float64))
-			if _, errExec := stmt.Exec(primaryID, secondaryID); errExec != nil {
-				_ = tx.Rollback()
+			if _, errExec := stmt.Exec(r.PrimaryID, r.SecondaryID); errExec != nil {
+				rollbackTx(ctx, tx, "Relation Delete")
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution Relation Delete", errExec)
 			}
 		}
@@ -653,7 +711,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 
 		stmt, errStmt := tx.Prepare("SELECT messaging.func_delete_message_reaction($1, $2)")
 		if errStmt != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "Msg Reaction Delete")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Msg Reaction Delete", errStmt)
 		}
 		defer func(stmt *sql.Stmt) {
@@ -663,12 +721,19 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}(stmt)
 
 		for _, e := range events {
-			jsonBytes, _ := json.Marshal(e.Payload)
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				rollbackTx(ctx, tx, "Msg Reaction Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Msg Reaction Delete : Échec sérialisation payload", errMarshal)
+			}
 			var r message_models.MessageReactionPayload
-			_ = json.Unmarshal(jsonBytes, &r)
+			if errUnmarshal := json.Unmarshal(jsonBytes, &r); errUnmarshal != nil {
+				rollbackTx(ctx, tx, "Msg Reaction Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Msg Reaction Delete : Échec désérialisation payload", errUnmarshal)
+			}
 
 			if _, errExec := stmt.Exec(r.MessageID, r.UserID); errExec != nil {
-				_ = tx.Rollback()
+				rollbackTx(ctx, tx, "Msg Reaction Delete")
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution Msg Reaction Delete", errExec)
 			}
 		}
@@ -688,7 +753,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 
 		stmt, errStmt := tx.Prepare("SELECT content.func_unsave_post($1, $2)")
 		if errStmt != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "Saved Delete")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Saved Delete", errStmt)
 		}
 		defer func(stmt *sql.Stmt) {
@@ -698,14 +763,22 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}(stmt)
 
 		for _, e := range events {
-			jsonBytes, _ := json.Marshal(e.Payload)
-			var s map[string]interface{}
-			_ = json.Unmarshal(jsonBytes, &s)
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				rollbackTx(ctx, tx, "Saved Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Saved Delete : Échec sérialisation payload", errMarshal)
+			}
+			var s struct {
+				UserID int64 `json:"user_id"`
+				PostID int64 `json:"post_id"`
+			}
+			if errUnmarshal := json.Unmarshal(jsonBytes, &s); errUnmarshal != nil {
+				rollbackTx(ctx, tx, "Saved Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Saved Delete : Échec désérialisation payload", errUnmarshal)
+			}
 
-			userID := int64(s["user_id"].(float64))
-			postID := int64(s["post_id"].(float64))
-			if _, errExec := stmt.Exec(userID, postID); errExec != nil {
-				_ = tx.Rollback()
+			if _, errExec := stmt.Exec(s.UserID, s.PostID); errExec != nil {
+				rollbackTx(ctx, tx, "Saved Delete")
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution Saved Delete", errExec)
 			}
 		}
@@ -725,7 +798,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 
 		stmt, errStmt := tx.Prepare("SELECT content.func_soft_delete_poi_review($1, $2)")
 		if errStmt != nil {
-			_ = tx.Rollback()
+			rollbackTx(ctx, tx, "POIReview Soft Delete")
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement POIReview Soft Delete", errStmt)
 		}
 		defer func(stmt *sql.Stmt) {
@@ -737,7 +810,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		for _, e := range events {
 			jsonBytes, err := json.Marshal(e.Payload)
 			if err != nil {
-				_ = tx.Rollback()
+				rollbackTx(ctx, tx, "POIReview Soft Delete")
 				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "POIReview Soft Delete : Échec sérialisation payload", err)
 			}
 			var del struct {
@@ -745,16 +818,16 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 				UserID int64 `json:"user_id"`
 			}
 			if err := json.Unmarshal(jsonBytes, &del); err != nil {
-				_ = tx.Rollback()
+				rollbackTx(ctx, tx, "POIReview Soft Delete")
 				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "POIReview Soft Delete : Échec désérialisation payload", err)
 			}
 			if del.POIID <= 0 || del.UserID <= 0 {
-				_ = tx.Rollback()
+				rollbackTx(ctx, tx, "POIReview Soft Delete")
 				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "POIReview Soft Delete : poi_id ou user_id manquant", nil)
 			}
 
 			if _, errExec := stmt.Exec(del.POIID, del.UserID); errExec != nil {
-				_ = tx.Rollback()
+				rollbackTx(ctx, tx, "POIReview Soft Delete")
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution POIReview Soft Delete", errExec)
 			}
 		}

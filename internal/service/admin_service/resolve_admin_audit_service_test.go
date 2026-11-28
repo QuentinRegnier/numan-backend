@@ -18,7 +18,7 @@ import (
 
 func TestResolveAdminAuditService(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -96,12 +96,14 @@ func TestResolveAdminAuditService(t *testing.T) {
 	assert.Empty(t, partialAuditRes.DemotedModIDs, "Avec 0.85 au départ, une seule pénalité de -0.25 (-> 0.60) ne rétrograde pas (seuil = 0.50)")
 
 	// Vérifie que ModA est passé de 0.85 à 0.60
-	modAStats1, _ := cache_service.GetOrInitModeratorStats(ctx, modA, 0)
+	modAStats1, errModA1 := cache_service.GetOrInitModeratorStats(ctx, modA, 0)
+	require.NoError(t, errModA1)
 	assert.InDelta(t, 0.60, modAStats1.ModeratorTrustScore, 1e-4)
 	assert.Equal(t, variables.UserGradeModerator, modAStats1.Grade)
 
 	// Vérifie que le compteur de blâmes de la cible est à 2 (3 - 1 révoqué)
-	targetStatsPartial, _ := cache_service.GetOrInitModeratorStats(ctx, targetID, 0)
+	targetStatsPartial, errTargetPartial := cache_service.GetOrInitModeratorStats(ctx, targetID, 0)
+	require.NoError(t, errTargetPartial)
 	assert.Equal(t, 2, targetStatsPartial.BlameCount)
 
 	// Vérifie la publication de l'événement de réputation TrustTriggerSuccessfulAppeal (+0.08)
@@ -124,11 +126,13 @@ func TestResolveAdminAuditService(t *testing.T) {
 
 	// ModA subit une 2ème pénalité : 0.60 - 0.25 = 0.35 (< 0.50) -> Rétrogradation automatique au Grade User (0) !
 	assert.Contains(t, fullAuditRes.DemotedModIDs, modA)
-	modAStats2, _ := cache_service.GetOrInitModeratorStats(ctx, modA, 0)
+	modAStats2, errModA2 := cache_service.GetOrInitModeratorStats(ctx, modA, 0)
+	require.NoError(t, errModA2)
 	assert.Equal(t, variables.UserGradeUser, modAStats2.Grade)
 	assert.InDelta(t, 0.35, modAStats2.ModeratorTrustScore, 1e-4)
 
 	// Vérifie que le compteur de la cible est désormais totalement réinitialisé à 0
-	restoredTargetStats, _ := cache_service.GetOrInitModeratorStats(ctx, targetID, 0)
+	restoredTargetStats, errRestored := cache_service.GetOrInitModeratorStats(ctx, targetID, 0)
+	require.NoError(t, errRestored)
 	assert.Equal(t, 0, restoredTargetStats.BlameCount)
 }

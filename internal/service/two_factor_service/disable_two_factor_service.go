@@ -21,10 +21,12 @@ func DisableTwoFactor(ctx context.Context, userID int64, input two_factor_models
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by DisableTwoFactorInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	userPayload, errUser := loadUserByIDCascade(ctx, userID)
 	if errUser != nil {
+		// Error already wrapped by loadUserByIDCascade; propagate it without wrapping again.
 		return errUser
 	}
 
@@ -49,11 +51,13 @@ func DisableTwoFactor(ctx context.Context, userID int64, input two_factor_models
 
 	userPayload.UpdatedAt = domain.NowMillis()
 	if err := userPayload.Validate(); err != nil {
+		// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueue != nil {
-		return numan_error.NewInternal(errQueue)
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

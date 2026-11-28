@@ -1,7 +1,6 @@
 package mongo_test
 
 import (
-	"context"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"testing"
@@ -14,8 +13,6 @@ import (
 
 func TestRedis2Mongo(t *testing.T) {
 	defer test.ResetCollections()
-
-	ctx := context.Background()
 
 	// 1. All collections nil -> returns database initialization error
 	mongo.Users = nil
@@ -57,13 +54,13 @@ func TestRedis2Mongo(t *testing.T) {
 	}
 
 	for _, entity := range supportedEntities {
-		coll, err := mongo.Redis2MongoForTest(ctx, entity)
+		coll, err := mongo.Redis2MongoForTest(entity)
 		assert.Nil(t, coll)
 		test.AssertDatabaseError_Mongo(t, err)
 	}
 
 	// 2. Unsupported entity
-	coll, err := mongo.Redis2MongoForTest(ctx, redis.EntityType("unsupported_type"))
+	coll, err := mongo.Redis2MongoForTest(redis.EntityType("unsupported_type"))
 	assert.Nil(t, coll)
 	test.AssertDatabaseError_Mongo(t, err)
 
@@ -90,7 +87,7 @@ func TestRedis2Mongo(t *testing.T) {
 		mongo.Articles = mockColl
 
 		for _, entity := range supportedEntities {
-			c, err := mongo.Redis2MongoForTest(ctx, entity)
+			c, err := mongo.Redis2MongoForTest(entity)
 			require.NoError(mt, err)
 			assert.Equal(mt, mockColl, c)
 		}

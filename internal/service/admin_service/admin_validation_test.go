@@ -28,7 +28,7 @@ func assertAppErrorStatusAndCode(t *testing.T, err error, status int, code strin
 
 func TestAdminServices_ValidationGuardsBeforeRedis(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	// 1. ExecuteAdminHardBanService

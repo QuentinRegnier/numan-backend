@@ -1,7 +1,6 @@
 package object_cache_service
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -14,12 +13,17 @@ func assertAppError(t testing.TB, err error, wantStatus int, wantCode string) {
 	if err == nil {
 		t.Fatalf("expected AppError (status=%d, code=%s), got nil", wantStatus, wantCode)
 	}
-	var appErr *numan_error.AppError
-	if !errors.As(err, &appErr) {
+	appErr, ok := numan_error.AsAppError(err)
+	if !ok {
 		t.Fatalf("expected *numan_error.AppError, got %T: %v", err, err)
 	}
 	if appErr.HTTPStatus != wantStatus || appErr.Code != wantCode {
 		t.Errorf("got AppError(status=%d, code=%s), want (status=%d, code=%s)", appErr.HTTPStatus, appErr.Code, wantStatus, wantCode)
+	}
+	if appErr.Err != nil {
+		if inner, isDoubleWrapped := numan_error.AsAppError(appErr.Err); isDoubleWrapped {
+			t.Errorf("double-wrapped *numan_error.AppError detected: outer=%v inner=%v", appErr, inner)
+		}
 	}
 }
 

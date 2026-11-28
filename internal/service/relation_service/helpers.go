@@ -67,7 +67,8 @@ func fetchRelationsHydrated(ctx context.Context, callerID int64, primaryTargetID
 		matchedUserIDsFromPg, errPg := postgres.FuncLoadRelationsByDirectionPaginated(ctx, primaryTargetID, targetState, searchDirection, fetchLimit, fetchOffset)
 		if errPg != nil {
 			numan_log.Error(ctx).Err(errPg).Int64("user_id", primaryTargetID).Msg("Échec L3 lors de la récupération des relations")
-			return nil, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncLoadRelationsByDirectionPaginated; propagate it without wrapping again.
+			return nil, errPg
 		}
 		matchedUserIDs = matchedUserIDsFromPg
 	}

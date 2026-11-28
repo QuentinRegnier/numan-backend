@@ -27,6 +27,7 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 		return message_models.GetMessageReactionsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return message_models.GetMessageReactionsOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -38,6 +39,7 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 	// Le service de sécurité s'occupe de renvoyer CodeNotFound ou CodeForbidden si nécessaire
 	_, errSecurity := security_service.LeftMessage(ctx, input.MessageID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMessage; propagate it without wrapping again.
 		return message_models.GetMessageReactionsOutput{}, errSecurity
 	}
 
@@ -53,8 +55,8 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 		// FALLBACK ABSOLU L3 (PostgreSQL - Cold Storage)
 		reactionsFromPostgres, errPg := postgres.FuncGetMessageReactionsPaginated(ctx, input.MessageID, input.BeforeCreatedAt, input.BeforeID, input.Limit)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("message_id", input.MessageID).Msg("Erreur L3 lors de la récupération des réactions de message")
-			return message_models.GetMessageReactionsOutput{}, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncGetMessageReactionsPaginated; propagate it without wrapping again.
+			return message_models.GetMessageReactionsOutput{}, errPg
 		}
 
 		messageReactions = reactionsFromPostgres
@@ -64,7 +66,9 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 			go func(react message_models.MessageReactionPayload) {
 				bgCtx := context.Background()
 				// EntityMessageReaction va déclencher l'UPSERT côté Worker Mongo (SetUpsert: true)
-				_ = redis.EnqueueDB(bgCtx, react.ID, react.MessageID, redis.EntityMessageReaction, redis.ActionUpdate, react, redis.TargetMongo)
+				if errSync := redis.EnqueueDB(bgCtx, react.ID, react.MessageID, redis.EntityMessageReaction, redis.ActionUpdate, react, redis.TargetMongo); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Int64("message_id", react.MessageID).Int64("user_id", react.UserID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 d'une réaction de message")
+				}
 			}(reactionPayload)
 		}
 	}

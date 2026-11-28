@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -39,10 +40,14 @@ func SyncVariablesFromRedis(ctx context.Context) error {
 
 	overrides, remoteVersion, err := cache_service.LoadDynamicVariablesFromCache(readCtx)
 	if err != nil {
+		// Error already wrapped by cache_service.LoadDynamicVariablesFromCache; propagate it without wrapping again.
 		return err
 	}
 
-	return variables.ApplyRemoteState(overrides, remoteVersion)
+	if errApply := variables.ApplyRemoteState(overrides, remoteVersion); errApply != nil {
+		return numan_error.NewInternal(errApply)
+	}
+	return nil
 }
 
 // EnsureVariablesFreshness vérifie en O(1) si la version Redis a évolué par rapport à la mémoire locale

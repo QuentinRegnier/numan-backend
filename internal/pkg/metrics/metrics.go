@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/gin-gonic/gin"
 )
 
@@ -334,7 +335,9 @@ func (r *Registry) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(r.Render(req.Context())))
+		if _, err := w.Write([]byte(r.Render(req.Context()))); err != nil {
+			numan_log.Warn(req.Context()).Err(err).Msg("Échec d'écriture de la réponse Prometheus /metrics")
+		}
 	})
 }
 

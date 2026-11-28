@@ -43,7 +43,9 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 		if mongoConversation, err := mongo.MongoGetConversation(ctx, conversationID); err == nil && mongoConversation.ID != 0 {
 			conversationPayload = mongoConversation
 			isConversationFound = true
-			_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload) // Auto-Guérison L1
+			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec de l'auto-guérison L1 de la conversation depuis L2")
+			}
 		}
 	}
 
@@ -51,7 +53,9 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 		if mongoMember, err := mongo.MongoGetMember(ctx, conversationID, userID); err == nil && mongoMember.ID != 0 {
 			memberPayload = mongoMember
 			isMemberFound = true
-			_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload) // Auto-Guérison L1
+			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L2")
+			}
 		}
 	}
 
@@ -60,7 +64,7 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 	if !isConversationFound {
 		pgConversation, errPg := postgres.FuncGetConversation(ctx, conversationID)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("conv_id", conversationID).Msg("Erreur L3 lors de la récupération de la conversation")
+			// Error already wrapped by FuncGetConversation; propagate it without wrapping again.
 			return conversation_models.ConversationPayload{}, errPg
 		}
 
@@ -69,12 +73,16 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 			isConversationFound = true
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
-			_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec de l'auto-guérison L1 de la conversation depuis L3")
+			}
 
 			// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 			go func(conv conversation_models.ConversationPayload) {
 				backgroundCtx := context.Background()
-				_ = redis.EnqueueDB(backgroundCtx, conv.ID, conv.ID, redis.EntityConversation, redis.ActionUpdate, conv, redis.TargetMongo)
+				if errQueue := redis.EnqueueDB(backgroundCtx, conv.ID, conv.ID, redis.EntityConversation, redis.ActionUpdate, conv, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(backgroundCtx).Err(errQueue).Int64("conv_id", conv.ID).Msg("Échec de l'auto-guérison L3->L2 de la conversation")
+				}
 			}(conversationPayload)
 		}
 	}
@@ -82,7 +90,7 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 	if !isMemberFound {
 		pgMember, errPg := postgres.FuncGetMember(ctx, conversationID, userID)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("user_id", userID).Msg("Erreur L3 lors de la récupération du membre")
+			// Error already wrapped by FuncGetMember; propagate it without wrapping again.
 			return conversation_models.ConversationPayload{}, errPg
 		}
 
@@ -91,13 +99,17 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 			isMemberFound = true
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
-			_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
+			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L3")
+			}
 
 			// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 			go func(mem member_models.MemberPayload) {
 				backgroundCtx := context.Background()
 				// PartitionKey = ConversationID pour grouper les requêtes membres d'une même conversation
-				_ = redis.EnqueueDB(backgroundCtx, mem.ID, mem.ConversationID, redis.EntityMembers, redis.ActionUpdate, mem, redis.TargetMongo)
+				if errQueue := redis.EnqueueDB(backgroundCtx, mem.ID, mem.ConversationID, redis.EntityMembers, redis.ActionUpdate, mem, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(backgroundCtx).Err(errQueue).Int64("conv_id", mem.ConversationID).Int64("user_id", mem.UserID).Msg("Échec de l'auto-guérison L3->L2 du membre")
+				}
 			}(memberPayload)
 		}
 	}

@@ -33,6 +33,7 @@ func GetPOIsInBBoxService(
 	input map_models.GetPoisInBBoxInput,
 ) (map_models.GetPoisInBBoxOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by map_models.GetPoisInBBoxInput.Validate; propagate it without wrapping again.
 		return map_models.GetPoisInBBoxOutput{}, err
 	}
 
@@ -67,7 +68,9 @@ func GetPOIsInBBoxService(
 			} else if len(l3POIs) > 0 {
 				liveL3 := filterLivePOIs(l3POIs)
 				if len(liveL3) > 0 {
-					_ = object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3)
+					if errRehydrate := object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3); errRehydrate != nil {
+						numan_log.Warn(ctx).Err(errRehydrate).Int("poi_count", len(liveL3)).Msg("Échec de la réhydratation L1 des POIs manquants")
+					}
 					pois = append(pois, liveL3...)
 				}
 			}
@@ -80,13 +83,16 @@ func GetPOIsInBBoxService(
 			// Si Redis GEO était simplement vide et que Postgres n'est pas configuré ou vide en test unitaire L1,
 			// on ne retourne une erreur que si Redis GEO avait lui-même échoué.
 			if errGeo != nil {
+				// Error already wrapped by postgres.FuncGetPOIsInBBox; propagate it without wrapping again.
 				return map_models.GetPoisInBBoxOutput{}, errL3
 			}
 			numan_log.Warn(ctx).Err(errL3).Msg("Fallback PostgreSQL L3 indisponible lors d'un résultat GEO L1 vide")
 		} else if len(l3POIs) > 0 {
 			liveL3 := filterLivePOIs(l3POIs)
 			if len(liveL3) > 0 {
-				_ = object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3)
+				if errRehydrate := object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3); errRehydrate != nil {
+					numan_log.Warn(ctx).Err(errRehydrate).Int("poi_count", len(liveL3)).Msg("Échec de la réhydratation L1 des POIs chargés depuis PostgreSQL")
+				}
 				pois = append(pois, liveL3...)
 			}
 		}

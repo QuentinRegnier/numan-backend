@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/map_models"
@@ -24,7 +23,7 @@ func FuncGetPOIsByIDs(ctx context.Context, poiIDs []int64) ([]map_models.POIPayl
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -50,6 +49,7 @@ func FuncGetPOIsByIDs(ctx context.Context, poiIDs []int64) ([]map_models.POIPayl
 		}
 	}()
 
+	// Error already wrapped by scanPOIRows; propagate it without wrapping again.
 	return scanPOIRows(rows)
 }
 

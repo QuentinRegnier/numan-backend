@@ -2,10 +2,11 @@ package mongo_test
 
 import (
 	"context"
-	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
@@ -50,7 +51,7 @@ func TestMongoLoadSession(t *testing.T) {
 
 		s, err := mongo.MongoLoadSession(ctx, 10, "", "", "")
 		assert.Empty(mt, s.ID)
-		test.AssertNotFoundError_Mongo(mt, err, "SESSION_NOT_FOUND")
+		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
 	})
 
 	// 5. Deserialization error

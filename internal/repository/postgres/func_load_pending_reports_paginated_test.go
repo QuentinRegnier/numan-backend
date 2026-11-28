@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -70,7 +70,7 @@ func TestFuncLoadPendingReportsPaginated(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db query error")
+			return nil, numan_error.New("db query error")
 		}, nil)
 
 		reports, err := FuncLoadPendingReportsPaginated(ctx, 10, 0)
@@ -82,7 +82,7 @@ func TestFuncLoadPendingReportsPaginated(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(501), int64(12), 0, 0, "{100}", int64(42), float64(0.50), float64(0.10), float64(0.5), 1, 7, "spam", "", 0, float64(150.5), now, now},
-			}, errors.New("stream interrupted")), nil
+			}, numan_error.New("stream interrupted")), nil
 		}, nil)
 
 		reports, err := FuncLoadPendingReportsPaginated(ctx, 10, 0)

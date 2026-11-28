@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -52,6 +51,7 @@ func storeUserLiteInSpeedCache(ctx context.Context, userLitePayload lite_models.
 
 // UpdateUserLiteInSpeedCache met à jour le profil UserLite dans le SPEED cache L1.
 func UpdateUserLiteInSpeedCache(ctx context.Context, userLitePayload lite_models.UserLiteRequest) error {
+	// Error already wrapped by storeUserLiteInSpeedCache; propagate it without wrapping again.
 	return storeUserLiteInSpeedCache(ctx, userLitePayload)
 }
 
@@ -119,7 +119,7 @@ func UpdateUserSpeedCachePrivacy(ctx context.Context, userID int64, conversation
 	var userLitePayload lite_models.UserLiteRequest
 
 	errGet := redis.UsersLite.GetObject(ctx, userID, &userLitePayload)
-	if errGet != nil && !errors.Is(errGet, redis.ErrNotFound) {
+	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errGet).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture du profil allégé pour mise à jour de confidentialité")
 	}
 	if errGet == nil && userLitePayload.ID != 0 {

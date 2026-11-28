@@ -23,13 +23,18 @@ func UpdateNotifications(ctx context.Context, userID int64, input user_settings_
 		return user_settings_models.UpdateNotificationsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by UpdateNotificationsInput.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateNotificationsOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : RÉCUPÉRATION DES PARAMÈTRES (CASCADE L1 -> L2 -> L3) ──────
 	userSettingsPayload, errCache := object_cache_service.GetUserSettingsCascade(ctx, userID)
-	if errCache != nil || userSettingsPayload.ID == 0 {
-		return user_settings_models.UpdateNotificationsOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", errCache)
+	if errCache != nil {
+		// Error already wrapped by GetUserSettingsCascade; propagate it without wrapping again.
+		return user_settings_models.UpdateNotificationsOutput{}, errCache
+	}
+	if userSettingsPayload.ID == 0 {
+		return user_settings_models.UpdateNotificationsOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres de l'utilisateur introuvables.", nil)
 	}
 
 	// ── ÉTAPE 2 : REMPLACEMENT INTÉGRAL DES PARAMÈTRES ──────────────────────
@@ -46,6 +51,7 @@ func UpdateNotifications(ctx context.Context, userID int64, input user_settings_
 	userSettingsPayload.UpdatedAt = domain.NowMillis()
 
 	if err := userSettingsPayload.Validate(); err != nil {
+		// Error already wrapped by UserSettingsPayload.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateNotificationsOutput{}, err
 	}
 
@@ -63,8 +69,8 @@ func UpdateNotifications(ctx context.Context, userID int64, input user_settings_
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, userID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", userID).Msg("Échec du Write-Behind lors de la mise à jour des notifications")
-		return user_settings_models.UpdateNotificationsOutput{}, numan_error.NewInternal()
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return user_settings_models.UpdateNotificationsOutput{}, errQueue
 	}
 
 	return user_settings_models.UpdateNotificationsOutput{

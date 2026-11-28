@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
@@ -18,7 +17,7 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Users' is not initialized"),
+			numan_error.New("MongoDB collection 'Users' is not initialized"),
 		)
 	}
 
@@ -37,25 +36,21 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Critères de recherche invalides.",
-			errors.New("no valid search criteria provided to load user"),
+			numan_error.New("no valid search criteria provided to load user"),
 		)
 	}
 
-	docs, err := Users.Get(filter, nil)
+	docs, err := Users.GetContext(ctx, filter, nil)
 	if err != nil {
-		return u, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger l'utilisateur.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return u, err
 	}
 
 	if len(docs) == 0 {
 		return u, numan_error.NewNotFound(
-			"USER_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Utilisateur introuvable (Storage L2).",
-			errors.New("user was not found in Warm Storage (L2)"),
+			numan_error.New("user was not found in Warm Storage (L2)"),
 		)
 	}
 

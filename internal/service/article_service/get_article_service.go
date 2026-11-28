@@ -2,7 +2,6 @@ package article_service
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -17,12 +16,14 @@ import (
 // - Personne : les articles supprimés logiquement (visibility == -1) retournent toujours 404.
 func GetArticleService(ctx context.Context, callerID int64, isAdmin bool, input article_models.GetArticleInput) (article_models.GetArticleOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return article_models.GetArticleOutput{}, err
 	}
 
 	articleID := input.ResolvedID()
 	article, err := object_cache_service.GetArticleFromCache(ctx, articleID)
 	if err != nil {
+		// Error already wrapped by object_cache_service.GetArticleFromCache; propagate it without wrapping again.
 		return article_models.GetArticleOutput{}, err
 	}
 
@@ -30,7 +31,7 @@ func GetArticleService(ctx context.Context, callerID int64, isAdmin bool, input 
 		return article_models.GetArticleOutput{}, numan_error.NewNotFound(
 			numan_error.CodeNotFound,
 			"Article introuvable.",
-			fmt.Errorf("article %d is soft-deleted", articleID),
+			numan_error.Errorf("article %d is soft-deleted", articleID),
 		)
 	}
 
@@ -40,7 +41,7 @@ func GetArticleService(ctx context.Context, callerID int64, isAdmin bool, input 
 			return article_models.GetArticleOutput{}, numan_error.NewNotFound(
 				numan_error.CodeNotFound,
 				"Article introuvable.",
-				fmt.Errorf("article %d is not accessible to non-admin caller %d (visibility=%d)", articleID, callerID, article.Visibility),
+				numan_error.Errorf("article %d is not accessible to non-admin caller %d (visibility=%d)", articleID, callerID, article.Visibility),
 			)
 		}
 	}

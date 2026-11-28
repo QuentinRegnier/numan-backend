@@ -31,18 +31,21 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 	// ── ÉTAPE 1 : RÉCUPÉRATION DE LA SESSION (CASCADE L1 -> L2 -> L3) ───────
 
 	// TENTATIVE L1 (RAM)
-	sessionPayload, err := cache_service.LoadSessionFromCache(ctx, callerID, firebaseInstallationID, "")
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec du chargement de la session depuis le cache L1")
-		return numan_error.NewInternal()
+	sessionPayload, errL1 := cache_service.LoadSessionFromCache(ctx, callerID, firebaseInstallationID, "")
+	if errL1 != nil {
+		if appErr, ok := numan_error.AsAppError(errL1); !ok || appErr.Code != numan_error.CodeNotFound {
+			numan_log.Warn(ctx).Err(errL1).Int64("user_id", callerID).Msg("Échec du chargement de la session depuis le cache L1")
+		}
 	}
 
 	if sessionPayload.ID == 0 {
 		// FALLBACK L2 (Mongo - Warm Storage)
-		sessionPayload, err = mongo.MongoLoadSession(ctx, callerID, firebaseInstallationID, "", "")
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec du chargement de la session depuis Mongo L2")
-			return numan_error.NewInternal()
+		var errL2 error
+		sessionPayload, errL2 = mongo.MongoLoadSession(ctx, callerID, firebaseInstallationID, "", "")
+		if errL2 != nil {
+			if appErr, ok := numan_error.AsAppError(errL2); !ok || appErr.Code != numan_error.CodeNotFound {
+				numan_log.Warn(ctx).Err(errL2).Int64("user_id", callerID).Msg("Échec du chargement de la session depuis Mongo L2")
+			}
 		}
 
 		if sessionPayload.ID == 0 {
@@ -50,7 +53,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 			sessionPg, errPg := postgres.FuncLoadSession(ctx, -1, callerID, firebaseInstallationID, "")
 			if errPg != nil {
 				// On loggue l'erreur interne, mais on ne la remonte pas au client.
-				numan_log.Error(ctx).Err(errPg).Msg("Erreur lors du fallback L3 pour le Logout")
+				numan_log.Error(ctx).Err(errPg).Int64("user_id", callerID).Msg("Erreur lors du fallback L3 pour le Logout")
 				return nil
 			}
 
@@ -64,10 +67,9 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 
 	// ── ÉTAPE 2 : DESTRUCTION LOCALE EN RAM (L1) ────────────────────────────
 	// On passe par le Service Cache pour respecter le DDD et supprimer à la fois l'objet et ses index.
-	err = cache_service.DeleteSessionFromCache(ctx, sessionPayload.ID, callerID, firebaseInstallationID)
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec de la suppression de la session depuis le cache L1")
-		return numan_error.NewInternal()
+	if errDel := cache_service.DeleteSessionFromCache(ctx, sessionPayload.ID, callerID, firebaseInstallationID); errDel != nil {
+		// Error already wrapped by DeleteSessionFromCache; propagate it without wrapping again.
+		return errDel
 	}
 
 	// ── ÉTAPE 3 : PERSISTANCE ASYNCHRONE (Write-Behind) ─────────────────────

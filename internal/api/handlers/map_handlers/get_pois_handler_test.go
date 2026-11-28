@@ -19,7 +19,7 @@ import (
 func TestGetPOIsInBBoxHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	require.NoError(t, object_cache_service.SetPOIInObjectCache(t.Context(), map_models.POIPayload{
 		ID:        501,
@@ -38,12 +38,13 @@ func TestGetPOIsInBBoxHandler(t *testing.T) {
 	})
 
 	// 1. Valid BBox request -> 200 OK
-	body, _ := json.Marshal(map_models.GetPoisInBBoxInput{
+	body, err := json.Marshal(map_models.GetPoisInBBoxInput{
 		SWLat: 48.80,
 		SWLng: 2.25,
 		NELat: 48.90,
 		NELng: 2.35,
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/map/poi/get", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -56,12 +57,13 @@ func TestGetPOIsInBBoxHandler(t *testing.T) {
 	assert.Equal(t, int64(501), out.POIs[0].ID)
 
 	// 2. Invalid BBox coordinates -> 400 Bad Request
-	badBody, _ := json.Marshal(map_models.GetPoisInBBoxInput{
+	badBody, err := json.Marshal(map_models.GetPoisInBBoxInput{
 		SWLat: 49.0,
 		SWLng: 2.25,
 		NELat: 48.0,
 		NELng: 2.35,
 	})
+	require.NoError(t, err)
 	reqBad := httptest.NewRequest(http.MethodPost, "/map/poi/get", bytes.NewReader(badBody))
 	reqBad.Header.Set("Content-Type", "application/json")
 	wBad := httptest.NewRecorder()

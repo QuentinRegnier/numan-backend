@@ -2,6 +2,7 @@ package post_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func assertServiceBadRequest(t *testing.T, err error) {
 
 func TestPostServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	// Seed an existing post to verify UpdatePost/DeletePost also reject invalid inputs before touching it.
@@ -124,4 +125,79 @@ func TestPostServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.Empty(t, queueKeys)
+}
+
+func TestPostServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
+	fakeRedis := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	seedPost := post_models.PostPayload{
+		ID:         7010,
+		UserID:     101,
+		Content:    "Owned post",
+		MediaIDs:   []int64{510},
+		Visibility: variables.PostVisibilityAll,
+	}
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, seedPost))
+
+	// 1. UpdatePost propagates 403 Forbidden from LeftPost without masking it as 500 or double-wrapping
+	errForbidden := post_service.UpdatePost(ctx, 999, post_models.UpdatePostInput{
+		PostID:     7010,
+		Content:    "Unauthorized edit",
+		Visibility: variables.PostVisibilityAll,
+	})
+	appErrForb, okForb := numan_error.AsAppError(errForbidden)
+	require.True(t, okForb)
+	assert.Equal(t, http.StatusForbidden, appErrForb.HTTPStatus)
+	assert.Equal(t, numan_error.CodeForbidden, appErrForb.Code)
+	nestedForb, innerForb := numan_error.AsAppError(appErrForb.Unwrap())
+	assert.Nil(t, nestedForb)
+	assert.False(t, innerForb, "LeftPost Forbidden AppError must not be double-wrapped")
+
+	// 2. UpdatePost propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errUpdQueue := post_service.UpdatePost(ctx, 101, post_models.UpdatePostInput{
+		PostID:     7010,
+		Content:    "Valid edit",
+		Visibility: variables.PostVisibilityAll,
+	})
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	appErrUpd, okUpd := numan_error.AsAppError(errUpdQueue)
+	require.True(t, okUpd)
+	assert.Equal(t, http.StatusInternalServerError, appErrUpd.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErrUpd.Code)
+	nestedUpd, innerUpd := numan_error.AsAppError(appErrUpd.Unwrap())
+	assert.Nil(t, nestedUpd)
+	assert.False(t, innerUpd, "EnqueueDB AppError must not be double-wrapped in UpdatePost")
+
+	// 3. DeletePost propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errDelQueue := post_service.DeletePost(ctx, 101, post_models.DeletePostInput{PostID: 7010})
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	appErrDel, okDel := numan_error.AsAppError(errDelQueue)
+	require.True(t, okDel)
+	assert.Equal(t, http.StatusInternalServerError, appErrDel.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErrDel.Code)
+	nestedDel, innerDel := numan_error.AsAppError(appErrDel.Unwrap())
+	assert.Nil(t, nestedDel)
+	assert.False(t, innerDel, "EnqueueDB AppError must not be double-wrapped in DeletePost")
+
+	// 4. GetUserPosts propagates L3 Postgres CodeDatabaseError without double-wrapping
+	_, cleanupDB := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		return nil, numan_error.New("postgres down")
+	}, nil)
+	defer cleanupDB()
+	_, errL3 := post_service.GetUserPosts(ctx, 101, post_models.GetUserPostsInput{
+		TargetUserID: 5555,
+		Force:        true,
+		Limit:        10,
+	})
+	appErrL3, okL3 := numan_error.AsAppError(errL3)
+	require.True(t, okL3)
+	assert.Equal(t, http.StatusInternalServerError, appErrL3.HTTPStatus)
+	assert.Equal(t, numan_error.CodeDatabaseError, appErrL3.Code)
+	nestedL3, innerL3 := numan_error.AsAppError(appErrL3.Unwrap())
+	assert.Nil(t, nestedL3)
+	assert.False(t, innerL3, "L3 AppError must not be double-wrapped in GetUserPosts")
 }

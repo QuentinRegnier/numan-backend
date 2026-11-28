@@ -27,6 +27,7 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		return numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Authentification requise.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by report_models.CreateReportInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	currentTime := domain.NowTime()
@@ -156,13 +157,19 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		UpdatedAt:        nowMs,
 	}
 	if errVal := reportPayload.Validate(); errVal != nil {
+		// Error already wrapped by report_models.ReportPayload.Validate; propagate it without wrapping again.
 		return errVal
 	}
 	if errVal := ticketRecord.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.ModerationTicketRecord.Validate; propagate it without wrapping again.
 		return errVal
 	}
-	_ = cache_service.SaveModerationTicket(ctx, ticketRecord)
-	_ = cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, reportID, finalPriority)
+	if errSave := cache_service.SaveModerationTicket(ctx, ticketRecord); errSave != nil {
+		numan_log.Warn(ctx).Err(errSave).Int64("report_id", reportID).Msg("Échec de la sauvegarde L1 du ticket de modération")
+	}
+	if errIndex := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, reportID, finalPriority); errIndex != nil {
+		numan_log.Warn(ctx).Err(errIndex).Int64("report_id", reportID).Msg("Échec de l'indexation L1 du ticket dans la file de modération active")
+	}
 
 	// Masquage préventif immédiat (Shadowban / Quarantaine) si la publication fait l'objet d'un signalement à fort impact ou urgent
 	if input.TargetType == variables.ReportTargetPost {
@@ -180,7 +187,8 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("reporter_id", callerID).Msg("Échec du Write-Behind lors de la création d'un signalement")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

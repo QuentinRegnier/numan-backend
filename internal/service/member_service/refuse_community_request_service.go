@@ -29,6 +29,7 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.RefuseCommunityRequestOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.RefuseCommunityRequestOutput{}, err
 	}
 
@@ -36,6 +37,7 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.RefuseCommunityRequestOutput{}, errSecurity
 	}
 
@@ -57,8 +59,8 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 			var errPg error
 			targetMemberPayload, errPg = postgres.FuncGetMember(ctx, input.ConversationID, input.TargetUserID)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("user_id", input.TargetUserID).Msg("Échec L3 de la récupération du candidat refusé")
-				return member_models.RefuseCommunityRequestOutput{}, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncGetMember; propagate it without wrapping again.
+				return member_models.RefuseCommunityRequestOutput{}, errPg
 			}
 			if targetMemberPayload.ID == 0 {
 				return member_models.RefuseCommunityRequestOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Candidature introuvable.", nil)
@@ -67,12 +69,16 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 			// AUTO-GUÉRISON L3 -> L2
 			go func(m member_models.MemberPayload) {
 				bgCtx := context.Background()
-				_ = redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo)
+				if errSync := redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", m.ConversationID).Int64("user_id", m.UserID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 du candidat refusé")
+				}
 			}(targetMemberPayload)
 		}
 
 		// AUTO-GUÉRISON L3/L2 -> L1
-		_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+		if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+			numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L1 du candidat refusé")
+		}
 	}
 
 	if targetMemberPayload.Role != variables.MemberRolePending {
@@ -85,15 +91,20 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 	targetMemberPayload.UpdatedAt = domain.NowMillis()
 
 	if err := targetMemberPayload.Validate(); err != nil {
+		// Error already wrapped by targetMemberPayload.Validate; propagate it without wrapping again.
 		return member_models.RefuseCommunityRequestOutput{}, err
 	}
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE DES CACHES RAM L1 ───────────────────
 
-	_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du candidat refusé")
+	}
 
 	// Retrait de la communauté de l'inbox de l'utilisateur pour ne pas polluer sa liste
-	_ = cache_service.RemoveMemberFromSpeedCache(ctx, input.ConversationID, input.TargetUserID)
+	if errRemSpeed := cache_service.RemoveMemberFromSpeedCache(ctx, input.ConversationID, input.TargetUserID); errRemSpeed != nil {
+		numan_log.Warn(ctx).Err(errRemSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", input.TargetUserID).Action(numan_log.ActionEvict).Msg("Échec du retrait L1 Speed Cache du candidat refusé")
+	}
 
 	// Mais on maintient son empreinte Lite dans le SpeedCache avec son nouveau rôle pour les vérifications rapides
 	liteMemberRequest := lite_models.MemberLiteRequest{
@@ -106,14 +117,16 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du candidat refusé")
+	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
 	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", targetMemberPayload.UserID).Msg("Échec du Write-Behind pour le rejet d'une candidature")
-		return member_models.RefuseCommunityRequestOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return member_models.RefuseCommunityRequestOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 6 : NOTIFICATION TEMPS RÉEL SILENCIEUSE ───────────────────────
@@ -125,7 +138,9 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 			"conversation_id": input.ConversationID,
 			"role":            variables.MemberRolePendingApproval,
 		}
-		_ = realtime_service.DistributeToUsers(bgCtx, variables.NotificationCommunityRequestRefused, socketPayload, []int64{input.TargetUserID})
+		if errDist := realtime_service.DistributeToUsers(bgCtx, variables.NotificationCommunityRequestRefused, socketPayload, []int64{input.TargetUserID}); errDist != nil {
+			numan_log.Warn(bgCtx).Err(errDist).Int64("conversation_id", input.ConversationID).Int64("user_id", input.TargetUserID).Str("event_type", variables.NotificationCommunityRequestRefused).Msg("Échec de la distribution WebSocket pour le rejet de candidature")
+		}
 	}()
 
 	// ── ÉTAPE 7 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

@@ -1,6 +1,8 @@
 package numan_log
 
 import (
+	// Documented import-cycle exception: numan_error/response.go imports numan_log,
+	// so numan_log cannot import numan_error without creating a Go import cycle.
 	"errors"
 	"time"
 

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
@@ -86,7 +87,9 @@ func (f *FakeMinioServer) handleRequest(w http.ResponseWriter, r *http.Request) 
 	if r.Method == http.MethodGet && (len(parts) == 1 || parts[1] == "") {
 		w.Header().Set("Content-Type", "application/xml")
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`)
+		if _, err := fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`); err != nil {
+			numan_log.Debug(r.Context()).Err(err).Str("bucket", bucket).Msg("FakeMinioServer failed to write bucket location response")
+		}
 		return
 	}
 
@@ -97,14 +100,18 @@ func (f *FakeMinioServer) handleRequest(w http.ResponseWriter, r *http.Request) 
 		bucketData, ok := f.Buckets[bucket]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchBucket</Code></Error>`)
+			if _, err := fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchBucket</Code></Error>`); err != nil {
+				numan_log.Debug(r.Context()).Err(err).Str("bucket", bucket).Msg("FakeMinioServer failed to write NoSuchBucket response")
+			}
 			return
 		}
 
 		data, ok := bucketData[key]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code></Error>`)
+			if _, err := fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code></Error>`); err != nil {
+				numan_log.Debug(r.Context()).Err(err).Str("bucket", bucket).Str("key", key).Msg("FakeMinioServer failed to write NoSuchKey response")
+			}
 			return
 		}
 
@@ -113,7 +120,9 @@ func (f *FakeMinioServer) handleRequest(w http.ResponseWriter, r *http.Request) 
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.Copy(w, bytes.NewReader(data))
+		if _, err := io.Copy(w, bytes.NewReader(data)); err != nil {
+			numan_log.Debug(r.Context()).Err(err).Str("bucket", bucket).Str("key", key).Msg("FakeMinioServer failed to stream object body")
+		}
 		return
 	}
 
@@ -124,7 +133,14 @@ func (f *FakeMinioServer) handleRequest(w http.ResponseWriter, r *http.Request) 
 		if f.Buckets[bucket] == nil {
 			f.Buckets[bucket] = make(map[string][]byte)
 		}
-		data, _ := io.ReadAll(r.Body)
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			f.mu.Unlock()
+			f.mu.RLock() // Restore Read Lock for defer
+			numan_log.Debug(r.Context()).Err(err).Str("bucket", bucket).Str("key", parts[1]).Msg("FakeMinioServer failed to read PUT request body")
+			http.Error(w, "Failed to read request body", http.StatusBadRequest)
+			return
+		}
 		if strings.HasPrefix(r.Header.Get("X-Amz-Content-Sha256"), "STREAMING-") ||
 			strings.Contains(r.Header.Get("Content-Encoding"), "aws-chunked") {
 			data = decodeAWSChunkedPayload(data)

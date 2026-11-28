@@ -1,7 +1,6 @@
 package mongo
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
@@ -17,7 +16,7 @@ func MongoGetPinnedIndices(userID int64) ([]int, error) {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Members' is not initialized"),
+			numan_error.New("MongoDB collection 'Members' is not initialized"),
 		)
 	}
 
@@ -27,12 +26,8 @@ func MongoGetPinnedIndices(userID int64) ([]int, error) {
 	}
 	docs, err := Members.GetPaginated(filter, nil, 0, 3)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les indices d'épingles.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	indices := []int{}

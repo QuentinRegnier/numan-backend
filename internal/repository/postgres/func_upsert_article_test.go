@@ -3,10 +3,10 @@ package postgres_test
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infraPostgres "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoPostgres "github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
@@ -61,7 +61,7 @@ func TestFuncUpsertArticle(t *testing.T) {
 
 	t.Run("exec_error", func(t *testing.T) {
 		test.SetupMockDB(t, nil, func(query string, args []driver.NamedValue) (driver.Result, error) {
-			return nil, errors.New("db exec err")
+			return nil, numan_error.New("db exec err")
 		})
 
 		err := repoPostgres.FuncUpsertArticle(ctx, article_models.ArticlePayload{ID: 101})

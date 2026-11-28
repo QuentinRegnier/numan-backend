@@ -19,7 +19,7 @@ import (
 
 func TestUpdatePrivacyHandler_EnumBindings(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
 

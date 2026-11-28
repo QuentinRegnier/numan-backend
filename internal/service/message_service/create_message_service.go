@@ -58,6 +58,7 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	}
 
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return message_models.CreateMessageOutput{}, err
 	}
 
@@ -65,6 +66,7 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 
 	senderMemberPayload, errSecurity := security_service.LeftMember(ctx, conversationID, senderID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return message_models.CreateMessageOutput{}, errSecurity
 	}
 
@@ -87,11 +89,17 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		var liteMemberRequest lite_models.MemberLiteRequest
 		if errMem := redis.ConvMembers.GetObject(ctx, compositeMemberID, &liteMemberRequest); errMem == nil {
 			liteMemberRequest.Settings.RestrictedUntil = 0
-			_ = redis.ConvMembers.SetObject(ctx, compositeMemberID, liteMemberRequest)
+			if errSet := redis.ConvMembers.SetObject(ctx, compositeMemberID, liteMemberRequest); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conversation_id", conversationID).Int64("user_id", senderID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 du membre lors du démute automatique")
+			}
 		}
 
-		_ = redis.EnqueueDB(ctx, senderMemberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, senderMemberPayload, redis.TargetAll)
-		_ = realtime_service.BroadcastToConversation(context.Background(), conversationID, "member.unmuted", senderMemberPayload)
+		if errUnmuteQueue := redis.EnqueueDB(ctx, senderMemberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, senderMemberPayload, redis.TargetAll); errUnmuteQueue != nil {
+			numan_log.Warn(ctx).Err(errUnmuteQueue).Int64("conversation_id", conversationID).Int64("user_id", senderID).Action(numan_log.ActionUpdate).Msg("Échec du Write-Behind lors du démute automatique")
+		}
+		if errUnmuteBroadcast := realtime_service.BroadcastToConversation(context.Background(), conversationID, "member.unmuted", senderMemberPayload); errUnmuteBroadcast != nil {
+			numan_log.Warn(ctx).Err(errUnmuteBroadcast).Int64("conversation_id", conversationID).Int64("user_id", senderID).Msg("Échec de diffusion WebSocket pour member.unmuted")
+		}
 	}
 
 	// ── ÉTAPE 3 : RÉCUPÉRATION ET RÈGLES DE LA CONVERSATION (CASCADE) ───────
@@ -105,20 +113,27 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		if errMongo != nil || conversationPayload.ID == 0 {
 			var errPg error
 			conversationPayload, errPg = postgres.FuncGetConversation(ctx, conversationID)
-			if errPg != nil || conversationPayload.ID == 0 {
-				numan_log.Error(ctx).Err(errPg).Int64("conv_id", conversationID).Msg("Erreur L3 : Conversation introuvable lors de CreateMessage")
-				return message_models.CreateMessageOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "La conversation ciblée est introuvable.", errPg)
+			if errPg != nil {
+				// Error already wrapped by postgres.FuncGetConversation; propagate it without wrapping again.
+				return message_models.CreateMessageOutput{}, errPg
+			}
+			if conversationPayload.ID == 0 {
+				return message_models.CreateMessageOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "La conversation ciblée est introuvable.", nil)
 			}
 
 			// PROMOTION L3 -> L2 (Asynchrone via Worker)
 			go func(c conversation_models.ConversationPayload) {
 				bgCtx := context.Background()
-				_ = redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo)
+				if errSync := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", c.ID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 de la conversation")
+				}
 			}(conversationPayload)
 		}
 
 		// PROMOTION L3/L2 -> L1
-		_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
+			numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L1 de la conversation")
+		}
 	}
 
 	// Application des Permissions (Groups & Communities)
@@ -192,6 +207,7 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		// Activation facultative du média de couverture
 		if widgetPayload.Visuals.CoverMediaID > 0 {
 			if errActivation := media_service.ActivateMediaBatch(ctx, []int64{widgetPayload.Visuals.CoverMediaID}, senderID); errActivation != nil {
+				// Error already wrapped by media_service.ActivateMediaBatch; propagate it without wrapping again.
 				return message_models.CreateMessageOutput{}, errActivation
 			}
 		}
@@ -217,7 +233,8 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		if uploadedMediaID > 0 {
 			mediaIAScore, errActivation := media_service.ActivateMediaForMessage(ctx, uploadedMediaID, senderID)
 			if errActivation != nil {
-				return message_models.CreateMessageOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Impossible de valider ce média.", errActivation)
+				// Error already wrapped by media_service.ActivateMediaForMessage; propagate it without wrapping again.
+				return message_models.CreateMessageOutput{}, errActivation
 			}
 			messageMediaIAScore = mediaIAScore
 		} else {
@@ -277,17 +294,28 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	}
 
 	if err := messagePayload.Validate(); err != nil {
+		// Error already wrapped by messagePayload.Validate; propagate it without wrapping again.
 		return message_models.CreateMessageOutput{}, err
 	}
 
-	_ = object_cache_service.SetMessageInObjectCache(ctx, messagePayload)
+	if errSetMsg := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSetMsg != nil {
+		numan_log.Warn(ctx).Err(errSetMsg).Int64("message_id", newMessageID).Int64("conversation_id", conversationID).Action(numan_log.ActionCreate).Msg("Échec de la mise en Object Cache L1 du message")
+	}
 
 	// Cette fonction met à jour les non-lus, remonte la conversation dans les Inboxes de tous les participants,
 	// et retourne la liste des destinataires valides pour l'envoi WS et Push.
-	recipientUserIDsList, _ := cache_service.ProcessNewMessageInSpeedCache(ctx, newMessageID, conversationID, senderID)
+	recipientUserIDsList, errSpeed := cache_service.ProcessNewMessageInSpeedCache(ctx, newMessageID, conversationID, senderID)
+	if errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("message_id", newMessageID).Int64("conversation_id", conversationID).Action(numan_log.ActionFanOut).Msg("Échec de la mise à jour Speed Cache lors de la création d'un message")
+	}
 
 	// Rechargement léger de la conversation pour avoir les données fraîches pour le WebSocket.
-	conversationPayload, _ = object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
+	refreshedConv, errReload := object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
+	if errReload != nil {
+		numan_log.Warn(ctx).Err(errReload).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec du rechargement L1 de la conversation après création du message")
+	} else if refreshedConv.ID != 0 {
+		conversationPayload = refreshedConv
+	}
 
 	// ── ÉTAPE 6 : DISTRIBUTION TEMPS RÉEL (WEBSOCKETS) ──────────────────────
 
@@ -308,9 +336,13 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	}
 
 	if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
-		_ = realtime_service.DistributeToCommunity(ctx, variables.NotificationMessageCreated, messageViewDto, conversationID)
+		if errDist := realtime_service.DistributeToCommunity(ctx, variables.NotificationMessageCreated, messageViewDto, conversationID); errDist != nil {
+			numan_log.Warn(ctx).Err(errDist).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec de la diffusion WebSocket communautaire du message")
+		}
 	} else {
-		_ = realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, messageViewDto, recipientUserIDsList)
+		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, messageViewDto, recipientUserIDsList); errDist != nil {
+			numan_log.Warn(ctx).Err(errDist).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec de la diffusion WebSocket utilisateur du message")
+		}
 	}
 
 	// ── ÉTAPE 7 : DÉLÉGATION FCM (PUSH NOTIFICATIONS) ET WORKERS ────────────
@@ -324,8 +356,8 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 
 	errQueue := redis.EnqueueDB(ctx, newMessageID, conversationID, redis.EntityMessage, redis.ActionCreate, messagePayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("msg_id", newMessageID).Msg("Échec critique du Write-Behind pour la création d'un message")
-		return message_models.CreateMessageOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return message_models.CreateMessageOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 7B : TÉLÉMÉTRIE RECOMMANDATION COMMUNAUTÉS PUBLIQUES (NON-BLOQUANT)

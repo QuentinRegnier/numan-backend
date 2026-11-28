@@ -2,39 +2,17 @@ package worker
 
 import (
 	"context"
-	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
-	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
 
 // ############################################################################
 // # WORKER : MEDIA CLEANUP (GARBAGE COLLECTOR DES MÉDIAS S3/BDD)
 // ############################################################################
-
-// startMediaCleanupCron lance le Garbage Collector qui détruit les médias orphelins.
-// Agit sur les brouillons expirés ou les médias rattachés à un contenu définitivement supprimé.
-func startMediaCleanupCron(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Garbage Collector de Médias (Cron 1h)...")
-
-	go func() {
-		ticker := time.NewTicker(variables.MediaCleanupCronInterval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return // Arrêt gracieux
-			case <-ticker.C:
-				runWithDistributedCronLock(ctx, "cron:media_cleanup", 10*time.Minute, processMediaCleanup)
-			}
-		}
-	}()
-}
 
 // processMediaCleanup orchestre la destruction stricte et ordonnée d'un média (L3 -> S3 -> L1 -> L2).
 func processMediaCleanup(ctx context.Context) {
@@ -73,7 +51,13 @@ func processMediaCleanup(ctx context.Context) {
 		}
 
 		// B. Destruction de l'empreinte en RAM (Object Cache L1)
-		_ = object_cache_service.DeleteMediaFromObjectCache(ctx, orphan.ID)
+		if errCache := object_cache_service.DeleteMediaFromObjectCache(ctx, orphan.ID); errCache != nil {
+			numan_log.Warn(ctx).
+				Err(errCache).
+				Str("worker", "media_cleanup").
+				Int64("media_id", orphan.ID).
+				Msg("Garbage Collector Médias : Échec de l'éviction du média de l'Object Cache (L1)")
+		}
 	}
 
 	// ── ÉTAPE 3 : PURGE DU WARM STORAGE L2 (MONGODB) ──────────────────────────

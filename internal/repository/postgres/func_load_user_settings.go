@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/user_settings_models"
@@ -20,7 +19,7 @@ func FuncLoadUserSettings(ctx context.Context, userID int64) (user_settings_mode
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -42,7 +41,7 @@ func FuncLoadUserSettings(ctx context.Context, userID int64) (user_settings_mode
 	)
 
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			// Ce n'est pas une erreur, l'utilisateur n'a simplement pas encore de settings
 			return s, nil
 		}

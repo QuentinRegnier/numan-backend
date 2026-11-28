@@ -2,8 +2,6 @@ package article_service
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -18,12 +16,14 @@ import (
 // activation des nouveaux médias, calcul différentiel serveur des médias détachés et protection des médias partagés.
 func UpdateArticleService(ctx context.Context, adminID int64, input article_models.UpdateArticleInput) (article_models.UpdateArticleOutput, error) {
 	if err := input.ValidateAndNormalize(); err != nil {
+		// Error already wrapped by input.ValidateAndNormalize; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, err
 	}
 
 	articleID := input.ResolvedID()
 	existing, errGet := object_cache_service.GetArticleFromCache(ctx, articleID)
 	if errGet != nil {
+		// Error already wrapped by object_cache_service.GetArticleFromCache; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errGet
 	}
 
@@ -32,7 +32,7 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 		return article_models.UpdateArticleOutput{}, numan_error.NewConflict(
 			numan_error.CodeConflict,
 			"L'article a été modifié concurremment. Veuillez recharger la dernière version.",
-			fmt.Errorf("optimistic concurrency conflict on article %d: expected updated_at=%d, actual=%d", articleID, *input.ExpectedUpdatedAt, existing.UpdatedAt),
+			numan_error.Errorf("optimistic concurrency conflict on article %d: expected updated_at=%d, actual=%d", articleID, *input.ExpectedUpdatedAt, existing.UpdatedAt),
 		)
 	}
 
@@ -79,6 +79,7 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 	updated.UpdatedAt = now
 
 	if errVal := updated.ValidateAndNormalize(); errVal != nil {
+		// Error already wrapped by updated.ValidateAndNormalize; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errVal
 	}
 
@@ -89,6 +90,7 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 		updated.MarkdownMediaID,
 		updated.AttachmentMediaIDs,
 	); errMedia != nil {
+		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMedia; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errMedia
 	}
 
@@ -96,19 +98,18 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 
 	// 1. Mise à jour de l'index Redis L1
 	if errCache := object_cache_service.SetArticleInCache(ctx, updated); errCache != nil {
+		// Error already wrapped by object_cache_service.SetArticleInCache; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errCache
 	}
 
 	// 2. Enqueue Write-Behind vers MongoDB L2 et PostgreSQL L3 (avec restauration L1 si échec)
 	if errQ := redis.EnqueueDB(ctx, updated.ID, updated.ID, redis.EntityArticle, redis.ActionUpdate, updated, redis.TargetAll); errQ != nil {
-		_ = object_cache_service.SetArticleInCache(ctx, existing)
+		if errRollback := object_cache_service.SetArticleInCache(ctx, existing); errRollback != nil {
+			numan_log.Warn(ctx).Err(errRollback).Int64("article_id", updated.ID).Msg("Échec de la restauration L1 après échec EnqueueDB lors de la mise à jour d'article")
+		}
 		numan_log.Error(ctx).Err(errQ).Int64("article_id", updated.ID).Msg("Échec EnqueueDB lors de la mise à jour d'article, restauration L1 effectuée")
-		return article_models.UpdateArticleOutput{}, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de planifier la mise à jour de l'article.",
-			errQ,
-		)
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return article_models.UpdateArticleOutput{}, errQ
 	}
 
 	// 3. Soft-delete différé des anciens médias qui ne sont plus référencés par aucun article actif (aucune suppression S3 synchrone)

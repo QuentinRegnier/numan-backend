@@ -27,6 +27,7 @@ func PublishTrustScoreEvent(ctx context.Context, userID int64, eventType string,
 		OccurredAtMs: domain.NowMillis(),
 	}
 	if errVal := evt.Validate(); errVal != nil {
+		// Error already wrapped by moderation_models.TrustScoreEventPayload.Validate; propagate it without wrapping again.
 		return errVal
 	}
 	payloadBytes, err := json.Marshal(evt)

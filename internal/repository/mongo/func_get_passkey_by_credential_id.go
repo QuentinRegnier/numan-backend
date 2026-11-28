@@ -2,8 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
@@ -18,7 +16,7 @@ func MongoGetPasskeyByCredentialID(ctx context.Context, credentialID string) (tw
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Passkeys' is not initialized"),
+			numan_error.New("MongoDB collection 'Passkeys' is not initialized"),
 		)
 	}
 
@@ -26,26 +24,22 @@ func MongoGetPasskeyByCredentialID(ctx context.Context, credentialID string) (tw
 		return two_factor_models.PasskeyPayload{}, numan_error.NewNotFound(
 			numan_error.CodeNotFound,
 			"Passkey introuvable.",
-			errors.New("credentialID cannot be empty"),
+			numan_error.New("credentialID cannot be empty"),
 		)
 	}
 
 	filter := map[string]any{"credential_id": credentialID}
-	docs, err := Passkeys.GetPaginated(filter, nil, 0, 1)
+	docs, err := Passkeys.GetPaginatedContext(ctx, filter, nil, 0, 1)
 	if err != nil {
-		return two_factor_models.PasskeyPayload{}, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer la passkey.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return two_factor_models.PasskeyPayload{}, err
 	}
 
 	if len(docs) == 0 {
 		return two_factor_models.PasskeyPayload{}, numan_error.NewNotFound(
 			numan_error.CodeNotFound,
 			"Passkey introuvable.",
-			fmt.Errorf("passkey with credential ID '%s' was not found in Warm Storage (L2)", credentialID),
+			numan_error.Errorf("passkey with credential ID '%s' was not found in Warm Storage (L2)", credentialID),
 		)
 	}
 

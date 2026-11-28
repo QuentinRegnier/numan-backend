@@ -20,6 +20,7 @@ import (
 // GetFeed orchestre la distribution, la rotation (A/B/C), l'élargissement et l'hydratation des posts.
 func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput) ([]post_models.GetPostOutput, int, string, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by feed_models.GetFeedInput.Validate; propagate it without wrapping again.
 		return nil, 0, "", err
 	}
 	if callerID <= 0 {
@@ -29,10 +30,15 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 
 	// Enregistrement dans la file de Warm-up L1 (prochaine vérification dans 20 min)
 	nextWarmupMs := domain.TimeToMillis(domain.NowTime().Add(20 * time.Minute))
-	_ = redis.FeedSchedule.ZAdd(ctx, "global", float64(nextWarmupMs), callerID)
+	if errSched := redis.FeedSchedule.ZAdd(ctx, "global", float64(nextWarmupMs), callerID); errSched != nil {
+		numan_log.Warn(ctx).Err(errSched).Int64("user_id", callerID).Msg("GetFeed: Échec de planification du warm-up L1")
+	}
 
 	// ── ÉTAPE 1 : Rapatriement du Graphe Social & Langue (O(1) L1) ────────
-	friendIDsList, _ := cache_service.GetSpeedFriends(ctx, callerID)
+	friendIDsList, errFriends := cache_service.GetSpeedFriends(ctx, callerID)
+	if errFriends != nil {
+		numan_log.Warn(ctx).Err(errFriends).Int64("user_id", callerID).Msg("GetFeed: Échec de lecture de la liste d'amis L1 (dégradation gracieuse)")
+	}
 	friendIDsMap := make(map[int64]bool, len(friendIDsList))
 	for _, friendID := range friendIDsList {
 		friendIDsMap[friendID] = true
@@ -106,7 +112,8 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		})
 		if err != nil {
 			numan_log.Error(ctx).Err(err).Msg("Échec critique lors de l'hydratation des posts du feed")
-			return nil, 0, "", numan_error.NewInternal(err)
+			// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
+			return nil, 0, "", err
 		}
 
 		// Filtrage absolu des trous de visibilité (Soft Deletes)
@@ -126,6 +133,9 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	}
 
 	// Récupération de la lettre du tampon actif (A, B ou C) pour le debug client
-	feedState, _ := algorithm_service.GetUserFeedState(ctx, callerID)
+	feedState, errState := algorithm_service.GetUserFeedState(ctx, callerID)
+	if errState != nil {
+		numan_log.Warn(ctx).Err(errState).Int64("user_id", callerID).Msg("GetFeed: Échec de lecture de l'état du tampon actif")
+	}
 	return hydratedFeed, currentScrollIndex, feedState.ActiveFeed, nil
 }

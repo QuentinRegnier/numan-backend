@@ -22,6 +22,7 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 	if input.Limit == 0 {
@@ -31,7 +32,9 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 	// ── ÉTAPE 0 : MODE FORCE (PURGE RAM) ────────────────────────────────────
 
 	if input.Force {
-		_ = cache_service.PurgeNotificationsZSET(ctx, callerID)
+		if errPurge := cache_service.PurgeNotificationsZSET(ctx, callerID); errPurge != nil {
+			numan_log.Warn(ctx).Err(errPurge).Int64("user_id", callerID).Action(numan_log.ActionEvict).Msg("Échec de la purge L1 des notifications")
+		}
 	}
 
 	var orderedNotificationIDs []int64
@@ -48,17 +51,21 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 	if errCacheIndex != nil || len(orderedNotificationIDs) == 0 {
 		notificationsFromMongo, errMongo := mongo.MongoLoadNotificationsPaginated(ctx, callerID, input.Limit, input.Offset)
 		if errMongo != nil {
-			numan_log.Error(ctx).Err(errMongo).Int64("user_id", callerID).Msg("Erreur L2 lors de la récupération des notifications")
-			return nil, numan_error.NewInternal()
+			// Error already wrapped by mongo.MongoLoadNotificationsPaginated; propagate it without wrapping again.
+			return nil, errMongo
 		}
 
 		// AUTO-GUÉRISON L2 -> L1 (Mise en cache ZSET et Object JSON en parallèle)
 		go func(notifsBatch []notification_models.NotificationPayload, currentOffset int64) {
 			backgroundCtx := context.Background()
 			for _, notificationPayload := range notifsBatch {
-				_ = object_cache_service.SetNotificationInObjectCache(backgroundCtx, notificationPayload)
+				if errSet := object_cache_service.SetNotificationInObjectCache(backgroundCtx, notificationPayload); errSet != nil {
+					numan_log.Warn(backgroundCtx).Err(errSet).Entity("notification", notificationPayload.ID).Int64("user_id", notificationPayload.UserID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation Object Cache d'une notification")
+				}
 				if currentOffset < 100 {
-					_ = cache_service.AddNotificationToZSET(backgroundCtx, notificationPayload.UserID, notificationPayload.ID, notificationPayload.CreatedAt)
+					if errZSet := cache_service.AddNotificationToZSET(backgroundCtx, notificationPayload.UserID, notificationPayload.ID, notificationPayload.CreatedAt); errZSet != nil {
+						numan_log.Warn(backgroundCtx).Err(errZSet).Entity("notification", notificationPayload.ID).Int64("user_id", notificationPayload.UserID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation ZSET d'une notification")
+					}
 				}
 			}
 		}(notificationsFromMongo, input.Offset)
@@ -75,8 +82,7 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 
 	notificationsPayloadsFromCache, errObjectCache := object_cache_service.GetNotificationsView(ctx, orderedNotificationIDs)
 	if errObjectCache != nil {
-		numan_log.Error(ctx).Err(errObjectCache).Msg("Erreur L1 lors de la récupération MGET des objets de notifications")
-		return nil, numan_error.NewInternal()
+		return nil, numan_error.NewInternal(errObjectCache)
 	}
 
 	// ── ÉTAPE 4 : ASSEMBLAGE FINAL DES DTO (BOUCLE O(N)) ────────────────────

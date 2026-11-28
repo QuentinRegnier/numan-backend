@@ -2,8 +2,8 @@ package variables
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 )
 
 // registeredVariable définit le contrat interne d'une variable dynamique gérée par le registre.
@@ -53,7 +54,7 @@ func (d *variableDescriptor[T]) IsCustomValue() bool  { return d.isCustom }
 func (d *variableDescriptor[T]) ValidateAndSerialize(raw json.RawMessage) (string, any, bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return "", nil, false, errors.New("la valeur ne peut pas être nulle")
+		return "", nil, false, numan_error.New("la valeur ne peut pas être nulle")
 	}
 
 	val, err := d.parseFunc(trimmed)
@@ -158,10 +159,6 @@ func GetVersion() int64 {
 	return currentVersion
 }
 
-// RLock permet aux composants critiques de verrouiller en lecture un ensemble cohérent de variables.
-func RLock()   { regMu.RLock() }
-func RUnlock() { regMu.RUnlock() }
-
 func resolveCanonicalName(inputKey string) (registeredVariable, bool) {
 	if v, ok := registry[inputKey]; ok {
 		return v, true
@@ -263,7 +260,13 @@ func ApplyPreparedPatchInMemory(prepared *PreparedPatch, newVersion int64) {
 		if change.IsDefault {
 			desc.ResetToDefault()
 		} else {
-			_ = desc.ApplySerialized(change.Serialized)
+			if err := desc.ApplySerialized(change.Serialized); err != nil {
+				numan_log.Warn(context.Background()).
+					Err(err).
+					Str("variable", change.CanonicalName).
+					Int64("version", newVersion).
+					Msg("Variables dynamiques : échec de l'application en mémoire d'une variable pré-validée")
+			}
 		}
 	}
 	currentVersion = newVersion
@@ -278,7 +281,7 @@ func ApplyRemoteState(overrides map[string]string, remoteVersion int64) error {
 	for name, desc := range registry {
 		if rawVal, hasOverride := overrides[name]; hasOverride {
 			if err := desc.ApplySerialized(rawVal); err != nil {
-				applyErrs = append(applyErrs, fmt.Errorf("%s: %w", name, err))
+				applyErrs = append(applyErrs, numan_error.Errorf("%s: %w", name, err))
 				desc.ResetToDefault()
 			}
 		} else {
@@ -287,7 +290,7 @@ func ApplyRemoteState(overrides map[string]string, remoteVersion int64) error {
 	}
 
 	currentVersion = remoteVersion
-	return errors.Join(applyErrs...)
+	return numan_error.Join(applyErrs...)
 }
 
 // GetSnapshot retourne une copie atomique et cohérente de toutes les variables dynamiques.
@@ -445,23 +448,23 @@ func registerStringSlice(name, category string, ptr *[]string, validator func([]
 
 func parseStrictInt64(raw json.RawMessage) (int64, error) {
 	if len(raw) == 0 || raw[0] == '"' || raw[0] == '{' || raw[0] == '[' || raw[0] == 't' || raw[0] == 'f' {
-		return 0, errors.New("attendu un entier JSON strict (sans guillemets ni décimales)")
+		return 0, numan_error.New("attendu un entier JSON strict (sans guillemets ni décimales)")
 	}
 	if bytes.ContainsAny(raw, ".eE") {
-		return 0, errors.New("les nombres décimaux ou en notation scientifique ne sont pas acceptés pour un entier")
+		return 0, numan_error.New("les nombres décimaux ou en notation scientifique ne sont pas acceptés pour un entier")
 	}
 	var num json.Number
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&num); err != nil {
-		return 0, errors.New("format numérique entier invalide")
+		return 0, numan_error.New("format numérique entier invalide")
 	}
 	if dec.More() {
-		return 0, errors.New("jetons JSON superflus")
+		return 0, numan_error.New("jetons JSON superflus")
 	}
 	val, err := num.Int64()
 	if err != nil {
-		return 0, errors.New("dépassement de capacité ou entier invalide")
+		return 0, numan_error.New("dépassement de capacité ou entier invalide")
 	}
 	return val, nil
 }
@@ -472,42 +475,42 @@ func parseStrictInt(raw json.RawMessage) (int, error) {
 		return 0, err
 	}
 	if val64 < int64(math.MinInt) || val64 > int64(math.MaxInt) {
-		return 0, errors.New("dépassement de capacité pour le type int")
+		return 0, numan_error.New("dépassement de capacité pour le type int")
 	}
 	return int(val64), nil
 }
 
 func parseStrictFloat64(raw json.RawMessage) (float64, error) {
 	if len(raw) == 0 || raw[0] == '"' || raw[0] == '{' || raw[0] == '[' || raw[0] == 't' || raw[0] == 'f' {
-		return 0, errors.New("attendu un nombre flottant JSON strict")
+		return 0, numan_error.New("attendu un nombre flottant JSON strict")
 	}
 	var num json.Number
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&num); err != nil {
-		return 0, errors.New("format numérique flottant invalide")
+		return 0, numan_error.New("format numérique flottant invalide")
 	}
 	val, err := num.Float64()
 	if err != nil || math.IsNaN(val) || math.IsInf(val, 0) {
-		return 0, errors.New("nombre flottant invalide (NaN/Inf interdit)")
+		return 0, numan_error.New("nombre flottant invalide (NaN/Inf interdit)")
 	}
 	return val, nil
 }
 
 func parseStrictBool(raw json.RawMessage) (bool, error) {
 	if !bytes.Equal(raw, []byte("true")) && !bytes.Equal(raw, []byte("false")) {
-		return false, errors.New("attendu un booléen JSON strict (true ou false)")
+		return false, numan_error.New("attendu un booléen JSON strict (true ou false)")
 	}
 	return bytes.Equal(raw, []byte("true")), nil
 }
 
 func parseStrictString(raw json.RawMessage) (string, error) {
 	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
-		return "", errors.New("attendu une chaîne de caractères JSON entre guillemets")
+		return "", numan_error.New("attendu une chaîne de caractères JSON entre guillemets")
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return "", errors.New("chaîne de caractères JSON mal formée")
+		return "", numan_error.New("chaîne de caractères JSON mal formée")
 	}
 	return s, nil
 }
@@ -516,30 +519,30 @@ func parseStrictDuration(raw json.RawMessage) (time.Duration, error) {
 	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return 0, errors.New("chaîne de durée JSON invalide")
+			return 0, numan_error.New("chaîne de durée JSON invalide")
 		}
 		d, err := time.ParseDuration(s)
 		if err != nil {
-			return 0, fmt.Errorf("format de durée Go invalide (ex: '30m', '5s', '24h') : %w", err)
+			return 0, numan_error.Errorf("format de durée Go invalide (ex: '30m', '5s', '24h') : %w", err)
 		}
 		return d, nil
 	}
-	return 0, errors.New("attendu une chaîne de durée valide (ex: \"30m\", \"5s\", \"24h\")")
+	return 0, numan_error.New("attendu une chaîne de durée valide (ex: \"30m\", \"5s\", \"24h\")")
 }
 
 func parseStrictStringSlice(raw json.RawMessage) ([]string, error) {
 	if len(raw) < 2 || raw[0] != '[' || raw[len(raw)-1] != ']' {
-		return nil, errors.New("attendu un tableau JSON de chaînes de caractères")
+		return nil, numan_error.New("attendu un tableau JSON de chaînes de caractères")
 	}
 	var rawItems []json.RawMessage
 	if err := json.Unmarshal(raw, &rawItems); err != nil {
-		return nil, errors.New("tableau JSON mal formé")
+		return nil, numan_error.New("tableau JSON mal formé")
 	}
 	res := make([]string, 0, len(rawItems))
 	for _, item := range rawItems {
 		s, err := parseStrictString(bytes.TrimSpace(item))
 		if err != nil {
-			return nil, errors.New("tous les éléments du tableau doivent être des chaînes de caractères")
+			return nil, numan_error.New("tous les éléments du tableau doivent être des chaînes de caractères")
 		}
 		res = append(res, s)
 	}

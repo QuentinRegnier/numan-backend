@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
@@ -38,10 +37,9 @@ func IsVariablesCacheReady() bool {
 func LoadDynamicVariablesFromCache(ctx context.Context) (map[string]string, int64, error) {
 	overrides, ver, err := redis.DynamicVariables.LoadVariablesStateAtomic(ctx, variablesOverridesKey, variablesVersionKey)
 	if err != nil {
-		var appErr *numan_error.AppError
-		if errors.As(err, &appErr) {
+		if appErr, ok := numan_error.AsAppError(err); ok {
 			// Error already wrapped by LoadVariablesStateAtomic; propagate it without wrapping again.
-			return nil, 0, err
+			return nil, 0, appErr
 		}
 		return nil, 0, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -57,10 +55,9 @@ func LoadDynamicVariablesFromCache(ctx context.Context) (map[string]string, int6
 func SaveDynamicVariablesPatchInCache(ctx context.Context, toSet map[string]string, toDelete []string) (int64, error) {
 	ver, err := redis.DynamicVariables.ApplyVariablesPatchAtomic(ctx, variablesOverridesKey, variablesVersionKey, toSet, toDelete)
 	if err != nil {
-		var appErr *numan_error.AppError
-		if errors.As(err, &appErr) {
+		if appErr, ok := numan_error.AsAppError(err); ok {
 			// Error already wrapped by ApplyVariablesPatchAtomic; propagate it without wrapping again.
-			return 0, err
+			return 0, appErr
 		}
 		return 0, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -76,7 +73,7 @@ func SaveDynamicVariablesPatchInCache(ctx context.Context, toSet map[string]stri
 func GetDynamicVariablesRemoteVersion(ctx context.Context) (int64, error) {
 	ver, err := redis.DynamicVariables.GetInt64(ctx, variablesVersionKey)
 	if err != nil {
-		if errors.Is(err, redis.ErrNotFound) {
+		if numan_error.Is(err, redis.ErrNotFound) {
 			return 0, nil
 		}
 		return 0, numan_error.NewAppError(
@@ -119,7 +116,7 @@ func ApplyAndBroadcastDynamicVariablesPatch(ctx context.Context, preparedPatch *
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Connexion Redis indisponible pour la mise à jour des variables",
-			errors.New("connexion Redis indisponible"),
+			numan_error.New("connexion Redis indisponible"),
 		)
 	}
 

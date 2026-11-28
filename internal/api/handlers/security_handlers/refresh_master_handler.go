@@ -111,7 +111,7 @@ func RefreshMaster(c *gin.Context) {
 
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("READ_BODY_ERROR", "Erreur de lecture du body.", err))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Erreur de lecture du body.", err))
 		return
 	}
 
@@ -122,7 +122,7 @@ func RefreshMaster(c *gin.Context) {
 			return
 		}
 	} else {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("EMPTY_BODY", "Le corps de la requête est requis.", nil))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le corps de la requête est requis.", nil))
 		return
 	}
 
@@ -144,7 +144,7 @@ func RefreshMaster(c *gin.Context) {
 	clientTs := c.GetHeader("X-Timestamp")
 
 	if clientHMAC == "" || clientTs == "" {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest("MISSING_HEADERS", "Headers de sécurité manquants.", nil))
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Headers de sécurité manquants.", nil))
 		return
 	}
 
@@ -164,10 +164,8 @@ func RefreshMaster(c *gin.Context) {
 		if s, err := mongo.MongoLoadSession(c, input.UserID, "", input.MasterToken, ""); err == nil && s.ID != 0 {
 			sessionRaw = s
 			sessionFound = true
-			err = cache_service.SetSessionInCache(c, sessionRaw)
-			if err != nil {
-				numan_log.Warn(c).Err(err).Int64("session_id", sessionRaw.ID).Msg("Warning: Echec update Session Cache L1")
-				numan_error.RespondWithError(c, numan_error.NewInternal())
+			if err := cache_service.SetSessionInCache(c, sessionRaw); err != nil {
+				numan_error.RespondWithError(c, err)
 				return
 			}
 		}
@@ -183,17 +181,15 @@ func RefreshMaster(c *gin.Context) {
 			if err != nil {
 				numan_log.Warn(c).Err(err).Int64("session_id", sessionRaw.ID).Msg("Warning: Echec update Session Redis")
 			}
-			err = cache_service.SetSessionInCache(c, s)
-			if err != nil {
-				numan_log.Warn(c).Err(err).Int64("session_id", sessionRaw.ID).Msg("Warning: Echec update Session Cache L1")
-				numan_error.RespondWithError(c, numan_error.NewInternal())
+			if err := cache_service.SetSessionInCache(c, s); err != nil {
+				numan_error.RespondWithError(c, err)
 				return
 			}
 		}
 	}
 
 	if !sessionFound || sessionRaw.ID == 0 {
-		numan_error.RespondWithError(c, numan_error.NewForbidden("SESSION_NOT_FOUND", "Session introuvable.", nil))
+		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Session introuvable.", nil))
 		return
 	}
 
@@ -203,7 +199,7 @@ func RefreshMaster(c *gin.Context) {
 	stringToSign := security.BuildStringToSign(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign)
 
 	if !security.CheckHMAC(stringToSign, input.MasterToken, clientHMAC) {
-		numan_error.RespondWithError(c, numan_error.NewForbidden("INVALID_HMAC", "Signature HMAC invalide (Master Check).", nil))
+		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Signature HMAC invalide (Master Check).", nil))
 		return
 	}
 
@@ -211,21 +207,26 @@ func RefreshMaster(c *gin.Context) {
 
 	newMasterToken, err := pkg.GenerateToken(input.UserID, sessionRaw.FirebaseInstallationID, variables.MasterTokenExpirationSeconds)
 	if err != nil {
-		numan_log.Error(c).Err(err).Int64("user_id", input.UserID).Msg("Échec de la génération du MasterToken")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		if appErr, ok := numan_error.AsAppError(err); ok {
+			numan_error.RespondWithError(c, appErr)
+		} else {
+			numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec de la génération du MasterToken pour l'utilisateur %d: %w", input.UserID, err)))
+		}
 		return
 	}
 
 	newJWT, err := pkg.GenerateToken(input.UserID, sessionRaw.FirebaseInstallationID, variables.JWTExpirationSeconds)
 	if err != nil {
-		numan_log.Error(c).Err(err).Int64("user_id", input.UserID).Msg("Échec de la génération du JWT")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		if appErr, ok := numan_error.AsAppError(err); ok {
+			numan_error.RespondWithError(c, appErr)
+		} else {
+			numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec de la génération du JWT pour l'utilisateur %d: %w", input.UserID, err)))
+		}
 		return
 	}
 
 	if sessionRaw.CurrentSecret, err = security.ResetRatchet(newMasterToken, sessionRaw.FirebaseInstallationID); err != nil {
-		numan_log.Error(c).Err(err).Int64("user_id", input.UserID).Msg("Échec de la réinitialisation du Ratchet")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		numan_error.RespondWithError(c, err)
 		return
 	}
 
@@ -257,8 +258,7 @@ func RefreshMaster(c *gin.Context) {
 
 	respBytes, err := json.Marshal(respData)
 	if err != nil {
-		numan_log.Error(c).Err(err).Int64("user_id", input.UserID).Msg("Échec de la sérialisation JSON de la réponse")
-		numan_error.RespondWithError(c, numan_error.NewInternal())
+		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec de la sérialisation JSON de la réponse pour l'utilisateur %d: %w", input.UserID, err)))
 		return
 	}
 
@@ -273,7 +273,10 @@ func RefreshMaster(c *gin.Context) {
 
 	// La réponse est signée avec l'ancien MasterToken pour validation côté client
 	h := hmac.New(sha256.New, []byte(input.MasterToken))
-	h.Write([]byte(stringToSignResp))
+	if _, err := h.Write([]byte(stringToSignResp)); err != nil {
+		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec du calcul de signature HMAC de la réponse: %w", err)))
+		return
+	}
 	respSig := hex.EncodeToString(h.Sum(nil))
 
 	c.Header("X-Timestamp", respTs)

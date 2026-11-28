@@ -2,12 +2,12 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
@@ -199,7 +199,7 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 		}
 
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if numan_error.Is(err, context.Canceled) || numan_error.Is(err, context.DeadlineExceeded) {
 				return summary, err
 			}
 			// Une erreur SCAN sur une collection n'interrompt pas les suivantes
@@ -378,7 +378,7 @@ func cleanOrphanTarget(
 	})
 
 	if errScan != nil {
-		if errors.Is(errScan, context.Canceled) || errors.Is(errScan, context.DeadlineExceeded) {
+		if numan_error.Is(errScan, context.Canceled) || numan_error.Is(errScan, context.DeadlineExceeded) {
 			return stats, errScan
 		}
 		stats.errors++

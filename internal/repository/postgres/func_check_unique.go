@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -11,8 +10,9 @@ import (
 )
 
 func FuncCheckUnique(ctx context.Context, entity redis.EntityType, field string, value string) (bool, error) {
-	target, err := redis2Postgres(ctx, entity)
+	target, err := redis2Postgres(entity)
 	if err != nil {
+		// Error already wrapped by redis2Postgres; propagate it without wrapping again.
 		return false, err
 	}
 
@@ -21,7 +21,7 @@ func FuncCheckUnique(ctx context.Context, entity redis.EntityType, field string,
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 

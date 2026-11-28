@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -287,7 +286,7 @@ func GetRankedCommunitiesByLang(ctx context.Context, lang string) ([]RankedCommu
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le cache de recommandation de communautés est indisponible.",
-			errors.New("community reco redis collections not initialized"),
+			numan_error.New("community reco redis collections not initialized"),
 		)
 	}
 	zs, err := redis.CommunityRecoRanked.ZRevRangeWithScores(ctx, lang, 0, -1)
@@ -323,7 +322,12 @@ func GetRankedCommunitiesByLang(ctx context.Context, lang string) ([]RankedCommu
 // ReplaceRankedCommunitiesByLang remplace atomiquement (MULTI/EXEC) le ZSET de classement pour une langue.
 func ReplaceRankedCommunitiesByLang(ctx context.Context, lang string, entries []RankedCommunityEntry) error {
 	if !isCommunityRecoCacheReady() {
-		return errors.New("community reco redis collections not initialized")
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Le cache de recommandation de communautés est indisponible.",
+			numan_error.New("community reco redis collections not initialized"),
+		)
 	}
 	members := make([]redis.ZMember, 0, len(entries))
 	for _, e := range entries {
@@ -353,7 +357,7 @@ func GetRankedCommunityScore(ctx context.Context, lang string, conversationID in
 	}
 	score, err := redis.CommunityRecoRanked.ZScore(ctx, lang, strconv.FormatInt(conversationID, 10))
 	if err != nil {
-		if errors.Is(err, redis.ErrNotFound) {
+		if numan_error.Is(err, redis.ErrNotFound) {
 			return 0, false, nil
 		}
 		return 0, false, err
@@ -381,7 +385,7 @@ func GetCommunityPinsByLang(ctx context.Context, lang string) (map[int]int64, er
 	}
 	raw, err := redis.CommunityRecoPins.HGetAll(ctx, lang)
 	if err != nil {
-		if errors.Is(err, redis.ErrNotFound) {
+		if numan_error.Is(err, redis.ErrNotFound) {
 			return pins, nil
 		}
 		return nil, err

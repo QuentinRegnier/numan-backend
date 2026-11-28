@@ -3,11 +3,13 @@ package object_cache_service_test
 import (
 	"context"
 	"database/sql/driver"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
@@ -169,4 +171,57 @@ func TestArticleObjectCache_RebuildOnWipedRedisAndEmptySeededIndex(t *testing.T)
 	require.NoError(t, err)
 	assert.Empty(t, emptyList)
 	assert.Equal(t, 1, l3CallCount, "Ne doit pas recharger L3 lorsque l'index est initialisé mais vide")
+}
+
+func TestArticleObjectCache_ErrorStandardizationAndNoDoubleWrapping(t *testing.T) {
+	ctx := context.Background()
+	srv := test.SetupTestRedis(t)
+	defer test.ResetCollections()()
+	mongo.Articles = nil
+
+	// Invalid ID returns typed 400 / 404 AppError without double wrapping
+	errBadID := object_cache_service.SetArticleInCache(ctx, article_models.ArticlePayload{ID: 0})
+	appErr, ok := numan_error.AsAppError(errBadID)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInvalidPayload, appErr.Code)
+
+	_, errNotFoundID := object_cache_service.GetArticleFromCache(ctx, 0)
+	appErr, ok = numan_error.AsAppError(errNotFoundID)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeNotFound, appErr.Code)
+
+	// Best-effort init marker failure in SetArticleInCache logs warning and still succeeds
+	srv.SetFailCmd("SET", numan_error.New("set init marker failed"))
+	require.NoError(t, object_cache_service.SetArticleInCache(ctx, article_models.ArticlePayload{
+		ID:         7001,
+		Title:      "Resilient",
+		Visibility: variables.ArticleVisibilityPublished,
+		CreatedAt:  1700000010000,
+	}))
+	srv.SetFailCmd("SET", nil)
+
+	// SetArticlesBatchInCache and DeleteArticlesBatchFromCache propagate AppError without double wrapping
+	srv.SetFailCmd("HSET", numan_error.New("hset fail"))
+	errBatchSet := object_cache_service.SetArticlesBatchInCache(ctx, []article_models.ArticlePayload{
+		{ID: 7002, Title: "BatchFail", Visibility: variables.ArticleVisibilityPublished, CreatedAt: 1700000011000},
+	})
+	srv.SetFailCmd("HSET", nil)
+	appErr, ok = numan_error.AsAppError(errBatchSet)
+	require.True(t, ok)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+	assert.False(t, isDouble, "SetArticlesBatchInCache must not double-wrap SetArticleInCache AppError")
+	assert.Nil(t, nestedErr)
+
+	srv.SetFailCmd("HDEL", numan_error.New("hdel fail"))
+	errBatchDel := object_cache_service.DeleteArticlesBatchFromCache(ctx, []int64{7001})
+	srv.SetFailCmd("HDEL", nil)
+	appErr, ok = numan_error.AsAppError(errBatchDel)
+	require.True(t, ok)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	nestedErr, isDouble = numan_error.AsAppError(appErr.Err)
+	assert.False(t, isDouble, "DeleteArticlesBatchFromCache must not double-wrap DeleteArticleFromCache AppError")
+	assert.Nil(t, nestedErr)
 }

@@ -2,11 +2,11 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -129,7 +129,7 @@ func scanKeysBatchedOnClient(ctx context.Context, client goredis.UniversalClient
 					var cbErr error
 					if !stopped.Load() {
 						cbErr = fn(keys)
-						if errors.Is(cbErr, ErrStopScan) {
+						if numan_error.Is(cbErr, ErrStopScan) {
 							stopped.Store(true)
 							cbErr = nil
 						}
@@ -164,7 +164,7 @@ func scanKeysBatchedOnClient(ctx context.Context, client goredis.UniversalClient
 		}
 		if len(keys) > 0 {
 			if cbErr := fn(keys); cbErr != nil {
-				if errors.Is(cbErr, ErrStopScan) {
+				if numan_error.Is(cbErr, ErrStopScan) {
 					return nil
 				}
 				return cbErr
@@ -208,15 +208,6 @@ func Expire(ctx context.Context, key string, expiration time.Duration) error {
 		return nil
 	}
 	return client.Expire(ctx, key, expiration).Err()
-}
-
-// SetTTLOnCore définit un TTL en secondes sur une clé de Tier 1 Redis Core (best-effort : nil si non initialisé).
-func SetTTLOnCore(ctx context.Context, fullKey string, ttlSeconds int64) error {
-	core := redisgo.CoreClient()
-	if core == nil {
-		return nil
-	}
-	return core.Do(ctx, "EXPIRE", fullKey, ttlSeconds).Err()
 }
 
 // DeleteKeyOnCore supprime une clé complète sur Tier 1 Redis Core (best-effort : nil si non initialisé).

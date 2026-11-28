@@ -20,13 +20,15 @@ func GetSignedURLForClient(ctx context.Context, readerID int64, input media_mode
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD & ANTI-AMBIGUÏTÉ DU CONTEXTE ────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return media_models.SignMediaOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : RÉCUPÉRATION DU MÉDIA (CASCADE L1 -> L2 -> L3) ────────────
 	mediaPayload, errCascade := getMediaCascade(ctx, input.MediaID)
 	if errCascade != nil {
-		return media_models.SignMediaOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Média introuvable ou supprimé.", errCascade)
+		// Error already wrapped by getMediaCascade; propagate it without wrapping again.
+		return media_models.SignMediaOutput{}, errCascade
 	}
 
 	// BOUCLIER QUARANTAINE : Même avec une autorisation sur le Post/Conversation,
@@ -56,7 +58,8 @@ func GetSignedURLForClient(ctx context.Context, readerID int64, input media_mode
 		// A. Cas d'une image attachée à une Publication (Post)
 		postPayload, errSecurity := security_service.LeftPost(ctx, input.PostID, readerID)
 		if errSecurity != nil {
-			return media_models.SignMediaOutput{}, errSecurity // Propage l'AppError (Forbidden ou NotFound)
+			// Error already wrapped by security_service.LeftPost; propagate it without wrapping again.
+			return media_models.SignMediaOutput{}, errSecurity
 		}
 
 		// Anti-Usurpation : Vérifier que le média demandé appartient réellement à ce post validé
@@ -68,8 +71,12 @@ func GetSignedURLForClient(ctx context.Context, readerID int64, input media_mode
 	} else if input.ConversationID > 0 {
 		// B. Cas d'une image échangée dans une Messagerie Privée (Conversation)
 		memberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, readerID)
-		if errSecurity != nil || memberPayload.Role < 0 {
-			return media_models.SignMediaOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous n'avez pas accès à cette conversation.", errSecurity)
+		if errSecurity != nil {
+			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+			return media_models.SignMediaOutput{}, errSecurity
+		}
+		if memberPayload.Role < 0 {
+			return media_models.SignMediaOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous n'avez pas accès à cette conversation.", nil)
 		}
 		validatedContextID = input.ConversationID
 

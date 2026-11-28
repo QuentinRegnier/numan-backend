@@ -46,7 +46,9 @@ func StartPodHeartbeatPublisher(parentCtx context.Context, cfg HeartbeatConfig) 
 
 	go func() {
 		defer close(done)
-		_ = PublishPodHeartbeatOnce(ctx, cfg)
+		if err := PublishPodHeartbeatOnce(ctx, cfg); err != nil {
+			numan_log.Warn(ctx).Err(err).Str("pod", cfg.PodName).Msg("Échec publication initiale heartbeat télémétrie pod")
+		}
 		ticker := time.NewTicker(cfg.Interval)
 		defer ticker.Stop()
 		for {
@@ -75,9 +77,14 @@ func PublishPodHeartbeatOnce(ctx context.Context, cfg HeartbeatConfig) error {
 	cfg = normalizeHeartbeatConfig(cfg)
 	hb := CollectPodHeartbeat(ctx, cfg)
 	if err := hb.Validate(); err != nil {
+		// Error already wrapped by PodHeartbeat.Validate; propagate it without wrapping again.
 		return err
 	}
-	return cache_service.SavePodHeartbeat(ctx, hb, cfg.TTL)
+	if err := cache_service.SavePodHeartbeat(ctx, hb, cfg.TTL); err != nil {
+		// Error already wrapped by cache_service.SavePodHeartbeat; propagate it without wrapping again.
+		return err
+	}
+	return nil
 }
 
 // CollectPodHeartbeat assemble un snapshot léger des métriques locales du pod.

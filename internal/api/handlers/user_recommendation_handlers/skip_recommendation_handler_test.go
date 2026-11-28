@@ -35,9 +35,10 @@ func TestSkipUserRecommendationHandler(t *testing.T) {
 	})
 
 	// 1. Valid skip request -> 200 OK
-	validBody, _ := json.Marshal(user_recommendation_models.SkipUserRecommendationInput{
+	validBody, err := json.Marshal(user_recommendation_models.SkipUserRecommendationInput{
 		SkippedUserID: 951,
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/users/recommendations/skips", bytes.NewReader(validBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -50,9 +51,10 @@ func TestSkipUserRecommendationHandler(t *testing.T) {
 	assert.Equal(t, int64(951), out.SkippedUserID)
 
 	// 2. Self-skip rejected -> 400 Bad Request
-	selfBody, _ := json.Marshal(user_recommendation_models.SkipUserRecommendationInput{
+	selfBody, err := json.Marshal(user_recommendation_models.SkipUserRecommendationInput{
 		SkippedUserID: callerID,
 	})
+	require.NoError(t, err)
 	reqSelf := httptest.NewRequest(http.MethodPost, "/users/recommendations/skips", bytes.NewReader(selfBody))
 	reqSelf.Header.Set("Content-Type", "application/json")
 	wSelf := httptest.NewRecorder()

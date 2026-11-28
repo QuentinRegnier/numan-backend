@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"strings"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infraPg "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -47,7 +47,7 @@ func TestFuncLoadRankedPostIDsPaginated(t *testing.T) {
 		require.Error(t, err)
 
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg err")
+			return nil, numan_error.New("pg err")
 		}, nil)
 		_, err = FuncLoadRankedPostIDsPaginated(ctx, variables.OrderModeRecent, 0, 10)
 		require.Error(t, err)

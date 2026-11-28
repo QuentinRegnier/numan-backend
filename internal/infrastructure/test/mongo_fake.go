@@ -1,7 +1,6 @@
 package test
 
 import (
-	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -66,7 +65,7 @@ func AssertDatabaseError_Mongo(t testing.TB, err error) {
 	t.Helper()
 	require.Error(t, err)
 	var appErr *numan_error.AppError
-	require.True(t, errors.As(err, &appErr), "expected *numan_error.AppError, got %T: %v", err, err)
+	require.True(t, numan_error.As(err, &appErr), "expected *numan_error.AppError, got %T: %v", err, err)
 	assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
 	assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
 	assert.NotEmpty(t, appErr.Message)
@@ -77,7 +76,7 @@ func AssertNotFoundError_Mongo(t testing.TB, err error, expectedCode string) {
 	t.Helper()
 	require.Error(t, err)
 	var appErr *numan_error.AppError
-	require.True(t, errors.As(err, &appErr), "expected *numan_error.AppError, got %T: %v", err, err)
+	require.True(t, numan_error.As(err, &appErr), "expected *numan_error.AppError, got %T: %v", err, err)
 	assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
 	if expectedCode != "" {
 		assert.Equal(t, expectedCode, appErr.Code)

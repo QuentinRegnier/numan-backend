@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -69,7 +68,7 @@ func LoadSessionFromCache(ctx context.Context, userID int64, firebaseInstallatio
 
 		if errRedisIndex == nil {
 			resolvedSessionID = retrievedID
-		} else if !errors.Is(errRedisIndex, redis.ErrNotFound) {
+		} else if !numan_error.Is(errRedisIndex, redis.ErrNotFound) {
 			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture de l'index de session")
 		}
 	}

@@ -27,7 +27,7 @@ func (p *SignMediaInput) Validate() error {
 	}
 	if p.PostID > 0 && p.ConversationID > 0 {
 		return numan_error.NewBadRequest(
-			"AMBIGUOUS_CONTEXT",
+			numan_error.CodeAmbiguousContext,
 			"Impossible de spécifier simultanément un post_id et un conversation_id.",
 			nil,
 		)

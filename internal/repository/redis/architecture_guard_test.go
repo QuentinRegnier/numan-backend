@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -103,7 +104,7 @@ func findForbiddenRedisImports(root string) ([]string, error) {
 
 		parsed, errParse := parser.ParseFile(fset, absPath, nil, parser.ImportsOnly)
 		if errParse != nil {
-			return nil, fmt.Errorf("failed to parse %s: %w", relSlash, errParse)
+			return nil, numan_error.Errorf("failed to parse %s: %w", relSlash, errParse)
 		}
 
 		for _, imp := range parsed.Imports {
@@ -172,7 +173,7 @@ func findExportedRedisAPILeaks(repoDir string) ([]string, error) {
 		fileName := filepath.Base(absPath)
 		parsed, errParse := parser.ParseFile(fset, absPath, nil, 0)
 		if errParse != nil {
-			return nil, fmt.Errorf("failed to parse %s: %w", fileName, errParse)
+			return nil, numan_error.Errorf("failed to parse %s: %w", fileName, errParse)
 		}
 
 		forbiddenAliases := make(map[string]string)

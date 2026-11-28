@@ -3,6 +3,7 @@ package media_service
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -50,6 +51,7 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 		// ── ÉTAPE 1 : RÉCUPÉRATION DU MÉDIA (CASCADE) ───────────────────────
 		mediaPayload, errCascade := getMediaCascade(ctx, mediaID)
 		if errCascade != nil {
+			// Error already wrapped by getMediaCascade; propagate it without wrapping again.
 			return errCascade
 		}
 
@@ -70,17 +72,21 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 		mediaPayload.UpdatedAt = domain.TimeToMillis(currentTime)
 
 		if err := mediaPayload.Validate(); err != nil {
+			// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 			return err
 		}
 
 		// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE (L1) ────────────────────────────
-		_ = object_cache_service.SetMediaInObjectCache(ctx, mediaPayload)
+		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise à jour L1 lors de l'activation du média")
+		}
 
 		// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────
 		errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionUpdate, mediaPayload, redis.TargetAll)
 		if errQueue != nil {
 			numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec du Write-Behind lors de l'activation du média")
-			return numan_error.NewInternal()
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return errQueue
 		}
 	}
 
@@ -104,6 +110,7 @@ func DeactivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) 
 		// ── ÉTAPE 1 : RÉCUPÉRATION DU MÉDIA (CASCADE) ───────────────────────
 		mediaPayload, errCascade := getMediaCascade(ctx, mediaID)
 		if errCascade != nil {
+			// Error already wrapped by getMediaCascade; propagate it without wrapping again.
 			return errCascade
 		}
 
@@ -117,13 +124,16 @@ func DeactivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) 
 		mediaPayload.UpdatedAt = domain.TimeToMillis(currentTime)
 
 		// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE (L1) ────────────────────────────
-		_ = object_cache_service.SetMediaInObjectCache(ctx, mediaPayload)
+		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise à jour L1 lors de la désactivation du média")
+		}
 
 		// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────
 		errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionUpdate, mediaPayload, redis.TargetAll)
 		if errQueue != nil {
 			numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec du Write-Behind lors de la désactivation du média")
-			return numan_error.NewInternal()
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return errQueue
 		}
 	}
 
@@ -133,6 +143,7 @@ func DeactivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) 
 // ActivateMediaBatchWithMaxIAScore active un lot de médias (1 à 4 images d'un Post) et retourne Score_IA_Post = MAX(P_ia).
 func ActivateMediaBatchWithMaxIAScore(ctx context.Context, mediaIDs []int64, ownerID int64) (float64, error) {
 	if err := ActivateMediaBatch(ctx, mediaIDs, ownerID); err != nil {
+		// Error already wrapped by ActivateMediaBatch; propagate it without wrapping again.
 		return 0.0, err
 	}
 	maxIAScore := 0.0
@@ -157,6 +168,7 @@ func ActivateMediaForMessage(ctx context.Context, mediaID int64, ownerID int64) 
 	}
 	mediaPayload, errCascade := getMediaCascade(ctx, mediaID)
 	if errCascade != nil {
+		// Error already wrapped by getMediaCascade; propagate it without wrapping again.
 		return 0.0, errCascade
 	}
 	if mediaPayload.OwnerID != ownerID {
@@ -171,10 +183,13 @@ func ActivateMediaForMessage(ctx context.Context, mediaID int64, ownerID int64) 
 	mediaPayload.Visibility = variables.MediaVisibilityPublic
 	mediaPayload.UpdatedAt = domain.NowMillis()
 
-	_ = object_cache_service.SetMediaInObjectCache(ctx, mediaPayload)
+	if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise à jour L1 lors de l'activation du média de messagerie")
+	}
 	if errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionUpdate, mediaPayload, redis.TargetAll); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec du Write-Behind lors de l'activation du média de messagerie")
-		return 0.0, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return 0.0, errQueue
 	}
 
 	return mediaPayload.IAScore, nil
@@ -240,11 +255,15 @@ func ValidateAndActivateAdminArticleMedia(
 			var errCascade error
 			mp, errCascade = getMediaCascade(ctx, chk.mediaID)
 			if errCascade != nil {
-				return numan_error.NewBadRequest(
-					numan_error.CodeInvalidPayload,
-					fmt.Sprintf("Le média d'article (%s = %d) est introuvable ou a été supprimé.", chk.roleLabel, chk.mediaID),
-					errCascade,
-				)
+				if appErr, ok := numan_error.AsAppError(errCascade); ok && appErr.HTTPStatus == http.StatusNotFound {
+					return numan_error.NewBadRequest(
+						numan_error.CodeInvalidPayload,
+						fmt.Sprintf("Le média d'article (%s = %d) est introuvable ou a été supprimé.", chk.roleLabel, chk.mediaID),
+						numan_error.Errorf("article media %d (%s) not found", chk.mediaID, chk.roleLabel),
+					)
+				}
+				// Error already wrapped by getMediaCascade; propagate it without wrapping again.
+				return errCascade
 			}
 			resolvedPayloads[chk.mediaID] = mp
 		}
@@ -254,7 +273,7 @@ func ValidateAndActivateAdminArticleMedia(
 			return numan_error.NewForbidden(
 				numan_error.CodeForbidden,
 				"Accès refusé : seuls les assets publics d'articles (préfixe 'articles/') peuvent être rattachés à un article.",
-				fmt.Errorf("media %d has non-article storage_path %q", chk.mediaID, mp.StoragePath),
+				numan_error.Errorf("media %d has non-article storage_path %q", chk.mediaID, mp.StoragePath),
 			)
 		}
 
@@ -269,7 +288,7 @@ func ValidateAndActivateAdminArticleMedia(
 			return numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				fmt.Sprintf("Le statut du média (%d) ne permet pas son rattachement à un article.", chk.mediaID),
-				fmt.Errorf("media %d has visibility %d", chk.mediaID, mp.Visibility),
+				numan_error.Errorf("media %d has visibility %d", chk.mediaID, mp.Visibility),
 			)
 		}
 
@@ -279,7 +298,7 @@ func ValidateAndActivateAdminArticleMedia(
 				return numan_error.NewBadRequest(
 					numan_error.CodeInvalidPayload,
 					"Le champ markdown_media_id doit obligatoirement référencer un fichier Markdown (.md).",
-					fmt.Errorf("media %d has extension %q instead of .md", chk.mediaID, ext),
+					numan_error.Errorf("media %d has extension %q instead of .md", chk.mediaID, ext),
 				)
 			}
 		} else {
@@ -287,7 +306,7 @@ func ValidateAndActivateAdminArticleMedia(
 				return numan_error.NewBadRequest(
 					numan_error.CodeInvalidPayload,
 					fmt.Sprintf("Le champ %s doit référencer un asset visuel (.avif, .gif ou .webp).", chk.roleLabel),
-					fmt.Errorf("media %d has extension %q instead of visual asset", chk.mediaID, ext),
+					numan_error.Errorf("media %d has extension %q instead of visual asset", chk.mediaID, ext),
 				)
 			}
 		}
@@ -314,15 +333,18 @@ func ValidateAndActivateAdminArticleMedia(
 		mp.UpdatedAt = nowMs
 
 		if errVal := mp.Validate(); errVal != nil {
+			// Error already wrapped by mp.Validate; propagate it without wrapping again.
 			return errVal
 		}
 		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mp); errCache != nil {
 			numan_log.Error(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise à jour L1 lors de l'activation d'un asset d'article")
+			// Error already wrapped by object_cache_service.SetMediaInObjectCache; propagate it without wrapping again.
 			return errCache
 		}
 		if errQueue := redis.EnqueueDB(ctx, mediaID, mp.OwnerID, redis.EntityMedia, redis.ActionUpdate, mp, redis.TargetAll); errQueue != nil {
 			numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec d'EnqueueDB lors de l'activation d'un asset d'article")
-			return numan_error.NewInternal()
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return errQueue
 		}
 	}
 
@@ -369,7 +391,9 @@ func DeactivateAdminMediaBatch(ctx context.Context, candidateMediaIDs []int64, e
 	eligibleIDs := candidatesAfterL1
 	if infraPostgres.PostgresDB != nil {
 		unreferencedL3, errPg := postgres.FuncFilterUnreferencedArticleMedia(ctx, candidatesAfterL1, excludeArticleID)
-		if errPg == nil {
+		if errPg != nil {
+			numan_log.Warn(ctx).Err(errPg).Int64("exclude_article_id", excludeArticleID).Msg("Échec de la vérification L3 des médias d'article non référencés, poursuite sur la liste L1")
+		} else {
 			eligibleIDs = unreferencedL3
 		}
 	}
@@ -391,10 +415,13 @@ func DeactivateAdminMediaBatch(ctx context.Context, candidateMediaIDs []int64, e
 		mp.Visibility = variables.MediaVisibilitySoftDeleted
 		mp.UpdatedAt = nowMs
 
-		_ = object_cache_service.SetMediaInObjectCache(ctx, mp)
+		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mp); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise à jour L1 lors de la désactivation d'un asset d'article")
+		}
 		if errQueue := redis.EnqueueDB(ctx, mediaID, mp.OwnerID, redis.EntityMedia, redis.ActionUpdate, mp, redis.TargetAll); errQueue != nil {
 			numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec du Write-Behind lors de la désactivation d'un asset d'article")
-			return deactivated, numan_error.NewInternal()
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return deactivated, errQueue
 		}
 		deactivated = append(deactivated, mediaID)
 	}
@@ -416,12 +443,20 @@ func findArticleMediaReferencedInL1(ctx context.Context, candidateIDs []int64, e
 	}
 
 	allRaw, err := redis.HGetAllOnObjects(ctx, variables.RedisKeyArticlesIndexData)
-	if err != nil || len(allRaw) == 0 {
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Msg("Échec de la lecture de l'index L1 des articles lors de la vérification des médias référencés")
+		return referenced
+	}
+	if len(allRaw) == 0 {
 		return referenced
 	}
 
 	for field, rawStr := range allRaw {
-		artID, _ := strconv.ParseInt(field, 10, 64)
+		artID, errParse := strconv.ParseInt(field, 10, 64)
+		if errParse != nil {
+			numan_log.Warn(ctx).Err(errParse).Str("field", field).Msg("Identifiant d'article invalide dans l'index L1 lors de la vérification des médias référencés")
+			continue
+		}
 		if excludeArticleID > 0 && artID == excludeArticleID {
 			continue
 		}

@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -51,21 +50,24 @@ func TestSavedPostsZSET_AddRemoveAndGet(t *testing.T) {
 	if err := RemoveSavedFromZSET(ctx, userID, 1003); err != nil {
 		t.Fatalf("RemoveSavedFromZSET(1003) failed: %v", err)
 	}
-	idsAfter, _ := GetSavedPostIDs(ctx, userID, 0, 10)
+	idsAfter, err := GetSavedPostIDs(ctx, userID, 0, 10)
+	if err != nil {
+		t.Fatalf("GetSavedPostIDs after remove failed: %v", err)
+	}
 	if !reflect.DeepEqual(idsAfter, []int64{1002, 1001}) {
 		t.Errorf("GetSavedPostIDs after remove = %v, want [1002 1001]", idsAfter)
 	}
 
 	// Error branches
-	srv.SetFailCmd("ZADD", errors.New("zadd err"))
+	srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 	assertAppError(t, AddSavedToZSET(ctx, userID, 1004, 400.0), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("ZADD", nil)
 
-	srv.SetFailCmd("ZREM", errors.New("zrem err"))
+	srv.SetFailCmd("ZREM", numan_error.New("zrem err"))
 	assertAppError(t, RemoveSavedFromZSET(ctx, userID, 1001), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("ZREM", nil)
 
-	srv.SetFailCmd("ZREVRANGE", errors.New("zrevrange err"))
+	srv.SetFailCmd("ZREVRANGE", numan_error.New("zrevrange err"))
 	_, errGet := GetSavedPostIDs(ctx, userID, 0, 10)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 }

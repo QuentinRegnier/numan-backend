@@ -128,9 +128,19 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 			// --- INSERTION ---
 			case redis.ActionCreate:
+				dataBytes, errMarshal := bson.Marshal(e.Payload)
+				if errMarshal != nil {
+					numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON (Create)")
+					continue
+				}
 				var doc bson.M
-				dataBytes, _ := bson.Marshal(e.Payload)
-				_ = bson.Unmarshal(dataBytes, &doc)
+				if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
+					numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON (Create)")
+					continue
+				}
+				if doc == nil {
+					doc = bson.M{}
+				}
 
 				// Injection automatique du rafraîchissement TTL
 				doc["last_use"] = now
@@ -152,9 +162,16 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			case redis.ActionUpdate:
 				if entity == redis.EntityRelation {
 					// Relation Sociale (Clé composite)
+					jsonBytes, errMarshal := json.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON relation (Update)")
+						continue
+					}
 					var rel relation_models.RelationPayload
-					jsonBytes, _ := json.Marshal(e.Payload)
-					_ = json.Unmarshal(jsonBytes, &rel)
+					if errUnmarshal := json.Unmarshal(jsonBytes, &rel); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON relation (Update)")
+						continue
+					}
 
 					models = append(models, libMongo.NewUpdateOneModel().
 						SetFilter(bson.M{"primary_id": rel.PrimaryID, "secondary_id": rel.SecondaryID}).
@@ -165,9 +182,19 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 						}}))
 				} else {
 					// Entité Standard (Par ID Snowflake)
+					dataBytes, errMarshal := bson.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON (Update)")
+						continue
+					}
 					var doc bson.M
-					dataBytes, _ := bson.Marshal(e.Payload)
-					_ = bson.Unmarshal(dataBytes, &doc)
+					if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON (Update)")
+						continue
+					}
+					if doc == nil {
+						doc = bson.M{}
+					}
 					doc["last_use"] = now
 
 					models = append(models, libMongo.NewUpdateOneModel().
@@ -179,8 +206,14 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			case redis.ActionDelete:
 				if entity == redis.EntityPost {
 					var post post_models.PostPayload
-					jsonBytes, _ := json.Marshal(e.Payload)
-					_ = json.Unmarshal(jsonBytes, &post)
+					if e.Payload != nil {
+						jsonBytes, errMarshal := json.Marshal(e.Payload)
+						if errMarshal != nil {
+							numan_log.Warn(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("post_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON post (Delete)")
+						} else if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal != nil {
+							numan_log.Warn(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("post_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON post (Delete)")
+						}
+					}
 
 					// A. Soft Delete du Post
 					models = append(models, libMongo.NewUpdateOneModel().
@@ -189,13 +222,19 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 					// B. Cascades Asynchrones NoSQL (Hard Deletes des enfants)
 					if mongo.Comments != nil {
-						_, _ = mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID})
+						if _, errDel := mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Comments.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany commentaires")
+						}
 					}
 					if mongo.Likes != nil {
-						_, _ = mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0})
+						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany likes")
+						}
 					}
 					if mongo.Saved != nil {
-						_, _ = mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID})
+						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Saved.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany favoris")
+						}
 					}
 					if mongo.Media != nil && len(post.MediaIDs) > 0 {
 						models = append(models, libMongo.NewDeleteManyModel().
@@ -210,7 +249,9 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 					// Cascade Asynchrone (Réactions)
 					if mongo.MessageReactions != nil {
-						_, _ = mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID})
+						if _, errDel := mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.MessageReactions.Name).Int64("message_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany réactions de message")
+						}
 					}
 
 				} else if entity == redis.EntityComment {
@@ -221,17 +262,31 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 				} else if entity == redis.EntityRelation {
 					// Hard Delete (Relation)
+					jsonBytes, errMarshal := json.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON relation (Delete)")
+						continue
+					}
 					var rel relation_models.RelationPayload
-					jsonBytes, _ := json.Marshal(e.Payload)
-					_ = json.Unmarshal(jsonBytes, &rel)
+					if errUnmarshal := json.Unmarshal(jsonBytes, &rel); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON relation (Delete)")
+						continue
+					}
 
 					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"primary_id": rel.PrimaryID, "secondary_id": rel.SecondaryID}))
 
 				} else if entity == redis.EntityMessageReaction {
 					// Hard Delete (Réaction)
+					dataBytes, errMarshal := bson.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON réaction (Delete)")
+						continue
+					}
 					var doc bson.M
-					dataBytes, _ := bson.Marshal(e.Payload)
-					_ = bson.Unmarshal(dataBytes, &doc)
+					if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON réaction (Delete)")
+						continue
+					}
 
 					models = append(models, libMongo.NewDeleteOneModel().
 						SetFilter(bson.M{
@@ -241,9 +296,16 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 				} else if entity == redis.EntitySaved {
 					// Hard Delete (Favoris)
+					jsonBytes, errMarshal := json.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON favori (Delete)")
+						continue
+					}
 					var sav saved_models.SavedPayload
-					jsonBytes, _ := json.Marshal(e.Payload)
-					_ = json.Unmarshal(jsonBytes, &sav)
+					if errUnmarshal := json.Unmarshal(jsonBytes, &sav); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON favori (Delete)")
+						continue
+					}
 
 					models = append(models, libMongo.NewDeleteOneModel().
 						SetFilter(bson.M{"user_id": sav.UserID, "post_id": sav.PostID}))
@@ -498,8 +560,17 @@ func buildArticleMongoWriteModels(evts []redis.AsyncEvent, now time.Time) []libM
 	for _, e := range evts {
 		var art article_models.ArticlePayload
 		if e.Payload != nil {
-			if jsonBytes, err := json.Marshal(e.Payload); err == nil {
-				_ = json.Unmarshal(jsonBytes, &art)
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				numan_log.Warn(context.Background()).Err(errMarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON article")
+				if e.Action != redis.ActionDelete {
+					continue
+				}
+			} else if errUnmarshal := json.Unmarshal(jsonBytes, &art); errUnmarshal != nil {
+				numan_log.Warn(context.Background()).Err(errUnmarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON article")
+				if e.Action != redis.ActionDelete {
+					continue
+				}
 			}
 		}
 		if art.ID <= 0 {

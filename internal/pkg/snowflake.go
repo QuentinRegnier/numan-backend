@@ -1,7 +1,6 @@
 package pkg
 
 import (
-	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -17,7 +16,11 @@ var generator *node // La variable globale privée (Singleton)
 func InitSnowflake(nodeID int64) error {
 	var err error
 	generator, err = newNode(nodeID)
-	return err
+	if err != nil {
+		// Error already wrapped by newNode; propagate it without wrapping again.
+		return err
+	}
+	return nil
 }
 
 // GenerateID : LA fameuse fonction simple que tu voulais
@@ -56,7 +59,7 @@ func newNode(nodeID int64) (*node, error) {
 			http.StatusInternalServerError,
 			numan_error.CodeInternalError,
 			"Impossible d'initialiser le générateur d'identifiants.",
-			fmt.Errorf("nodeID %d invalide (doit être compris entre 0 et %d)", nodeID, variables.NodeMax),
+			numan_error.Errorf("nodeID %d invalide (doit être compris entre 0 et %d)", nodeID, variables.NodeMax),
 		)
 	}
 

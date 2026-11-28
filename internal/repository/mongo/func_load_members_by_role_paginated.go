@@ -1,7 +1,6 @@
 package mongo
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
@@ -16,7 +15,7 @@ func MongoLoadMembersByRolePaginated(convID int64, role int, limit int64, offset
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Members' is not initialized"),
+			numan_error.New("MongoDB collection 'Members' is not initialized"),
 		)
 	}
 
@@ -25,12 +24,8 @@ func MongoLoadMembersByRolePaginated(convID int64, role int, limit int64, offset
 
 	docs, err := Members.GetPaginated(filter, sort, offset, limit)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les membres.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	members := make([]member_models.MemberPayload, 0, len(docs))

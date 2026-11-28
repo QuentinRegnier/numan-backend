@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -17,7 +16,7 @@ func FuncGetRelationState(ctx context.Context, callerID int64, targetID int64) (
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -26,7 +25,7 @@ func FuncGetRelationState(ctx context.Context, callerID int64, targetID int64) (
 	var state int
 	err := postgres.ReadDB().QueryRowContext(ctx, query, callerID, targetID).Scan(&state)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
 		return 0, numan_error.NewAppError(

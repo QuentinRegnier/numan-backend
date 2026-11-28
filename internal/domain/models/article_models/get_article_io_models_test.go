@@ -18,8 +18,8 @@ func TestGetArticleInput_Validate(t *testing.T) {
 	assert.Equal(t, int64(99), inAlias.ResolvedID())
 
 	inInvalid := article_models.GetArticleInput{}
-	assert.Error(t, inInvalid.Validate())
+	assertArticleBadRequest(t, inInvalid.Validate())
 
 	inNegative := article_models.GetArticleInput{ArticleID: -10}
-	assert.Error(t, inNegative.Validate())
+	assertArticleBadRequest(t, inNegative.Validate())
 }

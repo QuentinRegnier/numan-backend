@@ -21,7 +21,7 @@ import (
 
 func TestTogglePostLike_AdminBonus(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	postAuthorID := int64(888)
@@ -30,7 +30,7 @@ func TestTogglePostLike_AdminBonus(t *testing.T) {
 	postID := int64(555)
 
 	// Marque l'auteur en ligne afin que DispatchNotification termine dès le broadcast WS sans cascade DB.
-	cache_service.MarkUserOnline(ctx, postAuthorID)
+	require.NoError(t, cache_service.MarkUserOnline(ctx, postAuthorID))
 
 	// Inscription du modérateur dans UsersLite
 	require.NoError(t, redis.UsersLite.SetObject(ctx, modCallerID, lite_models.UserLiteRequest{
@@ -60,7 +60,8 @@ func TestTogglePostLike_AdminBonus(t *testing.T) {
 	})
 	require.NoError(t, errNormal)
 
-	lenQueue, _ := redis.WorkerQueue.LLen(ctx, variables.WorkerQueueTrustScore)
+	lenQueue, errLen := redis.WorkerQueue.LLen(ctx, variables.WorkerQueueTrustScore)
+	require.NoError(t, errLen)
 	assert.Equal(t, int64(0), lenQueue, "Un like par un utilisateur normal ne doit pas publier dans la file de réputation")
 
 	// 2. Like par modérateur : événement LikedByAdmin publié dans la file

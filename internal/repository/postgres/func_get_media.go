@@ -3,8 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
@@ -18,7 +16,7 @@ func FuncGetMedia(ctx context.Context, mediaID int64) (media_models.MediaPayload
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -35,11 +33,11 @@ func FuncGetMedia(ctx context.Context, mediaID int64) (media_models.MediaPayload
 	)
 
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return media_models.MediaPayload{}, numan_error.NewNotFound(
-				"MEDIA_NOT_FOUND",
+				numan_error.CodeNotFound,
 				"Média introuvable.",
-				fmt.Errorf("media %d was not found in PostgreSQL (L3)", mediaID),
+				numan_error.Errorf("media %d was not found in PostgreSQL (L3)", mediaID),
 			)
 		}
 		return media_models.MediaPayload{}, numan_error.NewAppError(
@@ -53,16 +51,16 @@ func FuncGetMedia(ctx context.Context, mediaID int64) (media_models.MediaPayload
 	// 🛑 Rejet si le média a été supprimé (Soft-Delete = -1) ou rejeté par la modération (-2)
 	if m.Visibility == -1 {
 		return m, numan_error.NewNotFound(
-			"MEDIA_DELETED",
+			numan_error.CodeNotFound,
 			"Ce média a été supprimé.",
-			errors.New("media is soft-deleted"),
+			numan_error.New("media is soft-deleted"),
 		)
 	}
 	if m.Visibility == -2 {
 		return m, numan_error.NewForbidden(
 			numan_error.CodeMediaRejected,
 			"Ce média a été retiré suite à une infraction aux règles de la communauté.",
-			errors.New("media was rejected by moderation"),
+			numan_error.New("media was rejected by moderation"),
 		)
 	}
 

@@ -60,6 +60,7 @@ func getOrCreateDirectConversation(ctx context.Context, callerID, targetID int64
 	// Extraction de l'ID depuis l'Output de CreateConversation
 	creationOutput, errCreate := CreateConversation(ctx, callerID, creationInput)
 	if errCreate != nil {
+		// Error already wrapped by CreateConversation; propagate it without wrapping again.
 		return 0, errCreate
 	}
 
@@ -72,24 +73,35 @@ func hydrateConversationCascade(ctx context.Context, conversationPayload convers
 	// Promotion vers MongoDB si la donnée provient de PostgreSQL
 	if isFromColdStorage {
 		go func(c conversation_models.ConversationPayload) {
-			_ = redis.EnqueueDB(context.Background(), c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo)
+			bgCtx := context.Background()
+			if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+				numan_log.Warn(bgCtx).Err(errQueue).Int64("conv_id", c.ID).Msg("Échec d'auto-guérison L3->L2 de la conversation directe")
+			}
 		}(conversationPayload)
 	}
 
 	// Guérison de l'Object Cache L1 (Données brutes)
-	_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
+		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", conversationPayload.ID).Msg("Échec d'auto-guérison L1 Object Cache de la conversation directe")
+	}
 
 	// Guérison des Métadonnées (Speed Cache L1)
 	liteConversationRequest := service.ToConvLiteRequest(conversationPayload)
-	_ = redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest)
+	if errMeta := redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest); errMeta != nil {
+		numan_log.Warn(ctx).Err(errMeta).Int64("conv_id", conversationPayload.ID).Msg("Échec d'auto-guérison L1 ConvMeta de la conversation directe")
+	}
 
 	// Guérison asynchrone/synchrone des membres de la conversation
 	hydrateMember(ctx, conversationPayload.ID, callerID, isFromColdStorage)
 	hydrateMember(ctx, conversationPayload.ID, targetID, isFromColdStorage)
 
 	// Guérison du ZSET Inbox de l'utilisateur via la couche d'abstraction (DDD)
-	_ = cache_service.AddConversationToUserInbox(ctx, callerID, conversationPayload.ID, conversationPayload.LastMessageID)
-	_ = cache_service.AddConversationToUserInbox(ctx, targetID, conversationPayload.ID, conversationPayload.LastMessageID)
+	if errInboxCaller := cache_service.AddConversationToUserInbox(ctx, callerID, conversationPayload.ID, conversationPayload.LastMessageID); errInboxCaller != nil {
+		numan_log.Warn(ctx).Err(errInboxCaller).Int64("conv_id", conversationPayload.ID).Int64("user_id", callerID).Msg("Échec d'auto-guérison de l'inbox du demandeur")
+	}
+	if errInboxTarget := cache_service.AddConversationToUserInbox(ctx, targetID, conversationPayload.ID, conversationPayload.LastMessageID); errInboxTarget != nil {
+		numan_log.Warn(ctx).Err(errInboxTarget).Int64("conv_id", conversationPayload.ID).Int64("user_id", targetID).Msg("Échec d'auto-guérison de l'inbox du destinataire")
+	}
 }
 
 // hydrateMember gère l'auto-guérison croisée d'un membre spécifique.
@@ -102,7 +114,10 @@ func hydrateMember(ctx context.Context, conversationID, userID int64, isFromCold
 		if errFetch == nil {
 			// Réhydratation L2 Asynchrone
 			go func(m member_models.MemberPayload) {
-				_ = redis.EnqueueDB(context.Background(), m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo)
+				bgCtx := context.Background()
+				if errQueue := redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("conv_id", m.ConversationID).Int64("member_id", m.ID).Msg("Échec d'auto-guérison L3->L2 du membre")
+				}
 			}(memberPayload)
 		}
 	} else {
@@ -110,8 +125,10 @@ func hydrateMember(ctx context.Context, conversationID, userID int64, isFromCold
 	}
 
 	if errFetch == nil && memberPayload.ID != 0 {
-		_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
-		_ = cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
+		if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+			numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec d'auto-guérison L1 Object Cache du membre")
+		}
+		if errSpeed := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
 			ConversationID:    memberPayload.ConversationID,
 			UserID:            memberPayload.UserID,
 			Role:              memberPayload.Role,
@@ -120,7 +137,9 @@ func hydrateMember(ctx context.Context, conversationID, userID int64, isFromCold
 			LastReadMessageID: memberPayload.LastReadMessageID,
 			UnreadCount:       memberPayload.UnreadCount,
 			JoinedAt:          memberPayload.JoinedAt,
-		})
+		}); errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec d'auto-guérison L1 Speed Cache du membre")
+		}
 	}
 }
 
@@ -170,7 +189,11 @@ func getConversationAvatars(ctx context.Context, conversationID int64, callerID 
 	for _, pID := range participantIDs {
 		memberRedisKeys = append(memberRedisKeys, fmt.Sprintf("%d:%d", conversationID, pID))
 	}
-	membersValuesBatch, _ := redis.ConvMembers.MGet(ctx, memberRedisKeys...)
+	membersValuesBatch, errMGet := redis.ConvMembers.MGet(ctx, memberRedisKeys...)
+	if errMGet != nil {
+		numan_log.Warn(ctx).Err(errMGet).Int64("conv_id", conversationID).Msg("Échec de lecture MGet des membres pour le calcul des avatars")
+		return avatarsToDisplay
+	}
 
 	// B. Création de la liste des candidats et identification du propriétaire
 	var avatarCandidates []candidate
@@ -313,7 +336,9 @@ func acceptAllPendingMembers(ctx context.Context, conversationID int64, callerAd
 			targetMemberPayload.UpdatedAt = currentTimeMs
 
 			// 1. MISE À JOUR SYNCHRONE DES CACHES RAM L1
-			_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+			if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetMem != nil {
+				numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de mise en cache L1 du membre accepté en masse")
+			}
 
 			liteMemberRequest := lite_models.MemberLiteRequest{
 				ConversationID:    targetMemberPayload.ConversationID,
@@ -325,7 +350,9 @@ func acceptAllPendingMembers(ctx context.Context, conversationID int64, callerAd
 				LastReadMessageID: targetMemberPayload.LastReadMessageID,
 				JoinedAt:          targetMemberPayload.JoinedAt,
 			}
-			_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+			if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+				numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", conversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de mise à jour Speed Cache du membre accepté en masse")
+			}
 
 			// 2. PERSISTANCE BATCH (Write-Behind)
 			errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
@@ -372,7 +399,9 @@ func acceptAllPendingMembers(ctx context.Context, conversationID int64, callerAd
 					},
 				}
 				// Expédition du message de bienvenue système
-				_, _ = message_service.CreateMessage(ctx, callerAdminID, conversationID, systemMessageInput, true)
+				if _, errSysMsg := message_service.CreateMessage(ctx, callerAdminID, conversationID, systemMessageInput, true); errSysMsg != nil {
+					numan_log.Warn(ctx).Err(errSysMsg).Int64("conv_id", conversationID).Int64("target_user_id", targetMemberPayload.UserID).Msg("Échec d'envoi du message système lors de l'intégration de membre en masse")
+				}
 
 				memberViewDto := member_models.MemberView{
 					MemberPayload:     targetMemberPayload,
@@ -381,7 +410,9 @@ func acceptAllPendingMembers(ctx context.Context, conversationID int64, callerAd
 					AvatarCommunityID: targetUserLite.ProfilePictureID, // Mode Twitch (Idéal pour les grosses communautés)
 				}
 
-				_ = realtime_service.BroadcastToConversation(ctx, conversationID, "member.joined", memberViewDto)
+				if errBroadcast := realtime_service.BroadcastToConversation(ctx, conversationID, "member.joined", memberViewDto); errBroadcast != nil {
+					numan_log.Warn(ctx).Err(errBroadcast).Int64("conv_id", conversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket member.joined lors de l'intégration de membre en masse")
+				}
 			}
 		}
 	}

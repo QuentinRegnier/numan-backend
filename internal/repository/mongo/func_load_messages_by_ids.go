@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
@@ -18,7 +17,7 @@ func MongoLoadMessagesByIDs(ctx context.Context, messageIDs []int64) ([]message_
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Messages' is not initialized"),
+			numan_error.New("MongoDB collection 'Messages' is not initialized"),
 		)
 	}
 
@@ -27,14 +26,10 @@ func MongoLoadMessagesByIDs(ctx context.Context, messageIDs []int64) ([]message_
 	}
 
 	filter := map[string]any{"id": map[string]any{"$in": messageIDs}}
-	docs, err := Messages.Get(filter, nil)
+	docs, err := Messages.GetContext(ctx, filter, nil)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les messages.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return nil, err
 	}
 
 	messages := make([]message_models.MessagePayload, 0, len(docs))

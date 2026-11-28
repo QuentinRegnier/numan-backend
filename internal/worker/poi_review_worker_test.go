@@ -79,7 +79,8 @@ func TestInteractionWorker_POIReviewAggregation(t *testing.T) {
 	assert.Equal(t, redis.ActionUpdate, counterEvents[0].Action)
 	assert.Equal(t, redis.TargetPostgres, counterEvents[0].Targets)
 
-	payloadBytes, _ := json.Marshal(counterEvents[0].Payload)
+	payloadBytes, err := json.Marshal(counterEvents[0].Payload)
+	require.NoError(t, err)
 	var p struct {
 		POIID       int64 `json:"poi_id"`
 		RatingSum   int64 `json:"rating_sum"`

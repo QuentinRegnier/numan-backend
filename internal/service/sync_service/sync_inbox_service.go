@@ -23,6 +23,7 @@ func SyncInbox(ctx context.Context, callerID int64, input sync_models.SyncInboxI
 		return sync_models.SyncInboxOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by sync_models.SyncInboxInput.Validate; propagate it without wrapping again.
 		return sync_models.SyncInboxOutput{}, err
 	}
 
@@ -38,7 +39,9 @@ func SyncInbox(ctx context.Context, callerID int64, input sync_models.SyncInboxI
 		// Cas d'un cold start complet ou d'une purge volatile Redis :
 		// On force la génération d'un timestamp actuel valide.
 		serverLatestActivityTimestamp = domain.NowMillis()
-		_ = redis.InboxActivity.SetPrimitive(ctx, callerID, serverLatestActivityTimestamp)
+		if errSet := redis.InboxActivity.SetPrimitive(ctx, callerID, serverLatestActivityTimestamp); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("user_id", callerID).Msg("Échec d'initialisation du marqueur L1 InboxActivity lors du SyncInbox")
+		}
 	}
 
 	// ── ÉTAPE 2 : ÉVALUATION DU DELTA (RÉSOLUTION DE CONFLIT) ───────────────
@@ -64,7 +67,8 @@ func SyncInbox(ctx context.Context, callerID int64, input sync_models.SyncInboxI
 	inboxPaginatedData, errInbox := conversation_service.GetUserConversationsPaginated(ctx, callerID, inboxRequestInput)
 	if errInbox != nil {
 		numan_log.Error(ctx).Err(errInbox).Int64("user_id", callerID).Msg("Erreur critique lors de la synchronisation de l'inbox.")
-		return syncOutput, numan_error.NewInternal() // Protection des détails d'infrastructure
+		// Error already wrapped by conversation_service.GetUserConversationsPaginated; propagate it without wrapping again.
+		return syncOutput, errInbox
 	}
 
 	syncOutput.Conversations = inboxPaginatedData.Conversations

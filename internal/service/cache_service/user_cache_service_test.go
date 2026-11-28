@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -48,11 +47,11 @@ func TestUserCacheService(t *testing.T) {
 		require.NoError(t, PurgeUserTimeline(ctx, userID))
 
 		// Warning logs on RefreshTTL and ZRem
-		srv.SetFailCmd("EXPIRE", errors.New("expire warn"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire warn"))
 		require.NoError(t, MarkUserTimelineEmpty(ctx, userID))
 		srv.SetFailCmd("EXPIRE", nil)
 
-		srv.SetFailCmd("ZREM", errors.New("zrem warn"))
+		srv.SetFailCmd("ZREM", numan_error.New("zrem warn"))
 		require.NoError(t, AddPostToUserProfile(ctx, userID, 103, 3000))
 		srv.SetFailCmd("ZREM", nil)
 	})
@@ -64,26 +63,26 @@ func TestUserCacheService(t *testing.T) {
 
 		require.NoError(t, AddPostToUserProfile(ctx, userID, 201, 1000))
 
-		srv.SetFailCmd("EXISTS", errors.New("exists err"))
+		srv.SetFailCmd("EXISTS", numan_error.New("exists err"))
 		_, err := GetTopUserPostIDs(ctx, userID, 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		srv.SetFailCmd("EXISTS", nil)
 
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrev err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
 		_, err = GetTopUserPostIDs(ctx, userID, 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		srv.SetFailCmd("ZREVRANGE", nil)
 
-		srv.SetFailCmd("ZADD", errors.New("zadd err"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 		require.ErrorAs(t, MarkUserTimelineEmpty(ctx, userID), &appErr)
 		require.ErrorAs(t, AddPostToUserProfile(ctx, userID, 202, 2000), &appErr)
 		srv.SetFailCmd("ZADD", nil)
 
-		srv.SetFailCmd("ZREM", errors.New("zrem err"))
+		srv.SetFailCmd("ZREM", numan_error.New("zrem err"))
 		require.ErrorAs(t, RemovePostFromUserProfile(ctx, userID, 201), &appErr)
 		srv.SetFailCmd("ZREM", nil)
 
-		srv.SetFailCmd("DEL", errors.New("del err"))
+		srv.SetFailCmd("DEL", numan_error.New("del err"))
 		require.ErrorAs(t, PurgeUserTimeline(ctx, userID), &appErr)
 	})
 }

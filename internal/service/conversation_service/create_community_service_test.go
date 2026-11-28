@@ -2,7 +2,6 @@ package conversation_service_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models"
@@ -22,7 +21,7 @@ import (
 
 func TestCreateCommunity(t *testing.T) {
 	test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	require.NoError(t, redis.UsersLite.SetObject(ctx, int64(101), lite_models.UserLiteRequest{
@@ -82,7 +81,7 @@ func TestCreateCommunity(t *testing.T) {
 		})
 		require.Error(t, err)
 		var appErr *numan_error.AppError
-		require.True(t, errors.As(err, &appErr))
+		require.True(t, numan_error.As(err, &appErr))
 		assert.Equal(t, 400, appErr.HTTPStatus)
 	})
 }

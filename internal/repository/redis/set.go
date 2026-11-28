@@ -2,8 +2,8 @@ package redis
 
 import (
 	"context"
-	"errors"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -87,12 +87,12 @@ func (c *Collection) SInter(ctx context.Context, ids ...any) ([]string, error) {
 		for i, k := range keys {
 			cmds[i] = pipe.SMembers(ctx, k)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		first, err := cmds[0].Result()
 		if err != nil {
-			if errors.Is(err, goredis.Nil) {
+			if numan_error.Is(err, goredis.Nil) {
 				return []string{}, nil
 			}
 			return nil, err
@@ -107,7 +107,7 @@ func (c *Collection) SInter(ctx context.Context, ids ...any) ([]string, error) {
 		for _, cmd := range cmds[1:] {
 			members, errM := cmd.Result()
 			if errM != nil {
-				if errors.Is(errM, goredis.Nil) {
+				if numan_error.Is(errM, goredis.Nil) {
 					return []string{}, nil
 				}
 				return nil, errM
@@ -226,13 +226,13 @@ func (c *Collection) SMembersBatch(ctx context.Context, ids []int64) (map[int64]
 		for i, id := range chunk {
 			cmds[i] = pipe.SMembers(ctx, c.Key(id))
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {
 			members, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return nil, err
@@ -278,13 +278,13 @@ func (c *Collection) SCardBatch(ctx context.Context, ids []int64) (map[int64]int
 		for i, id := range chunk {
 			cmds[i] = pipe.SCard(ctx, c.Key(id))
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {
 			card, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return nil, err

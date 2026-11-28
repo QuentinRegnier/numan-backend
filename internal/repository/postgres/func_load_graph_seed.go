@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -28,7 +27,7 @@ func FuncLoadPostsForGraphSeeding(ctx context.Context) ([]graphSeedPayload, erro
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -49,7 +48,15 @@ func FuncLoadPostsForGraphSeeding(ctx context.Context) ([]graphSeedPayload, erro
 		}
 	}()
 
-	cols, _ := rows.Columns()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible de lire les colonnes d'amorçage du graphe.",
+			err,
+		)
+	}
 	hasLangCol := len(cols) >= 5
 
 	seeds := make([]graphSeedPayload, 0)

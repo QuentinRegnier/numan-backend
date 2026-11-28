@@ -26,6 +26,7 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 		return member_models.UpdateMemberSettingsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.UpdateMemberSettingsOutput{}, err
 	}
 
@@ -33,6 +34,7 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 
 	memberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.UpdateMemberSettingsOutput{}, errSecurity
 	}
 
@@ -44,12 +46,15 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 	memberPayload.UpdatedAt = domain.NowMillis()
 
 	if err := memberPayload.Validate(); err != nil {
+		// Error already wrapped by memberPayload.Validate; propagate it without wrapping again.
 		return member_models.UpdateMemberSettingsOutput{}, err
 	}
 
 	// ── ÉTAPE 3 : MISE À JOUR SYNCHRONE DU CACHE RAM L1 ─────────────────────
 
-	_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
+	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache des paramètres du membre")
+	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
 		ConversationID:    memberPayload.ConversationID,
@@ -61,14 +66,16 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache des paramètres du membre")
+	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE ────────────────────────────────────
 
 	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("conv_id", input.ConversationID).Msg("Échec du Write-Behind pour la mise à jour des paramètres du membre")
-		return member_models.UpdateMemberSettingsOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return member_models.UpdateMemberSettingsOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 5 : SYNC LEDGER (TRIGGER D'INVALIDATION LOCAL) ────────────────
@@ -77,7 +84,9 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 		bgCtx := context.Background()
 		// Le changement de paramètre (ex: Mute) n'affecte QUE l'utilisateur appelant,
 		// on ne déclenche donc le signal de mutation que pour lui.
-		_ = cache_service.RecordConversationMutation(bgCtx, cID, []int64{uID})
+		if errLedger := cache_service.RecordConversationMutation(bgCtx, cID, []int64{uID}); errLedger != nil {
+			numan_log.Warn(bgCtx).Err(errLedger).Int64("conversation_id", cID).Int64("user_id", uID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation conversation dans le Sync Ledger")
+		}
 	}(input.ConversationID, callerID)
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

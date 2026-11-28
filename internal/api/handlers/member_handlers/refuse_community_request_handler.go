@@ -84,7 +84,7 @@ func RefuseCommunityRequestHandler(c *gin.Context) {
 	// 1. Récupération du CallerID via le bon package
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", err))
+		numan_error.RespondWithError(c, err)
 		return
 	}
 

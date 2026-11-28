@@ -24,6 +24,7 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by relation_models.RelationActionInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -68,7 +69,8 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 	errCache := cache_service.UpdateRelationState(ctx, input.TargetID, callerID, newRelationState, domain.TimeToMillis(currentTime))
 	if errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Msg("Échec de la mise à jour du Cache L1 lors d'un ToggleFollow")
-		return numan_error.NewInternal()
+		// Error already wrapped by cache_service.UpdateRelationState; propagate it without wrapping again.
+		return errCache
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -82,6 +84,7 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 	}
 
 	if err := relationPayload.Validate(); err != nil {
+		// Error already wrapped by relation_models.RelationPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -89,7 +92,8 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 	errQueue := redis.EnqueueDB(ctx, relationPayload.ID, input.TargetID, redis.EntityRelation, redisActionType, relationPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("target_id", input.TargetID).Msg("Échec du Write-Behind pour ToggleFollow")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	// ── ÉTAPE 6 : DISTRIBUTION DES NOTIFICATIONS ────────────────────────────

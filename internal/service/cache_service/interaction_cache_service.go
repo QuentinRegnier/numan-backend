@@ -76,8 +76,8 @@ func rehydrateLikesSetFromStorage(ctx context.Context, col *redis.Collection, ta
 
 	if err := col.SAdd(ctx, targetID, members...); err != nil {
 		numan_log.Warn(ctx).Err(err).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec de la réhydratation L1 du set d'idempotence des likes")
-	} else {
-		_ = col.RefreshTTL(ctx, targetID)
+	} else if errTTL := col.RefreshTTL(ctx, targetID); errTTL != nil {
+		numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après réhydratation du set d'idempotence des likes")
 	}
 
 	return int64(len(userIDs)) >= likesRehydrationCap
@@ -99,8 +99,12 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 	if errExists == nil && !exists {
 		truncated = rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
 		if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
-			_ = redisCollection.SAdd(ctx, targetID, userID)
-			_ = redisCollection.RefreshTTL(ctx, targetID)
+			if errSAdd := redisCollection.SAdd(ctx, targetID, userID); errSAdd != nil {
+				numan_log.Warn(ctx).Err(errSAdd).Int("target_type", targetEntityType).Int64("target_id", targetID).Int64("user_id", userID).Msg("Échec de la mise en cache L1 d'un like existant après troncature")
+			}
+			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
+				numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL du set d'idempotence des likes")
+			}
 			return false
 		}
 	}
@@ -111,7 +115,9 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 		return false
 	}
 
-	_ = redisCollection.RefreshTTL(ctx, targetID)
+	if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
+		numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après ajout de like")
+	}
 
 	if elementsAddedCount == 0 {
 		return false
@@ -148,7 +154,9 @@ func TryRemoveLikeIdempotency(ctx context.Context, targetEntityType int, targetI
 	}
 
 	if elementsRemovedCount > 0 {
-		_ = redisCollection.RefreshTTL(ctx, targetID)
+		if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
+			numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après retrait de like")
+		}
 		return true
 	}
 
@@ -162,7 +170,9 @@ func TryRemoveLikeIdempotency(ctx context.Context, targetEntityType int, targetI
 		truncated := rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
 		retriedRemoved, errRetry := redisCollection.SRemCount(ctx, targetID, userID)
 		if errRetry == nil && retriedRemoved > 0 {
-			_ = redisCollection.RefreshTTL(ctx, targetID)
+			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
+				numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après réhydratation et retrait de like")
+			}
 			return true
 		}
 		if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {

@@ -1,7 +1,6 @@
 package community_recommendation_handlers
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
@@ -127,17 +126,21 @@ func GetCommunityRecommendationsHandler(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	callerID, errAuth := pkg.GetUserIDFromContext(c)
-	if errAuth != nil || callerID <= 0 {
+	if errAuth != nil {
+		numan_error.RespondWithError(c, errAuth)
+		return
+	}
+	if callerID <= 0 {
 		numan_error.RespondWithError(c, numan_error.NewUnauthorized(
 			numan_error.CodeUserIsNotIdentified,
 			"Utilisateur non identifié.",
-			errAuth,
+			nil,
 		))
 		return
 	}
 
 	var input community_recommendation_models.GetCommunityRecommendationsInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil && !errors.Is(errBind, io.EOF) {
+	if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Format de requête JSON invalide.",

@@ -2,7 +2,9 @@ package moderation_service
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/moderation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
@@ -53,6 +56,43 @@ func TestReviewQuarantineMedia_ApproveAndReject(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, variables.MediaVisibilityPublic, out.NewVisibility)
 	assert.Equal(t, variables.TrustEventQuarantineApproved, out.TrustEvent)
+}
+
+func TestReviewQuarantineMedia_NoDoubleWrapping(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	ctx := context.Background()
+
+	require.NoError(t, redis.UsersLite.SetObject(ctx, 99, lite_models.UserLiteRequest{ID: 99, Username: "mod", Grade: variables.UserGradeModerator, TrustScore: 0.95}))
+
+	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		return nil, sql.ErrNoRows
+	}, nil)
+
+	// 1. Media not found in Postgres -> propagates AppError without double-wrapping
+	_, errNotFound := ReviewQuarantineMedia(ctx, 99, moderation_models.ReviewQuarantineInput{
+		MediaID:  404,
+		Decision: "approve",
+	})
+	appErr, ok := numan_error.AsAppError(errNotFound)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeNotFound, appErr.Code)
+	nestedErr, nested := numan_error.AsAppError(appErr.Err)
+	assert.False(t, nested, "AppError must not wrap another AppError")
+	assert.Nil(t, nestedErr)
+
+	// 2. Unknown caller -> Forbidden without double-wrapping AppError from GetUserLite
+	_, errUnknownCaller := ReviewQuarantineMedia(ctx, 77777, moderation_models.ReviewQuarantineInput{
+		MediaID:  404,
+		Decision: "approve",
+	})
+	forbiddenErr, okForbidden := numan_error.AsAppError(errUnknownCaller)
+	require.True(t, okForbidden)
+	assert.Equal(t, http.StatusForbidden, forbiddenErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeForbidden, forbiddenErr.Code)
+	nestedForbiddenErr, nestedForbidden := numan_error.AsAppError(forbiddenErr.Err)
+	assert.False(t, nestedForbidden, "Forbidden AppError must not wrap another AppError")
+	assert.Nil(t, nestedForbiddenErr)
 }
 
 func TestApplyPreventiveShadowbanToPost(t *testing.T) {

@@ -3,11 +3,11 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -129,11 +129,11 @@ func TestInteractionCacheService(t *testing.T) {
 		assert.False(t, TryRemoveLikeIdempotency(ctx, 99, 100, 1))
 
 		// Redis SADD / SREM errors
-		srv.SetFailCmd("SADD", errors.New("sadd err"))
+		srv.SetFailCmd("SADD", numan_error.New("sadd err"))
 		assert.False(t, TryAddLikeIdempotency(ctx, variables.LikeTargetTypePost, 100, 1))
 		srv.SetFailCmd("SADD", nil)
 
-		srv.SetFailCmd("SREM", errors.New("srem err"))
+		srv.SetFailCmd("SREM", numan_error.New("srem err"))
 		assert.False(t, TryRemoveLikeIdempotency(ctx, variables.LikeTargetTypePost, 100, 1))
 		srv.SetFailCmd("SREM", nil)
 	})

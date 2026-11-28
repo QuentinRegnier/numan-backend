@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
@@ -18,7 +17,7 @@ func MongoLoadCommentsPaginated(ctx context.Context, postID int64, offset int64,
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Comments' is not initialized"),
+			numan_error.New("MongoDB collection 'Comments' is not initialized"),
 		)
 	}
 
@@ -34,14 +33,10 @@ func MongoLoadCommentsPaginated(ctx context.Context, postID int64, offset int64,
 		{Key: "created_at", Value: 1},
 	}
 
-	docs, err := Comments.GetPaginated(filter, sort, offset, limit)
+	docs, err := Comments.GetPaginatedContext(ctx, filter, sort, offset, limit)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les commentaires.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	comments := make([]comment_models.CommentPayload, 0, len(docs))

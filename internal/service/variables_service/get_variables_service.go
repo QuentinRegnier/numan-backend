@@ -13,6 +13,7 @@ import (
 func GetVariables(ctx context.Context, callerID int64) (variables_models.GetVariablesOutput, error) {
 	// 1. CONTRÔLE D'ACCÈS ZERO-TRUST (Grade Administrateur requis)
 	if err := security_service.LeftAdmin(ctx, callerID); err != nil {
+		// Error already wrapped by security_service.LeftAdmin; propagate it without wrapping again.
 		return variables_models.GetVariablesOutput{}, err
 	}
 

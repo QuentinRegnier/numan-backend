@@ -3,18 +3,25 @@ package variables
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 )
 
-func resetAllVariablesForTest() {
-	_ = ApplyRemoteState(map[string]string{}, 0)
+func resetAllVariablesForTest(t testing.TB) {
+	t.Helper()
+	if err := ApplyRemoteState(map[string]string{}, 0); err != nil {
+		t.Fatalf("resetAllVariablesForTest: ApplyRemoteState a échoué : %v", err)
+	}
 }
 
 func TestRegistry_DefaultValuesAndPartialPatch(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	if FeedPageSize != 50 {
 		t.Fatalf("attendu FeedPageSize=50 par défaut, obtenu %d", FeedPageSize)
@@ -50,8 +57,8 @@ func TestRegistry_DefaultValuesAndPartialPatch(t *testing.T) {
 }
 
 func TestRegistry_RejectUnknownAndImmutableVariables(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	// 1. Clé totalement inconnue
 	_, errUnknown := ValidateAndPreparePatch(map[string]json.RawMessage{
@@ -71,8 +78,8 @@ func TestRegistry_RejectUnknownAndImmutableVariables(t *testing.T) {
 }
 
 func TestRegistry_StrictTypeValidationAndAtomicity(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	invalidCases := []struct {
 		name  string
@@ -109,9 +116,45 @@ func TestRegistry_StrictTypeValidationAndAtomicity(t *testing.T) {
 			},
 		},
 		{
+			name: "Durée au format invalide",
+			patch: map[string]json.RawMessage{
+				"FeedReloadDelay": json.RawMessage(`"not-a-duration"`),
+			},
+		},
+		{
 			name: "Ratio hors bornes [0, 1]",
 			patch: map[string]json.RawMessage{
 				"SocialRatio": json.RawMessage(`1.5`),
+			},
+		},
+		{
+			name: "Qualité AVIF hors bornes [1, 100]",
+			patch: map[string]json.RawMessage{
+				"MediaAvifQuality": json.RawMessage(`101`),
+			},
+		},
+		{
+			name: "Vitesse AVIF hors bornes [0, 10]",
+			patch: map[string]json.RawMessage{
+				"MediaAvifSpeed": json.RawMessage(`11`),
+			},
+		},
+		{
+			name: "Liste AllowedWidgetTypes vide",
+			patch: map[string]json.RawMessage{
+				"AllowedWidgetTypes": json.RawMessage(`[]`),
+			},
+		},
+		{
+			name: "AllowedWidgetTypes avec élément non-string",
+			patch: map[string]json.RawMessage{
+				"AllowedWidgetTypes": json.RawMessage(`[123]`),
+			},
+		},
+		{
+			name: "AllowedWidgetTypes avec chaîne vide",
+			patch: map[string]json.RawMessage{
+				"AllowedWidgetTypes": json.RawMessage(`["  "]`),
 			},
 		},
 		{
@@ -128,6 +171,11 @@ func TestRegistry_StrictTypeValidationAndAtomicity(t *testing.T) {
 			_, err := ValidateAndPreparePatch(tc.patch)
 			if err == nil {
 				t.Errorf("le cas '%s' aurait dû être rejeté", tc.name)
+			} else {
+				appErr, ok := numan_error.AsAppError(err)
+				if !ok || appErr.HTTPStatus != http.StatusBadRequest || appErr.Code != numan_error.CodeInvalidPayload {
+					t.Errorf("attendu AppError 400 INVALID_PAYLOAD pour '%s', obtenu: %v", tc.name, err)
+				}
 			}
 			// Vérifie que FeedPageSize n'a pas été modifié par le batch mixte
 			if FeedPageSize != 50 {
@@ -138,8 +186,8 @@ func TestRegistry_StrictTypeValidationAndAtomicity(t *testing.T) {
 }
 
 func TestRegistry_ResetToDefaultAndMultiServerSync(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	// Simulation d'un état Redis provenant d'un autre serveur (Version 5)
 	remoteOverrides := map[string]string{
@@ -166,9 +214,11 @@ func TestRegistry_ResetToDefaultAndMultiServerSync(t *testing.T) {
 	}
 
 	// Convergence lorsque l'override est retiré de Redis (Version 6)
-	_ = ApplyRemoteState(map[string]string{
+	if err := ApplyRemoteState(map[string]string{
 		"TDDWeightLike": `2.5`,
-	}, 6)
+	}, 6); err != nil {
+		t.Fatalf("ApplyRemoteState (v6) a échoué : %v", err)
+	}
 
 	_, details, ver := GetSnapshot()
 	if ver != 6 || FeedPageSize != 50 || details["FeedPageSize"].IsCustom {
@@ -176,9 +226,58 @@ func TestRegistry_ResetToDefaultAndMultiServerSync(t *testing.T) {
 	}
 }
 
+func TestRegistry_ApplyRemoteState_InvalidOverridesJoinedAndReset(t *testing.T) {
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
+
+	err := ApplyRemoteState(map[string]string{
+		"FeedPageSize":    `"invalid"`,
+		"FeedReloadDelay": `"bad-duration"`,
+		"TDDWeightLike":   `3.0`,
+	}, 9)
+	if err == nil {
+		t.Fatal("attendu une erreur combinée pour des overrides Redis invalides")
+	}
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "FeedPageSize") || !strings.Contains(errMsg, "FeedReloadDelay") {
+		t.Fatalf("attendu les deux variables invalides dans l'erreur jointe, obtenu: %v", err)
+	}
+	// Les variables invalides doivent être réinitialisées à leur défaut, la valide appliquée
+	if FeedPageSize != 50 {
+		t.Errorf("FeedPageSize aurait dû rester à sa valeur par défaut (50), obtenu %d", FeedPageSize)
+	}
+	if TDDWeightLike != 3.0 {
+		t.Errorf("TDDWeightLike aurait dû être mis à jour à 3.0, obtenu %v", TDDWeightLike)
+	}
+}
+
+func TestRegistry_ApplyPreparedPatchInMemory_InvalidSerializedHandledSafely(t *testing.T) {
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
+
+	// Simule un patch corrompu passé manuellement afin d'exercer le garde-fou d'erreur d'ApplySerialized
+	corrupted := &PreparedPatch{
+		Changes: []PreparedVariableChange{
+			{
+				CanonicalName: "FeedPageSize",
+				Serialized:    `"not-an-int"`,
+				IsDefault:     false,
+			},
+		},
+	}
+	ApplyPreparedPatchInMemory(corrupted, 15)
+
+	if FeedPageSize != 50 {
+		t.Errorf("FeedPageSize ne doit pas muter sur valeur sérialisée corrompue, obtenu %d", FeedPageSize)
+	}
+	if GetVersion() != 15 {
+		t.Errorf("attendu version=15, obtenu %d", GetVersion())
+	}
+}
+
 func TestRegistry_ConcurrentReadsAndWrites(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	var wg sync.WaitGroup
 	for i := 1; i <= 20; i++ {
@@ -208,8 +307,8 @@ func TestRegistry_ConcurrentReadsAndWrites(t *testing.T) {
 }
 
 func TestRegistry_TrustScoreVariablesValidation(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	if TrustScoreInitial != 0.20 || TrustThresholdStandard != 0.40 || TrustThresholdVIP != 0.80 {
 		t.Fatalf("valeurs initiales TrustScore inattendues: init=%v, std=%v, vip=%v", TrustScoreInitial, TrustThresholdStandard, TrustThresholdVIP)
@@ -257,8 +356,8 @@ func TestRegistry_TrustScoreVariablesValidation(t *testing.T) {
 }
 
 func TestRegistry_FeedMailboxAndAuthorDiversityVariables(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	if SocialRatio != 0.3 || FanOutRetentionLimit != -501 || FanOutMaxPostsPerAuthorPerDay != 5 || MailboxMaxPostsPerAuthor != 3 || FeedMaxPostsPerAuthor != 3 {
 		t.Fatalf("valeurs par défaut inattendues: SocialRatio=%v, FanOutRetentionLimit=%d, FanOutMaxPostsPerAuthorPerDay=%d, MailboxMaxPostsPerAuthor=%d, FeedMaxPostsPerAuthor=%d",

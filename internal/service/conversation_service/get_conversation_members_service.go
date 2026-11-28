@@ -2,6 +2,7 @@ package conversation_service
 
 import (
 	"context"
+	"net/http"
 	"sort"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
@@ -29,6 +30,7 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 		return member_models.GetConversationMembersOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.GetConversationMembersOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -37,19 +39,31 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 
 	// ── ÉTAPE 1 : VÉRIFICATION D'APPARTENANCE (SÉCURITÉ) ──────────────────
 	if _, errMembership := security_service.LeftMember(ctx, input.ConversationID, callerID); errMembership != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.GetConversationMembersOutput{}, errMembership
 	}
 
 	// ── ÉTAPE 2 : IDENTIFICATION DU TYPE DE CONVERSATION ───────────────────
 	conversationPayload, errConv := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
 	if errConv != nil || conversationPayload.ID == 0 {
-		conversationPayload, _ = mongo.MongoGetConversation(ctx, input.ConversationID)
+		var errMongoConv error
+		conversationPayload, errMongoConv = mongo.MongoGetConversation(ctx, input.ConversationID)
+		if errMongoConv != nil {
+			numan_log.Warn(ctx).Err(errMongoConv).Int64("conv_id", input.ConversationID).Msg("Échec fallback MongoDB pour conversation lors du chargement des membres")
+		}
 		if conversationPayload.ID == 0 {
 			var errPg error
 			conversationPayload, errPg = postgres.FuncGetConversation(ctx, input.ConversationID)
-			if errPg != nil || conversationPayload.ID == 0 {
+			if errPg != nil {
 				numan_log.Warn(ctx).Err(errPg).Int64("conv_id", input.ConversationID).Msg("Échec fallback Postgres pour conversation")
-				return member_models.GetConversationMembersOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", errPg)
+				if appErr, ok := numan_error.AsAppError(errPg); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+					// Error already wrapped by postgres.FuncGetConversation; propagate it without wrapping again.
+					return member_models.GetConversationMembersOutput{}, errPg
+				}
+				return member_models.GetConversationMembersOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", nil)
+			}
+			if conversationPayload.ID == 0 {
+				return member_models.GetConversationMembersOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", nil)
 			}
 		}
 	}
@@ -65,11 +79,14 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 		allParticipantIDs, errPgParticipants = postgres.FuncGetConversationParticipantIDs(ctx, input.ConversationID)
 		if errPgParticipants != nil {
 			numan_log.Error(ctx).Err(errPgParticipants).Int64("conv_id", input.ConversationID).Msg("Erreur L3 lors du chargement des participants")
-			return member_models.GetConversationMembersOutput{}, numan_error.NewInternal(errPgParticipants)
+			// Error already wrapped by postgres.FuncGetConversationParticipantIDs; propagate it without wrapping again.
+			return member_models.GetConversationMembersOutput{}, errPgParticipants
 		}
 		// Auto-guérison L1 du set de distribution
 		for _, pID := range allParticipantIDs {
-			_ = redis.ConvParticipants.SAdd(ctx, input.ConversationID, pID)
+			if errAdd := redis.ConvParticipants.SAdd(ctx, input.ConversationID, pID); errAdd != nil {
+				numan_log.Warn(ctx).Err(errAdd).Int64("conv_id", input.ConversationID).Int64("user_id", pID).Msg("Échec d'auto-guérison L1 du participant dans ConvParticipants")
+			}
 		}
 	}
 
@@ -105,7 +122,10 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 			memberPayload, errMongo = mongo.MongoGetMember(ctx, input.ConversationID, participantUserID)
 			if errMongo == nil && memberPayload.ID != 0 {
 				go func(m member_models.MemberPayload) {
-					_ = object_cache_service.SetMemberInObjectCache(context.Background(), m)
+					bgContext := context.Background()
+					if errSet := object_cache_service.SetMemberInObjectCache(bgContext, m); errSet != nil {
+						numan_log.Warn(bgContext).Err(errSet).Int64("conv_id", m.ConversationID).Int64("user_id", m.UserID).Msg("Échec d'auto-guérison L1 du membre depuis L2")
+					}
 				}(memberPayload)
 			} else {
 				var errPg error
@@ -117,8 +137,12 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 				if memberPayload.ID != 0 {
 					go func(m member_models.MemberPayload) {
 						bgContext := context.Background()
-						_ = object_cache_service.SetMemberInObjectCache(bgContext, m)
-						_ = redis.EnqueueDB(bgContext, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo)
+						if errSet := object_cache_service.SetMemberInObjectCache(bgContext, m); errSet != nil {
+							numan_log.Warn(bgContext).Err(errSet).Int64("conv_id", m.ConversationID).Int64("user_id", m.UserID).Msg("Échec d'auto-guérison L1 du membre depuis L3")
+						}
+						if errQueue := redis.EnqueueDB(bgContext, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errQueue != nil {
+							numan_log.Warn(bgContext).Err(errQueue).Int64("conv_id", m.ConversationID).Int64("member_id", m.ID).Msg("Échec d'auto-guérison L3->L2 du membre")
+						}
 					}(memberPayload)
 				}
 			}

@@ -44,7 +44,9 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 			resolvedPostsMap[postPayload.ID] = postPayload
 
 			// AUTO-GUÉRISON L1 (RAM)
-			_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+			if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L2")
+			}
 		}
 	}
 
@@ -71,12 +73,16 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 		resolvedPostsMap[postPayload.ID] = postPayload
 
 		// AUTO-GUÉRISON L1 (Synchrone en RAM)
-		_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L3")
+		}
 
 		// AUTO-GUÉRISON L2 (Asynchrone vers Mongo)
 		go func(p post_models.PostPayload) {
 			bgCtx := context.Background()
-			_ = redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo)
+			if errQueue := redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
+				numan_log.Warn(bgCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L2 du post depuis L3")
+			}
 		}(postPayload)
 	}
 

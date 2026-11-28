@@ -2,14 +2,13 @@ package mongo
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 )
 
@@ -22,26 +21,22 @@ func MongoGetMember(ctx context.Context, convID int64, userID int64) (member_mod
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collections 'Members' or 'Messages' are not initialized"),
+			numan_error.New("MongoDB collections 'Members' or 'Messages' are not initialized"),
 		)
 	}
 
 	filter := map[string]any{"conversation_id": convID, "user_id": userID}
-	docs, err := Members.Get(filter, nil)
+	docs, err := Members.GetContext(ctx, filter, nil)
 	if err != nil {
-		return mem, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de charger les données du membre.",
-			err,
-		)
+		// Error already wrapped by Collection.Get; propagate it without wrapping again.
+		return mem, err
 	}
 
 	if len(docs) == 0 {
 		return mem, numan_error.NewNotFound(
-			"MEMBER_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Membre introuvable (Storage L2).",
-			fmt.Errorf("member with user ID %d in conversation %d was not found in Warm Storage (L2)", userID, convID),
+			numan_error.Errorf("member with user ID %d in conversation %d was not found in Warm Storage (L2)", userID, convID),
 		)
 	}
 
@@ -64,7 +59,9 @@ func MongoGetMember(ctx context.Context, convID int64, userID int64) (member_mod
 
 		if Messages.DB != nil {
 			realUnread, errCount := Messages.DB.Collection(Messages.Name).CountDocuments(ctx, countFilter)
-			if errCount == nil {
+			if errCount != nil {
+				numan_log.Warn(ctx).Err(errCount).Int64("conversation_id", convID).Int64("user_id", userID).Msg("Échec du recomptage des messages non lus dans MongoDB")
+			} else {
 				mem.UnreadCount += int(realUnread)
 			}
 		}

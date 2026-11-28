@@ -1,7 +1,6 @@
 package mongo
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -14,7 +13,7 @@ func MongoDeleteMediaByIDs(ids []int64) error {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Media' is not initialized"),
+			numan_error.New("MongoDB collection 'Media' is not initialized"),
 		)
 	}
 
@@ -24,5 +23,6 @@ func MongoDeleteMediaByIDs(ids []int64) error {
 
 	// Utilisation de la méthode Delete abstraite du wrapper (DDD)
 	filter := map[string]any{"id": map[string]any{"$in": ids}}
+	// Error already wrapped by Collection.Delete; propagate it without wrapping again.
 	return Media.Delete(filter)
 }

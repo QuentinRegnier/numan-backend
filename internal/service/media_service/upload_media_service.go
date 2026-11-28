@@ -73,7 +73,7 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	// Remise à zéro du curseur de lecture après l'analyse
 	if _, errSeek := fileStream.Seek(0, io.SeekStart); errSeek != nil {
 		numan_log.Error(context.Background()).Err(errSeek).Msg("Erreur lors du reset du curseur de lecture du fichier uploadé")
-		return numan_error.NewInternal()
+		return numan_error.NewInternal(errSeek)
 	}
 
 	// ── ÉTAPE 2 : DÉCODAGE, RESIZING ET ENCODAGE AVIF (CPU HEAVY) ───────────
@@ -96,10 +96,14 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	if errEncode := avif.Encode(&avifBuffer, decodedImage, encodingOptions); errEncode != nil {
 		numan_log.Error(context.Background()).Err(errEncode).Msg("Erreur interne lors de l'encodage AVIF de l'image")
-		return numan_error.NewInternal()
+		return numan_error.NewInternal(errEncode)
 	}
 
 	// ── ÉTAPE 3 : UPLOAD SÉCURISÉ VERS OBJECT STORAGE (MINIO/S3) ────────────
+
+	if minio.MinioClient == nil {
+		return numan_error.NewInternal(numan_error.New("minio client is not initialized"))
+	}
 
 	uniqueFileName := fmt.Sprintf("%s.avif", uuid.New().String())
 	storagePath := fmt.Sprintf("users/%d/media/%s", ownerID, uniqueFileName)
@@ -122,7 +126,7 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	if errUpload != nil {
 		numan_log.Error(context.Background()).Err(errUpload).Str("path", storagePath).Msg("Échec de l'upload du fichier vers l'Object Storage (MinIO/S3)")
-		return numan_error.NewInternal()
+		return numan_error.NewInternal(errUpload)
 	}
 
 	// ── ÉTAPE 4 : CRÉATION DU MODÈLE MÉTIER ET MISE EN CACHE L1 ─────────────
@@ -140,12 +144,15 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	ctx := context.Background()
 	if err := mediaPayload.Validate(); err != nil {
-		_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
+		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après validation invalide du média")
+		}
+		// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
-		numan_log.Error(context.Background()).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise en cache L1 du Média")
+		numan_log.Error(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise en cache L1 du Média")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ET ROLLBACK ─────────
@@ -153,14 +160,17 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll)
 
 	if errQueue != nil {
-		numan_log.Error(context.Background()).Err(errQueue).Int64("media_id", mediaID).Msg("Impossible d'enqueue le Média, lancement du Rollback S3...")
+		numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Impossible d'enqueue le Média, lancement du Rollback S3...")
 		// ROLLBACK : On supprime le fichier orphelin sur le S3 si la BDD n'a pas pu être notifiée
-		_ = minio.MinioClient.RemoveObject(context.Background(), bucketName, storagePath, miniogo.RemoveObjectOptions{})
+		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec d'EnqueueDB du média")
+		}
 
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
-	numan_log.Info(context.Background()).
+	numan_log.Info(ctx).
 		Int64("media_id", mediaID).
 		Int("visibility", initialVisibility).
 		Int64("owner_id", ownerID).
@@ -205,7 +215,7 @@ func UploadAdminArticleAsset(
 		)
 	}
 	if minio.MinioClient == nil {
-		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal()
+		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal(numan_error.New("minio client is not initialized"))
 	}
 
 	kindNorm := strings.ToLower(strings.TrimSpace(assetKind))
@@ -218,12 +228,13 @@ func UploadAdminArticleAsset(
 		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Le type d'asset (kind) est invalide. Valeurs supportées : 'image', 'markdown'.",
-			fmt.Errorf("unsupported article asset kind: %q", assetKind),
+			numan_error.Errorf("unsupported article asset kind: %q", assetKind),
 		)
 	}
 
 	maxDim, errTier := resolveArticleImageQualityMaxDim(qualityTier)
 	if errTier != nil {
+		// Error already wrapped by resolveArticleImageQualityMaxDim; propagate it without wrapping again.
 		return media_models.UploadAdminArticleAssetOutput{}, errTier
 	}
 
@@ -236,13 +247,18 @@ func UploadAdminArticleAsset(
 
 	if kindNorm == variables.ArticleAssetKindMarkdown {
 		payloadBytes, errProcess = processAndValidateMarkdownAsset(fileStream)
+		if errProcess != nil {
+			// Error already wrapped by processAndValidateMarkdownAsset; propagate it without wrapping again.
+			return media_models.UploadAdminArticleAssetOutput{}, errProcess
+		}
 		ext = "md"
 		contentType = "text/markdown; charset=utf-8"
 	} else {
 		payloadBytes, ext, contentType, errProcess = processAndValidateVisualArticleAsset(fileStream, maxDim)
-	}
-	if errProcess != nil {
-		return media_models.UploadAdminArticleAssetOutput{}, errProcess
+		if errProcess != nil {
+			// Error already wrapped by processAndValidateVisualArticleAsset; propagate it without wrapping again.
+			return media_models.UploadAdminArticleAssetOutput{}, errProcess
+		}
 	}
 
 	storagePath := fmt.Sprintf("%s%s.%s", variables.ArticleMediaStoragePrefix, uuid.New().String(), ext)
@@ -260,7 +276,7 @@ func UploadAdminArticleAsset(
 	)
 	if errUpload != nil {
 		numan_log.Error(ctx).Err(errUpload).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec de l'upload de l'asset d'article vers MinIO")
-		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal()
+		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal(errUpload)
 	}
 
 	nowMs := domain.NowMillis()
@@ -275,21 +291,32 @@ func UploadAdminArticleAsset(
 	}
 
 	if errVal := mediaPayload.Validate(); errVal != nil {
-		_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
+		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après validation invalide de l'asset d'article")
+		}
+		// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 		return media_models.UploadAdminArticleAssetOutput{}, errVal
 	}
 
 	if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise en cache L1 de l'asset d'article, rollback S3...")
-		_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
-		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal()
+		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec L1 de l'asset d'article")
+		}
+		// Error already wrapped by object_cache_service.SetMediaInObjectCache; propagate it without wrapping again.
+		return media_models.UploadAdminArticleAssetOutput{}, errCache
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, mediaID, adminID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec d'EnqueueDB pour l'asset d'article, rollback L1 + S3...")
-		_ = object_cache_service.DeleteMediaFromObjectCache(ctx, mediaID)
-		_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
-		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal()
+		if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mediaID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Int64("media_id", mediaID).Msg("Échec du rollback L1 après échec d'EnqueueDB de l'asset d'article")
+		}
+		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec d'EnqueueDB de l'asset d'article")
+		}
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return media_models.UploadAdminArticleAssetOutput{}, errQueue
 	}
 
 	publicURL := GeneratePublicMediaURL(storagePath)
@@ -321,7 +348,7 @@ func resolveArticleImageQualityMaxDim(qualityTier string) (int, error) {
 		return 0, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Le palier de qualité (quality) est invalide. Valeurs supportées : 'standard' (1024px) ou 'high' (2048px).",
-			fmt.Errorf("invalid quality tier: %q", qualityTier),
+			numan_error.Errorf("invalid quality tier: %q", qualityTier),
 		)
 	}
 }
@@ -329,7 +356,7 @@ func resolveArticleImageQualityMaxDim(qualityTier string) (int, error) {
 // readBoundedStream lit au maximum maxBytes du flux et retourne CodePayloadTooLarge si la taille dépasse maxBytes.
 func readBoundedStream(r io.ReadSeeker, maxBytes int64) ([]byte, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, numan_error.NewInternal()
+		return nil, numan_error.NewInternal(err)
 	}
 	limited := io.LimitReader(r, maxBytes+1)
 	data, err := io.ReadAll(limited)
@@ -344,7 +371,7 @@ func readBoundedStream(r io.ReadSeeker, maxBytes int64) ([]byte, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodePayloadTooLarge,
 			fmt.Sprintf("La taille du fichier dépasse la limite maximale autorisée (%d octets).", maxBytes),
-			fmt.Errorf("upload size exceeds max %d bytes", maxBytes),
+			numan_error.Errorf("upload size exceeds max %d bytes", maxBytes),
 		)
 	}
 	if len(data) == 0 {
@@ -361,6 +388,7 @@ func readBoundedStream(r io.ReadSeeker, maxBytes int64) ([]byte, error) {
 func processAndValidateMarkdownAsset(r io.ReadSeeker) ([]byte, error) {
 	data, err := readBoundedStream(r, variables.MaxArticleMarkdownBytes)
 	if err != nil {
+		// Error already wrapped by readBoundedStream; propagate it without wrapping again.
 		return nil, err
 	}
 
@@ -395,7 +423,7 @@ func processAndValidateMarkdownAsset(r io.ReadSeeker) ([]byte, error) {
 			return nil, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Le document Markdown contient des caractères de contrôle binaires non autorisés.",
-				fmt.Errorf("control byte 0x%02x in markdown", b),
+				numan_error.Errorf("control byte 0x%02x in markdown", b),
 			)
 		}
 	}
@@ -425,7 +453,7 @@ func processAndValidateMarkdownAsset(r io.ReadSeeker) ([]byte, error) {
 			return nil, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Les documents HTML, SVG ou XML autonomes ne sont pas autorisés comme fichiers Markdown.",
-				fmt.Errorf("disguised markup prefix: %s", forbiddenPrefix),
+				numan_error.Errorf("disguised markup prefix: %s", forbiddenPrefix),
 			)
 		}
 	}
@@ -473,6 +501,7 @@ func processAndValidateVisualArticleAsset(r io.ReadSeeker, maxDim int) ([]byte, 
 	// Lecture bornée à la limite maximale des images statiques (15 Mo)
 	data, err := readBoundedStream(r, variables.MaxArticleStaticImageBytes)
 	if err != nil {
+		// Error already wrapped by readBoundedStream; propagate it without wrapping again.
 		return nil, "", "", err
 	}
 
@@ -486,6 +515,7 @@ func processAndValidateVisualArticleAsset(r io.ReadSeeker, maxDim int) ([]byte, 
 			)
 		}
 		if errGIF := validateGIFStructure(data); errGIF != nil {
+			// Error already wrapped by validateGIFStructure; propagate it without wrapping again.
 			return nil, "", "", errGIF
 		}
 		return data, "gif", "image/gif", nil
@@ -495,9 +525,11 @@ func processAndValidateVisualArticleAsset(r io.ReadSeeker, maxDim int) ([]byte, 
 	if len(data) >= 12 && bytes.HasPrefix(data[:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")) {
 		isAnimated, width, height, errWebP := inspectRIFFWebPContainer(data)
 		if errWebP != nil {
+			// Error already wrapped by inspectRIFFWebPContainer; propagate it without wrapping again.
 			return nil, "", "", errWebP
 		}
 		if errDim := validateImageDimensions(width, height); errDim != nil {
+			// Error already wrapped by validateImageDimensions; propagate it without wrapping again.
 			return nil, "", "", errDim
 		}
 		if isAnimated {
@@ -513,6 +545,7 @@ func processAndValidateVisualArticleAsset(r io.ReadSeeker, maxDim int) ([]byte, 
 		// WebP statique -> décodage, redimensionnement homothétique et encodage AVIF
 		avifBytes, errAvif := transcodeStaticImageToAVIF(data, maxDim)
 		if errAvif != nil {
+			// Error already wrapped by transcodeStaticImageToAVIF; propagate it without wrapping again.
 			return nil, "", "", errAvif
 		}
 		return avifBytes, "avif", "image/avif", nil
@@ -533,6 +566,7 @@ func processAndValidateVisualArticleAsset(r io.ReadSeeker, maxDim int) ([]byte, 
 
 	avifBytes, errAvif := transcodeStaticImageToAVIF(data, maxDim)
 	if errAvif != nil {
+		// Error already wrapped by transcodeStaticImageToAVIF; propagate it without wrapping again.
 		return nil, "", "", errAvif
 	}
 	return avifBytes, "avif", "image/avif", nil
@@ -554,7 +588,7 @@ func validateImageDimensions(width, height int) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Les dimensions de l'image sont invalides.",
-			fmt.Errorf("invalid dimensions %dx%d", width, height),
+			numan_error.Errorf("invalid dimensions %dx%d", width, height),
 		)
 	}
 	maxPixels := int64(variables.ArticleMaxImagePixels)
@@ -565,7 +599,7 @@ func validateImageDimensions(width, height int) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodePayloadTooLarge,
 			"La résolution de l'image dépasse la limite maximale autorisée.",
-			fmt.Errorf("image resolution %dx%d exceeds max pixels %d", width, height, maxPixels),
+			numan_error.Errorf("image resolution %dx%d exceeds max pixels %d", width, height, maxPixels),
 		)
 	}
 	return nil
@@ -581,6 +615,7 @@ func validateGIFStructure(data []byte) error {
 		)
 	}
 	if errDim := validateImageDimensions(cfg.Width, cfg.Height); errDim != nil {
+		// Error already wrapped by validateImageDimensions; propagate it without wrapping again.
 		return errDim
 	}
 	decodedGIF, errAll := gif.DecodeAll(bytes.NewReader(data))
@@ -697,6 +732,7 @@ func transcodeStaticImageToAVIF(data []byte, maxDim int) ([]byte, error) {
 	}
 
 	if errDim := validateImageDimensions(cfg.Width, cfg.Height); errDim != nil {
+		// Error already wrapped by validateImageDimensions; propagate it without wrapping again.
 		return nil, errDim
 	}
 
@@ -725,7 +761,7 @@ func transcodeStaticImageToAVIF(data []byte, maxDim int) ([]byte, error) {
 	}
 	if errEnc := avif.Encode(&avifBuf, decodedImg, opts); errEnc != nil {
 		numan_log.Error(context.Background()).Err(errEnc).Msg("Erreur interne lors de l'encodage AVIF de l'asset d'article")
-		return nil, numan_error.NewInternal()
+		return nil, numan_error.NewInternal(errEnc)
 	}
 
 	return avifBuf.Bytes(), nil

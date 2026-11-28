@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -38,7 +37,7 @@ func TestSpeedCacheTagsService(t *testing.T) {
 		require.NoError(t, redis.HashtagLeaderboard.ZAdd(ctx, "global", 42.0, "golang"))
 		assert.True(t, IsTagTrending(ctx, "golang"))
 
-		srv.SetFailCmd("ZSCORE", errors.New("zscore err"))
+		srv.SetFailCmd("ZSCORE", numan_error.New("zscore err"))
 		assert.False(t, IsTagTrending(ctx, "golang"))
 		srv.SetFailCmd("ZSCORE", nil)
 	})
@@ -47,12 +46,12 @@ func TestSpeedCacheTagsService(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 		var appErr *numan_error.AppError
 
-		srv.SetFailCmd("ZADD", errors.New("zadd err"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 		require.ErrorAs(t, StoreTagInSpeedCache(ctx, "fail"), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("ZADD", nil)
 
-		srv.SetFailCmd("ZRANGEBYLEX", errors.New("lex err"))
+		srv.SetFailCmd("ZRANGEBYLEX", numan_error.New("lex err"))
 		_, err := SearchTagsByPrefix(ctx, "fa", 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

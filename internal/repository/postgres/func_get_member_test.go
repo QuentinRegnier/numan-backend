@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -64,7 +64,7 @@ func TestFuncGetMember(t *testing.T) {
 
 		m, err := FuncGetMember(ctx, 10, 999)
 		assert.Empty(t, m.ID)
-		test.AssertNotFoundError_Postgres(t, err, "MEMBER_NOT_FOUND")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("handles_invalid_settings_json", func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestFuncGetMember(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db error")
+			return nil, numan_error.New("db error")
 		}, nil)
 
 		m, err := FuncGetMember(ctx, 10, 20)

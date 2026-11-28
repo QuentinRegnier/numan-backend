@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	infraMinio "github.com/QuentinRegnier/numan-backend/internal/infrastructure/minio"
 )
 
@@ -28,13 +30,16 @@ func CleanupAbortedMultipartUploads(ctx context.Context, maxAge time.Duration, m
 	cutoff := time.Now().Add(-maxAge)
 	for upload := range infraMinio.MinioClient.ListIncompleteUploads(ctx, bucket, "", true) {
 		if ctx.Err() != nil {
-			return aborted, ctx.Err()
+			return aborted, numan_error.NewInternal(ctx.Err())
 		}
 		if upload.Err != nil {
+			numan_log.Warn(ctx).Err(upload.Err).Str("bucket", bucket).Msg("Erreur lors du listage des uploads multipart incomplets sur MinIO")
 			break
 		}
 		if upload.Initiated.Before(cutoff) {
-			if errRm := infraMinio.MinioClient.RemoveIncompleteUpload(ctx, bucket, upload.Key); errRm == nil {
+			if errRm := infraMinio.MinioClient.RemoveIncompleteUpload(ctx, bucket, upload.Key); errRm != nil {
+				numan_log.Warn(ctx).Err(errRm).Str("bucket", bucket).Str("key", upload.Key).Msg("Échec de la suppression d'un upload multipart abandonné sur MinIO")
+			} else {
 				aborted++
 			}
 			if int(aborted) >= maxItems {

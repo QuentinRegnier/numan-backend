@@ -38,7 +38,7 @@ func TestListArticlesService_RoleFilteringAndLightweightPayload(t *testing.T) {
 		require.NoError(t, object_cache_service.SetArticleInCache(ctx, art))
 	}
 
-	userList, err := ListArticlesService(ctx, 1001, false, article_models.GetArticlesInput{Limit: 10, Offset: 0})
+	userList, err := ListArticlesService(ctx, false, article_models.GetArticlesInput{Limit: 10, Offset: 0})
 	require.NoError(t, err)
 	assert.Equal(t, 1, userList.Total)
 	require.Len(t, userList.Articles, 1)
@@ -53,7 +53,7 @@ func TestListArticlesService_RoleFilteringAndLightweightPayload(t *testing.T) {
 	assert.Less(t, len(listJSON), 2048)
 
 	// Admin voit publiés, brouillons et expirés + pagination fonctionnelle
-	adminList, err := ListArticlesService(ctx, 9001, true, article_models.GetArticlesInput{Limit: 2, Offset: 1})
+	adminList, err := ListArticlesService(ctx, true, article_models.GetArticlesInput{Limit: 2, Offset: 1})
 	require.NoError(t, err)
 	assert.Equal(t, 3, adminList.Total)
 	require.Len(t, adminList.Articles, 2)
@@ -61,6 +61,6 @@ func TestListArticlesService_RoleFilteringAndLightweightPayload(t *testing.T) {
 	assert.Equal(t, int64(5001), adminList.Articles[1].ID)
 
 	// Paramètres négatifs rejetés
-	_, errInvalid := ListArticlesService(ctx, 1001, false, article_models.GetArticlesInput{Limit: -1})
+	_, errInvalid := ListArticlesService(ctx, false, article_models.GetArticlesInput{Limit: -1})
 	assert.Error(t, errInvalid)
 }

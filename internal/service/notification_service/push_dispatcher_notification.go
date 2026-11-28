@@ -6,7 +6,6 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/notification_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -48,24 +47,31 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 	}
 
 	if err := notificationPayload.Validate(); err != nil {
+		// Error already wrapped by notificationPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	// ── ÉTAPE 3 : CACHE L1 IMMÉDIAT (JSON + ZSET) ───────────────────────────
-	_ = object_cache_service.SetNotificationInObjectCache(ctx, notificationPayload)
-	_ = cache_service.AddNotificationToZSET(ctx, targetUserID, notificationPayload.ID, notificationPayload.CreatedAt)
+	if errObj := object_cache_service.SetNotificationInObjectCache(ctx, notificationPayload); errObj != nil {
+		numan_log.Warn(ctx).Err(errObj).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Action(numan_log.ActionCreate).Msg("Échec de la mise en Object Cache L1 de la notification")
+	}
+	if errZSet := cache_service.AddNotificationToZSET(ctx, targetUserID, notificationPayload.ID, notificationPayload.CreatedAt); errZSet != nil {
+		numan_log.Warn(ctx).Err(errZSet).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Action(numan_log.ActionCreate).Msg("Échec de l'indexation ZSET L1 de la notification")
+	}
 
 	// ── ÉTAPE 4 : PERSISTANCE L2 ASYNCHRONE (MONGODB) ───────────────────────
 	errQueue := redis.EnqueueDB(ctx, notificationPayload.ID, targetUserID, redis.EntityNotification, redis.ActionCreate, notificationPayload, redis.TargetMongo)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", targetUserID).Msg("Échec de la persistance L2 d'une notification")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	// ── ÉTAPE 5 : TEMPS RÉEL (WEBSOCKETS) ───────────────────────────────────
 	notificationView := hydrateNotificationView(ctx, targetUserID, notificationPayload)
 	eventChannelName := "notification." + eventType
-	_ = realtime_service.DistributeToUsers(ctx, eventChannelName, notificationView, []int64{targetUserID})
+	if errDist := realtime_service.DistributeToUsers(ctx, eventChannelName, notificationView, []int64{targetUserID}); errDist != nil {
+		numan_log.Warn(ctx).Err(errDist).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Str("event_type", eventChannelName).Msg("Échec de la distribution WebSocket d'une notification")
+	}
 
 	// ── ÉTAPE 6 : MATRICE DE ROUTAGE DES NOTIFICATIONS PUSH ─────────────────
 
@@ -76,8 +82,8 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 
 	userSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, targetUserID)
 	if errSettings != nil {
-		numan_log.Error(ctx).Err(errSettings).Int64("user_id", targetUserID).Msg("Échec de de la lecture des droits de l'utilisateur")
-		return numan_error.NewInternal() // Si on ne peut pas lire les droits, on refuse l'envoi
+		// Error already wrapped by object_cache_service.GetUserSettingsCascade; propagate it without wrapping again.
+		return errSettings
 	}
 
 	if !userSettingsPayload.Notifications.MasterPushEnabled {
@@ -114,9 +120,11 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 		}
 
 		if jobBytes, errMarshal := json.Marshal(firebasePushJob); errMarshal == nil {
-			_ = redis.WorkerQueue.LPush(ctx, variables.WorkerQueueFirebase, jobBytes)
+			if errPush := redis.WorkerQueue.LPush(ctx, variables.WorkerQueueFirebase, jobBytes); errPush != nil {
+				numan_log.Warn(ctx).Err(errPush).Int64("user_id", targetUserID).Str("event_type", eventType).Msg("Échec de l'enfilement du Push Job FCM")
+			}
 		} else {
-			numan_log.Error(ctx).Err(errMarshal).Msg("Impossible de sérialiser le Push Job FCM")
+			numan_log.Error(ctx).Err(errMarshal).Int64("user_id", targetUserID).Str("event_type", eventType).Msg("Impossible de sérialiser le Push Job FCM")
 		}
 	}
 

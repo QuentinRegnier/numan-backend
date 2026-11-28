@@ -2,12 +2,12 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/user_recommendation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
 	libMongo "go.mongodb.org/mongo-driver/mongo"
@@ -25,7 +25,7 @@ func BulkUpsertUserRecoSkips(ctx context.Context, skips []user_recommendation_mo
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection UserRecoSkips is not initialized"),
+			numan_error.New("MongoDB collection UserRecoSkips is not initialized"),
 		)
 	}
 
@@ -88,7 +88,7 @@ func MongoLoadActiveUserRecoSkips(ctx context.Context, userID int64) ([]int64, e
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection UserRecoSkips is not initialized"),
+			numan_error.New("MongoDB collection UserRecoSkips is not initialized"),
 		)
 	}
 
@@ -112,7 +112,11 @@ func MongoLoadActiveUserRecoSkips(ctx context.Context, userID int64) ([]int64, e
 			err,
 		)
 	}
-	defer cur.Close(ctx)
+	defer func() {
+		if closeErr := cur.Close(ctx); closeErr != nil {
+			numan_log.Warn(ctx).Err(closeErr).Str("collection", UserRecoSkips.Name).Msg("Échec de la fermeture du curseur MongoDB (user reco skips)")
+		}
+	}()
 
 	type skipProjection struct {
 		SkippedUserID int64 `bson:"skipped_user_id"`

@@ -25,6 +25,7 @@ import (
 // GetPostLikes récupère les abonnés ayant liké un post en appliquant les règles de visibilité.
 func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (like_models.GetPostLikesOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by like_models.GetPostLikesInput.Validate; propagate it without wrapping again.
 		return like_models.GetPostLikesOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -47,7 +48,10 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 			isPostFound = true
 
 			go func(p post_models.PostPayload) {
-				_ = object_cache_service.SetPostInObjectCache(context.Background(), p)
+				bgCtx := context.Background()
+				if errSet := object_cache_service.SetPostInObjectCache(bgCtx, p); errSet != nil {
+					numan_log.Warn(bgCtx).Err(errSet).Int64("post_id", p.ID).Msg("Échec de la réhydratation L1 du post depuis L2 (GetPostLikes)")
+				}
 			}(postPayload)
 
 		} else {
@@ -55,18 +59,23 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 			postsFromPostgres, errPg := postgres.FuncLoadPosts(ctx, []int64{input.PostID}, 1, 0)
 			if errPg != nil {
 				numan_log.Error(ctx).Err(errPg).Int64("post_id", input.PostID).Msg("Erreur L3 lors de la vérification du post pour GetPostLikes")
-				return like_models.GetPostLikesOutput{}, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncLoadPosts; propagate it without wrapping again.
+				return like_models.GetPostLikesOutput{}, errPg
 			}
 
 			if len(postsFromPostgres) > 0 {
 				postPayload = postsFromPostgres[0]
 				isPostFound = true
 
-				_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+				if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de la réhydratation L1 du post depuis L3 (GetPostLikes)")
+				}
 
 				go func(p post_models.PostPayload) {
 					bgCtx := context.Background()
-					_ = redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo)
+					if errQueue := redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(bgCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de la réhydratation L2 du post depuis L3 (GetPostLikes)")
+					}
 				}(postPayload)
 			}
 		}
@@ -106,7 +115,8 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 		likesFromPostgres, errPg := postgres.FuncLoadLikes(ctx, 0, input.PostID, 0, input.Limit, 0)
 		if errPg != nil {
 			numan_log.Error(ctx).Err(errPg).Int64("post_id", input.PostID).Msg("Erreur L3 lors de la récupération de la liste des likes")
-			return like_models.GetPostLikesOutput{}, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncLoadLikes; propagate it without wrapping again.
+			return like_models.GetPostLikesOutput{}, errPg
 		}
 
 		for _, likePayload := range likesFromPostgres {
@@ -114,7 +124,9 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 
 			go func(l like_models.LikePayload) {
 				bgCtx := context.Background()
-				_ = redis.EnqueueDB(bgCtx, l.ID, l.TargetID, redis.EntityLike, redis.ActionUpdate, l, redis.TargetMongo)
+				if errQueue := redis.EnqueueDB(bgCtx, l.ID, l.TargetID, redis.EntityLike, redis.ActionUpdate, l, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("like_id", l.ID).Int64("post_id", l.TargetID).Msg("Échec de la réhydratation L2 d'un like depuis L3")
+				}
 			}(likePayload)
 		}
 	}

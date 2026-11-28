@@ -2,11 +2,13 @@ package cache_service_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/scheduler_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -16,7 +18,7 @@ import (
 )
 
 func TestSchedulerCacheService(t *testing.T) {
-	_ = test.SetupTestRedis(t)
+	srv := test.SetupTestRedis(t)
 	ctx := context.Background()
 
 	t.Run("lock, pause, overload, status and remote trigger", func(t *testing.T) {
@@ -89,5 +91,43 @@ func TestSchedulerCacheService(t *testing.T) {
 		ids, err := cache_service.GetTopRecentRankedPostIDs(ctx, 10)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{1001}, ids)
+	})
+
+	t.Run("AuditAndReplayDLQ preserves events when EnqueueDB fails and replays on recovery", func(t *testing.T) {
+		dlqKey := repoRedis.DLQ.Key("global")
+		nowMs := time.Now().UnixMilli()
+		rawEvt, err := json.Marshal(repoRedis.AsyncEvent{
+			ID:        777,
+			Type:      repoRedis.EntityPost,
+			Action:    repoRedis.ActionUpdate,
+			Payload:   map[string]any{"id": 777},
+			Targets:   repoRedis.TargetPostgres,
+			Timestamp: nowMs,
+		})
+		require.NoError(t, err)
+		require.NoError(t, repoRedis.RPushOnCore(ctx, dlqKey, string(rawEvt)))
+
+		// Simulate EnqueueDB failure (HINCRBY inside EnqueueDB pipeline) while DLQ RPushOnCore still works
+		srv.SetFailCmd("HINCRBY", numan_error.New("queue stats hincrby err"))
+		done, limit, err := cache_service.AuditAndReplayDLQ(ctx, 10, nowMs-60_000, 3)
+		srv.SetFailCmd("HINCRBY", nil)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), done)
+		assert.Equal(t, int64(1), limit)
+
+		// Event MUST be preserved in DLQ instead of silently dropped
+		remaining, err := repoRedis.LLenOnCore(ctx, dlqKey)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), remaining)
+
+		// Once queue recovers, AuditAndReplayDLQ drains and replays the event
+		done, limit, err = cache_service.AuditAndReplayDLQ(ctx, 10, nowMs-60_000, 3)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), done)
+		assert.Equal(t, int64(1), limit)
+
+		remainingAfter, err := repoRedis.LLenOnCore(ctx, dlqKey)
+		require.NoError(t, err)
+		assert.Equal(t, int64(0), remainingAfter)
 	})
 }

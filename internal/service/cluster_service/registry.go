@@ -88,7 +88,13 @@ func StartNodeHeartbeat(
 	}
 	hostname := strings.TrimSpace(cfg.Hostname)
 	if hostname == "" {
-		hostname, _ = os.Hostname()
+		resolvedHost, errHost := os.Hostname()
+		if errHost != nil {
+			numan_log.Warn(parentCtx).Err(errHost).Str("datacenter", dc).Str("role", role).Int64("node_id", cfg.NodeID).
+				Msg("Impossible de résoudre le hostname système pour le heartbeat cluster")
+		} else {
+			hostname = resolvedHost
+		}
 	}
 	podName := strings.TrimSpace(cfg.PodName)
 	if podName == "" {
@@ -177,6 +183,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 
 	knownDCs, err := repoRedis.ListRegisteredDatacenters(ctx)
 	if err != nil {
+		numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Msg("Échec de lecture des datacenters enregistrés, repli sur le datacenter courant")
 		knownDCs = []string{dc}
 	}
 	sort.Strings(knownDCs)
@@ -188,6 +195,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 	for _, raw := range rawNodes {
 		var node ClusterNodeInfo
 		if err := json.Unmarshal(raw, &node); err != nil {
+			numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Msg("Payload JSON de nœud cluster invalide ignoré")
 			continue
 		}
 		nodes = append(nodes, node)
@@ -203,7 +211,10 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 		return nodes[i].NodeID < nodes[j].NodeID
 	})
 
-	queueDepth, _ := repoRedis.TotalQueueDepth(ctx)
+	queueDepth, errQueue := repoRedis.TotalQueueDepth(ctx)
+	if errQueue != nil {
+		numan_log.Warn(ctx).Err(errQueue).Str("datacenter", dc).Msg("Échec de lecture de la profondeur de file Redis pour la topologie cluster")
+	}
 
 	return &ClusterTopologyResponse{
 		Datacenter:         dc,

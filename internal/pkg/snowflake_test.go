@@ -1,13 +1,39 @@
 package pkg
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestInitSnowflake_InvalidNodeID(t *testing.T) {
+	t.Run("rejects negative nodeID with AppError", func(t *testing.T) {
+		err := InitSnowflake(-1)
+		require.Error(t, err)
+
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeInternalError, appErr.Code)
+		require.Error(t, appErr.Unwrap())
+		assert.Contains(t, appErr.Unwrap().Error(), "nodeID -1 invalide")
+	})
+
+	t.Run("rejects nodeID above NodeMax with AppError", func(t *testing.T) {
+		err := InitSnowflake(variables.NodeMax + 1)
+		require.Error(t, err)
+
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeInternalError, appErr.Code)
+	})
+}
 
 func TestExtractSnowflakeTime(t *testing.T) {
 	t.Run("rejects non-positive and pre-epoch IDs", func(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
@@ -19,7 +20,11 @@ import (
 // en O(1) depuis la RAM pour déclencher le Sync Ledger des clients connectés.
 func getParticipantIDsForLedgerSync(ctx context.Context, conversationID int64) []int64 {
 	participantsStringList, err := redis.ConvParticipants.SMembers(ctx, conversationID)
-	if err != nil || len(participantsStringList) == 0 {
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Int64("conversation_id", conversationID).Msg("Échec de lecture L1 des participants pour le Sync Ledger")
+		return nil
+	}
+	if len(participantsStringList) == 0 {
 		return nil
 	}
 
@@ -63,8 +68,10 @@ func HydrateWidgetMedia(ctx context.Context, messagePayload *message_models.Mess
 		}
 	} else {
 		data, errMarshal := json.Marshal(rawWidget)
-		if errMarshal == nil {
-			_ = json.Unmarshal(data, &widgetCopy)
+		if errMarshal != nil {
+			numan_log.Warn(ctx).Err(errMarshal).Int64("message_id", messagePayload.ID).Msg("Échec de sérialisation JSON du widget lors de l'hydratation")
+		} else if errUnmarshal := json.Unmarshal(data, &widgetCopy); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Int64("message_id", messagePayload.ID).Msg("Échec de désérialisation JSON du widget lors de l'hydratation")
 		}
 	}
 

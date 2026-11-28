@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -28,6 +29,7 @@ func SuggestContacts(ctx context.Context, callerID int64, input conversation_mod
 		return conversation_models.SuggestOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.SuggestOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -46,6 +48,7 @@ func SuggestContacts(ctx context.Context, callerID int64, input conversation_mod
 	// 3. Détermination des exclusions (utilisateurs déjà présents / MP existants)
 	excludedUserIDsMap, errExclusion := buildExcludedUsersMap(ctx, callerID, input.Intent, input.ConversationID)
 	if errExclusion != nil {
+		// Error already wrapped by buildExcludedUsersMap; propagate it without wrapping again.
 		return conversation_models.SuggestOutput{}, errExclusion
 	}
 
@@ -120,25 +123,45 @@ func buildExcludedUsersMap(ctx context.Context, callerID int64, intentAction str
 
 	if conversationID > 0 && intentAction == "group" {
 		callerMemberPayload, errSecurity := security_service.LeftMember(ctx, conversationID, callerID)
-		if errSecurity != nil || callerMemberPayload.Role < variables.MemberRoleNormal {
-			return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : vous ne faites pas partie de ce groupe.", errSecurity)
+		if errSecurity != nil {
+			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+			return nil, errSecurity
+		}
+		if callerMemberPayload.Role < variables.MemberRoleNormal {
+			return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : vous ne faites pas partie de ce groupe.", nil)
 		}
 
-		participantsStringList, _ := redis.ConvParticipants.SMembers(ctx, conversationID)
-		for _, parsedID := range pkg.ParseInt64List(participantsStringList) {
-			excludedMap[parsedID] = true
+		participantsStringList, errMembers := redis.ConvParticipants.SMembers(ctx, conversationID)
+		if errMembers != nil {
+			numan_log.Warn(ctx).Err(errMembers).Int64("conv_id", conversationID).Msg("Échec de lecture des participants du groupe pour le filtrage des suggestions")
+		} else {
+			for _, parsedID := range pkg.ParseInt64List(participantsStringList) {
+				excludedMap[parsedID] = true
+			}
 		}
 
 	} else if intentAction == "dm" {
-		inboxConversationIDStrings, _ := redis.UserInbox.ZRevRange(ctx, callerID, 0, -1)
+		inboxConversationIDStrings, errInbox := redis.UserInbox.ZRevRange(ctx, callerID, 0, -1)
+		if errInbox != nil {
+			numan_log.Warn(ctx).Err(errInbox).Int64("user_id", callerID).Msg("Échec de lecture de l'inbox Redis pour le filtrage des suggestions DM")
+			return excludedMap, nil
+		}
 		inboxConversationIDs := pkg.ParseInt64List(inboxConversationIDStrings)
 
-		conversationMetasBatch, _ := redis.ConvMeta.GetMany(ctx, inboxConversationIDs)
+		conversationMetasBatch, errMetas := redis.ConvMeta.GetMany(ctx, inboxConversationIDs)
+		if errMetas != nil {
+			numan_log.Warn(ctx).Err(errMetas).Int64("user_id", callerID).Msg("Échec de lecture ConvMeta pour le filtrage des suggestions DM")
+			return excludedMap, nil
+		}
 		for convID, rawData := range conversationMetasBatch.Found {
 			var liteConversation lite_models.ConvLiteRequest
 			if errUnpack := msgpack.Unmarshal(rawData, &liteConversation); errUnpack == nil && liteConversation.Type == variables.ConversationTypeDirect {
 
-				directParticipantsStringList, _ := redis.ConvParticipants.SMembers(ctx, convID)
+				directParticipantsStringList, errDirectMembers := redis.ConvParticipants.SMembers(ctx, convID)
+				if errDirectMembers != nil {
+					numan_log.Warn(ctx).Err(errDirectMembers).Int64("conv_id", convID).Msg("Échec de lecture des participants DM pour le filtrage des suggestions")
+					continue
+				}
 				for _, pStr := range directParticipantsStringList {
 					if targetID := pkg.ParseInt64(pStr); targetID != 0 && targetID != callerID {
 						excludedMap[targetID] = true

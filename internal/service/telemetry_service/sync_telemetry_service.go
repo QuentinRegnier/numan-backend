@@ -27,6 +27,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		return telemetry_models.SyncTelemetryOutput{}, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by SyncTelemetryInput.Validate; propagate it without wrapping again.
 		return telemetry_models.SyncTelemetryOutput{}, err
 	}
 
@@ -37,7 +38,9 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 	}
 
 	// Enregistrement dans la file de Warm-up L1 (prochaine vérification dans 20 min)
-	_ = redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.NowMillis()+1200000), callerID)
+	if errSchedule := redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.NowMillis()+1200000), callerID); errSchedule != nil {
+		numan_log.Warn(ctx).Err(errSchedule).Int64("user_id", callerID).Msg("Échec d'enregistrement dans la file de warm-up du feed")
+	}
 
 	syncOutput := telemetry_models.SyncTelemetryOutput{
 		NeedUpdate:       false,
@@ -53,7 +56,12 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 
 	// ── ÉTAPE 1 : EXTRACTION DES TIMESTAMPS DE VERSIONNING ──────────────────
 	clientTelemetryTimestamp := input.Payload.Meta.ClientUpdatedAt
-	profile, _ := cache_service.GetTelemetryProfile(ctx, callerID)
+	profile, errProfile := cache_service.GetTelemetryProfile(ctx, callerID)
+	if errProfile != nil {
+		if appErr, ok := numan_error.AsAppError(errProfile); !ok || appErr.Code != numan_error.CodeTelemetrySyncRequired {
+			numan_log.Warn(ctx).Err(errProfile).Int64("user_id", callerID).Msg("Échec de lecture du profil de télémétrie serveur existant")
+		}
+	}
 	serverTelemetryTimestamp := profile.TimestampMs
 
 	// ── ÉTAPE 2 : RÉSOLUTION DES CONFLITS (VECTEUR ET TAGS LSH) ─────────────
@@ -73,9 +81,12 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 				TimestampMs:     clientTelemetryTimestamp,
 			}
 			if err := newProfile.Validate(); err != nil {
+				// Error already wrapped by TelemetryProfileLite.Validate; propagate it without wrapping again.
 				return telemetry_models.SyncTelemetryOutput{}, err
 			}
-			_ = cache_service.SetTelemetryProfile(ctx, callerID, newProfile)
+			if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, newProfile); errSetProfile != nil {
+				numan_log.Warn(ctx).Err(errSetProfile).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du profil de télémétrie")
+			}
 		}
 
 		// SAUVEGARDE ASYNCHRONE DE L'ADN (EDGE-TO-CLOUD BACKUP)
@@ -90,11 +101,14 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			userSettingsPayload.UpdatedAt = domain.NowMillis()
 
 			if err := userSettingsPayload.Validate(); err != nil {
+				// Error already wrapped by UserSettingsPayload.Validate; propagate it without wrapping again.
 				return telemetry_models.SyncTelemetryOutput{}, err
 			}
 
 			// 1. Écrasement synchronisé de l'Object Cache LFU (L1)
-			_ = object_cache_service.SetUserSettings(ctx, userSettingsPayload)
+			if errSetSettings := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSetSettings != nil {
+				numan_log.Warn(ctx).Err(errSetSettings).Int64("user_id", callerID).Msg("Échec de mise en cache L1 des UserSettings lors de la synchro télémétrie")
+			}
 
 			// 2. Délégation Write-Behind via Workers (PartitionKey = UserID pour le sharding)
 			errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, callerID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll)
@@ -133,7 +147,9 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			// MISE À JOUR SYNCHRONE DU CACHE L1 (Temps Réel)
 			if targetPostPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, telemetryEvent.PostID); errCache == nil {
 				targetPostPayload.ViewCount += 1
-				_ = object_cache_service.SetPostInObjectCache(ctx, targetPostPayload)
+				if errSetPost := object_cache_service.SetPostInObjectCache(ctx, targetPostPayload); errSetPost != nil {
+					numan_log.Warn(ctx).Err(errSetPost).Int64("post_id", telemetryEvent.PostID).Msg("Échec de mise à jour L1 du compteur de vues du post")
+				}
 
 				// L'algorithme réévalue l'attractivité du post pour les autres utilisateurs
 				cache_service.EvaluatePostAfterView(ctx, targetPostPayload)
@@ -145,7 +161,8 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		errTelemetryQueue := redis.EnqueueDB(ctx, telemetryEvent.PostID, callerID, redis.EntityTelemetry, redis.ActionCreate, telemetryEvent, redis.TargetAll)
 		if errTelemetryQueue != nil {
 			numan_log.Error(ctx).Err(errTelemetryQueue).Int64("post_id", telemetryEvent.PostID).Msg("Échec du Write-Behind pour un événement de télémétrie")
-			return syncOutput, numan_error.NewInternal()
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return syncOutput, errTelemetryQueue
 		}
 	}
 

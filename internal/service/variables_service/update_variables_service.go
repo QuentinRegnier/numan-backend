@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/variables_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/security_service"
@@ -20,12 +19,14 @@ func UpdateVariables(
 ) (variables_models.UpdateVariablesOutput, error) {
 	// 1. CONTRÔLE D'ACCÈS ZERO-TRUST (Grade Administrateur requis)
 	if err := security_service.LeftAdmin(ctx, callerID); err != nil {
+		// Error already wrapped by security_service.LeftAdmin; propagate it without wrapping again.
 		return variables_models.UpdateVariablesOutput{}, err
 	}
 
 	// 2. PHASE 1 : VALIDATION STRICTE EN MÉMOIRE (Zéro effet de bord si une clé ou un type est invalide)
 	preparedPatch, errValidation := variables.ValidateAndPreparePatch(input)
 	if errValidation != nil {
+		// Error already wrapped by variables.ValidateAndPreparePatch; propagate it without wrapping again.
 		return variables_models.UpdateVariablesOutput{}, errValidation
 	}
 
@@ -33,11 +34,13 @@ func UpdateVariables(
 	newVersion, errCache := cache_service.ApplyAndBroadcastDynamicVariablesPatch(ctx, preparedPatch)
 	if errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Int64("admin_id", callerID).Msg("Variables dynamiques : échec de la persistance Redis")
-		return variables_models.UpdateVariablesOutput{}, numan_error.NewInternal(errCache)
+		// Error already wrapped by cache_service.ApplyAndBroadcastDynamicVariablesPatch; propagate it without wrapping again.
+		return variables_models.UpdateVariablesOutput{}, errCache
 	}
 
 	// 4. MISE À JOUR LOCALE COHÉRENTE
 	if errSync := SyncVariablesFromRedis(ctx); errSync != nil {
+		numan_log.Warn(ctx).Err(errSync).Int64("admin_id", callerID).Int64("version", newVersion).Msg("Variables dynamiques : échec de resynchronisation Redis après écriture, application du patch en mémoire")
 		variables.ApplyPreparedPatchInMemory(preparedPatch, newVersion)
 	}
 

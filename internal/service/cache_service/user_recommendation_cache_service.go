@@ -41,7 +41,7 @@ func resolveUserRecoCollection(sortMode string) (*redis.Collection, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Le mode de tri de recommandation est invalide.",
-			fmt.Errorf("unsupported recommendation sort mode: %s", sortMode),
+			numan_error.Errorf("unsupported recommendation sort mode: %s", sortMode),
 		)
 	}
 }
@@ -60,7 +60,7 @@ func AddUserToLanguageIndex(ctx context.Context, userID int64, lang int) error {
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le cache d'indexation linguistique est indisponible.",
-			fmt.Errorf("redis.UsersLang collection is nil"),
+			numan_error.New("redis.UsersLang collection is nil"),
 		)
 	}
 	if err := redis.UsersLang.SAdd(ctx, lang, userID); err != nil {
@@ -84,7 +84,7 @@ func SwitchUserLanguageIndex(ctx context.Context, userID int64, oldLang int, new
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le cache d'indexation linguistique est indisponible.",
-			fmt.Errorf("redis.UsersLang collection is nil"),
+			numan_error.New("redis.UsersLang collection is nil"),
 		)
 	}
 	if oldLang >= 0 && oldLang != newLang {
@@ -115,7 +115,7 @@ func GetCandidatesByLanguages(ctx context.Context, langs ...int) ([]int64, error
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le cache d'indexation linguistique est indisponible.",
-			fmt.Errorf("redis.UsersLang collection is nil"),
+			numan_error.New("redis.UsersLang collection is nil"),
 		)
 	}
 
@@ -166,7 +166,7 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le service de filtre de Cuckoo est indisponible.",
-			fmt.Errorf("redis.CuckooUserRecoSkips collection is nil"),
+			numan_error.New("redis.CuckooUserRecoSkips collection is nil"),
 		)
 	}
 
@@ -189,7 +189,9 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 		locked, errLock := redis.LockUserRecoCompute.SetNX(ctx, rebuildLockKey, 1, 10*time.Second)
 		if errLock == nil && locked {
 			defer func() {
-				_ = redis.LockUserRecoCompute.DeleteObject(ctx, rebuildLockKey)
+				if errDel := redis.LockUserRecoCompute.DeleteObject(ctx, rebuildLockKey); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de libération du verrou de reconstruction du Cuckoo Filter")
+				}
 			}()
 		}
 	}
@@ -227,7 +229,9 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 		}
 	}
 
-	_ = redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID)
+	if errTTL := redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID); errTTL != nil {
+		numan_log.Warn(ctx).Err(errTTL).Int64("user_id", userID).Msg("Échec du rafraîchissement TTL du Cuckoo Filter après initialisation")
+	}
 	return nil
 }
 
@@ -242,18 +246,21 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le service de filtre de Cuckoo est indisponible.",
-			fmt.Errorf("redis.CuckooUserRecoSkips collection is nil"),
+			numan_error.New("redis.CuckooUserRecoSkips collection is nil"),
 		)
 	}
 
 	if errEnsure := EnsureUserRecoSkipCuckooFilter(ctx, userID); errEnsure != nil {
+		// Error already wrapped by EnsureUserRecoSkipCuckooFilter; propagate it without wrapping again.
 		return errEnsure
 	}
 
 	if errAdd := redis.CuckooUserRecoSkips.CFAddItems(ctx, userID, []any{skippedUserID}); errAdd != nil {
 		// Gestion de la saturation de capacité : réinitialisation/reconstruction propre du filtre
 		numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userID).Int64("skipped_user_id", skippedUserID).Msg("Saturation ou erreur sur le Cuckoo Filter, tentative de réallocation")
-		_ = redis.CuckooUserRecoSkips.DeleteObject(ctx, userID)
+		if errDel := redis.CuckooUserRecoSkips.DeleteObject(ctx, userID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de suppression du Cuckoo Filter saturé avant réallocation")
+		}
 		if errReserve := redis.CuckooUserRecoSkips.CFReserve(
 			ctx,
 			userID,
@@ -276,7 +283,9 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 		}
 	}
 
-	_ = redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID)
+	if errTTL := redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID); errTTL != nil {
+		numan_log.Warn(ctx).Err(errTTL).Int64("user_id", userID).Msg("Échec du rafraîchissement TTL du Cuckoo Filter après ajout d'un skip")
+	}
 
 	// Retrait immédiat des listes L1 pré-calculées pour que l'utilisateur ignoré disparaisse instantanément
 	skippedMember := strconv.FormatInt(skippedUserID, 10)
@@ -288,7 +297,9 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 	}
 	for _, listColl := range recoLists {
 		if listColl != nil {
-			_ = listColl.ZRem(ctx, userID, skippedMember)
+			if errRem := listColl.ZRem(ctx, userID, skippedMember); errRem != nil {
+				numan_log.Warn(ctx).Err(errRem).Int64("user_id", userID).Int64("skipped_user_id", skippedUserID).Str("prefix", listColl.Prefix).Msg("Échec de retrait immédiat d'un utilisateur ignoré d'une liste de recommandation")
+			}
 		}
 	}
 
@@ -302,6 +313,7 @@ func FilterOutSkippedCandidates(ctx context.Context, userID int64, candidates []
 		return []int64{}, nil
 	}
 	if err := EnsureUserRecoSkipCuckooFilter(ctx, userID); err != nil {
+		// Error already wrapped by EnsureUserRecoSkipCuckooFilter; propagate it without wrapping again.
 		return nil, err
 	}
 
@@ -339,7 +351,7 @@ func AcquireUserRecoComputeLock(ctx context.Context, userID int64) (bool, error)
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le service de verrouillage de calcul est indisponible.",
-			fmt.Errorf("redis.LockUserRecoCompute collection is nil"),
+			numan_error.New("redis.LockUserRecoCompute collection is nil"),
 		)
 	}
 
@@ -365,7 +377,7 @@ func HasUserRecoComputeLock(ctx context.Context, userID int64) (bool, error) {
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Le service de verrouillage de calcul est indisponible.",
-			fmt.Errorf("redis.LockUserRecoCompute collection is nil"),
+			numan_error.New("redis.LockUserRecoCompute collection is nil"),
 		)
 	}
 
@@ -393,6 +405,7 @@ func GetUserRecommendationIDs(ctx context.Context, userID int64, sortMode string
 	}
 	coll, err := resolveUserRecoCollection(sortMode)
 	if err != nil {
+		// Error already wrapped by resolveUserRecoCollection; propagate it without wrapping again.
 		return nil, false, err
 	}
 	if coll == nil {
@@ -400,7 +413,7 @@ func GetUserRecommendationIDs(ctx context.Context, userID int64, sortMode string
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"La collection de recommandation Redis n'est pas initialisée.",
-			fmt.Errorf("recommendation redis collection for sort %s is nil", sortMode),
+			numan_error.Errorf("recommendation redis collection for sort %s is nil", sortMode),
 		)
 	}
 
@@ -493,7 +506,7 @@ func PublishUserRecommendationLists(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Les collections de recommandation Redis ne sont pas initialisées.",
-			fmt.Errorf("one or more UserRecoList collections are nil"),
+			numan_error.New("one or more UserRecoList collections are nil"),
 		)
 	}
 

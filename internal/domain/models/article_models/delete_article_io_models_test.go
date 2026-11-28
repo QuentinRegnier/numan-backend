@@ -24,24 +24,24 @@ func TestDeleteArticleInput_ResolvedIDs(t *testing.T) {
 
 	empty := article_models.DeleteArticleInput{}
 	_, errEmpty := empty.ResolvedIDs()
-	assert.Error(t, errEmpty)
+	assertArticleBadRequest(t, errEmpty)
 
 	negSingle := article_models.DeleteArticleInput{ArticleID: -1}
 	_, errNegSingle := negSingle.ResolvedIDs()
-	assert.Error(t, errNegSingle)
+	assertArticleBadRequest(t, errNegSingle)
 
 	negAlias := article_models.DeleteArticleInput{ID: -2}
 	_, errNegAlias := negAlias.ResolvedIDs()
-	assert.Error(t, errNegAlias)
+	assertArticleBadRequest(t, errNegAlias)
 
 	negBatch := article_models.DeleteArticleInput{ArticleIDs: []int64{10, -5}}
 	_, errNegBatch := negBatch.ResolvedIDs()
-	assert.Error(t, errNegBatch)
+	assertArticleBadRequest(t, errNegBatch)
 
 	badExp := int64(0)
 	invalidConc := article_models.DeleteArticleInput{ArticleID: 10, ExpectedUpdatedAt: &badExp}
 	_, errConc := invalidConc.ResolvedIDs()
-	assert.Error(t, errConc)
+	assertArticleBadRequest(t, errConc)
 
 	okExp := int64(1700000001000)
 	validConc := article_models.DeleteArticleInput{ArticleID: 10, ExpectedUpdatedAt: &okExp}

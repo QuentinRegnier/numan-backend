@@ -36,7 +36,9 @@ func LeftMember(ctx context.Context, conversationID int64, userID int64) (member
 		if mongoMember, err := mongo.MongoGetMember(ctx, conversationID, userID); err == nil && mongoMember.ID != 0 {
 			memberPayload = mongoMember
 			isMemberFound = true
-			_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload) // Auto-Guérison L1
+			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L2")
+			}
 		}
 	}
 
@@ -45,7 +47,7 @@ func LeftMember(ctx context.Context, conversationID int64, userID int64) (member
 	if !isMemberFound {
 		pgMember, errPg := postgres.FuncGetMember(ctx, conversationID, userID)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("user_id", userID).Msg("Erreur L3 lors de la vérification de l'appartenance d'un membre")
+			// Error already wrapped by FuncGetMember; propagate it without wrapping again.
 			return member_models.MemberPayload{}, errPg
 		}
 
@@ -54,12 +56,16 @@ func LeftMember(ctx context.Context, conversationID int64, userID int64) (member
 			isMemberFound = true
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
-			_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
+			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L3")
+			}
 
 			// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 			go func(mem member_models.MemberPayload) {
 				backgroundCtx := context.Background()
-				_ = redis.EnqueueDB(backgroundCtx, mem.ID, mem.ConversationID, redis.EntityMembers, redis.ActionUpdate, mem, redis.TargetMongo)
+				if errQueue := redis.EnqueueDB(backgroundCtx, mem.ID, mem.ConversationID, redis.EntityMembers, redis.ActionUpdate, mem, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(backgroundCtx).Err(errQueue).Int64("conv_id", mem.ConversationID).Int64("user_id", mem.UserID).Msg("Échec de l'auto-guérison L3->L2 du membre")
+				}
 			}(memberPayload)
 		}
 	}

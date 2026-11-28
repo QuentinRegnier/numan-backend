@@ -26,6 +26,7 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 		return member_models.UnbanMembersOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.UnbanMembersOutput{}, err
 	}
 
@@ -33,6 +34,7 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.UnbanMembersOutput{}, errSecurity
 	}
 	if callerMemberPayload.Role < variables.MemberRoleAdmin {
@@ -73,13 +75,15 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 				LastReadMessageID: targetMemberPayload.LastReadMessageID,
 				JoinedAt:          targetMemberPayload.JoinedAt,
 			}
-			_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+			if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+				numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", targetMemberPayload.ConversationID).Int64("user_id", targetUserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache lors du débannissement")
+			}
 
 			// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE ────────────────────────────
 
 			errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, targetMemberPayload.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 			if errQueue != nil {
-				numan_log.Error(ctx).Err(errQueue).Int64("user_id", targetUserID).Msg("Échec du Write-Behind lors du débannissement")
+				numan_log.Error(ctx).Err(errQueue).Int64("conversation_id", targetMemberPayload.ConversationID).Int64("user_id", targetUserID).Msg("Échec du Write-Behind lors du débannissement")
 			}
 		}
 	}

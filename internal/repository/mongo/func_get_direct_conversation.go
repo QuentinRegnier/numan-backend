@@ -2,13 +2,12 @@ package mongo
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -21,7 +20,7 @@ func MongoGetDirectConversation(ctx context.Context, user1, user2 int64) (conver
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collections 'Members' or 'Conversations' are not initialized"),
+			numan_error.New("MongoDB collections 'Members' or 'Conversations' are not initialized"),
 		)
 	}
 
@@ -52,7 +51,11 @@ func MongoGetDirectConversation(ctx context.Context, user1, user2 int64) (conver
 			err,
 		)
 	}
-	defer cursor.Close(ctx)
+	defer func() {
+		if closeErr := cursor.Close(ctx); closeErr != nil {
+			numan_log.Warn(ctx).Err(closeErr).Str("collection", Members.Name).Msg("Échec de la fermeture du curseur MongoDB (direct conversation)")
+		}
+	}()
 
 	var results []bson.M
 	if err := cursor.All(ctx, &results); err != nil {
@@ -66,9 +69,9 @@ func MongoGetDirectConversation(ctx context.Context, user1, user2 int64) (conver
 
 	if len(results) == 0 {
 		return conversation_models.ConversationPayload{}, numan_error.NewNotFound(
-			"CONV_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Conversation privée introuvable.",
-			fmt.Errorf("direct conversation between users %d and %d was not found in Warm Storage (L2)", user1, user2),
+			numan_error.Errorf("direct conversation between users %d and %d was not found in Warm Storage (L2)", user1, user2),
 		)
 	}
 
@@ -78,7 +81,7 @@ func MongoGetDirectConversation(ctx context.Context, user1, user2 int64) (conver
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de formater les données de la conversation.",
-			errors.New("failed to cast 'conv' field to bson.M"),
+			numan_error.New("failed to cast 'conv' field to bson.M"),
 		)
 	}
 

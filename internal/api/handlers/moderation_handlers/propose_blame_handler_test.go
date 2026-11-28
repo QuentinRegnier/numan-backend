@@ -38,10 +38,11 @@ func TestProposeBlameHandler(t *testing.T) {
 	}
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 
-	body, _ := json.Marshal(moderation_models.ProposeBlameInput{
+	body, err := json.Marshal(moderation_models.ProposeBlameInput{
 		ReportID:   ticketID,
 		Motivation: "Harcèlement caractérisé et répété envers un tiers",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/blame/propose", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

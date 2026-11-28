@@ -26,6 +26,7 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 		return conversation_models.UnpinConversationOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.UnpinConversationOutput{}, err
 	}
 
@@ -33,6 +34,7 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 
 	memberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return conversation_models.UnpinConversationOutput{}, errSecurity
 	}
 
@@ -49,7 +51,9 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE EN RAM L1 ───────────────────────────
 
-	_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
+	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+		numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors de UnpinConversation")
+	}
 
 	memberLiteRequest := lite_models.MemberLiteRequest{
 		ConversationID:    memberPayload.ConversationID,
@@ -61,7 +65,9 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise à jour Speed Cache du membre lors de UnpinConversation")
+	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
@@ -69,7 +75,8 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("member_id", memberPayload.ID).Msg("Échec de mise en file asynchrone pour le retrait d'épingle")
-		return conversation_models.UnpinConversationOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return conversation_models.UnpinConversationOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

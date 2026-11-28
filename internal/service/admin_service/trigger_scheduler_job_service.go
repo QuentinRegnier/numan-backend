@@ -19,11 +19,13 @@ func TriggerSchedulerJobService(ctx context.Context, callerID int64, adminGrade 
 		return admin_models.SchedulerActionOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Privilèges d'administrateur requis.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by admin_models.TriggerSchedulerJobInput.Validate; propagate it without wrapping again.
 		return admin_models.SchedulerActionOutput{}, err
 	}
 
 	st, queued, err := scheduler_service.TriggerJobGlobal(ctx, input.JobName, input.Force)
 	if err != nil {
+		// Error already wrapped by scheduler_service.TriggerJobGlobal; propagate it without wrapping again.
 		return admin_models.SchedulerActionOutput{}, err
 	}
 

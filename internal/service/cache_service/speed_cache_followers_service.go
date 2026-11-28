@@ -119,7 +119,9 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 				err,
 			)
 		}
-		_ = redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), timestampScore, targetIDString)
+		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), timestampScore, targetIDString); errOut != nil {
+			numan_log.Warn(ctx).Err(errOut).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index sortant Follow lors de la mise à jour de relation")
+		}
 	} else if newRelationState == variables.RelationStateFriend {
 		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, targetID), timestampScore, callerIDString); err != nil {
 			numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index Friend lors de la mise à jour de relation")
@@ -130,7 +132,9 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 				err,
 			)
 		}
-		_ = redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), timestampScore, targetIDString)
+		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), timestampScore, targetIDString); errOut != nil {
+			numan_log.Warn(ctx).Err(errOut).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index sortant Friend lors de la mise à jour de relation")
+		}
 	} else if newRelationState == variables.RelationStateBlocked {
 		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateBlocked, callerID), timestampScore, targetIDString); err != nil {
 			numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index Blocked lors de la mise à jour de relation")
@@ -175,7 +179,10 @@ func GetSpeedFollowingIndex(ctx context.Context, userID int64) ([]int64, error) 
 	outFriendKey := fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, userID)
 
 	followStrs, errFollow := redis.SpeedRelationsIndex.ZRevRange(ctx, outFollowKey, 0, -1)
-	friendStrs, _ := redis.SpeedRelationsIndex.ZRevRange(ctx, outFriendKey, 0, -1)
+	friendStrs, errFriend := redis.SpeedRelationsIndex.ZRevRange(ctx, outFriendKey, 0, -1)
+	if errFriend != nil {
+		numan_log.Warn(ctx).Err(errFriend).Int64("user_id", userID).Msg("Échec de lecture de l'index sortant des amis dans GetSpeedFollowingIndex")
+	}
 
 	combined := append(followStrs, friendStrs...)
 	if len(combined) > 0 {
@@ -190,6 +197,7 @@ func GetSpeedFollowingIndex(ctx context.Context, userID int64) ([]int64, error) 
 		)
 	}
 	// Fallback compatibilité ascendante pour les fixtures de tests unitaires qui n'auraient peuplé que in:1:{userID}
+	// Error already wrapped by GetSpeedRelationsIndex; propagate it without wrapping again.
 	return GetSpeedRelationsIndex(ctx, userID)
 }
 

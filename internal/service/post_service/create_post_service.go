@@ -28,6 +28,7 @@ import (
 func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePostInput) (int64, error) {
 	// ── ÉTAPE 0 : VÉRIFICATION DE LA CONFORMITÉ DU PAYLOAD  ────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by post_models.CreatePostInput.Validate; propagate it without wrapping again.
 		return -1, err
 	}
 
@@ -76,10 +77,12 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	}
 
 	if errTags := verifyPrivacyPermissions(input.Identifiers, "tag"); errTags != nil {
+		// Error already wrapped by verifyPrivacyPermissions; propagate it without wrapping again.
 		return -1, errTags
 	}
 
 	if errMentions := verifyPrivacyPermissions(mentionedUserIDs, "mention"); errMentions != nil {
+		// Error already wrapped by verifyPrivacyPermissions; propagate it without wrapping again.
 		return -1, errMentions
 	}
 
@@ -89,6 +92,7 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	// ── ÉTAPE 2 : DÉLÉGATION - ACTIVATION DES MÉDIAS & SCORE IA MAX ─────────
 	maxMediaIAScore, errMedia := media_service.ActivateMediaBatchWithMaxIAScore(ctx, input.MediaIDs, callerID)
 	if errMedia != nil {
+		// Error already wrapped by media_service.ActivateMediaBatchWithMaxIAScore; propagate it without wrapping again.
 		return -1, errMedia
 	}
 	allIAScores := append([]float64{maxMediaIAScore}, input.IAScores...)
@@ -178,25 +182,29 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	postPayload.Vector = algorithm_service.ComputeContentVectorFull(ctx, postPayload, nil)
 
 	if err := postPayload.Validate(); err != nil {
+		// Error already wrapped by post_models.PostPayload.Validate; propagate it without wrapping again.
 		return -1, err
 	}
 
 	// ── ÉTAPE 7 : CACHE REDIS L1 ET INDEXATION TIMELINE ─────────────────────
 	if errCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errCache != nil {
-		numan_log.Warn(context.Background()).Err(errCache).Int64("post_id", newPostID).Msg("Échec de la mise en cache de la publication")
+		numan_log.Warn(ctx).Err(errCache).Int64("post_id", newPostID).Msg("Échec de la mise en cache de la publication")
 	}
 
 	// Un post en quarantaine (Shadowban) n'apparaît pas dans la timeline publique avant sa validation
 	if effectiveVisibility != variables.PostVisibilityQuarantine {
-		_ = cache_service.AddPostToUserProfile(ctx, callerID, newPostID, float64(domain.TimeToMillis(currentTime)))
+		if errProfile := cache_service.AddPostToUserProfile(ctx, callerID, newPostID, float64(domain.TimeToMillis(currentTime))); errProfile != nil {
+			numan_log.Warn(ctx).Err(errProfile).Int64("post_id", newPostID).Int64("user_id", callerID).Msg("Échec de l'indexation du post dans la timeline utilisateur L1")
+		}
 	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
 	errQueue := redis.EnqueueDB(ctx, newPostID, 0, redis.EntityPost, redis.ActionCreate, postPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(context.Background()).Err(errQueue).Int64("post_id", newPostID).Msg("Échec du Write-Behind lors de la création d'un post")
-		return -1, numan_error.NewInternal()
+		numan_log.Error(ctx).Err(errQueue).Int64("post_id", newPostID).Msg("Échec du Write-Behind lors de la création d'un post")
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return -1, errQueue
 	}
 
 	return newPostID, nil

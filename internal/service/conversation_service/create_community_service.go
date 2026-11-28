@@ -2,6 +2,7 @@ package conversation_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models"
@@ -29,6 +30,7 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		return conversation_models.CreateCommunityOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.CreateCommunityOutput{}, err
 	}
 
@@ -39,8 +41,15 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 
 	// ── ÉTAPE 1 : CONTRÔLE DE RANG ET DE QUOTA ──────────────────────────────
 	callerLite, errCaller := cache_service.GetUserLite(ctx, callerID)
-	if errCaller != nil || callerLite.ID == 0 {
-		return conversation_models.CreateCommunityOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil demandeur introuvable.", errCaller)
+	if errCaller != nil {
+		if appErr, ok := numan_error.AsAppError(errCaller); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+			// Error already wrapped by cache_service.GetUserLite; propagate it without wrapping again.
+			return conversation_models.CreateCommunityOutput{}, errCaller
+		}
+		return conversation_models.CreateCommunityOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil demandeur introuvable.", nil)
+	}
+	if callerLite.ID == 0 {
+		return conversation_models.CreateCommunityOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil demandeur introuvable.", nil)
 	}
 
 	if callerLite.Grade < variables.CommunityMinCreationGrade {
@@ -70,8 +79,15 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 	if input.OwnerID != 0 && input.OwnerID != callerID {
 		if callerLite.Grade >= variables.UserGradeModerator {
 			targetOwnerLite, errTarget := cache_service.GetUserLite(ctx, input.OwnerID)
-			if errTarget != nil || targetOwnerLite.ID == 0 {
-				return conversation_models.CreateCommunityOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur désigné comme propriétaire n'existe pas.", errTarget)
+			if errTarget != nil {
+				if appErr, ok := numan_error.AsAppError(errTarget); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+					// Error already wrapped by cache_service.GetUserLite; propagate it without wrapping again.
+					return conversation_models.CreateCommunityOutput{}, errTarget
+				}
+				return conversation_models.CreateCommunityOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur désigné comme propriétaire n'existe pas.", nil)
+			}
+			if targetOwnerLite.ID == 0 {
+				return conversation_models.CreateCommunityOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur désigné comme propriétaire n'existe pas.", nil)
 			}
 			designatedOwnerID = input.OwnerID
 			ownerTrustScore = targetOwnerLite.TrustScore
@@ -136,26 +152,35 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 	}
 
 	if err := communityPayload.Validate(); err != nil {
+		// Error already wrapped by communityPayload.Validate; propagate it without wrapping again.
 		return conversation_models.CreateCommunityOutput{}, err
 	}
 	if err := ownerMemberPayload.Validate(); err != nil {
+		// Error already wrapped by ownerMemberPayload.Validate; propagate it without wrapping again.
 		return conversation_models.CreateCommunityOutput{}, err
 	}
 	if adminCreatorPayload != nil {
 		if err := adminCreatorPayload.Validate(); err != nil {
+			// Error already wrapped by adminCreatorPayload.Validate; propagate it without wrapping again.
 			return conversation_models.CreateCommunityOutput{}, err
 		}
 	}
 
 	// ── ÉTAPE 4 : INDEXATION EN CACHE L1 ET SPEED CACHE ─────────────────────
-	_ = object_cache_service.SetConversationInObjectCache(ctx, communityPayload)
-	_ = object_cache_service.SetMemberInObjectCache(ctx, ownerMemberPayload)
+	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, communityPayload); errSetConv != nil {
+		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", newConversationID).Msg("Échec de mise en cache L1 de la communauté")
+	}
+	if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, ownerMemberPayload); errSetOwner != nil {
+		numan_log.Warn(ctx).Err(errSetOwner).Int64("conv_id", newConversationID).Int64("user_id", designatedOwnerID).Msg("Échec de mise en cache L1 du propriétaire de la communauté")
+	}
 	cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, ownerMemberPayload, 0)
 
 	initialMembers := 1
 	if adminCreatorPayload != nil {
 		initialMembers = 2
-		_ = object_cache_service.SetMemberInObjectCache(ctx, *adminCreatorPayload)
+		if errSetAdmin := object_cache_service.SetMemberInObjectCache(ctx, *adminCreatorPayload); errSetAdmin != nil {
+			numan_log.Warn(ctx).Err(errSetAdmin).Int64("conv_id", newConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du créateur de la communauté")
+		}
 		cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, *adminCreatorPayload, 0)
 	}
 
@@ -166,7 +191,9 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		Description:      "",
 		MemberCount:      initialMembers,
 	}
-	_ = cache_service.StoreCommunityLiteInSpeedCache(ctx, communitySearchRecord)
+	if errStoreLite := cache_service.StoreCommunityLiteInSpeedCache(ctx, communitySearchRecord); errStoreLite != nil {
+		numan_log.Warn(ctx).Err(errStoreLite).Int64("conv_id", newConversationID).Msg("Échec d'indexation CommunityLite dans le Speed Cache")
+	}
 
 	// ── ÉTAPE 4B : INDEXATION RECOMMANDATION COMMUNAUTÉS PUBLIQUES (L1) ─────
 	if _, errIdx := cache_service.AddUserPublicCommunity(ctx, designatedOwnerID, newConversationID); errIdx != nil {
@@ -201,7 +228,9 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 	}
 
 	if adminCreatorPayload != nil {
-		_ = redis.EnqueueDB(ctx, adminCreatorPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, *adminCreatorPayload, redis.TargetAll)
+		if errQueue := redis.EnqueueDB(ctx, adminCreatorPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, *adminCreatorPayload, redis.TargetAll); errQueue != nil {
+			numan_log.Error(ctx).Err(errQueue).Int64("member_id", adminCreatorPayload.ID).Int64("conv_id", communityPayload.ID).Msg("Échec d'enqueue du créateur de la communauté")
+		}
 	}
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ ───────────────────────────────────────

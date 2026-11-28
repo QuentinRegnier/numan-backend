@@ -23,7 +23,8 @@ func GetUserSessions(ctx context.Context, userID int64) ([]auth_models.SessionVi
 	// On interroge directement la vue L3 car on a besoin d'une vue d'ensemble complète et fiable.
 	activeSessions, errPg := postgres.FuncLoadUserSessionsView(ctx, userID)
 	if errPg != nil {
-		return nil, numan_error.NewInternal() // Protège l'erreur SQL
+		// Error already wrapped by FuncLoadUserSessionsView; propagate it without wrapping again.
+		return nil, errPg
 	}
 
 	// ── ÉTAPE 2 : CONVERSION ET NETTOYAGE SÉCURISÉ (MAPPING DTO) ────────────

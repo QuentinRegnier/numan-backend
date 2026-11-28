@@ -2,10 +2,11 @@ package mongo_test
 
 import (
 	"context"
-	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
@@ -25,7 +26,7 @@ func TestMongoGetConversation(t *testing.T) {
 
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 
-	// 2. DB query error
+	// 2. DB query error (must not double-wrap AppError from Collection.Get)
 	mt.Run("DB query error", func(mt *mtest.T) {
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
 		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 96, Message: "mongo down"}))
@@ -33,6 +34,10 @@ func TestMongoGetConversation(t *testing.T) {
 		c, err := mongo.MongoGetConversation(ctx, 123)
 		assert.Empty(mt, c.ID)
 		test.AssertDatabaseError_Mongo(mt, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(mt, ok)
+		_, nestedAppErr := numan_error.AsAppError(appErr.Unwrap())
+		assert.False(mt, nestedAppErr, "AppError from Collection.Get must not be double-wrapped")
 	})
 
 	// 3. Not found (len(docs) == 0)
@@ -42,7 +47,7 @@ func TestMongoGetConversation(t *testing.T) {
 
 		c, err := mongo.MongoGetConversation(ctx, 456)
 		assert.Empty(mt, c.ID)
-		test.AssertNotFoundError_Mongo(mt, err, "CONV_NOT_FOUND")
+		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
 	})
 
 	// 4. Deserialization error

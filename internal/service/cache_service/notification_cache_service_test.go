@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -27,7 +26,7 @@ func TestNotificationCacheService(t *testing.T) {
 		assert.Equal(t, []int64{1002, 1001}, ids)
 
 		// Best-effort RefreshTTL on GetNotificationIDsFromZSET logs warning and still returns IDs
-		srv.SetFailCmd("EXPIRE", errors.New("expire warn"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire warn"))
 		ids, err = GetNotificationIDsFromZSET(ctx, userID, 0, 10)
 		require.NoError(t, err)
 		assert.Equal(t, []int64{1002, 1001}, ids)
@@ -43,7 +42,7 @@ func TestNotificationCacheService(t *testing.T) {
 		ts := TouchActivityTimestamp(ctx, userID)
 		assert.Greater(t, ts, int64(0))
 
-		srv.SetFailCmd("SET", errors.New("set warn"))
+		srv.SetFailCmd("SET", numan_error.New("set warn"))
 		ts = TouchActivityTimestamp(ctx, userID)
 		assert.Greater(t, ts, int64(0))
 		srv.SetFailCmd("SET", nil)
@@ -54,7 +53,7 @@ func TestNotificationCacheService(t *testing.T) {
 		var appErr *numan_error.AppError
 
 		// EVAL failure in AddNotificationToZSET
-		srv.SetFailCmd("EVAL", errors.New("eval err"))
+		srv.SetFailCmd("EVAL", numan_error.New("eval err"))
 		err := AddNotificationToZSET(ctx, 1, 100, 1000)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
@@ -62,21 +61,21 @@ func TestNotificationCacheService(t *testing.T) {
 		srv.SetFailCmd("EVAL", nil)
 
 		// EXPIRE failure in AddNotificationToZSET
-		srv.SetFailCmd("EXPIRE", errors.New("expire err"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire err"))
 		err = AddNotificationToZSET(ctx, 1, 100, 1000)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("EXPIRE", nil)
 
 		// ZREVRANGE failure in GetNotificationIDsFromZSET
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrev err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
 		_, err = GetNotificationIDsFromZSET(ctx, 1, 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("ZREVRANGE", nil)
 
 		// DEL failure in PurgeNotificationsZSET
-		srv.SetFailCmd("DEL", errors.New("del err"))
+		srv.SetFailCmd("DEL", numan_error.New("del err"))
 		err = PurgeNotificationsZSET(ctx, 1)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

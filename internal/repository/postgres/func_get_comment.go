@@ -3,8 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
@@ -19,7 +17,7 @@ func FuncGetComment(ctx context.Context, commentID int64) (comment_models.Commen
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -31,11 +29,11 @@ func FuncGetComment(ctx context.Context, commentID int64) (comment_models.Commen
 	)
 
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return comment_models.CommentPayload{}, numan_error.NewNotFound(
-				"COMMENT_NOT_FOUND",
+				numan_error.CodeNotFound,
 				"Commentaire introuvable.",
-				fmt.Errorf("comment %d was not found in PostgreSQL (L3)", commentID),
+				numan_error.Errorf("comment %d was not found in PostgreSQL (L3)", commentID),
 			)
 		}
 		return comment_models.CommentPayload{}, numan_error.NewAppError(

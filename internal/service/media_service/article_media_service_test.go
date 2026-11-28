@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"errors"
 	"image"
 	"image/color"
 	"image/gif"
@@ -75,7 +74,8 @@ func buildTestAnimatedGIF(t *testing.T) ([]byte, *bytes.Reader) {
 	return raw, bytes.NewReader(raw)
 }
 
-func buildTestAnimatedWebP(w, h int) ([]byte, *bytes.Reader) {
+func buildTestAnimatedWebP(t *testing.T, w, h int) ([]byte, *bytes.Reader) {
+	t.Helper()
 	// Valid RIFF/WEBP with VP8X (animation flag 0x02) + ANIM chunk
 	vp8x := make([]byte, 10)
 	vp8x[0] = 0x02 // animation flag
@@ -91,18 +91,25 @@ func buildTestAnimatedWebP(w, h int) ([]byte, *bytes.Reader) {
 	anim := []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00} // BG color + loop count
 
 	var chunks bytes.Buffer
-	chunks.WriteString("WEBP")
-	chunks.WriteString("VP8X")
-	_ = binary.Write(&chunks, binary.LittleEndian, uint32(len(vp8x)))
-	chunks.Write(vp8x)
-	chunks.WriteString("ANIM")
-	_ = binary.Write(&chunks, binary.LittleEndian, uint32(len(anim)))
-	chunks.Write(anim)
+	_, err := chunks.WriteString("WEBP")
+	require.NoError(t, err)
+	_, err = chunks.WriteString("VP8X")
+	require.NoError(t, err)
+	require.NoError(t, binary.Write(&chunks, binary.LittleEndian, uint32(len(vp8x))))
+	_, err = chunks.Write(vp8x)
+	require.NoError(t, err)
+	_, err = chunks.WriteString("ANIM")
+	require.NoError(t, err)
+	require.NoError(t, binary.Write(&chunks, binary.LittleEndian, uint32(len(anim))))
+	_, err = chunks.Write(anim)
+	require.NoError(t, err)
 
 	var out bytes.Buffer
-	out.WriteString("RIFF")
-	_ = binary.Write(&out, binary.LittleEndian, uint32(chunks.Len()))
-	out.Write(chunks.Bytes())
+	_, err = out.WriteString("RIFF")
+	require.NoError(t, err)
+	require.NoError(t, binary.Write(&out, binary.LittleEndian, uint32(chunks.Len())))
+	_, err = out.Write(chunks.Bytes())
+	require.NoError(t, err)
 
 	raw := out.Bytes()
 	return raw, bytes.NewReader(raw)
@@ -129,7 +136,7 @@ func TestGeneratePublicMediaURL(t *testing.T) {
 
 func TestUploadAdminArticleAsset_AllFormatsAndQualityTiers(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	fakeMinio, minioClient := test.SetupTestMinio(t)
 	infraMinio.MinioClient = minioClient
 
@@ -216,7 +223,7 @@ func TestUploadAdminArticleAsset_AllFormatsAndQualityTiers(t *testing.T) {
 	assert.Equal(t, rawGIF, fakeMinio.Buckets["numan-public"][outGIF.StoragePath])
 
 	// 5. Animated WebP preserved byte-for-byte
-	rawWebP, webpReader := buildTestAnimatedWebP(64, 64)
+	rawWebP, webpReader := buildTestAnimatedWebP(t, 64, 64)
 	outWebP, err := media_service.UploadAdminArticleAsset(
 		ctx,
 		webpReader,
@@ -284,7 +291,7 @@ func TestUploadAdminArticleAsset_AllFormatsAndQualityTiers(t *testing.T) {
 
 func TestUploadAdminArticleAsset_SecurityRejections(t *testing.T) {
 	fakeRedis := test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	fakeMinio, minioClient := test.SetupTestMinio(t)
 	infraMinio.MinioClient = minioClient
 
@@ -361,7 +368,7 @@ func TestUploadAdminArticleAsset_SecurityRejections(t *testing.T) {
 	assert.Equal(t, numan_error.CodePayloadTooLarge, appErr.Code)
 
 	// Oversized Animated WebP (> 5 MB)
-	rawAnimWebP, _ := buildTestAnimatedWebP(64, 64)
+	rawAnimWebP, _ := buildTestAnimatedWebP(t, 64, 64)
 	oversizedWebP := make([]byte, int(variables.MaxArticleAnimatedWebPBytes)+64)
 	copy(oversizedWebP, rawAnimWebP)
 	binary.LittleEndian.PutUint32(oversizedWebP[4:8], uint32(len(oversizedWebP)-8))
@@ -377,17 +384,19 @@ func TestUploadAdminArticleAsset_SecurityRejections(t *testing.T) {
 	assert.Equal(t, numan_error.CodePayloadTooLarge, appErr.Code)
 
 	// Decompression bomb via WebP VP8X claiming 20000x20000 pixels (400M > 67M max)
-	_, bombWebP := buildTestAnimatedWebP(20000, 20000)
+	_, bombWebP := buildTestAnimatedWebP(t, 20000, 20000)
 	_, err = media_service.UploadAdminArticleAsset(ctx, bombWebP, adminID, 2020, "image", "standard")
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, numan_error.CodePayloadTooLarge, appErr.Code)
 
 	// Decompression bomb via GIF claiming 12000x12000 pixels (144M > 67M max)
 	var bombGIF bytes.Buffer
-	bombGIF.WriteString("GIF89a")
-	_ = binary.Write(&bombGIF, binary.LittleEndian, uint16(12000))
-	_ = binary.Write(&bombGIF, binary.LittleEndian, uint16(12000))
-	bombGIF.Write([]byte{0x00, 0x00, 0x00, 0x3B})
+	_, err = bombGIF.WriteString("GIF89a")
+	require.NoError(t, err)
+	require.NoError(t, binary.Write(&bombGIF, binary.LittleEndian, uint16(12000)))
+	require.NoError(t, binary.Write(&bombGIF, binary.LittleEndian, uint16(12000)))
+	_, err = bombGIF.Write([]byte{0x00, 0x00, 0x00, 0x3B})
+	require.NoError(t, err)
 	_, err = media_service.UploadAdminArticleAsset(ctx, bytes.NewReader(bombGIF.Bytes()), adminID, 2021, "image", "standard")
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, numan_error.CodePayloadTooLarge, appErr.Code)
@@ -397,16 +406,24 @@ func TestUploadAdminArticleAsset_SecurityRejections(t *testing.T) {
 	assert.Error(t, err)
 
 	// Rollback S3 when Redis L1 Set fails (SET failure)
-	fakeRedis.SetFailCmd("SET", errors.New("redis set down"))
+	fakeRedis.SetFailCmd("SET", numan_error.New("redis set down"))
 	_, errSet := media_service.UploadAdminArticleAsset(ctx, bytes.NewReader([]byte("# Valid MD")), adminID, 2023, "markdown", "standard")
-	assert.Error(t, errSet)
+	require.Error(t, errSet)
+	setAppErr, ok := numan_error.AsAppError(errSet)
+	require.True(t, ok)
+	_, nestedSet := numan_error.AsAppError(setAppErr.Unwrap())
+	assert.False(t, nestedSet, "SetMediaInObjectCache AppError must not be double-wrapped")
 	fakeRedis.SetFailCmd("SET", nil)
 	assert.Empty(t, fakeMinio.Buckets["numan-public"], "S3 object must be rolled back when L1 write fails")
 
 	// Rollback L1 and S3 when Write-Behind EnqueueDB fails (RPUSH failure)
-	fakeRedis.SetFailCmd("RPUSH", errors.New("redis queue down"))
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("redis queue down"))
 	_, errRPush := media_service.UploadAdminArticleAsset(ctx, bytes.NewReader([]byte("# Valid MD 2")), adminID, 2024, "markdown", "standard")
-	assert.Error(t, errRPush)
+	require.Error(t, errRPush)
+	rpushAppErr, ok := numan_error.AsAppError(errRPush)
+	require.True(t, ok)
+	_, nestedRPush := numan_error.AsAppError(rpushAppErr.Unwrap())
+	assert.False(t, nestedRPush, "EnqueueDB AppError must not be double-wrapped")
 	fakeRedis.SetFailCmd("RPUSH", nil)
 	assert.Empty(t, fakeMinio.Buckets["numan-public"], "S3 object must be rolled back when EnqueueDB fails")
 	_, errCached := object_cache_service.GetMediaFromObjectCache(ctx, 2024)
@@ -415,7 +432,7 @@ func TestUploadAdminArticleAsset_SecurityRejections(t *testing.T) {
 
 func TestValidateAndActivateAdminArticleMedia_CrossAdminAndSemanticChecks(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 	now := domain.NowMillis()
 
@@ -487,7 +504,7 @@ func TestValidateAndActivateAdminArticleMedia_CrossAdminAndSemanticChecks(t *tes
 
 func TestDeactivateAdminMediaBatch_SharedMediaProtection(t *testing.T) {
 	srv := test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 	now := domain.NowMillis()
 

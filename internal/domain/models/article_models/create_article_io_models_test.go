@@ -32,37 +32,37 @@ func TestCreateArticleInput_ValidateAndNormalize(t *testing.T) {
 	// Negative ID
 	negID := in
 	negID.ID = -1
-	assert.Error(t, negID.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, negID.ValidateAndNormalize(now))
 
 	// Empty or overly long Title
 	emptyTitle := in
 	emptyTitle.Title = "   "
-	assert.Error(t, emptyTitle.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, emptyTitle.ValidateAndNormalize(now))
 
 	longTitle := in
 	longTitle.Title = strings.Repeat("a", variables.MaxArticleTitleLength+1)
-	assert.Error(t, longTitle.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, longTitle.ValidateAndNormalize(now))
 
 	// Overly long Summary
 	longSummary := in
 	longSummary.Summary = strings.Repeat("b", variables.MaxArticleSummaryLength+1)
-	assert.Error(t, longSummary.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, longSummary.ValidateAndNormalize(now))
 
 	// Negative CoverMediaID
 	negCover := in
 	negCover.CoverMediaID = -1
-	assert.Error(t, negCover.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, negCover.ValidateAndNormalize(now))
 
 	// Missing MarkdownMediaID
 	noMd := in
 	noMd.MarkdownMediaID = 0
-	assert.Error(t, noMd.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, noMd.ValidateAndNormalize(now))
 
 	// Expired timestamp on creation
 	past := now - 1000
 	expiredIn := in
 	expiredIn.ExpiresAt = &past
-	assert.Error(t, expiredIn.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, expiredIn.ValidateAndNormalize(now))
 
 	// Non-positive expires_at normalizes to nil
 	zeroExp := int64(0)
@@ -75,5 +75,5 @@ func TestCreateArticleInput_ValidateAndNormalize(t *testing.T) {
 	delVis := variables.ArticleVisibilitySoftDeleted
 	badVis := in
 	badVis.Visibility = &delVis
-	assert.Error(t, badVis.ValidateAndNormalize(now))
+	assertArticleBadRequest(t, badVis.ValidateAndNormalize(now))
 }

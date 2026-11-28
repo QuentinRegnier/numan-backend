@@ -26,7 +26,8 @@ func TestSetDelegationSwitchHandler(t *testing.T) {
 		SetDelegationSwitchHandler(c)
 	})
 
-	body, _ := json.Marshal(admin_models.AdminDelegationSwitchInput{Enabled: true})
+	body, err := json.Marshal(admin_models.AdminDelegationSwitchInput{Enabled: true})
+	require.NoError(t, err)
 	reqPost := httptest.NewRequest(http.MethodPost, "/admin/moderation/delegation-switch", bytes.NewReader(body))
 	reqPost.Header.Set("Content-Type", "application/json")
 

@@ -1,8 +1,6 @@
 package article_models
 
 import (
-	"fmt"
-
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -21,14 +19,14 @@ func (in *GetArticlesInput) ValidateAndNormalize() error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'offset de pagination ne peut pas être négatif.",
-			fmt.Errorf("negative offset: %d", in.Offset),
+			numan_error.Errorf("negative offset: %d", in.Offset),
 		)
 	}
 	if in.Limit < 0 {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"La limite de pagination ne peut pas être négative.",
-			fmt.Errorf("negative limit: %d", in.Limit),
+			numan_error.Errorf("negative limit: %d", in.Limit),
 		)
 	}
 	if in.Limit == 0 {

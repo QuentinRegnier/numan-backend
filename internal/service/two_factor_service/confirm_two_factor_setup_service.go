@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -25,10 +26,12 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by ConfirmTwoFactorSetupInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	session, err := cache_service.GetPreAuthSession(ctx, input.SetupToken)
 	if err != nil {
+		// Error already wrapped by GetPreAuthSession; propagate it without wrapping again.
 		return err
 	}
 
@@ -38,6 +41,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 
 	userPayload, errUser := loadUserByIDCascade(ctx, userID)
 	if errUser != nil {
+		// Error already wrapped by loadUserByIDCascade; propagate it without wrapping again.
 		return errUser
 	}
 
@@ -51,6 +55,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		expectedHash := security.HashEmailOTP(input.Code)
 		if session.CodeHash == "" || !hmac.Equal([]byte(session.CodeHash), []byte(expectedHash)) {
 			if errInc := cache_service.IncrementPreAuthAttempts(ctx, session); errInc != nil {
+				// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 				return errInc
 			}
 			return numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Code de confirmation invalide.", nil)
@@ -63,6 +68,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		}
 		if session.TempTOTPSecret == "" || !security.VerifyTOTP(session.TempTOTPSecret, input.Code, domain.NowTime()) {
 			if errInc := cache_service.IncrementPreAuthAttempts(ctx, session); errInc != nil {
+				// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 				return errInc
 			}
 			return numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Code TOTP invalide.", nil)
@@ -82,6 +88,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		)
 		if errReg != nil {
 			if errInc := cache_service.IncrementPreAuthAttempts(ctx, session); errInc != nil {
+				// Error already wrapped by IncrementPreAuthAttempts; propagate it without wrapping again.
 				return errInc
 			}
 			return numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Enregistrement de la Passkey invalide.", errReg)
@@ -108,12 +115,16 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 			UpdatedAt:       nowMs,
 		}
 		if err := newPasskey.Validate(); err != nil {
+			// Error already wrapped by PasskeyPayload.Validate; propagate it without wrapping again.
 			return err
 		}
 
-		_ = object_cache_service.SetPasskeyInObjectCache(ctx, newPasskey)
+		if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, newPasskey); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("passkey_id", newPasskey.ID).Msg("Échec de mise en cache L1 de la Passkey lors de la confirmation 2FA")
+		}
 		if errQueuePk := redis.EnqueueDB(ctx, newPasskey.ID, userID, redis.EntityPasskey, redis.ActionCreate, newPasskey, redis.TargetAll); errQueuePk != nil {
-			return numan_error.NewInternal(errQueuePk)
+			// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+			return errQueuePk
 		}
 
 	default:
@@ -125,13 +136,17 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 	userPayload.UpdatedAt = nowMs
 
 	if err := userPayload.Validate(); err != nil {
+		// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
-	_ = cache_service.DeletePreAuthSession(ctx, session.Token)
+	if errDel := cache_service.DeletePreAuthSession(ctx, session.Token); errDel != nil {
+		numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de suppression de la session PreAuth après confirmation 2FA")
+	}
 
 	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueue != nil {
-		return numan_error.NewInternal(errQueue)
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

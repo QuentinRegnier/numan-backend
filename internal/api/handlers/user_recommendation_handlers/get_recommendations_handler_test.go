@@ -95,10 +95,11 @@ func TestGetUserRecommendationsHandler(t *testing.T) {
 	assert.Equal(t, http.StatusOK, wEmpty.Code)
 
 	// 3. Explicit JSON body on /users/recommendations/force (sort=geo, limit=1, force=true via route variant) -> 200 OK & lock acquired
-	geoBody, _ := json.Marshal(user_recommendation_models.GetUserRecommendationsInput{
+	geoBody, err := json.Marshal(user_recommendation_models.GetUserRecommendationsInput{
 		Sort:  "geo",
 		Limit: 1,
 	})
+	require.NoError(t, err)
 	reqForceGeo := httptest.NewRequest(http.MethodPost, "/users/recommendations/force", bytes.NewReader(geoBody))
 	reqForceGeo.Header.Set("Content-Type", "application/json")
 	wForceGeo := httptest.NewRecorder()

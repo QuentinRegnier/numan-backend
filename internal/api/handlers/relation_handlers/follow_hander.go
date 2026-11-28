@@ -177,7 +177,7 @@ func UnFollowHandler(c *gin.Context) {
 func handleFollowAction(c *gin.Context, action bool) {
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", err))
+		numan_error.RespondWithError(c, err)
 		return
 	}
 

@@ -2,8 +2,6 @@ package article_service
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
@@ -20,6 +18,7 @@ import (
 func DeleteArticleService(ctx context.Context, adminID int64, input article_models.DeleteArticleInput) (article_models.DeleteArticleOutput, error) {
 	targetIDs, err := input.ResolvedIDs()
 	if err != nil {
+		// Error already wrapped by input.ResolvedIDs; propagate it without wrapping again.
 		return article_models.DeleteArticleOutput{}, err
 	}
 	if input.ExpectedUpdatedAt != nil && len(targetIDs) > 1 {
@@ -37,6 +36,7 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 		existing, errGet := object_cache_service.GetArticleFromCache(ctx, id)
 		if errGet != nil {
 			if len(targetIDs) == 1 {
+				// Error already wrapped by object_cache_service.GetArticleFromCache; propagate it without wrapping again.
 				return article_models.DeleteArticleOutput{}, errGet
 			}
 			continue
@@ -46,12 +46,13 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 			return article_models.DeleteArticleOutput{}, numan_error.NewConflict(
 				numan_error.CodeConflict,
 				"L'article a été modifié concurremment. Veuillez recharger la dernière version.",
-				fmt.Errorf("optimistic concurrency conflict on delete article %d: expected updated_at=%d, actual=%d", id, *input.ExpectedUpdatedAt, existing.UpdatedAt),
+				numan_error.Errorf("optimistic concurrency conflict on delete article %d: expected updated_at=%d, actual=%d", id, *input.ExpectedUpdatedAt, existing.UpdatedAt),
 			)
 		}
 
 		// 1. Retrait immédiat de l'index actif L1
 		if errDelL1 := object_cache_service.DeleteArticleFromCache(ctx, id); errDelL1 != nil {
+			// Error already wrapped by object_cache_service.DeleteArticleFromCache; propagate it without wrapping again.
 			return article_models.DeleteArticleOutput{}, errDelL1
 		}
 
@@ -65,14 +66,12 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 
 		// 2. Enqueue Write-Behind (ActionDelete) avec restauration L1 en cas d'échec
 		if errQ := redis.EnqueueDB(ctx, id, id, redis.EntityArticle, redis.ActionDelete, deletedPayload, redis.TargetAll); errQ != nil {
-			_ = object_cache_service.SetArticleInCache(ctx, existing)
+			if errRollback := object_cache_service.SetArticleInCache(ctx, existing); errRollback != nil {
+				numan_log.Warn(ctx).Err(errRollback).Int64("article_id", id).Msg("Échec de la restauration L1 après échec EnqueueDB lors de la suppression d'article")
+			}
 			numan_log.Error(ctx).Err(errQ).Int64("article_id", id).Msg("Échec EnqueueDB lors de la suppression d'article, restauration L1 effectuée")
-			return article_models.DeleteArticleOutput{}, numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de planifier la suppression de l'article.",
-				errQ,
-			)
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+			return article_models.DeleteArticleOutput{}, errQ
 		}
 
 		deletedArticles = append(deletedArticles, existing)

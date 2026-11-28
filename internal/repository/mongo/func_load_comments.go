@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
@@ -18,7 +17,7 @@ func MongoLoadComments(c context.Context, commentIDs []int64) ([]comment_models.
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Comments' is not initialized"),
+			numan_error.New("MongoDB collection 'Comments' is not initialized"),
 		)
 	}
 
@@ -30,14 +29,10 @@ func MongoLoadComments(c context.Context, commentIDs []int64) ([]comment_models.
 	filter := bson.M{"id": bson.M{"$in": commentIDs}}
 
 	// On récupère les documents bruts
-	docs, err := Comments.GetPaginated(filter, nil, 0, int64(len(commentIDs)))
+	docs, err := Comments.GetPaginatedContext(c, filter, nil, 0, int64(len(commentIDs)))
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations des commentaires.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	// Conversion propre dans le type du domaine

@@ -2,7 +2,6 @@ package article_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -21,7 +20,7 @@ import (
 func TestUpdateArticleService_OptimisticLockAndSharedMediaProtection(t *testing.T) {
 	ctx := context.Background()
 	fakeRedis := test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	t.Setenv("PUBLIC_MEDIA_BASE_URL", "https://cdn.numan.app/public")
 
 	adminID := int64(9001)
@@ -100,13 +99,18 @@ func TestUpdateArticleService_OptimisticLockAndSharedMediaProtection(t *testing.
 	assert.Equal(t, variables.MediaVisibilityPublic, m4002.Visibility)
 
 	// 3. Restauration L1 si EnqueueDB échoue lors d'une mise à jour
-	fakeRedis.SetFailCmd("RPUSH", errors.New("queue down"))
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
 	rollbackTitle := "Ne doit pas rester"
 	_, errFail := UpdateArticleService(ctx, adminID, article_models.UpdateArticleInput{
 		ArticleID: 5001,
 		Title:     &rollbackTitle,
 	})
-	assert.Error(t, errFail)
+	require.Error(t, errFail)
+	failAppErr, ok := numan_error.AsAppError(errFail)
+	require.True(t, ok)
+	nestedErr, nested := numan_error.AsAppError(failAppErr.Unwrap())
+	assert.Nil(t, nestedErr)
+	assert.False(t, nested, "EnqueueDB AppError must not be double-wrapped")
 	fakeRedis.SetFailCmd("RPUSH", nil)
 
 	stored, errStored := object_cache_service.GetArticleFromCache(ctx, 5001)

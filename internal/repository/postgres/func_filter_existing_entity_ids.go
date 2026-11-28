@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -45,7 +44,7 @@ func FuncFilterExistingEntityIDs(ctx context.Context, entity string, ids []int64
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Type d'entité non supporté pour la vérification d'existence L3.",
-			errors.New("unsupported orphan check entity: "+entity),
+			numan_error.New("unsupported orphan check entity: "+entity),
 		)
 	}
 
@@ -59,7 +58,7 @@ func FuncFilterExistingEntityIDs(ctx context.Context, entity string, ids []int64
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'ReadDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'ReadDB' is not initialized"),
 		)
 	}
 

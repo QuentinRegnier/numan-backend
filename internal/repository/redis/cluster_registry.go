@@ -3,10 +3,11 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 )
 
@@ -20,7 +21,7 @@ const (
 func RegisterClusterNode(ctx context.Context, datacenter, memberID string, payload any, ttl time.Duration) error {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return errors.New("redis client not initialized")
+		return numan_error.New("redis client not initialized")
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -58,7 +59,7 @@ func UnregisterClusterNode(ctx context.Context, datacenter, memberID string) err
 func ListClusterNodePayloads(ctx context.Context, datacenter string) ([][]byte, error) {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return nil, errors.New("redis client not initialized")
+		return nil, numan_error.New("redis client not initialized")
 	}
 	indexKey := fmt.Sprintf(clusterNodesIndexFmt, datacenter)
 	members, err := client.SMembers(ctx, indexKey).Result()
@@ -92,7 +93,9 @@ func ListClusterNodePayloads(ctx context.Context, datacenter string) ([][]byte, 
 	}
 
 	if len(stale) > 0 {
-		_ = client.SRem(ctx, indexKey, stale...).Err()
+		if errRem := client.SRem(ctx, indexKey, stale...).Err(); errRem != nil {
+			numan_log.Warn(ctx).Err(errRem).Str("index_key", indexKey).Int("stale_count", len(stale)).Msg("Échec purge best-effort des nœuds cluster expirés")
+		}
 	}
 
 	return payloads, nil
@@ -102,7 +105,7 @@ func ListClusterNodePayloads(ctx context.Context, datacenter string) ([][]byte, 
 func ListRegisteredDatacenters(ctx context.Context) ([]string, error) {
 	client := redisgo.CoreClient()
 	if client == nil {
-		return nil, errors.New("redis client not initialized")
+		return nil, numan_error.New("redis client not initialized")
 	}
 	return client.SMembers(ctx, clusterDatacentersKey).Result()
 }

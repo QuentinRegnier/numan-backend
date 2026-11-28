@@ -21,6 +21,7 @@ import (
 // visibilité et hydrate massivement les relations (Commentaires, Médias, Auteur).
 func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInput) ([]post_models.GetPostOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by post_models.GetPostInput.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 	uniquePostIDs := pkg.SliceUniqueInt64(input.PostIDs)
@@ -128,7 +129,7 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 
 		topCommentsList, errComments := comment_service.GetComments(ctx, callerID, commentRequestInput)
 		if errComments != nil {
-			// Propagation native de l'erreur au lieu de l'absorber
+			// Error already wrapped by comment_service.GetComments; propagate it without wrapping again.
 			return nil, errComments
 		}
 

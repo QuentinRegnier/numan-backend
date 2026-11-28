@@ -47,7 +47,9 @@ func SeedMostCache(ctx context.Context) error {
 			numan_log.Error(ctx).Err(appErr).Msg("Échec L1 lors de l'ajout des tags actifs dans Redis")
 			return appErr
 		}
-		_ = redis.Tags.SAdd(backgroundCtx, variables.ActiveTagsSubKey(variables.DefaultContentLanguage), argsForRedis...)
+		if errLangTags := redis.Tags.SAdd(backgroundCtx, variables.ActiveTagsSubKey(variables.DefaultContentLanguage), argsForRedis...); errLangTags != nil {
+			numan_log.Warn(ctx).Err(errLangTags).Msg("Échec L1 lors de l'ajout des tags actifs dans la partition linguistique par défaut")
+		}
 	}
 
 	// ── PHASE 2 : HYDRATATION DES POSTS ET CLASSEMENTS (PAR BLOCS) ──────────
@@ -61,6 +63,7 @@ func SeedMostCache(ctx context.Context) error {
 	for {
 		postsBatchFromPg, errPgPosts := postgres.FuncLoadPostsPaginated(ctx, paginationLimit, paginationOffset)
 		if errPgPosts != nil {
+			// Error already wrapped by FuncLoadPostsPaginated; propagate it without wrapping again.
 			return errPgPosts
 		}
 
@@ -87,7 +90,9 @@ func SeedMostCache(ctx context.Context) error {
 				numan_log.Error(ctx).Err(appErr).Msg("Échec L1 lors de l'ajout du post au ZSET des likes stricts")
 				return appErr
 			}
-			_ = redis.RankedPosts.ZAddWithCap(backgroundCtx, "strict:likes", float64(postPayload.LikeCount), postPayload.ID, variables.MaxStrictElements)
+			if errLegacy := redis.RankedPosts.ZAddWithCap(backgroundCtx, "strict:likes", float64(postPayload.LikeCount), postPayload.ID, variables.MaxStrictElements); errLegacy != nil {
+				numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postPayload.ID).Msg("Échec L1 lors de l'ajout du post au ZSET legacy des likes stricts")
+			}
 
 			if err := redis.RankedPosts.ZAddWithCap(backgroundCtx, variables.StrictRankSubKey(variables.StrictTypeViews, normLang), float64(postPayload.ViewCount), postPayload.ID, variables.MaxStrictElements); err != nil {
 				appErr := numan_error.NewAppError(
@@ -99,7 +104,9 @@ func SeedMostCache(ctx context.Context) error {
 				numan_log.Error(ctx).Err(appErr).Msg("Échec L1 lors de l'ajout du post au ZSET des vues strictes")
 				return appErr
 			}
-			_ = redis.RankedPosts.ZAddWithCap(backgroundCtx, "strict:views", float64(postPayload.ViewCount), postPayload.ID, variables.MaxStrictElements)
+			if errLegacy := redis.RankedPosts.ZAddWithCap(backgroundCtx, "strict:views", float64(postPayload.ViewCount), postPayload.ID, variables.MaxStrictElements); errLegacy != nil {
+				numan_log.Warn(ctx).Err(errLegacy).Int64("post_id", postPayload.ID).Msg("Échec L1 lors de l'ajout du post au ZSET legacy des vues strictes")
+			}
 		}
 
 		totalPostsProcessed += len(postsBatchFromPg)
@@ -157,20 +164,16 @@ func SeedMostCache(ctx context.Context) error {
 				err := object_cache_service.SetPostInObjectCache(backgroundCtx, elitePost)
 				if err != nil {
 					numan_log.Error(ctx).Err(err).Msg("Échec L1 lors de la sanctuarisation du post d'élite")
+					// Error already wrapped by SetPostInObjectCache; propagate it without wrapping again.
 					return err
 				}
 
 				// L2 : Délégation pour l'insertion par les workers (BulkWrite Mongo)
 				err = redis.EnqueueDB(backgroundCtx, elitePost.ID, elitePost.UserID, redis.EntityPost, redis.ActionUpdate, elitePost, redis.TargetMongo)
 				if err != nil {
-					appErr := numan_error.NewAppError(
-						http.StatusInternalServerError,
-						numan_error.CodeCacheError,
-						"Impossible de mettre en file d'attente le post d'élite pour MongoDB.",
-						err,
-					)
-					numan_log.Error(ctx).Err(appErr).Msg("Échec L1 lors de la mise en file d'attente du post d'élite")
-					return appErr
+					numan_log.Error(ctx).Err(err).Int64("post_id", elitePost.ID).Msg("Échec L1 lors de la mise en file d'attente du post d'élite")
+					// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+					return err
 				}
 			}
 			numan_log.Info(ctx).Int("count", len(elitePostsList)).Msg("Posts d'élite sanctuarisés dans l'Object Cache L1 et en cours d'insertion L2.")
@@ -227,6 +230,7 @@ func seedCommunitySpeedCache(ctx context.Context) error {
 
 	activeCommunitiesFromPg, errPg := postgres.FuncLoadActiveCommunities(ctx)
 	if errPg != nil {
+		// Error already wrapped by FuncLoadActiveCommunities; propagate it without wrapping again.
 		return errPg
 	}
 
@@ -272,7 +276,9 @@ func SeedSpeedCache(ctx context.Context) error {
 					userLang = settings.DisplayAndContent.Language
 				}
 			}
-			_ = AddUserToLanguageIndex(backgroundCtx, userPayload.ID, userLang)
+			if errLang := AddUserToLanguageIndex(backgroundCtx, userPayload.ID, userLang); errLang != nil {
+				numan_log.Warn(ctx).Err(errLang).Int64("user_id", userPayload.ID).Int("lang", userLang).Msg("Échec lors de l'indexation linguistique de l'utilisateur au seeding")
+			}
 		}
 
 		offsetUsers += len(usersBatchFromPg)
@@ -359,6 +365,7 @@ func SeedCommunityRecommendations(ctx context.Context) error {
 	// 1. Pins administratifs par langue (remplacement atomique sur toutes les langues supportées)
 	activePins, errPins := postgres.FuncLoadActiveCommunityPins(ctx)
 	if errPins != nil {
+		// Error already wrapped by FuncLoadActiveCommunityPins; propagate it without wrapping again.
 		return errPins
 	}
 
@@ -395,6 +402,7 @@ func SeedCommunityRecommendations(ctx context.Context) error {
 	for {
 		batch, errBatch := postgres.FuncLoadActivePublicCommunityMemberships(ctx, batchSize, offset)
 		if errBatch != nil {
+			// Error already wrapped by FuncLoadActivePublicCommunityMemberships; propagate it without wrapping again.
 			return errBatch
 		}
 		if len(batch) == 0 {
@@ -438,6 +446,7 @@ func SeedCommunityRecommendations(ctx context.Context) error {
 
 // SeedArticles charge tous les articles actifs depuis PostgreSQL L3 vers l'index Redis L1 persistant (TTL 0) et synchronise MongoDB L2.
 func SeedArticles(ctx context.Context) error {
+	// Error already wrapped by seedArticles; propagate it without wrapping again.
 	return seedArticles(ctx)
 }
 
@@ -446,10 +455,12 @@ func seedArticles(ctx context.Context) error {
 
 	activeArticles, errPg := postgres.FuncLoadActiveArticles(ctx)
 	if errPg != nil {
+		// Error already wrapped by FuncLoadActiveArticles; propagate it without wrapping again.
 		return errPg
 	}
 
 	if errCache := object_cache_service.SetArticlesBatchInCache(ctx, activeArticles); errCache != nil {
+		// Error already wrapped by SetArticlesBatchInCache; propagate it without wrapping again.
 		return errCache
 	}
 

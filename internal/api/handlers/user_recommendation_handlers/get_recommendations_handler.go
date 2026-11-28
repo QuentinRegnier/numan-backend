@@ -1,7 +1,6 @@
 package user_recommendation_handlers
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -106,7 +105,7 @@ func ForceUserRecommendationsHandler(c *gin.Context) {
 func handleGetUserRecommendations(c *gin.Context, force bool) {
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", err))
+		numan_error.RespondWithError(c, err)
 		return
 	}
 
@@ -116,7 +115,7 @@ func handleGetUserRecommendations(c *gin.Context, force bool) {
 	}
 
 	if c.Request != nil && c.Request.Body != nil && c.Request.ContentLength != 0 {
-		if errBind := c.ShouldBindJSON(&input); errBind != nil && !errors.Is(errBind, io.EOF) {
+		if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 			numan_error.RespondWithError(c, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Le corps JSON de la requête est mal formaté ou contient des paramètres invalides.",

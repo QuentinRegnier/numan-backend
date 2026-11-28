@@ -2,6 +2,7 @@ package test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,10 +16,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	infraRedis "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+func closeFakeResource(closer io.Closer, name string) {
+	if closer == nil {
+		return
+	}
+	if err := closer.Close(); err != nil && !numan_error.Is(err, net.ErrClosed) {
+		numan_log.Debug(context.Background()).Err(err).Str("resource", name).Msg("FakeRedisServer cleanup close error")
+	}
+}
+
+func writeRESP(conn net.Conn, payload string) bool {
+	if _, err := conn.Write([]byte(payload)); err != nil {
+		if !numan_error.Is(err, net.ErrClosed) && !numan_error.Is(err, io.EOF) {
+			numan_log.Debug(context.Background()).Err(err).Msg("FakeRedisServer failed to write RESP response")
+		}
+		return false
+	}
+	return true
+}
 
 type geoPoint struct {
 	lon float64
@@ -88,17 +110,17 @@ func newFakeRedisServer(t *testing.T) (*FakeRedisServer, *goredis.Client) {
 	})
 
 	t.Cleanup(func() {
-		_ = client.Close()
-		_ = ln.Close()
+		closeFakeResource(client, "redis_client")
+		closeFakeResource(ln, "listener")
 		srv.pubsubMu.Lock()
 		for _, conns := range srv.pubsubSub {
 			for _, c := range conns {
-				_ = c.Close()
+				closeFakeResource(c, "pubsub_conn")
 			}
 		}
 		for _, conns := range srv.spubsubSub {
 			for _, c := range conns {
-				_ = c.Close()
+				closeFakeResource(c, "spubsub_conn")
 			}
 		}
 		srv.pubsubMu.Unlock()
@@ -150,7 +172,7 @@ func SetupTestRedisCluster(t *testing.T) *FakeRedisServer {
 		DisableIdentity: true,
 	})
 	t.Cleanup(func() {
-		_ = clusterClient.Close()
+		closeFakeResource(clusterClient, "cluster_client")
 	})
 
 	infraRedis.Rdb = clusterClient
@@ -162,7 +184,7 @@ func SetupTestRedisCluster(t *testing.T) *FakeRedisServer {
 }
 
 func (s *FakeRedisServer) CloseListener() {
-	_ = s.listener.Close()
+	closeFakeResource(s.listener, "listener")
 }
 
 func (s *FakeRedisServer) Addr() string {
@@ -439,7 +461,7 @@ func (s *FakeRedisServer) acceptLoop() {
 }
 
 func (s *FakeRedisServer) handleConn(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
+	defer closeFakeResource(conn, "conn")
 	reader := bufio.NewReader(conn)
 	var inMulti bool
 	var queued [][]string
@@ -459,25 +481,33 @@ func (s *FakeRedisServer) handleConn(conn net.Conn) {
 			failErr, failed := s.failCmds["MULTI"]
 			s.mu.RUnlock()
 			if failed {
-				_, _ = conn.Write([]byte(respErr(failErr.Error())))
+				if !writeRESP(conn, respErr(failErr.Error())) {
+					return
+				}
 				continue
 			}
 			inMulti = true
 			queued = nil
-			_, _ = conn.Write([]byte(respSimple("OK")))
+			if !writeRESP(conn, respSimple("OK")) {
+				return
+			}
 			continue
 		}
 
 		if upperCmd == "DISCARD" {
 			inMulti = false
 			queued = nil
-			_, _ = conn.Write([]byte(respSimple("OK")))
+			if !writeRESP(conn, respSimple("OK")) {
+				return
+			}
 			continue
 		}
 
 		if upperCmd == "EXEC" {
 			if !inMulti {
-				_, _ = conn.Write([]byte(respErr("EXEC without MULTI")))
+				if !writeRESP(conn, respErr("EXEC without MULTI")) {
+					return
+				}
 				continue
 			}
 			inMulti = false
@@ -487,7 +517,9 @@ func (s *FakeRedisServer) handleConn(conn net.Conn) {
 			s.mu.Lock()
 			if failErr, failed := s.failCmds["EXEC"]; failed {
 				s.mu.Unlock()
-				_, _ = conn.Write([]byte(respErr(failErr.Error())))
+				if !writeRESP(conn, respErr(failErr.Error())) {
+					return
+				}
 				continue
 			}
 			results := make([]string, 0, len(batch))
@@ -495,13 +527,17 @@ func (s *FakeRedisServer) handleConn(conn net.Conn) {
 				results = append(results, s.execCommandLocked(cmdArgs))
 			}
 			s.mu.Unlock()
-			_, _ = conn.Write([]byte(respArray(results)))
+			if !writeRESP(conn, respArray(results)) {
+				return
+			}
 			continue
 		}
 
 		if inMulti {
 			queued = append(queued, args)
-			_, _ = conn.Write([]byte(respSimple("QUEUED")))
+			if !writeRESP(conn, respSimple("QUEUED")) {
+				return
+			}
 			continue
 		}
 
@@ -523,7 +559,9 @@ func (s *FakeRedisServer) handleConn(conn net.Conn) {
 			}
 			for i, ch := range args[1:] {
 				resp := fmt.Sprintf("*3\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n:%d\r\n", len(kind), kind, len(ch), ch, i+1)
-				_, _ = conn.Write([]byte(resp))
+				if !writeRESP(conn, resp) {
+					return
+				}
 			}
 			continue
 		}
@@ -560,12 +598,16 @@ func (s *FakeRedisServer) handleConn(conn net.Conn) {
 			s.pubsubMu.Unlock()
 			for _, ch := range chs {
 				resp := fmt.Sprintf("*3\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n:0\r\n", len(kind), kind, len(ch), ch)
-				_, _ = conn.Write([]byte(resp))
+				if !writeRESP(conn, resp) {
+					return
+				}
 			}
 			continue
 		}
 		resp := s.execCommand(args)
-		_, _ = conn.Write([]byte(resp))
+		if !writeRESP(conn, resp) {
+			return
+		}
 	}
 }
 
@@ -593,7 +635,7 @@ func readRESPCommand(r *bufio.Reader) ([]string, error) {
 		}
 		szLine = strings.TrimSuffix(strings.TrimSuffix(szLine, "\n"), "\r")
 		if len(szLine) == 0 || szLine[0] != '$' {
-			return nil, fmt.Errorf("expected bulk string, got %q", szLine)
+			return nil, numan_error.Errorf("expected bulk string, got %q", szLine)
 		}
 		sz, err := strconv.Atoi(szLine[1:])
 		if err != nil {
@@ -674,8 +716,14 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 
 	case "CLUSTER":
 		if len(args) >= 2 && strings.ToUpper(args[1]) == "SLOTS" {
-			host, portStr, _ := net.SplitHostPort(s.listener.Addr().String())
-			port, _ := strconv.ParseInt(portStr, 10, 64)
+			host, portStr, err := net.SplitHostPort(s.listener.Addr().String())
+			if err != nil {
+				return respErr("invalid listener address: " + err.Error())
+			}
+			port, err := strconv.ParseInt(portStr, 10, 64)
+			if err != nil {
+				return respErr("invalid listener port: " + err.Error())
+			}
 			nodeArr := respArray([]string{respBulk(host), respInt(port), respBulk("fake-node-1")})
 			slotEntry := respArray([]string{respInt(0), respInt(16383), nodeArr})
 			return respArray([]string{slotEntry})
@@ -742,12 +790,20 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 				nx = true
 			case "EX":
 				if i+1 < len(args) {
-					exSec, _ = strconv.ParseInt(args[i+1], 10, 64)
+					parsedEx, err := strconv.ParseInt(args[i+1], 10, 64)
+					if err != nil {
+						return respErr("value is not an integer or out of range")
+					}
+					exSec = parsedEx
 					i++
 				}
 			case "PX":
 				if i+1 < len(args) {
-					pxMs, _ = strconv.ParseInt(args[i+1], 10, 64)
+					parsedPx, err := strconv.ParseInt(args[i+1], 10, 64)
+					if err != nil {
+						return respErr("value is not an integer or out of range")
+					}
+					pxMs = parsedPx
 					i++
 				}
 			}
@@ -862,7 +918,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for EXPIRE")
 		}
 		key := args[1]
-		sec, _ := strconv.ParseInt(args[2], 10, 64)
+		sec, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		if len(args) >= 4 && strings.ToUpper(args[3]) == "NX" {
 			if existingTTL, hasTTL := s.ttls[key]; hasTTL && existingTTL > 0 {
 				return respInt(0)
@@ -876,7 +935,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for PEXPIRE")
 		}
 		key := args[1]
-		ms, _ := strconv.ParseInt(args[2], 10, 64)
+		ms, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		s.ttls[key] = time.Duration(ms) * time.Millisecond
 		return respInt(1)
 
@@ -924,7 +986,14 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 
 	case "INCR":
 		key := args[1]
-		cur, _ := strconv.ParseInt(s.strings[key], 10, 64)
+		var cur int64
+		if rawVal := s.strings[key]; rawVal != "" {
+			parsed, err := strconv.ParseInt(rawVal, 10, 64)
+			if err != nil {
+				return respErr("value is not an integer or out of range")
+			}
+			cur = parsed
+		}
 		cur++
 		s.strings[key] = strconv.FormatInt(cur, 10)
 		return respInt(cur)
@@ -1134,11 +1203,21 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 
 	case "HINCRBY":
 		key, f := args[1], args[2]
-		delta, _ := strconv.ParseInt(args[3], 10, 64)
+		delta, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		if s.hashes[key] == nil {
 			s.hashes[key] = make(map[string]string)
 		}
-		cur, _ := strconv.ParseInt(s.hashes[key][f], 10, 64)
+		var cur int64
+		if rawVal := s.hashes[key][f]; rawVal != "" {
+			parsed, err := strconv.ParseInt(rawVal, 10, 64)
+			if err != nil {
+				return respErr("hash value is not an integer")
+			}
+			cur = parsed
+		}
 		cur += delta
 		s.hashes[key][f] = strconv.FormatInt(cur, 10)
 		return respInt(cur)
@@ -1392,7 +1471,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for LINDEX")
 		}
 		key := args[1]
-		idx, _ := strconv.Atoi(args[2])
+		idx, err := strconv.Atoi(args[2])
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		lst := s.lists[key]
 		if idx < 0 {
 			idx = len(lst) + idx
@@ -1425,8 +1507,14 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for LRANGE")
 		}
 		key := args[1]
-		start, _ := strconv.ParseInt(args[2], 10, 64)
-		stop, _ := strconv.ParseInt(args[3], 10, 64)
+		start, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
+		stop, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		lst := s.lists[key]
 		n := int64(len(lst))
 		if n == 0 {
@@ -1461,7 +1549,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		}
 		var added int64
 		for i := 2; i+1 < len(args); i += 2 {
-			score, _ := strconv.ParseFloat(args[i], 64)
+			score, err := strconv.ParseFloat(args[i], 64)
+			if err != nil {
+				return respErr("value is not a valid float")
+			}
 			member := args[i+1]
 			if _, exists := s.zsets[key][member]; !exists {
 				added++
@@ -1472,7 +1563,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 
 	case "ZINCRBY":
 		key := args[1]
-		inc, _ := strconv.ParseFloat(args[2], 64)
+		inc, err := strconv.ParseFloat(args[2], 64)
+		if err != nil {
+			return respErr("value is not a valid float")
+		}
 		member := args[3]
 		if s.zsets[key] == nil {
 			s.zsets[key] = make(map[string]float64)
@@ -1519,8 +1613,14 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for ZREMRANGEBYRANK")
 		}
 		key := args[1]
-		start, _ := strconv.ParseInt(args[2], 10, 64)
-		stop, _ := strconv.ParseInt(args[3], 10, 64)
+		start, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
+		stop, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		items := s.sortedZSet(key, false)
 		toRemove := sliceBounds(items, start, stop)
 		var removed int64
@@ -1557,7 +1657,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			return respErr("wrong number of arguments for ZUNIONSTORE")
 		}
 		destKey := args[1]
-		numKeys, _ := strconv.Atoi(args[2])
+		numKeys, err := strconv.Atoi(args[2])
+		if err != nil || numKeys < 0 {
+			return respErr("value is not an integer or out of range")
+		}
 		if len(args) < 3+numKeys {
 			return respErr("syntax error in ZUNIONSTORE")
 		}
@@ -1683,8 +1786,13 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			switch token {
 			case "FROMLONLAT":
 				if i+2 < len(args) {
-					centerLon, _ = strconv.ParseFloat(args[i+1], 64)
-					centerLat, _ = strconv.ParseFloat(args[i+2], 64)
+					lon, err1 := strconv.ParseFloat(args[i+1], 64)
+					lat, err2 := strconv.ParseFloat(args[i+2], 64)
+					if err1 != nil || err2 != nil {
+						return respErr("invalid longitude or latitude")
+					}
+					centerLon = lon
+					centerLat = lat
 					i += 2
 				}
 			case "FROMMEMBER":
@@ -1698,8 +1806,11 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			case "BYBOX":
 				if i+3 < len(args) {
 					byBox = true
-					w, _ := strconv.ParseFloat(args[i+1], 64)
-					h, _ := strconv.ParseFloat(args[i+2], 64)
+					w, err1 := strconv.ParseFloat(args[i+1], 64)
+					h, err2 := strconv.ParseFloat(args[i+2], 64)
+					if err1 != nil || err2 != nil {
+						return respErr("value is not a valid float")
+					}
 					unit := strings.ToLower(args[i+3])
 					widthKm = toKilometers(w, unit)
 					heightKm = toKilometers(h, unit)
@@ -1708,7 +1819,10 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			case "BYRADIUS":
 				if i+2 < len(args) {
 					byRadius = true
-					r, _ := strconv.ParseFloat(args[i+1], 64)
+					r, err := strconv.ParseFloat(args[i+1], 64)
+					if err != nil {
+						return respErr("value is not a valid float")
+					}
 					unit := strings.ToLower(args[i+2])
 					radiusKm = toKilometers(r, unit)
 					i += 2
@@ -1717,7 +1831,11 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 				sortOrder = token
 			case "COUNT":
 				if i+1 < len(args) {
-					count, _ = strconv.Atoi(args[i+1])
+					parsedCount, err := strconv.Atoi(args[i+1])
+					if err != nil {
+						return respErr("value is not an integer or out of range")
+					}
+					count = parsedCount
 					i++
 					if i+1 < len(args) && strings.ToUpper(args[i+1]) == "ANY" {
 						i++
@@ -1787,8 +1905,14 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 
 	case "ZRANGE", "ZREVRANGE":
 		key := args[1]
-		start, _ := strconv.ParseInt(args[2], 10, 64)
-		stop, _ := strconv.ParseInt(args[3], 10, 64)
+		start, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
+		stop, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		withScores := len(args) >= 5 && strings.ToUpper(args[4]) == "WITHSCORES"
 		items := s.sortedZSet(key, cmd == "ZREVRANGE")
 		sliced := sliceBounds(items, start, stop)
@@ -1817,8 +1941,13 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 			if upper == "WITHSCORES" {
 				withScores = true
 			} else if upper == "LIMIT" && i+2 < len(args) {
-				offset, _ = strconv.ParseInt(args[i+1], 10, 64)
-				count, _ = strconv.ParseInt(args[i+2], 10, 64)
+				parsedOffset, err1 := strconv.ParseInt(args[i+1], 10, 64)
+				parsedCount, err2 := strconv.ParseInt(args[i+2], 10, 64)
+				if err1 != nil || err2 != nil {
+					return respErr("value is not an integer or out of range")
+				}
+				offset = parsedOffset
+				count = parsedCount
 				i += 2
 			}
 		}
@@ -1854,8 +1983,13 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		var offset, count int64 = 0, -1
 		for i := 4; i < len(args); i++ {
 			if strings.ToUpper(args[i]) == "LIMIT" && i+2 < len(args) {
-				offset, _ = strconv.ParseInt(args[i+1], 10, 64)
-				count, _ = strconv.ParseInt(args[i+2], 10, 64)
+				parsedOffset, err1 := strconv.ParseInt(args[i+1], 10, 64)
+				parsedCount, err2 := strconv.ParseInt(args[i+2], 10, 64)
+				if err1 != nil || err2 != nil {
+					return respErr("value is not an integer or out of range")
+				}
+				offset = parsedOffset
+				count = parsedCount
 				i += 2
 			}
 		}
@@ -1889,7 +2023,7 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		s.pubsubMu.Unlock()
 		msg := fmt.Sprintf("*3\r\n$7\r\nmessage\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(ch), ch, len(payload), payload)
 		for _, c := range subs {
-			_, _ = c.Write([]byte(msg))
+			writeRESP(c, msg)
 		}
 		return respInt(int64(len(subs)))
 
@@ -1901,7 +2035,7 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		s.pubsubMu.Unlock()
 		msg := fmt.Sprintf("*3\r\n$8\r\nsmessage\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(ch), ch, len(payload), payload)
 		for _, c := range subs {
-			_, _ = c.Write([]byte(msg))
+			writeRESP(c, msg)
 		}
 		return respInt(int64(len(subs)))
 
@@ -1935,16 +2069,25 @@ func (s *FakeRedisServer) execEval(args []string) string {
 		return respErr("wrong number of arguments for EVAL")
 	}
 	script := args[1]
-	numKeys, _ := strconv.Atoi(args[2])
+	numKeys, err := strconv.Atoi(args[2])
+	if err != nil || numKeys < 0 || len(args) < 3+numKeys {
+		return respErr("value is not an integer or out of range")
+	}
 	keys := args[3 : 3+numKeys]
 	argv := args[3+numKeys:]
 
 	// 1. zaddCapScript
 	if strings.Contains(script, "ZREMRANGEBYRANK") {
 		key := keys[0]
-		score, _ := strconv.ParseFloat(argv[0], 64)
+		score, err := strconv.ParseFloat(argv[0], 64)
+		if err != nil {
+			return respErr("value is not a valid float")
+		}
 		member := argv[1]
-		maxSize, _ := strconv.Atoi(argv[2])
+		maxSize, err := strconv.Atoi(argv[2])
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		if s.zsets[key] == nil {
 			s.zsets[key] = make(map[string]float64)
 		}
@@ -1973,21 +2116,34 @@ func (s *FakeRedisServer) execEval(args []string) string {
 		if s.hashes[overridesKey] == nil {
 			s.hashes[overridesKey] = make(map[string]string)
 		}
-		setCount, _ := strconv.Atoi(argv[0])
+		setCount, err := strconv.Atoi(argv[0])
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		idx := 1
 		for i := 0; i < setCount; i++ {
 			k, v := argv[idx], argv[idx+1]
 			s.hashes[overridesKey][k] = v
 			idx += 2
 		}
-		delCount, _ := strconv.Atoi(argv[idx])
+		delCount, err := strconv.Atoi(argv[idx])
+		if err != nil {
+			return respErr("value is not an integer or out of range")
+		}
 		idx++
 		for i := 0; i < delCount; i++ {
 			k := argv[idx]
 			delete(s.hashes[overridesKey], k)
 			idx++
 		}
-		ver, _ := strconv.ParseInt(s.strings[versionKey], 10, 64)
+		var ver int64
+		if rawVer := s.strings[versionKey]; rawVer != "" {
+			parsedVer, err := strconv.ParseInt(rawVer, 10, 64)
+			if err != nil {
+				return respErr("value is not an integer or out of range")
+			}
+			ver = parsedVer
+		}
 		ver++
 		s.strings[versionKey] = strconv.FormatInt(ver, 10)
 		return respInt(ver)
@@ -1996,7 +2152,14 @@ func (s *FakeRedisServer) execEval(args []string) string {
 	// 3. loadVariablesStateScript
 	if strings.Contains(script, "HGETALL") {
 		overridesKey, versionKey := keys[0], keys[1]
-		ver, _ := strconv.ParseInt(s.strings[versionKey], 10, 64)
+		var ver int64
+		if rawVer := s.strings[versionKey]; rawVer != "" {
+			parsedVer, err := strconv.ParseInt(rawVer, 10, 64)
+			if err != nil {
+				return respErr("value is not an integer or out of range")
+			}
+			ver = parsedVer
+		}
 		h := s.hashes[overridesKey]
 		rawItems := make([]string, 0, len(h)*2)
 		for k, v := range h {

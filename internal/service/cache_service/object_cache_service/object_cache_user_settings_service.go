@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/user_settings_models"
@@ -33,7 +32,7 @@ func getUserSettings(ctx context.Context, userID int64) (user_settings_models.Us
 	// On utilise l'ID de l'utilisateur comme clé car c'est une relation 1-to-1 stricte
 	errRedis := redis.UserSettings.GetObject(ctx, userID, &userSettingsPayload)
 	if errRedis != nil {
-		if errors.Is(errRedis, redis.ErrNotFound) {
+		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return user_settings_models.UserSettingsPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres utilisateur introuvables dans le cache.", errRedis)
 		}
 		return user_settings_models.UserSettingsPayload{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de récupérer les paramètres utilisateur depuis l'Object Cache.", errRedis)
@@ -64,6 +63,8 @@ func GetUserSettingsCascade(ctx context.Context, userID int64) (user_settings_mo
 	if errL1 == nil && cachedSettings.ID != 0 {
 		normalizeUserSettings(&cachedSettings)
 		return cachedSettings, nil
+	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
+		numan_log.Warn(ctx).Err(errL1).Int64("user_id", userID).Msg("Erreur L1 lors de la lecture des paramètres utilisateur")
 	}
 
 	// ── ÉTAPE 2 : TENTATIVE L2 (MONGODB WARM STORAGE) ────────────────────────

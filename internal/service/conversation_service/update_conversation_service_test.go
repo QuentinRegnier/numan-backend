@@ -3,7 +3,6 @@ package conversation_service_test
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +163,7 @@ func TestUpdateConversation_CommunityMetadataAndLangMigration(t *testing.T) {
 		})
 		require.Error(t, err)
 		var appErr *numan_error.AppError
-		require.True(t, errors.As(err, &appErr))
+		require.True(t, numan_error.As(err, &appErr))
 		assert.Equal(t, 403, appErr.HTTPStatus)
 	})
 }

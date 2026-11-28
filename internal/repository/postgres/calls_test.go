@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -46,7 +46,9 @@ func TestCalls_ScanPosts(t *testing.T) {
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM posts")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
 
 		posts, err := scanPosts(ctx, rows)
 		require.NoError(t, err)
@@ -65,7 +67,9 @@ func TestCalls_ScanPosts(t *testing.T) {
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM posts")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
 
 		posts, err := scanPosts(ctx, rows)
 		require.NoError(t, err)
@@ -87,7 +91,9 @@ func TestCalls_ScanPosts(t *testing.T) {
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM posts")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
 
 		posts, err := scanPosts(ctx, rows)
 		require.NoError(t, err)
@@ -97,12 +103,28 @@ func TestCalls_ScanPosts(t *testing.T) {
 
 	t.Run("handles_rows_err_with_structured_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return test.NewMockRowsWithErr(cols, [][]driver.Value{validRow}, errors.New("stream truncated")), nil
+			return test.NewMockRowsWithErr(cols, [][]driver.Value{validRow}, numan_error.New("stream truncated")), nil
 		}, nil)
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM posts")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
+
+		posts, err := scanPosts(ctx, rows)
+		assert.Nil(t, posts)
+		test.AssertDatabaseError_Postgres(t, err)
+	})
+
+	t.Run("handles_closed_rows_columns_error", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return test.NewMockRows(cols, [][]driver.Value{validRow}), nil
+		}, nil)
+
+		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM posts")
+		require.NoError(t, err)
+		require.NoError(t, rows.Close())
 
 		posts, err := scanPosts(ctx, rows)
 		assert.Nil(t, posts)
@@ -134,7 +156,9 @@ func TestCalls_ScanArticleRows(t *testing.T) {
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM content.articles")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
 
 		articles, err := scanArticleRows(rows)
 		require.NoError(t, err)
@@ -154,7 +178,9 @@ func TestCalls_ScanArticleRows(t *testing.T) {
 
 		rows, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM content.articles")
 		require.NoError(t, err)
-		defer rows.Close()
+		defer func() {
+			assert.NoError(t, rows.Close())
+		}()
 
 		articles, err := scanArticleRows(rows)
 		assert.Nil(t, articles)
@@ -163,12 +189,14 @@ func TestCalls_ScanArticleRows(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(101), "Guide", "Résumé", int64(201), int64(301), "{}", "", int64(0), nil, int64(1), int64(1)},
-			}, errors.New("stream truncated")), nil
+			}, numan_error.New("stream truncated")), nil
 		}, nil)
 
 		rows2, err := infradb.PostgresDB.QueryContext(ctx, "SELECT * FROM content.articles")
 		require.NoError(t, err)
-		defer rows2.Close()
+		defer func() {
+			assert.NoError(t, rows2.Close())
+		}()
 
 		articles2, err := scanArticleRows(rows2)
 		assert.Nil(t, articles2)

@@ -1,15 +1,27 @@
 package article_models_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/vmihailenco/msgpack/v5"
 )
+
+func assertArticleBadRequest(t *testing.T, err error, msgAndArgs ...any) {
+	t.Helper()
+	require.Error(t, err, msgAndArgs...)
+	appErr, ok := numan_error.AsAppError(err)
+	require.True(t, ok, "expected *numan_error.AppError, got %T (%v)", err, err)
+	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInvalidPayload, appErr.Code)
+	assert.NotNil(t, appErr.Err)
+}
 
 func TestArticlePayload_ValidateAndNormalize(t *testing.T) {
 	exp := int64(2000000000000)
@@ -46,38 +58,38 @@ func TestArticlePayload_ValidateAndNormalize(t *testing.T) {
 	// Invalid ID
 	badID := valid
 	badID.ID = 0
-	assert.Error(t, badID.ValidateAndNormalize())
+	assertArticleBadRequest(t, badID.ValidateAndNormalize())
 
 	// Empty Title
 	badTitle := valid
 	badTitle.Title = "   "
-	assert.Error(t, badTitle.ValidateAndNormalize())
+	assertArticleBadRequest(t, badTitle.ValidateAndNormalize())
 
 	// Title > 200 runes
 	longTitle := valid
 	longTitle.Title = strings.Repeat("é", 201)
-	assert.Error(t, longTitle.ValidateAndNormalize())
+	assertArticleBadRequest(t, longTitle.ValidateAndNormalize())
 
 	// Summary > 500 runes
 	longSummary := valid
 	longSummary.Summary = strings.Repeat("a", 501)
-	assert.Error(t, longSummary.ValidateAndNormalize())
+	assertArticleBadRequest(t, longSummary.ValidateAndNormalize())
 
 	// Negative cover/markdown IDs
 	negCover := valid
 	negCover.CoverMediaID = -1
-	assert.Error(t, negCover.ValidateAndNormalize())
+	assertArticleBadRequest(t, negCover.ValidateAndNormalize())
 
 	negMd := valid
 	negMd.MarkdownMediaID = -5
-	assert.Error(t, negMd.ValidateAndNormalize())
+	assertArticleBadRequest(t, negMd.ValidateAndNormalize())
 
 	// Invalid visibility
 	badVis := valid
 	badVis.Visibility = 99
-	assert.Error(t, badVis.ValidateAndNormalize())
+	assertArticleBadRequest(t, badVis.ValidateAndNormalize())
 
-	// Dangerous PartnerURL schemes
+	// Dangerous PartnerURL schemes, whitespace, and oversized URL
 	for _, schemeURL := range []string{
 		"javascript:alert(1)",
 		"data:text/html,<script>alert(1)</script>",
@@ -85,11 +97,30 @@ func TestArticlePayload_ValidateAndNormalize(t *testing.T) {
 		"ftp://files.example.com/a",
 		"https://",
 		"http:///path",
+		"https://example.com/has space",
+		"https://example.com/" + strings.Repeat("a", variables.MaxArticlePartnerURLLength),
 	} {
 		badURL := valid
 		badURL.PartnerURL = schemeURL
-		assert.Error(t, badURL.ValidateAndNormalize(), "expected error for partner_url=%s", schemeURL)
+		assertArticleBadRequest(t, badURL.ValidateAndNormalize(), "expected error for partner_url=%s", schemeURL)
 	}
+
+	// Invalid attachment IDs and exceeding MaxArticleAttachments
+	badAtt := valid
+	badAtt.AttachmentMediaIDs = []int64{10, 0}
+	assertArticleBadRequest(t, badAtt.ValidateAndNormalize())
+
+	tooManyAtt := valid
+	tooManyAtt.AttachmentMediaIDs = make([]int64, variables.MaxArticleAttachments+1)
+	for i := range tooManyAtt.AttachmentMediaIDs {
+		tooManyAtt.AttachmentMediaIDs[i] = int64(i + 1)
+	}
+	assertArticleBadRequest(t, tooManyAtt.ValidateAndNormalize())
+
+	// Non-positive timestamps
+	badTimestamps := valid
+	badTimestamps.CreatedAt = 0
+	assertArticleBadRequest(t, badTimestamps.ValidateAndNormalize())
 
 	// Non-positive expires_at clears to nil
 	zeroExp := int64(0)

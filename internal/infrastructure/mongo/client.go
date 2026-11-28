@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
@@ -352,13 +352,13 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	}
 
 	userPasskeys := db.Collection("auth.user_passkeys")
-	_, _ = userPasskeys.Indexes().CreateMany(ctx, []mongo.IndexModel{
+	_, err15 := userPasskeys.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}},
 		{Keys: bson.D{{Key: "credential_id", Value: 1}}, Options: options.Index().SetUnique(true)},
 	})
 
 	articles := db.Collection(variables.MongoCollArticles)
-	_, _ = articles.Indexes().CreateMany(ctx, []mongo.IndexModel{
+	_, err16 := articles.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		{Keys: bson.D{{Key: "visibility", Value: 1}, {Key: "created_at", Value: -1}}},
 	})
@@ -376,5 +376,5 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	return errors.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err12, err13, err14, errors.Join(ttlErrs...))
+	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err12, err13, err14, err15, err16, numan_error.Join(ttlErrs...))
 }

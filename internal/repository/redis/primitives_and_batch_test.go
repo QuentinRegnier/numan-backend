@@ -2,10 +2,10 @@ package redis_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/stretchr/testify/assert"
@@ -97,7 +97,7 @@ func TestBatchOperations_StandaloneAndCluster(t *testing.T) {
 			if mode.name == "Cluster" {
 				failCmd = "GET"
 			}
-			srv.SetFailCmd(failCmd, errors.New("injected batch failure"))
+			srv.SetFailCmd(failCmd, numan_error.New("injected batch failure"))
 			_, err = repoRedis.Users.GetMany(ctx, []int64{101, 102})
 			assert.Error(t, err)
 			srv.SetFailCmd(failCmd, nil)
@@ -296,7 +296,11 @@ func TestPubSubSubscription_StandaloneAndCluster(t *testing.T) {
 
 			sub := repoRedis.NewPubSubSubscription(ctx)
 			require.NotNil(t, sub)
-			defer func() { _ = sub.Close() }()
+			defer func() {
+				if errClose := sub.Close(); errClose != nil {
+					require.NoError(t, errClose)
+				}
+			}()
 
 			channel := repoRedis.ChannelCommunity.Key(int64(42))
 			require.NoError(t, sub.Subscribe(ctx, channel))

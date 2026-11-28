@@ -77,12 +77,8 @@ func getPostsFromMongoPaginated(fieldName string, expectedValue any, offset int6
 
 	mongoDocuments, errMongo := mongo.Posts.GetPaginated(mongoFilter, mongoSort, offset, limit)
 	if errMongo != nil {
-		return []post_models.PostPayload{}, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les publications paginées depuis MongoDB (L2).",
-			errMongo,
-		)
+		// Error already wrapped by GetPaginated; propagate it without wrapping again.
+		return []post_models.PostPayload{}, errMongo
 	}
 
 	var hydratedPosts []post_models.PostPayload
@@ -115,6 +111,7 @@ func getPostsFromPostgresPaginated(ctx context.Context, rankType string, offset 
 
 	extractedIDs, errPg := postgres.FuncLoadRankedPostIDsPaginated(ctx, orderMode, offset, limit, lang...)
 	if errPg != nil {
+		// Error already wrapped by FuncLoadRankedPostIDsPaginated; propagate it without wrapping again.
 		return nil, errPg
 	}
 

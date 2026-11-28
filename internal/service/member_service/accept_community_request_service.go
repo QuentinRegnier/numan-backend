@@ -32,12 +32,14 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.AcceptCommunityRequestOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.AcceptCommunityRequestOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DÉCIDEUR (ADMIN OU OWNER) ─────────────
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.AcceptCommunityRequestOutput{}, errSecurity
 	}
 	if callerMemberPayload.Role < variables.MemberRoleAdmin {
@@ -57,8 +59,8 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 			var errPg error
 			targetMemberPayload, errPg = postgres.FuncGetMember(ctx, input.ConversationID, input.TargetUserID)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("user_id", input.TargetUserID).Msg("Échec L3 lors de la récupération du membre en attente")
-				return member_models.AcceptCommunityRequestOutput{}, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncGetMember; propagate it without wrapping again.
+				return member_models.AcceptCommunityRequestOutput{}, errPg
 			}
 			if targetMemberPayload.ID == 0 {
 				return member_models.AcceptCommunityRequestOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Candidature introuvable.", nil)
@@ -80,11 +82,14 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 	targetMemberPayload.UpdatedAt = currentTimeMs
 
 	if err := targetMemberPayload.Validate(); err != nil {
+		// Error already wrapped by targetMemberPayload.Validate; propagate it without wrapping again.
 		return member_models.AcceptCommunityRequestOutput{}, err
 	}
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE DES CACHES RAM L1 ───────────────────
-	_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre accepté")
+	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
 		ConversationID:    targetMemberPayload.ConversationID,
@@ -96,13 +101,15 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre accepté")
+	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("member_id", targetMemberPayload.ID).Msg("Échec du Write-Behind pour l'acceptation de candidature")
-		return member_models.AcceptCommunityRequestOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return member_models.AcceptCommunityRequestOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 5B : INDEX & CROISSANCE RECOMMANDATION COMMUNAUTÉS PUBLIQUES ──
@@ -154,10 +161,15 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 					},
 				},
 			}
-			_, _ = message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true)
+			if _, errSysMsg := message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
+				numan_log.Warn(backgroundContext).Err(errSysMsg).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de création du message système member.joined")
+			}
 
 			// B. Préparation du DTO pour le WebSocket
-			conversationPayload, _ := object_cache_service.GetConversationFromObjectCache(backgroundContext, input.ConversationID)
+			conversationPayload, errConvCache := object_cache_service.GetConversationFromObjectCache(backgroundContext, input.ConversationID)
+			if errConvCache != nil {
+				numan_log.Warn(backgroundContext).Err(errConvCache).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 de la conversation pour le broadcast member.joined")
+			}
 
 			memberViewDto := member_models.MemberView{
 				MemberPayload: targetMemberPayload,
@@ -175,7 +187,11 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 			}
 
 			// C. Diffusion WebSocket temps réel
-			_ = realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberViewDto)
+			if errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberViewDto); errBroadcast != nil {
+				numan_log.Warn(backgroundContext).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket pour member.joined")
+			}
+		} else {
+			numan_log.Warn(backgroundContext).Err(errLite).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de lecture du profil cible pour la diffusion member.joined")
 		}
 	}()
 

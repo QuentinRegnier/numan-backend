@@ -22,7 +22,7 @@ import (
 
 func TestLeaveConversation_PublicCommunityMembershipAndExtinctionCleanup(t *testing.T) {
 	test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 	defer time.Sleep(40 * time.Millisecond)
 

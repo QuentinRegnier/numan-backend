@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/map_models"
@@ -24,7 +23,7 @@ func FuncGetPOIReviewByUser(ctx context.Context, poiID, userID int64) (map_model
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -46,7 +45,7 @@ func FuncGetPOIReviewByUser(ctx context.Context, poiID, userID int64) (map_model
 		&r.UpdatedAt,
 	)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return map_models.POIReviewPayload{}, false, nil
 		}
 		return map_models.POIReviewPayload{}, false, numan_error.NewAppError(
@@ -74,7 +73,7 @@ func FuncGetPOIReviewsPaginated(ctx context.Context, poiID int64, limit, offset 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -98,6 +97,7 @@ func FuncGetPOIReviewsPaginated(ctx context.Context, poiID int64, limit, offset 
 		}
 	}()
 
+	// Error already wrapped by scanPOIReviewRows; propagate it without wrapping again.
 	return scanPOIReviewRows(rows)
 }
 
@@ -112,7 +112,7 @@ func FuncGetPOIReviewsByIDs(ctx context.Context, reviewIDs []int64) ([]map_model
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -136,6 +136,7 @@ func FuncGetPOIReviewsByIDs(ctx context.Context, reviewIDs []int64) ([]map_model
 		}
 	}()
 
+	// Error already wrapped by scanPOIReviewRows; propagate it without wrapping again.
 	return scanPOIReviewRows(rows)
 }
 

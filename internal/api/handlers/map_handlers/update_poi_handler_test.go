@@ -20,7 +20,7 @@ import (
 func TestUpdatePOIHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	require.NoError(t, object_cache_service.SetPOIInObjectCache(t.Context(), map_models.POIPayload{
 		ID:        801,
@@ -39,10 +39,11 @@ func TestUpdatePOIHandler(t *testing.T) {
 	})
 
 	newTitle := "Nouveau Titre"
-	body, _ := json.Marshal(map_models.UpdatePOIInput{
+	body, err := json.Marshal(map_models.UpdatePOIInput{
 		ID:    801,
 		Title: &newTitle,
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPut, "/admin/map/poi/update", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

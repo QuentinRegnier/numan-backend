@@ -20,6 +20,7 @@ func ResumeSchedulerService(ctx context.Context, callerID int64, adminGrade int)
 	}
 
 	if err := scheduler_service.ResumeGlobal(ctx); err != nil {
+		// Error already wrapped by scheduler_service.ResumeGlobal; propagate it without wrapping again.
 		return admin_models.SchedulerActionOutput{}, err
 	}
 

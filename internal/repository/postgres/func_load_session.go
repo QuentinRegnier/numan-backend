@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
 
@@ -21,7 +20,7 @@ func FuncLoadSession(ctx context.Context, ID int64, UserId int64, FirebaseInstal
 		return auth_models.SessionsPayload{}, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Champs requis manquants pour charger la session.",
-			errors.New("all session lookup identifiers are empty or invalid"),
+			numan_error.New("all session lookup identifiers are empty or invalid"),
 		)
 	}
 
@@ -30,7 +29,7 @@ func FuncLoadSession(ctx context.Context, ID int64, UserId int64, FirebaseInstal
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -83,7 +82,7 @@ func FuncLoadSession(ctx context.Context, ID int64, UserId int64, FirebaseInstal
 	)
 
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return auth_models.SessionsPayload{}, nil
 		}
 		return auth_models.SessionsPayload{}, numan_error.NewAppError(

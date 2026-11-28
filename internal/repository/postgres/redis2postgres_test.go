@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"context"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
@@ -11,8 +10,6 @@ import (
 )
 
 func TestRedis2Postgres(t *testing.T) {
-	ctx := context.Background()
-
 	tests := []struct {
 		entity         redis.EntityType
 		expectedSchema string
@@ -35,7 +32,7 @@ func TestRedis2Postgres(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(string(tt.entity), func(t *testing.T) {
-			target, err := redis2Postgres(ctx, tt.entity)
+			target, err := redis2Postgres(tt.entity)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedSchema, target.Schema)
 			assert.Equal(t, tt.expectedTable, target.Table)
@@ -43,7 +40,7 @@ func TestRedis2Postgres(t *testing.T) {
 	}
 
 	t.Run("returns_database_error_for_unsupported_entity", func(t *testing.T) {
-		target, err := redis2Postgres(ctx, redis.EntityType("unsupported_entity"))
+		target, err := redis2Postgres(redis.EntityType("unsupported_entity"))
 		assert.Empty(t, target.Schema)
 		assert.Empty(t, target.Table)
 		test.AssertDatabaseError_Postgres(t, err)

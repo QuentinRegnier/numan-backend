@@ -21,14 +21,17 @@ func PinCommunity(
 	input community_recommendation_models.PinCommunityInput,
 ) (community_recommendation_models.PinCommunityOutput, error) {
 	if err := security_service.LeftAdmin(ctx, adminID); err != nil {
+		// Error already wrapped by security_service.LeftAdmin; propagate it without wrapping again.
 		return community_recommendation_models.PinCommunityOutput{}, err
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by community_recommendation_models.PinCommunityInput.Validate; propagate it without wrapping again.
 		return community_recommendation_models.PinCommunityOutput{}, err
 	}
 
 	res, err := postgres.FuncSetCommunityPin(ctx, input.ConversationID, input.Slot, input.ForceReplace)
 	if err != nil {
+		// Error already wrapped by postgres.FuncSetCommunityPin; propagate it without wrapping again.
 		return community_recommendation_models.PinCommunityOutput{}, err
 	}
 

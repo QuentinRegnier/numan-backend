@@ -3,13 +3,13 @@ package worker
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -102,7 +102,9 @@ func TestRunCommunityRecommendationCronCycle_SkipsWhenLocked(t *testing.T) {
 	token, acquired, err := redis.AcquireCronLock(ctx, variables.CommunityRecoCronLockKey, time.Minute)
 	require.NoError(t, err)
 	require.True(t, acquired)
-	defer func() { _ = redis.ReleaseCronLock(ctx, variables.CommunityRecoCronLockKey, token) }()
+	defer func() {
+		require.NoError(t, redis.ReleaseCronLock(ctx, variables.CommunityRecoCronLockKey, token))
+	}()
 
 	pgCalled := false
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -139,7 +141,7 @@ func TestRunCommunityRecommendationCronCycle_IsolatesPerLanguageErrors(t *testin
 			memberCall++
 			// SupportedLanguageISOs sorted: "en" comes before "fr"
 			if memberCall == 2 {
-				return nil, errors.New("simulated pg error on fr members")
+				return nil, numan_error.New("simulated pg error on fr members")
 			}
 			return test.NewMockRows(
 				[]string{"conversation_id", "user_id", "role"},

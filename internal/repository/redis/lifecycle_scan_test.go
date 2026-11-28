@@ -2,9 +2,9 @@ package redis_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +51,7 @@ func TestScanKeysBatchedAndUnlink(t *testing.T) {
 	})
 
 	t.Run("callback error propagates cleanly", func(t *testing.T) {
-		boom := errors.New("boom")
+		boom := numan_error.New("boom")
 		err := repoRedis.ScanKeysBatchedOnCore(ctx, repoRedis.UsersLite.Prefix+"*", 5, func(keys []string) error {
 			return boom
 		})

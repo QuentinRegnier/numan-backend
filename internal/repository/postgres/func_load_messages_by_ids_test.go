@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -63,7 +63,7 @@ func TestFuncLoadMessagesByIDs(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db failure")
+			return nil, numan_error.New("db failure")
 		}, nil)
 
 		messages, err := FuncLoadMessagesByIDs(ctx, []int64{1})
@@ -75,7 +75,7 @@ func TestFuncLoadMessagesByIDs(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(1), int64(10), int64(20), 0, 1, "Hello", nil, true, now, now},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		messages, err := FuncLoadMessagesByIDs(ctx, []int64{1})

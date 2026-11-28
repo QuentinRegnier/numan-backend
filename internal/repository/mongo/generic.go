@@ -2,14 +2,13 @@ package mongo
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"reflect"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/schemas"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
@@ -104,15 +103,23 @@ func newMongoCollection(dbName, name string, schema map[string]reflect.Kind) *Co
 	}
 }
 
+// contextWithDefaultTimeout garantit un contexte borné à 5s tout en respectant l'annulation/deadline de l'appelant.
+func contextWithDefaultTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(ctx, 5*time.Second)
+}
+
 // validate vérifie les types.
 // partial = true : permet de ne vérifier QUE les champs présents (pour update)
-func (c *Collection) validate(ctx context.Context, obj map[string]any, partial bool) error {
+func (c *Collection) validate(obj map[string]any, partial bool) error {
 	if c == nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection is not initialized"),
+			numan_error.New("MongoDB collection is not initialized"),
 		)
 	}
 
@@ -123,7 +130,7 @@ func (c *Collection) validate(ctx context.Context, obj map[string]any, partial b
 					http.StatusInternalServerError,
 					numan_error.CodeDatabaseError,
 					"Échec de la validation de la structure de données.",
-					fmt.Errorf("champ requis manquant dans le document MongoDB (collection %s) : %s", c.Name, field),
+					numan_error.Errorf("champ requis manquant dans le document MongoDB (collection %s) : %s", c.Name, field),
 				)
 			}
 		}
@@ -139,7 +146,7 @@ func (c *Collection) validate(ctx context.Context, obj map[string]any, partial b
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
 				"Incohérence de typage détectée.",
-				fmt.Errorf("champ %s attendu comme %s, reçu %s (collection %s)", field, expectedKind.String(), reflect.TypeOf(val).Kind().String(), c.Name),
+				numan_error.Errorf("champ %s attendu comme %s, reçu %s (collection %s)", field, expectedKind.String(), reflect.TypeOf(val).Kind().String(), c.Name),
 			)
 		}
 	}
@@ -153,7 +160,7 @@ func (c *Collection) Set(obj map[string]any) error {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection or database is not initialized"),
+			numan_error.New("MongoDB collection or database is not initialized"),
 		)
 	}
 
@@ -161,7 +168,8 @@ func (c *Collection) Set(obj map[string]any) error {
 	defer cancel()
 
 	// false = on veut valider que TOUS les champs sont là
-	if err := c.validate(ctx, obj, false); err != nil {
+	if err := c.validate(obj, false); err != nil {
+		// Error already wrapped by Collection.validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -181,7 +189,7 @@ func (c *Collection) Set(obj map[string]any) error {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de sauvegarder l'entité (Storage L2).",
-			fmt.Errorf("échec UpdateOne sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec UpdateOne sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
 
@@ -190,16 +198,21 @@ func (c *Collection) Set(obj map[string]any) error {
 
 // Get récupère les objets correspondant au filtre avec une projection optionnelle
 func (c *Collection) Get(filter map[string]any, projection map[string]any) ([]map[string]any, error) {
+	return c.GetContext(context.Background(), filter, projection)
+}
+
+// GetContext récupère les objets correspondant au filtre avec une projection optionnelle en propageant le contexte appelant.
+func (c *Collection) GetContext(ctx context.Context, filter map[string]any, projection map[string]any) ([]map[string]any, error) {
 	if c == nil || c.DB == nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection or database is not initialized"),
+			numan_error.New("MongoDB collection or database is not initialized"),
 		)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	reqCtx, cancel := contextWithDefaultTimeout(ctx)
 	defer cancel()
 
 	collection := c.DB.Collection(c.Name)
@@ -209,24 +222,28 @@ func (c *Collection) Get(filter map[string]any, projection map[string]any) ([]ma
 		opts.SetProjection(projection)
 	}
 
-	cur, err := collection.Find(ctx, filter, opts)
+	cur, err := collection.Find(reqCtx, filter, opts)
 	if err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de lire les données (Storage L2).",
-			fmt.Errorf("échec Find sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec Find sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
-	defer cur.Close(ctx) // Erreur de fermeture ignorée pour rester focalisé sur l'action principale
+	defer func() {
+		if closeErr := cur.Close(reqCtx); closeErr != nil {
+			numan_log.Warn(reqCtx).Err(closeErr).Str("collection", c.Name).Msg("Échec de la fermeture du curseur MongoDB")
+		}
+	}()
 
 	var results []map[string]any
-	if err := cur.All(ctx, &results); err != nil {
+	if err := cur.All(reqCtx, &results); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible d'extraire les résultats de la requête (Storage L2).",
-			fmt.Errorf("échec cur.All sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec cur.All sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
 
@@ -244,7 +261,7 @@ func (c *Collection) Delete(filter map[string]any) error {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection or database is not initialized"),
+			numan_error.New("MongoDB collection or database is not initialized"),
 		)
 	}
 
@@ -258,7 +275,7 @@ func (c *Collection) Delete(filter map[string]any) error {
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de purger les données (Storage L2).",
-			fmt.Errorf("échec DeleteMany sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec DeleteMany sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
 
@@ -272,7 +289,7 @@ func (c *Collection) update(filter map[string]any, update map[string]any) error 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection or database is not initialized"),
+			numan_error.New("MongoDB collection or database is not initialized"),
 		)
 	}
 
@@ -280,7 +297,8 @@ func (c *Collection) update(filter map[string]any, update map[string]any) error 
 	defer cancel()
 
 	// true = on valide seulement les champs qu'on veut mettre à jour
-	if err := c.validate(ctx, update, true); err != nil {
+	if err := c.validate(update, true); err != nil {
+		// Error already wrapped by Collection.validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -294,7 +312,7 @@ func (c *Collection) update(filter map[string]any, update map[string]any) error 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de mettre à jour les données (Storage L2).",
-			fmt.Errorf("échec UpdateMany sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec UpdateMany sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
 
@@ -303,16 +321,21 @@ func (c *Collection) update(filter map[string]any, update map[string]any) error 
 
 // GetPaginated récupère les objets avec pagination (Skip/Limit) et tri (Sort)
 func (c *Collection) GetPaginated(filter map[string]any, sort any, skip int64, limit int64) ([]map[string]any, error) {
+	return c.GetPaginatedContext(context.Background(), filter, sort, skip, limit)
+}
+
+// GetPaginatedContext récupère les objets avec pagination (Skip/Limit) et tri (Sort) en propageant le contexte appelant.
+func (c *Collection) GetPaginatedContext(ctx context.Context, filter map[string]any, sort any, skip int64, limit int64) ([]map[string]any, error) {
 	if c == nil || c.DB == nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection or database is not initialized"),
+			numan_error.New("MongoDB collection or database is not initialized"),
 		)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	reqCtx, cancel := contextWithDefaultTimeout(ctx)
 	defer cancel()
 
 	collection := c.DB.Collection(c.Name)
@@ -324,24 +347,28 @@ func (c *Collection) GetPaginated(filter map[string]any, sort any, skip int64, l
 	opts.SetSkip(skip)
 	opts.SetLimit(limit)
 
-	cur, err := collection.Find(ctx, filter, opts)
+	cur, err := collection.Find(reqCtx, filter, opts)
 	if err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de lire les données paginées (Storage L2).",
-			fmt.Errorf("échec Find paginé sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec Find paginé sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
-	defer cur.Close(ctx)
+	defer func() {
+		if closeErr := cur.Close(reqCtx); closeErr != nil {
+			numan_log.Warn(reqCtx).Err(closeErr).Str("collection", c.Name).Msg("Échec de la fermeture du curseur paginé MongoDB")
+		}
+	}()
 
 	var results []map[string]any
-	if err := cur.All(ctx, &results); err != nil {
+	if err := cur.All(reqCtx, &results); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible d'extraire les résultats paginés de la requête (Storage L2).",
-			fmt.Errorf("échec cur.All paginé sur MongoDB (collection %s) : %w", c.Name, err),
+			numan_error.Errorf("échec cur.All paginé sur MongoDB (collection %s) : %w", c.Name, err),
 		)
 	}
 

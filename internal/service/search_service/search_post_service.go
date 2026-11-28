@@ -6,7 +6,6 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/service"
@@ -41,6 +40,7 @@ func mapFilterToOrderMode(frontendFilter string) int {
 // SearchPosts est le moteur de routage principal des recherches complexes.
 func SearchPosts(ctx context.Context, callerID int64, input search_models.SearchPostInput) (search_models.SearchPostOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by search_models.SearchPostInput.Validate; propagate it without wrapping again.
 		return search_models.SearchPostOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -83,7 +83,8 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 			rankedPayloadsFromCache, errRedis := cache_service.GetRankedPosts(ctx, targetRankType, input.Offset, input.Limit, callerLang)
 			if errRedis != nil {
 				numan_log.Error(ctx).Err(errRedis).Str("rank_type", targetRankType).Msg("Erreur L1 lors de la récupération des tops posts")
-				return search_models.SearchPostOutput{}, numan_error.NewInternal()
+				// Error already wrapped by cache_service.GetRankedPosts; propagate it without wrapping again.
+				return search_models.SearchPostOutput{}, errRedis
 			}
 
 			for _, payload := range rankedPayloadsFromCache {
@@ -147,7 +148,8 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 		pgIDs, errPg := postgres.FuncSearchPostIDsByText(ctx, input.Query, targetOrderMode, input.Offset, input.Limit)
 		if errPg != nil {
 			numan_log.Error(ctx).Err(errPg).Str("query", input.Query).Msg("Erreur critique L3 lors de la Full-Text Search des posts")
-			return search_models.SearchPostOutput{}, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncSearchPostIDsByText; propagate it without wrapping again.
+			return search_models.SearchPostOutput{}, errPg
 		}
 		resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
 	}
@@ -170,7 +172,8 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 	fullyHydratedPostsResults, err := post_service.GetPosts(ctx, callerID, hydrationRequestInput)
 	if err != nil {
 		numan_log.Error(ctx).Err(err).Int64("caller_id", callerID).Int("num_posts", len(resolvedPostIDs)).Msg("Échec de l'hydratation finale des posts recherchés")
-		return search_models.SearchPostOutput{}, numan_error.NewInternal(err)
+		// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
+		return search_models.SearchPostOutput{}, err
 	}
 
 	return search_models.SearchPostOutput{

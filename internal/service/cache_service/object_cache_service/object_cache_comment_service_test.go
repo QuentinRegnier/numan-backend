@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -65,7 +64,7 @@ func TestCommentObjectCacheAndZSET(t *testing.T) {
 	}
 
 	// Best-effort EXPIRE failure in AddCommentToZSET & IncrementCommentScoreInZSET still returns nil
-	srv.SetFailCmd("EXPIRE", errors.New("expire err"))
+	srv.SetFailCmd("EXPIRE", numan_error.New("expire err"))
 	if err := AddCommentToZSET(ctx, postID, 101, 10.0); err != nil {
 		t.Fatalf("AddCommentToZSET with EXPIRE failure should still succeed, got: %v", err)
 	}
@@ -86,7 +85,10 @@ func TestCommentObjectCacheAndZSET(t *testing.T) {
 	if err := RemoveCommentFromZSET(ctx, postID, 102); err != nil {
 		t.Fatalf("RemoveCommentFromZSET failed: %v", err)
 	}
-	topIDs, _ = GetTopCommentIDs(ctx, postID, 0, 10)
+	topIDs, err = GetTopCommentIDs(ctx, postID, 0, 10)
+	if err != nil {
+		t.Fatalf("GetTopCommentIDs after remove failed: %v", err)
+	}
 	if !reflect.DeepEqual(topIDs, []int64{101}) {
 		t.Errorf("GetTopCommentIDs after remove = %v, want [101]", topIDs)
 	}
@@ -96,36 +98,39 @@ func TestCommentObjectCacheAndZSET(t *testing.T) {
 	_, errAfterPurge := GetCommentFromObjectCache(ctx, 101)
 	assertAppError(t, errAfterPurge, http.StatusNotFound, numan_error.CodeNotFound)
 
-	topIDsAfterPurge, _ := GetTopCommentIDs(ctx, postID, 0, 10)
+	topIDsAfterPurge, err := GetTopCommentIDs(ctx, postID, 0, 10)
+	if err != nil {
+		t.Fatalf("GetTopCommentIDs after purge failed: %v", err)
+	}
 	if len(topIDsAfterPurge) != 0 {
 		t.Errorf("expected empty ZSET after PurgePostCommentsFromL1, got %v", topIDsAfterPurge)
 	}
 
 	// Error branches
-	srv.SetFailCmd("GET", errors.New("get err"))
+	srv.SetFailCmd("GET", numan_error.New("get err"))
 	_, errGet := GetCommentFromObjectCache(ctx, 101)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
 
-	srv.SetFailCmd("SET", errors.New("set err"))
+	srv.SetFailCmd("SET", numan_error.New("set err"))
 	assertAppError(t, SetCommentInObjectCache(ctx, c1), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("SET", nil)
 
-	srv.SetFailCmd("DEL", errors.New("del err"))
+	srv.SetFailCmd("DEL", numan_error.New("del err"))
 	assertAppError(t, DeleteCommentFromObjectCache(ctx, 101), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("DEL", nil)
 
-	srv.SetFailCmd("ZREVRANGE", errors.New("zrevrange err"))
+	srv.SetFailCmd("ZREVRANGE", numan_error.New("zrevrange err"))
 	_, errTop := GetTopCommentIDs(ctx, postID, 0, 10)
 	assertAppError(t, errTop, http.StatusInternalServerError, numan_error.CodeCacheError)
 	PurgePostCommentsFromL1(ctx, postID) // exercises ZREVRANGE warn branch
 	srv.SetFailCmd("ZREVRANGE", nil)
 
-	srv.SetFailCmd("ZREM", errors.New("zrem err"))
+	srv.SetFailCmd("ZREM", numan_error.New("zrem err"))
 	assertAppError(t, RemoveCommentFromZSET(ctx, postID, 101), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("ZREM", nil)
 
-	srv.SetFailCmd("ZINCRBY", errors.New("zincrby err"))
+	srv.SetFailCmd("ZINCRBY", numan_error.New("zincrby err"))
 	assertAppError(t, IncrementCommentScoreInZSET(ctx, postID, 101, 1.0), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("ZINCRBY", nil)
 }

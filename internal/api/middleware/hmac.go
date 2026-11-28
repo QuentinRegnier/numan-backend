@@ -36,8 +36,11 @@ type responseBodyWriter struct {
 
 // Write capture les données dans le buffer au lieu de les envoyer direct
 func (w responseBodyWriter) Write(b []byte) (int, error) {
-	w.body.Write(b) // On stocke en mémoire
-	return len(b), nil
+	n, err := w.body.Write(b) // On stocke en mémoire
+	if err != nil {
+		return n, numan_error.NewInternal(err)
+	}
+	return n, nil
 }
 
 // -------------------------------------------------------------------------
@@ -54,7 +57,7 @@ func HMACMiddleware() gin.HandlerFunc {
 		clientSig := c.GetHeader("X-Signature")
 
 		if clientTs == "" || clientSig == "" {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("MISSING_HEADERS", "Headers de sécurité manquants.", nil))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeMissingHeaders, "Headers de sécurité manquants.", nil))
 			c.Abort()
 			return
 		}
@@ -63,7 +66,7 @@ func HMACMiddleware() gin.HandlerFunc {
 		firebaseInstallationIDRaw, existsDev := c.Get("firebaseInstallationID")
 
 		if !existsUID || !existsDev {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("MISSING_CONTEXT", "Contexte d'authentification manquant.", nil))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeMissingContext, "Contexte d'authentification manquant.", nil))
 			c.Abort()
 			return
 		}
@@ -75,7 +78,9 @@ func HMACMiddleware() gin.HandlerFunc {
 			userID = int64(v)
 		case string:
 			p, err := pkg.ParseInt64Strict(v)
-			if err == nil {
+			if err != nil {
+				numan_log.Warn(c).Err(err).Msg("Format userID invalide dans le contexte HMAC")
+			} else {
 				userID = p
 			}
 		case int64:
@@ -108,6 +113,8 @@ func HMACMiddleware() gin.HandlerFunc {
 				if err != nil {
 					numan_log.Warn(c).Err(err).Int64("session_id", session.ID).Msg("Warning: Echec update Session Cache L1")
 				}
+			} else if errMongo != nil {
+				numan_log.Debug(c).Err(errMongo).Int64("user_id", userID).Msg("Cache L2 Miss ou erreur (Session)")
 			}
 		}
 
@@ -125,11 +132,13 @@ func HMACMiddleware() gin.HandlerFunc {
 				if err != nil {
 					numan_log.Warn(c).Err(err).Int64("session_id", session.ID).Msg("Warning: Echec update Session Redis")
 				}
+			} else if errPg != nil {
+				numan_log.Warn(c).Err(errPg).Int64("user_id", userID).Msg("Échec récupération Session Postgres L3")
 			}
 		}
 
 		if !sessionFound {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("INVALID_SESSION", "Session invalide ou expirée.", nil))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session invalide ou expirée.", nil))
 			c.Abort()
 			return
 		}
@@ -137,13 +146,13 @@ func HMACMiddleware() gin.HandlerFunc {
 		// 4. Anti-Rejeu (Timestamp)
 		tsInt, err := pkg.ParseInt64Strict(clientTs)
 		if err != nil {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("INVALID_TIMESTAMP", "Timestamp invalide.", err))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidTimestamp, "Timestamp invalide.", err))
 			c.Abort()
 			return
 		}
 		now := domain.TimeToSeconds(domain.NowTime())
 		if math.Abs(float64(now-tsInt)) > float64(variables.ToleranceTimeSeconds) {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("REQUEST_EXPIRED", "Requête expirée.", nil))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeRequestExpired, "Requête expirée.", nil))
 			c.Abort()
 			return
 		}
@@ -153,7 +162,7 @@ func HMACMiddleware() gin.HandlerFunc {
 		if c.Request.Body != nil {
 			bodyBytes, err = io.ReadAll(c.Request.Body)
 			if err != nil {
-				numan_error.RespondWithError(c, numan_error.NewBadRequest("READ_BODY_ERROR", "Erreur de lecture du body.", err))
+				numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeReadBodyError, "Erreur de lecture du body.", err))
 				c.Abort()
 				return
 			}
@@ -176,7 +185,7 @@ func HMACMiddleware() gin.HandlerFunc {
 		}
 
 		if !isValid {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("INVALID_HMAC", "Signature HMAC invalide.", nil))
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Signature HMAC invalide.", nil))
 			c.Abort()
 			return
 		}
@@ -201,7 +210,10 @@ func HMACMiddleware() gin.HandlerFunc {
 		)
 
 		h := hmac.New(sha256.New, []byte(usedSecret))
-		h.Write([]byte(stringToSignResp))
+		if _, err = h.Write([]byte(stringToSignResp)); err != nil {
+			numan_log.Error(c).Err(err).Msg("Erreur lors du calcul de la signature HMAC sortante")
+			return
+		}
 		respSig := hex.EncodeToString(h.Sum(nil))
 
 		w.ResponseWriter.Header().Set("X-Timestamp", respTs)

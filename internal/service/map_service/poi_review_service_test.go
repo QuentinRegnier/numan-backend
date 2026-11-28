@@ -21,7 +21,7 @@ import (
 
 func TestPOIReviewService_UnifiedRatingTextFilterUpdateDelete(t *testing.T) {
 	srv := test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	// Seed POI in L1
@@ -152,4 +152,27 @@ func TestPOIReviewService_UnifiedRatingTextFilterUpdateDelete(t *testing.T) {
 	var appErr4 *numan_error.AppError
 	require.ErrorAs(t, errDeletedPOIGet, &appErr4)
 	assert.Equal(t, http.StatusNotFound, appErr4.HTTPStatus)
+}
+
+func TestPOIReviewService_PropagatesCacheErrorWithoutDoubleWrapping(t *testing.T) {
+	srv := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	// Force GET failure so getPOIWithFallback distinguishes non-404 cache error via numan_error.AsAppError.
+	srv.SetFailCmd("GET", numan_error.New("redis get unavailable"))
+
+	_, err := map_service.CreatePOIReviewService(ctx, 1001, map_models.CreatePOIReviewInput{
+		POIID:  5001,
+		Rating: 5,
+	})
+	require.Error(t, err)
+
+	appErr, ok := numan_error.AsAppError(err)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	nestedErr, nested := numan_error.AsAppError(appErr.Unwrap())
+	assert.False(t, nested, "cache AppError must not be double-wrapped")
+	assert.Nil(t, nestedErr)
 }

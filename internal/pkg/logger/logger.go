@@ -1,7 +1,6 @@
 package logger
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -34,7 +33,16 @@ func shouldLogToFile() bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv("GIN_MODE")), "release")
 }
 
-func InitLogger(c context.Context) {
+// writeStderrDiagnostic écrit un message de secours sur stderr lorsque le logger principal
+// ne peut pas être invoqué (perte diode, fermeture, ou contrainte de cycle d'import avec numan_log).
+func writeStderrDiagnostic(format string, args ...any) {
+	if _, err := fmt.Fprintf(os.Stderr, format, args...); err != nil {
+		// Impossible d'écrire sur stderr (fd fermé/indisponible) : on évite tout panic dans l'infra de logs.
+		return
+	}
+}
+
+func InitLogger() {
 	loggerMu.Lock()
 	defer loggerMu.Unlock()
 
@@ -58,7 +66,7 @@ func InitLogger(c context.Context) {
 
 		// 2. ÉCRITURE ASYNCHRONE / BUFFERISÉE (Diode)
 		asyncWriter = diode.NewWriter(fileLogger, 10000, 10*time.Millisecond, func(missed int) {
-			fmt.Printf("⚠️ LOGGER WARNING: Buffer plein, %d messages abandonnés\n", missed)
+			writeStderrDiagnostic("⚠️ LOGGER WARNING: Buffer plein, %d messages abandonnés\n", missed)
 		})
 		hasAsyncWriter = true
 		output = zerolog.MultiLevelWriter(os.Stdout, asyncWriter)
@@ -85,7 +93,7 @@ func InitLogger(c context.Context) {
 
 // CloseLogger vide proprement le buffer asynchrone sur le disque et ferme la goroutine
 // uniquement lorsque la sortie fichier a été activée.
-func CloseLogger(c context.Context) {
+func CloseLogger() {
 	loggerMu.Lock()
 	defer loggerMu.Unlock()
 
@@ -95,6 +103,6 @@ func CloseLogger(c context.Context) {
 	hasAsyncWriter = false
 
 	if err := asyncWriter.Close(); err != nil {
-		fmt.Printf("Erreur lors de la fermeture du writer asynchrone: %v\n", err)
+		writeStderrDiagnostic("Erreur lors de la fermeture du writer asynchrone: %v\n", err)
 	}
 }

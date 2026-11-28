@@ -70,6 +70,7 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 		numan_log.Error(ctx).Err(errLoad).Msg("CommunityRecoCron : échec de chargement des communautés actives depuis PostgreSQL")
 		stats.ErrorsCount++
 		stats.DurationMs = time.Since(startTime).Milliseconds()
+		// Error already wrapped by pgRepo.FuncLoadActiveCommunitiesForReco; propagate it without wrapping again.
 		return stats, errLoad
 	}
 
@@ -180,6 +181,7 @@ func processCommunityRecoLanguage(
 	// 2. Lecture batch des rôles membres depuis PostgreSQL L3 (plafonnée par TrustMemberSampleCap)
 	memberRecords, errMembers := pgRepo.FuncLoadCommunityMembersForTrust(ctx, convIDs, cfg.TrustMemberSampleCap)
 	if errMembers != nil {
+		// Error already wrapped by pgRepo.FuncLoadCommunityMembersForTrust; propagate it without wrapping again.
 		return 0, errMembers
 	}
 

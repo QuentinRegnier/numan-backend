@@ -2,6 +2,7 @@ package saved_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"net/http"
 	"testing"
 
@@ -29,7 +30,7 @@ func assertSavedBadRequest(t *testing.T, err error) {
 
 func TestSavedServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	seedPost := post_models.PostPayload{
@@ -69,7 +70,7 @@ func TestSavedServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 
 func TestToggleSaved_ValidAndNotFound(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	// Valid action on missing post returns 404 NotFound
@@ -94,4 +95,43 @@ func TestToggleSaved_ValidAndNotFound(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.NotEmpty(t, queueKeys)
+}
+
+func TestSavedServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
+	fakeRedis := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
+		ID:         9202,
+		UserID:     401,
+		Visibility: variables.PostVisibilityAll,
+	}))
+
+	// 1. ToggleSaved propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errQueue := saved_service.ToggleSaved(ctx, 402, 9202, variables.SavedActionSave)
+	fakeRedis.SetFailCmd("RPUSH", nil)
+
+	appErr, ok := numan_error.AsAppError(errQueue)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErr.Code)
+	nestedErr, innerIsAppErr := numan_error.AsAppError(appErr.Unwrap())
+	assert.Nil(t, nestedErr)
+	assert.False(t, innerIsAppErr, "AppError must not be double-wrapped")
+
+	// 2. GetSavedPosts propagates L3 postgres AppError without double-wrapping
+	_, cleanupDB := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		return nil, numan_error.New("postgres unreachable")
+	}, nil)
+	defer cleanupDB()
+	_, errL3 := saved_service.GetSavedPosts(ctx, 403, saved_models.GetSavedInput{Limit: 10})
+	appErrL3, okL3 := numan_error.AsAppError(errL3)
+	require.True(t, okL3)
+	assert.Equal(t, http.StatusInternalServerError, appErrL3.HTTPStatus)
+	assert.Equal(t, numan_error.CodeDatabaseError, appErrL3.Code)
+	nestedL3Err, innerL3IsAppErr := numan_error.AsAppError(appErrL3.Unwrap())
+	assert.Nil(t, nestedL3Err)
+	assert.False(t, innerL3IsAppErr, "L3 AppError must not be double-wrapped")
 }

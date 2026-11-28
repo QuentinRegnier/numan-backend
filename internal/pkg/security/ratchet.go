@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -34,14 +33,14 @@ func RotateRatchet(ctx context.Context, userID int64, firebaseInstallationID str
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de vérifier l'état de la session.",
-			fmt.Errorf("échec de la vérification de révocation de session (Redis) pour l'utilisateur %d: %w", userID, err),
+			numan_error.Errorf("échec de la vérification de révocation de session (Redis) pour l'utilisateur %d: %w", userID, err),
 		)
 	}
 	if isRevoked {
 		return numan_error.NewForbidden(
-			"SESSION_REVOKED",
+			numan_error.CodeForbidden,
 			"Session révoquée (déconnexion en cours).",
-			errors.New("la session est blacklistée dans le cache L1 (tombstone)"),
+			numan_error.New("la session est blacklistée dans le cache L1 (tombstone)"),
 		)
 	}
 
@@ -52,12 +51,16 @@ func RotateRatchet(ctx context.Context, userID int64, firebaseInstallationID str
 		if err != nil || sessionRaw.ID == 0 {
 			sessionRaw, err = postgres.FuncLoadSession(ctx, -1, userID, firebaseInstallationID, "")
 			if err != nil || sessionRaw.ID == 0 {
-				// Garantir qu'une erreur originelle est toujours transmise au routeur central
-				if err == nil {
-					err = errors.New("session introuvable dans aucune des couches (L1/L2/L3)")
+				if err != nil {
+					if _, ok := numan_error.AsAppError(err); ok {
+						// Error already wrapped by postgres.FuncLoadSession; propagate it without wrapping again.
+						return err
+					}
+				} else {
+					err = numan_error.New("session introuvable dans aucune des couches (L1/L2/L3)")
 				}
 				return numan_error.NewNotFound(
-					"SESSION_NOT_FOUND",
+					numan_error.CodeNotFound,
 					"Session introuvable.",
 					err,
 				)
@@ -68,9 +71,9 @@ func RotateRatchet(ctx context.Context, userID int64, firebaseInstallationID str
 	// 2. VÉRIFICATION DE SYNCHRONISATION
 	if sessionRaw.CurrentSecret != clientCurrentSecret {
 		return numan_error.NewForbidden(
-			"INVALID_SECRET",
+			numan_error.CodeForbidden,
 			"Désynchronisation de sécurité détectée.",
-			fmt.Errorf("le secret fourni par le client ne correspond pas au secret actuel (session_id: %d)", sessionRaw.ID),
+			numan_error.Errorf("le secret fourni par le client ne correspond pas au secret actuel (session_id: %d)", sessionRaw.ID),
 		)
 	}
 
@@ -90,25 +93,15 @@ func RotateRatchet(ctx context.Context, userID int64, firebaseInstallationID str
 	sessionRaw.ToleranceTime = domain.TimeToMillis(domain.NowTime().Add(time.Duration(variables.ToleranceTimeSeconds) * time.Second))
 
 	// 4. SAUVEGARDE EN RAM (L1)
-	err = cache_service.SetSessionInCache(ctx, sessionRaw)
-	if err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de mettre à jour la session sécurisée.",
-			fmt.Errorf("échec SetSessionInCache L1 pour la session %d: %w", sessionRaw.ID, err),
-		)
+	if err := cache_service.SetSessionInCache(ctx, sessionRaw); err != nil {
+		// Error already wrapped by cache_service.SetSessionInCache; propagate it without wrapping again.
+		return err
 	}
 
 	// 5. PERSISTANCE ASYNCHRONE (L2 & L3)
-	err = redis.EnqueueDB(ctx, sessionRaw.ID, userID, redis.EntitySession, redis.ActionUpdate, sessionRaw, redis.TargetAll)
-	if err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de planifier la persistance de la session.",
-			fmt.Errorf("échec EnqueueDB (L2/L3) pour la session %d: %w", sessionRaw.ID, err),
-		)
+	if err := redis.EnqueueDB(ctx, sessionRaw.ID, userID, redis.EntitySession, redis.ActionUpdate, sessionRaw, redis.TargetAll); err != nil {
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return err
 	}
 
 	return nil
@@ -117,7 +110,11 @@ func RotateRatchet(ctx context.Context, userID int64, firebaseInstallationID str
 // ResetRatchet génère le premier secret dérivé suite à un Hard Reset (Rotation du MasterToken)
 func ResetRatchet(newMasterToken, firebaseInstallationID string) (string, error) {
 	if newMasterToken == "" || firebaseInstallationID == "" {
-		return "", numan_error.NewBadRequest("MISSING_PARAMS", "Paramètres manquants pour la rotation.", nil)
+		return "", numan_error.NewBadRequest(
+			numan_error.CodeInvalidPayload,
+			"Paramètres manquants pour la rotation.",
+			numan_error.New("newMasterToken ou firebaseInstallationID manquant"),
+		)
 	}
 	firstDerivedSecret := DeriveNextSecret(firebaseInstallationID, newMasterToken, newMasterToken, firebaseInstallationID)
 	return firstDerivedSecret, nil

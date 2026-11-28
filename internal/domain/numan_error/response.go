@@ -1,7 +1,6 @@
 package numan_error
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -24,10 +23,8 @@ func RespondWithError(c *gin.Context, err error) {
 		traceID = "unknown"
 	}
 
-	var appErr *AppError
-
 	// 2. Si c'est une AppError (Erreur métier contrôlée)
-	if errors.As(err, &appErr) {
+	if appErr, ok := AsAppError(err); ok {
 		// Log intelligent : On ne fait sonner l'alarme (Error) que pour les 5xx.
 		// Les erreurs clients (4xx comme un mauvais mot de passe) sont logguées en Warn.
 		if appErr.HTTPStatus >= 500 {

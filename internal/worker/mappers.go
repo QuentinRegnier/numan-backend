@@ -171,7 +171,10 @@ func (m *userMapper) ToRow(data any) ([]any, error) {
 		trustScore = 1.0
 	}
 
-	badgesJSON, _ := json.Marshal(u.Badges)
+	badgesJSON, err := json.Marshal(u.Badges)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserMapper : Échec de la sérialisation des badges", err)
+	}
 	var badgesDB any = string(badgesJSON)
 	if len(u.Badges) == 0 {
 		badgesDB = "{}"
@@ -219,9 +222,18 @@ func (m *userSettingsMapper) ToRow(data any) ([]any, error) {
 	}
 
 	// ── ÉTAPE 2 : SÉRIALISATION DES COLONNES JSONB ──────────────────────────
-	privacyJSON, _ := json.Marshal(s.Privacy)
-	notifJSON, _ := json.Marshal(s.Notifications)
-	displayJSON, _ := json.Marshal(s.DisplayAndContent)
+	privacyJSON, err := json.Marshal(s.Privacy)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserSettingsMapper : Échec de la sérialisation de privacy", err)
+	}
+	notifJSON, err := json.Marshal(s.Notifications)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserSettingsMapper : Échec de la sérialisation de notifications", err)
+	}
+	displayJSON, err := json.Marshal(s.DisplayAndContent)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserSettingsMapper : Échec de la sérialisation de display_and_content", err)
+	}
 
 	// ── ÉTAPE 3 : TRANSLATION DES VALEURS NULLES (SQL NULL) ─────────────────
 	var telVecDB any = pq.Array(s.TelemetryVector)
@@ -278,7 +290,10 @@ func (m *sessionMapper) ToRow(data any) ([]any, error) {
 	}
 
 	// ── ÉTAPE 2 : SÉRIALISATION DES COLONNES JSONB ET NULLS ─────────────────
-	deviceInfoJSON, _ := json.Marshal(s.DeviceInfo)
+	deviceInfoJSON, err := json.Marshal(s.DeviceInfo)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "SessionMapper : Échec de la sérialisation de device_info", err)
+	}
 
 	var devInfoDB any = string(deviceInfoJSON)
 	if len(s.DeviceInfo) == 0 {
@@ -619,7 +634,10 @@ func (m *messageMapper) ToRow(data any) ([]any, error) {
 	}
 
 	// ── ÉTAPE 2 : SÉRIALISATION DES COLONNES JSONB ET NULLS ─────────────────
-	attachJSON, _ := json.Marshal(msg.Attachments)
+	attachJSON, err := json.Marshal(msg.Attachments)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MessageMapper : Échec de la sérialisation de attachments", err)
+	}
 
 	var contentDB any = msg.Content
 	if msg.Content == "" {
@@ -727,10 +745,16 @@ func (m *conversationMapper) ToRow(data any) ([]any, error) {
 		pinSlotDB = c.PinSlot
 	}
 
-	settingsJSON, _ := json.Marshal(c.Settings)
+	settingsJSON, err := json.Marshal(c.Settings)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "ConversationMapper : Échec de la sérialisation de settings", err)
+	}
 	var settingsDB any = string(settingsJSON)
 
-	linkJSON, _ := json.Marshal(c.ExternalLink)
+	linkJSON, err := json.Marshal(c.ExternalLink)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "ConversationMapper : Échec de la sérialisation de external_link", err)
+	}
 	var linkDB any = string(linkJSON)
 
 	// ── ÉTAPE 3 : FORMATAGE DE LA LIGNE SQL ─────────────────────────────────
@@ -769,7 +793,10 @@ func (m *memberMapper) ToRow(data any) ([]any, error) {
 	}
 
 	// ── ÉTAPE 2 : SÉRIALISATION DES COLONNES JSONB ET NULLS ─────────────────
-	settingsJSON, _ := json.Marshal(mem.Settings)
+	settingsJSON, err := json.Marshal(mem.Settings)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MemberMapper : Échec de la sérialisation de settings", err)
+	}
 	var settingsDB any = string(settingsJSON)
 
 	var frozenDB any = mem.FrozenMessageID

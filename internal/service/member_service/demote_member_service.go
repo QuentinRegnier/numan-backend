@@ -2,6 +2,7 @@ package member_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
@@ -29,12 +30,14 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		return member_models.DemoteMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.DemoteMemberOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ET HIERARCHIE ────────────────────────────
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.DemoteMemberOutput{}, errSecurity
 	}
 	if callerMemberPayload.Role != variables.MemberRoleOwner {
@@ -43,7 +46,11 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 
 	targetMemberPayload, errTargetSecurity := security_service.LeftMember(ctx, input.ConversationID, input.TargetUserID)
 	if errTargetSecurity != nil {
-		return member_models.DemoteMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur ciblé n'est pas un membre actif de ce groupe.", errTargetSecurity)
+		if appErr, ok := numan_error.AsAppError(errTargetSecurity); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+			return member_models.DemoteMemberOutput{}, errTargetSecurity
+		}
+		return member_models.DemoteMemberOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'utilisateur ciblé n'est pas un membre actif de ce groupe.", nil)
 	}
 
 	// ── ÉTAPE 2 : RÈGLES MÉTIER ET IDEMPOTENCE ──────────────────────────────
@@ -82,18 +89,23 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 			},
 		},
 	}
-	_, _ = message_service.CreateMessage(ctx, callerID, input.ConversationID, systemMessageInput, true)
+	if _, errSysMsg := message_service.CreateMessage(ctx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
+		numan_log.Warn(ctx).Err(errSysMsg).Int64("conversation_id", input.ConversationID).Int64("target_user_id", input.TargetUserID).Msg("Échec de création du message système member.demoted")
+	}
 
 	// ── ÉTAPE 4 : APPLICATION DE LA DESTITUTION ─────────────────────────────
 	targetMemberPayload.Role = variables.MemberRoleNormal
 	targetMemberPayload.UpdatedAt = domain.NowMillis()
 
 	if err := targetMemberPayload.Validate(); err != nil {
+		// Error already wrapped by targetMemberPayload.Validate; propagate it without wrapping again.
 		return member_models.DemoteMemberOutput{}, err
 	}
 
 	// ── ÉTAPE 5 : MISE À JOUR SYNCHRONE RAM L1 ──────────────────────────────
-	_ = object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload)
+	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre destitué")
+	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
 		ConversationID:    targetMemberPayload.ConversationID,
@@ -105,20 +117,23 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	_ = cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest)
+	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre destitué")
+	}
 
 	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", targetMemberPayload.UserID).Msg("Échec du Write-Behind pour la destitution d'un administrateur")
-		return member_models.DemoteMemberOutput{}, numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return member_models.DemoteMemberOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 7 : DIFFUSION WEBSOCKET (ASYNCHRONE) ──────────────────────────
 	go func() {
-		errBroadcast := realtime_service.BroadcastToConversation(context.Background(), input.ConversationID, "member.demoted", targetMemberPayload)
+		bgCtx := context.Background()
+		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.demoted", targetMemberPayload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de diffusion WebSocket pour la destitution")
+			numan_log.Warn(bgCtx).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket pour la destitution")
 		}
 	}()
 

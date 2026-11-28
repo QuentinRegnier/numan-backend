@@ -21,7 +21,7 @@ import (
 func TestReviewBlameHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		return test.NewMockRows([]string{"archived"}, [][]driver.Value{{true}}), nil
@@ -49,11 +49,12 @@ func TestReviewBlameHandler(t *testing.T) {
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 	require.NoError(t, cache_service.IndexTicketInModerationQueue(t.Context(), variables.ModerationQueuePeerReview, ticketID, 30.0))
 
-	body, _ := json.Marshal(moderation_models.ReviewBlameInput{
+	body, err := json.Marshal(moderation_models.ReviewBlameInput{
 		ReportID:  ticketID,
 		Decision:  "validate",
 		Rationale: "Je confirme l'infraction",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/blame/review", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

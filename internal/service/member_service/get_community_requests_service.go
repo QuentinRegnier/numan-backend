@@ -27,6 +27,7 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 		return member_models.GetCommunityRequestsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return member_models.GetCommunityRequestsOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -37,6 +38,7 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.GetCommunityRequestsOutput{}, errSecurity
 	}
 
@@ -56,8 +58,8 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 		// FALLBACK L3 (Cold Storage PostgreSQL)
 		membersFromPostgres, errPg := postgres.FuncLoadMembersByRolePaginated(ctx, input.ConversationID, variables.MemberRolePending, input.Limit, input.Offset)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("conv_id", input.ConversationID).Msg("Échec L3 lors de la récupération des candidatures en attente")
-			return member_models.GetCommunityRequestsOutput{}, numan_error.NewInternal()
+			// Error already wrapped by postgres.FuncLoadMembersByRolePaginated; propagate it without wrapping again.
+			return member_models.GetCommunityRequestsOutput{}, errPg
 		}
 
 		pendingMembersPayloads = membersFromPostgres
@@ -66,7 +68,9 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 		for _, pendingMember := range pendingMembersPayloads {
 			go func(m member_models.MemberPayload) {
 				bgCtx := context.Background()
-				_ = redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo)
+				if errSync := redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", m.ConversationID).Int64("user_id", m.UserID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 d'un membre en attente")
+				}
 			}(pendingMember)
 		}
 	}

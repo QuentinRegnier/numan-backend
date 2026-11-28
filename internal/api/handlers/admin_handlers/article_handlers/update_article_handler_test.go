@@ -64,7 +64,7 @@ func seedUpdateFixtures(t *testing.T) (articleID, mdID, oldCoverID, newCoverID, 
 func TestUpdateArticleHandler_SuccessOptimisticAndMediaDiff(t *testing.T) {
 	t.Setenv("PUBLIC_MEDIA_BASE_URL", "https://cdn.numan.app/public")
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	articleID, _, oldCoverID, newCoverID, expectedTS := seedUpdateFixtures(t)
 	router := buildUpdateTestRouter(true, 9001)
@@ -102,7 +102,7 @@ func TestUpdateArticleHandler_SuccessOptimisticAndMediaDiff(t *testing.T) {
 
 func TestUpdateArticleHandler_ErrorsAndConflict(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	articleID, _, _, _, _ := seedUpdateFixtures(t)
 
@@ -136,7 +136,8 @@ func TestUpdateArticleHandler_ErrorsAndConflict(t *testing.T) {
 	t.Run("missing article returns 404", func(t *testing.T) {
 		router := buildUpdateTestRouter(true, 9001)
 		title := "Absent"
-		body, _ := json.Marshal(article_models.UpdateArticleInput{ArticleID: 999999, Title: &title})
+		body, err := json.Marshal(article_models.UpdateArticleInput{ArticleID: 999999, Title: &title})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPut, "/admin/articles/update", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -148,11 +149,12 @@ func TestUpdateArticleHandler_ErrorsAndConflict(t *testing.T) {
 		router := buildUpdateTestRouter(true, 9001)
 		title := "Conflit"
 		staleTS := int64(1000)
-		body, _ := json.Marshal(article_models.UpdateArticleInput{
+		body, err := json.Marshal(article_models.UpdateArticleInput{
 			ArticleID:         articleID,
 			Title:             &title,
 			ExpectedUpdatedAt: &staleTS,
 		})
+		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPut, "/admin/articles/update", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

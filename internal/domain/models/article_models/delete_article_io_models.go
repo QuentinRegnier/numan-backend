@@ -1,8 +1,6 @@
 package article_models
 
 import (
-	"fmt"
-
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 )
 
@@ -20,7 +18,7 @@ func (in DeleteArticleInput) ResolvedIDs() ([]int64, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'horodatage de contrôle de concurrence (expected_updated_at) doit être strictement positif.",
-			fmt.Errorf("invalid expected_updated_at: %d", *in.ExpectedUpdatedAt),
+			numan_error.Errorf("invalid expected_updated_at: %d", *in.ExpectedUpdatedAt),
 		)
 	}
 	raw := make([]int64, 0, len(in.ArticleIDs)+2)
@@ -30,7 +28,7 @@ func (in DeleteArticleInput) ResolvedIDs() ([]int64, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant de l'article doit être strictement positif.",
-			fmt.Errorf("negative article_id: %d", in.ArticleID),
+			numan_error.Errorf("negative article_id: %d", in.ArticleID),
 		)
 	}
 	if in.ID > 0 {
@@ -39,7 +37,7 @@ func (in DeleteArticleInput) ResolvedIDs() ([]int64, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant de l'article doit être strictement positif.",
-			fmt.Errorf("negative id: %d", in.ID),
+			numan_error.Errorf("negative id: %d", in.ID),
 		)
 	}
 	raw = append(raw, in.ArticleIDs...)
@@ -48,7 +46,7 @@ func (in DeleteArticleInput) ResolvedIDs() ([]int64, error) {
 		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Au moins un identifiant d'article (article_id ou article_ids) est requis.",
-			fmt.Errorf("empty article IDs in DeleteArticleInput"),
+			numan_error.New("empty article IDs in DeleteArticleInput"),
 		)
 	}
 
@@ -59,7 +57,7 @@ func (in DeleteArticleInput) ResolvedIDs() ([]int64, error) {
 			return nil, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Tous les identifiants d'articles doivent être strictement positifs.",
-				fmt.Errorf("non-positive article ID: %d", id),
+				numan_error.Errorf("non-positive article ID: %d", id),
 			)
 		}
 		if _, exists := seen[id]; !exists {

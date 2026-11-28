@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net"
 	"net/url"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 )
 
@@ -270,7 +270,13 @@ func InitPostgres() {
 	defer readCancel()
 
 	if errPing := readDB.PingContext(readPingCtx); errPing != nil {
-		_ = readDB.Close()
+		if errClose := readDB.Close(); errClose != nil {
+			numan_log.Warn(ctx).Err(errClose).
+				Str("postgres_role", "read_replica").
+				Str("postgres_read_host", readCfg.Host).
+				Str("postgres_read_port", readCfg.Port).
+				Msg("Échec de fermeture du pool PostgreSQL Read Replica après échec de ping")
+		}
 		numan_log.Warn(ctx).Err(errPing).
 			Str("postgres_role", "read_replica").
 			Str("postgres_read_host", readCfg.Host).
@@ -301,5 +307,5 @@ func ClosePostgres() error {
 	if PostgresDB != nil {
 		errWrite = PostgresDB.Close()
 	}
-	return errors.Join(errRead, errWrite)
+	return numan_error.Join(errRead, errWrite)
 }

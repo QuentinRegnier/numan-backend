@@ -38,7 +38,8 @@ func TestReleaseTicketHandler(t *testing.T) {
 	}
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 
-	body, _ := json.Marshal(moderation_models.ReleaseTicketInput{ReportID: ticketID})
+	body, err := json.Marshal(moderation_models.ReleaseTicketInput{ReportID: ticketID})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/release", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

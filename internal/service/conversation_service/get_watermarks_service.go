@@ -22,20 +22,25 @@ func GetWatermarks(ctx context.Context, callerID int64, input conversation_model
 		return conversation_models.GetWatermarksOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.GetWatermarksOutput{}, err
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
-	if errSecurity != nil || callerMemberPayload.Role < variables.MemberRoleNormal {
-		return conversation_models.GetWatermarksOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous n'êtes pas membre de cette conversation.", errSecurity)
+	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		return conversation_models.GetWatermarksOutput{}, errSecurity
+	}
+	if callerMemberPayload.Role < variables.MemberRoleNormal {
+		return conversation_models.GetWatermarksOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous n'êtes pas membre de cette conversation.", nil)
 	}
 
 	// ── ÉTAPE 2 : RÉCUPÉRATION O(1) DEPUIS LE SPEED CACHE L1 ─────────────────
 	rawWatermarksMap, errCache := cache_service.GetWatermarksFromSpeedCache(ctx, input.ConversationID)
 	if errCache != nil {
-		// Erreur interne Redis masquée sous une AppError standardisée
-		return conversation_models.GetWatermarksOutput{}, numan_error.NewInternal()
+		// Error already wrapped by cache_service.GetWatermarksFromSpeedCache; propagate it without wrapping again.
+		return conversation_models.GetWatermarksOutput{}, errCache
 	}
 
 	// ── ÉTAPE 3 : SÉRIALISATION DES CLÉS EN CHAÎNES POUR LE JSON ─────────────

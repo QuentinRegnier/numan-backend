@@ -7,9 +7,30 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
+
+type failingResponseWriter struct {
+	header http.Header
+	code   int
+}
+
+func (f *failingResponseWriter) Header() http.Header {
+	if f.header == nil {
+		f.header = make(http.Header)
+	}
+	return f.header
+}
+
+func (f *failingResponseWriter) WriteHeader(statusCode int) {
+	f.code = statusCode
+}
+
+func (f *failingResponseWriter) Write([]byte) (int, error) {
+	return 0, numan_error.New("simulated broken pipe")
+}
 
 func TestRegistry_RenderPrometheusExpositionFormat(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -72,4 +93,14 @@ func TestRegistry_RenderPrometheusExpositionFormat(t *testing.T) {
 	assert.Contains(t, body, "numan_postgres_read_wait_count_total 1")
 	assert.Contains(t, body, "numan_go_goroutines ")
 	assert.Contains(t, body, "numan_go_mem_alloc_bytes ")
+}
+
+func TestRegistry_HandlerWriteErrorHandledSafely(t *testing.T) {
+	reg := NewRegistry()
+	fw := &failingResponseWriter{}
+
+	assert.NotPanics(t, func() {
+		reg.Handler().ServeHTTP(fw, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	})
+	assert.Equal(t, http.StatusOK, fw.code)
 }

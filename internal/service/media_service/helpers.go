@@ -190,7 +190,8 @@ func generateWatermarkedURL(mediaStoragePath string, authorID int64, contextID i
 func GenerateMediaViewCascade(ctx context.Context, targetMediaID, authorID, contextID, readerID int64) (media_models.MediaView, error) {
 	mediaPayload, errCascade := getMediaCascade(ctx, targetMediaID)
 	if errCascade != nil {
-		return media_models.MediaView{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Média introuvable ou supprimé.", errCascade)
+		// Error already wrapped by getMediaCascade; propagate it without wrapping again.
+		return media_models.MediaView{}, errCascade
 	}
 
 	if mediaPayload.Visibility == variables.MediaVisibilityQuarantine {
@@ -277,26 +278,35 @@ func getMediaCascade(ctx context.Context, mediaID int64) (media_models.MediaPayl
 	// ── TENTATIVE L2 (MONGODB WARM STORAGE) ───────────────────────────────────
 	mediaFromMongo, errMongo := mongo.MongoGetMediaByID(ctx, mediaID)
 	if errMongo == nil && mediaFromMongo.ID != 0 {
-		_ = object_cache_service.SetMediaInObjectCache(ctx, mediaFromMongo)
+		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaFromMongo); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la réhydratation L1 du média depuis L2 MongoDB")
+		}
 		return mediaFromMongo, nil
 	}
 
 	// ── TENTATIVE L3 (POSTGRESQL COLD STORAGE) ────────────────────────────────
 	mediaFromPostgres, errPg := postgres.FuncGetMedia(ctx, mediaID)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("media_id", mediaID).Msg("Erreur L3 lors de la récupération du média en cascade")
-		return media_models.MediaPayload{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errPg); !ok || appErr.HTTPStatus >= http.StatusInternalServerError {
+			numan_log.Error(ctx).Err(errPg).Int64("media_id", mediaID).Msg("Erreur L3 lors de la récupération du média en cascade")
+		}
+		// Error already wrapped by postgres.FuncGetMedia; propagate it without wrapping again.
+		return media_models.MediaPayload{}, errPg
 	}
 
 	if mediaFromPostgres.ID != 0 {
 		// AUTO-GUÉRISON L1 (Synchrone en RAM)
-		_ = object_cache_service.SetMediaInObjectCache(ctx, mediaFromPostgres)
+		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaFromPostgres); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("media_id", mediaFromPostgres.ID).Msg("Échec de la réhydratation L1 du média depuis L3 PostgreSQL")
+		}
 
 		// AUTO-GUÉRISON L2 (Asynchrone vers Mongo via Worker)
 		go func(m media_models.MediaPayload) {
 			bgCtx := context.Background()
 			// La clé de partition est OwnerID pour grouper les médias d'un même utilisateur
-			_ = redis.EnqueueDB(bgCtx, m.ID, m.OwnerID, redis.EntityMedia, redis.ActionUpdate, m, redis.TargetMongo)
+			if errQ := redis.EnqueueDB(bgCtx, m.ID, m.OwnerID, redis.EntityMedia, redis.ActionUpdate, m, redis.TargetMongo); errQ != nil {
+				numan_log.Warn(bgCtx).Err(errQ).Int64("media_id", m.ID).Msg("Échec de la réhydratation asynchrone L2 du média vers MongoDB")
+			}
 		}(mediaFromPostgres)
 
 		return mediaFromPostgres, nil
@@ -317,7 +327,7 @@ func RemovePhysicalMedia(ctx context.Context, storagePath string) error {
 		return nil
 	}
 	if minio.MinioClient == nil {
-		return numan_error.NewInternal()
+		return numan_error.NewInternal(numan_error.New("minio client is not initialized"))
 	}
 
 	bucketName := resolveBucketForStoragePath(cleanPath)
@@ -325,7 +335,7 @@ func RemovePhysicalMedia(ctx context.Context, storagePath string) error {
 	err := minio.MinioClient.RemoveObject(ctx, bucketName, cleanPath, miniogo.RemoveObjectOptions{})
 	if err != nil {
 		numan_log.Error(ctx).Err(err).Str("bucket", bucketName).Str("path", cleanPath).Msg("Échec de la suppression physique du fichier sur MinIO")
-		return numan_error.NewInternal()
+		return numan_error.NewInternal(err)
 	}
 
 	return nil

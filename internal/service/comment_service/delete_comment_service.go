@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
-	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -19,6 +18,7 @@ import (
 // DeleteComment gère la rétractation d'un commentaire (Purge L1, Soft Delete asynchrone et décrémentation du parent).
 func DeleteComment(ctx context.Context, callerID int64, input comment_models.DeleteCommentInput) error {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by comment_models.DeleteCommentInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -27,13 +27,18 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 	// LeftComment gère déjà ses propres numan_error (NotFound ou Forbidden), on retourne directement
 	commentPayload, errSecurity := security_service.LeftComment(ctx, input.CommentID, callerID)
 	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftComment; propagate it without wrapping again.
 		return errSecurity
 	}
 
 	// ── ÉTAPE 2 : PURGE DU CACHE L1 ET PRÉPARATION DU SOFT DELETE ───────────
 
-	_ = object_cache_service.DeleteCommentFromObjectCache(ctx, commentPayload.ID)
-	_ = object_cache_service.RemoveCommentFromZSET(ctx, commentPayload.PostID, commentPayload.ID)
+	if errDel := object_cache_service.DeleteCommentFromObjectCache(ctx, commentPayload.ID); errDel != nil {
+		numan_log.Warn(ctx).Err(errDel).Int64("comment_id", commentPayload.ID).Msg("Échec de la purge L1 du commentaire supprimé")
+	}
+	if errRem := object_cache_service.RemoveCommentFromZSET(ctx, commentPayload.PostID, commentPayload.ID); errRem != nil {
+		numan_log.Warn(ctx).Err(errRem).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec du retrait L1 du commentaire du ZSET")
+	}
 
 	// Décrémentation en Temps Réel du Post Parent
 	if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil {
@@ -42,7 +47,9 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 			postPayload.CommentCount = 0
 		}
 
-		_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+		if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
+			numan_log.Warn(ctx).Err(errPostCache).Int64("post_id", postPayload.ID).Msg("Échec de la mise à jour L1 du compteur de commentaires du post parent")
+		}
 		cache_service.UpdatePostRecommendationScore(ctx, postPayload)
 	}
 
@@ -56,7 +63,8 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, commentPayload.PostID, redis.EntityComment, redis.ActionDelete, commentPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", commentPayload.ID).Msg("Échec critique : Impossible d'enqueue la suppression du commentaire")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	return nil

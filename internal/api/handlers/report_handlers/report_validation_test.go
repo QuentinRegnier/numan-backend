@@ -18,7 +18,7 @@ import (
 func TestCreateReportHandler_ValidationAndTargetTypeZero(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	router := gin.New()

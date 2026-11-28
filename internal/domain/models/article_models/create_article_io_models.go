@@ -28,7 +28,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant de l'article ne peut pas être négatif.",
-			fmt.Errorf("negative id: %d", in.ID),
+			numan_error.Errorf("negative id: %d", in.ID),
 		)
 	}
 
@@ -38,7 +38,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("Le titre de l'article est requis et ne doit pas dépasser %d caractères.", variables.MaxArticleTitleLength),
-			fmt.Errorf("invalid title length: %d", titleLen),
+			numan_error.Errorf("invalid title length: %d", titleLen),
 		)
 	}
 
@@ -48,7 +48,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			fmt.Sprintf("Le résumé de l'article ne doit pas dépasser %d caractères.", variables.MaxArticleSummaryLength),
-			fmt.Errorf("invalid summary length: %d", summaryLen),
+			numan_error.Errorf("invalid summary length: %d", summaryLen),
 		)
 	}
 
@@ -56,7 +56,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant du média de couverture est invalide.",
-			fmt.Errorf("negative cover_media_id: %d", in.CoverMediaID),
+			numan_error.Errorf("negative cover_media_id: %d", in.CoverMediaID),
 		)
 	}
 
@@ -64,18 +64,20 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant du fichier Markdown (markdown_media_id) est obligatoire.",
-			fmt.Errorf("missing or invalid markdown_media_id: %d", in.MarkdownMediaID),
+			numan_error.Errorf("missing or invalid markdown_media_id: %d", in.MarkdownMediaID),
 		)
 	}
 
 	dedupAtt, errAtt := DeduplicateAndValidateAttachmentIDs(in.AttachmentMediaIDs)
 	if errAtt != nil {
+		// Error already wrapped by DeduplicateAndValidateAttachmentIDs; propagate it without wrapping again.
 		return errAtt
 	}
 	in.AttachmentMediaIDs = dedupAtt
 
 	partnerURL, errURL := NormalizeAndValidatePartnerURL(in.PartnerURL)
 	if errURL != nil {
+		// Error already wrapped by NormalizeAndValidatePartnerURL; propagate it without wrapping again.
 		return errURL
 	}
 	in.PartnerURL = partnerURL
@@ -88,7 +90,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"La visibilité initiale doit être 0 (publié) ou 1 (brouillon).",
-			fmt.Errorf("invalid initial visibility: %d", vis),
+			numan_error.Errorf("invalid initial visibility: %d", vis),
 		)
 	}
 	in.Visibility = &vis
@@ -100,7 +102,7 @@ func (in *CreateArticleInput) ValidateAndNormalize(nowMs int64) error {
 			return numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"La date d'expiration (expires_at) doit être située dans le futur.",
-				fmt.Errorf("expires_at %d <= now %d", *in.ExpiresAt, nowMs),
+				numan_error.Errorf("expires_at %d <= now %d", *in.ExpiresAt, nowMs),
 			)
 		}
 	}

@@ -42,8 +42,10 @@ func EnqueueGenerateUserRecommendations(ctx context.Context, userID int64, force
 		RequestedAt: domain.NowMillis(),
 	}
 	if err := payload.Validate(); err != nil {
+		// Error already wrapped by user_recommendation_models.GenerateUserRecommendationsJobPayload.Validate; propagate it without wrapping again.
 		return err
 	}
+	// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 	return redis.EnqueueDB(
 		ctx,
 		userID,
@@ -66,6 +68,7 @@ func GetUserRecommendations(
 		return user_recommendation_models.GetUserRecommendationsOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Authentification requise.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by user_recommendation_models.GetUserRecommendationsInput.Validate; propagate it without wrapping again.
 		return user_recommendation_models.GetUserRecommendationsOutput{}, err
 	}
 
@@ -89,6 +92,7 @@ func GetUserRecommendations(
 	recommendedIDs, cacheHit, errCache := cache_service.GetUserRecommendationIDs(ctx, callerID, input.Sort, input.Limit)
 	if errCache != nil {
 		numan_log.Error(ctx).Err(errCache).Int64("user_id", callerID).Str("sort", input.Sort).Msg("Erreur L1 lors de la lecture des recommandations d'utilisateurs")
+		// Error already wrapped by cache_service.GetUserRecommendationIDs; propagate it without wrapping again.
 		return user_recommendation_models.GetUserRecommendationsOutput{}, errCache
 	}
 
@@ -202,6 +206,7 @@ func SkipUserRecommendation(
 		return user_recommendation_models.SkipUserRecommendationOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Authentification requise.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by user_recommendation_models.SkipUserRecommendationInput.Validate; propagate it without wrapping again.
 		return user_recommendation_models.SkipUserRecommendationOutput{}, err
 	}
 	if callerID == input.SkippedUserID {
@@ -215,6 +220,7 @@ func SkipUserRecommendation(
 	// 1. Écriture synchrone dans le Cuckoo Filter L1 Redis (succès obligatoire pour valider la requête)
 	if errL1 := cache_service.AddUserRecoSkipToCuckoo(ctx, callerID, input.SkippedUserID); errL1 != nil {
 		numan_log.Error(ctx).Err(errL1).Int64("user_id", callerID).Int64("skipped_user_id", input.SkippedUserID).Msg("Échec L1 lors de l'ajout du skip dans le Cuckoo Filter")
+		// Error already wrapped by cache_service.AddUserRecoSkipToCuckoo; propagate it without wrapping again.
 		return user_recommendation_models.SkipUserRecommendationOutput{}, errL1
 	}
 
@@ -261,6 +267,7 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 	targetUser, targetSettings, isTargetEligible := loadUserProfileAndSettings(ctx, targetUserID)
 	if !isTargetEligible {
 		// L'utilisateur cible est banni, désactivé ou introuvable : publication de listes vides
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
@@ -286,18 +293,22 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 	// 1. Filtrage linguistique via Redis SINTER sur users:lang:{lang}
 	langCandidates, errLang := cache_service.GetCandidatesByLanguages(ctx, targetLang)
 	if errLang != nil {
+		// Error already wrapped by cache_service.GetCandidatesByLanguages; propagate it without wrapping again.
 		return errLang
 	}
 	if len(langCandidates) == 0 {
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
 	// 2. Exclusion par le Cuckoo Filter (avec reconstruction automatique depuis MongoDB si absent)
 	nonSkippedCandidates, errSkip := cache_service.FilterOutSkippedCandidates(ctx, targetUserID, langCandidates)
 	if errSkip != nil {
+		// Error already wrapped by cache_service.FilterOutSkippedCandidates; propagate it without wrapping again.
 		return errSkip
 	}
 	if len(nonSkippedCandidates) == 0 {
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
@@ -330,12 +341,14 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 	}
 
 	if len(preFilteredIDs) == 0 {
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
 	// Vérification groupée d'éligibilité des candidats (non bannis, non désactivés)
 	viableCandidates, candidateMetaMap := filterEligibleCandidatesBatch(ctx, preFilteredIDs)
 	if len(viableCandidates) == 0 {
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
@@ -416,6 +429,7 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 	globalTop := InterleaveGlobalRecommendations(geoTop, affTop, tasteTop, topK)
 
 	if errPub := cache_service.PublishUserRecommendationLists(ctx, targetUserID, geoTop, affTop, tasteTop, globalTop); errPub != nil {
+		// Error already wrapped by cache_service.PublishUserRecommendationLists; propagate it without wrapping again.
 		return errPub
 	}
 
@@ -715,7 +729,10 @@ func loadSharedCommunitySizesBatch(ctx context.Context, targetUserID int64, viab
 	}
 
 	// Chargement groupé des participants de chaque communauté via SMembersBatch (Cluster-safe)
-	membersByConv, _ := redis.ConvParticipants.SMembersBatch(ctx, convIDs)
+	membersByConv, errMembers := redis.ConvParticipants.SMembersBatch(ctx, convIDs)
+	if errMembers != nil {
+		numan_log.Warn(ctx).Err(errMembers).Int64("user_id", targetUserID).Msg("Avertissement L1 lors de la lecture groupée des participants communautaires")
+	}
 
 	candidateSet := make(map[int64]struct{}, len(viableCandidates))
 	for _, candID := range viableCandidates {

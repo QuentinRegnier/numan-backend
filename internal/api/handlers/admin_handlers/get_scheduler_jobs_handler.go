@@ -1,7 +1,6 @@
 package admin_handlers
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
@@ -104,7 +103,7 @@ func GetSchedulerJobsHandler(c *gin.Context) {
 	}
 
 	var input admin_models.GetSchedulerJobsInput
-	if err := c.ShouldBindJSON(&input); err != nil && !errors.Is(err, io.EOF) {
+	if err := c.ShouldBindJSON(&input); err != nil && !numan_error.Is(err, io.EOF) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}

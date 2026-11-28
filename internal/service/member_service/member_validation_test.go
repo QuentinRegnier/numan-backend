@@ -5,12 +5,16 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/member_service"
+	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +30,7 @@ func assertMemberServiceBadRequest(t *testing.T, err error) {
 
 func TestMemberServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	initialKeys, err := repoRedis.ScanKeys(ctx, "*", 200)
@@ -76,4 +80,108 @@ func TestMemberServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.Empty(t, queueKeys)
+}
+
+func TestMemberServices_ErrorPaths_NoDoubleWrap(t *testing.T) {
+	mr := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	convID := int64(8200)
+	ownerID := int64(601)
+	adminID := int64(602)
+	normalID := int64(603)
+	pendingID := int64(604)
+
+	require.NoError(t, object_cache_service.SetConversationInObjectCache(ctx, conversation_models.ConversationPayload{
+		ID:        convID,
+		Type:      variables.ConversationTypeCommunityPub,
+		Title:     "Member Error Test Comm",
+		State:     variables.ConversationStateActive,
+		Settings:  conversation_models.DefaultConversationSettings(variables.ConversationTypeCommunityPub),
+		CreatedAt: domain.NowMillis(),
+		UpdatedAt: domain.NowMillis(),
+	}))
+
+	seedMember := func(id, userID int64, role int) {
+		require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, member_models.MemberPayload{
+			ID:             id,
+			ConversationID: convID,
+			UserID:         userID,
+			Role:           role,
+			Settings:       member_models.DefaultMemberSettings(variables.ConversationTypeCommunityPub),
+			JoinedAt:       domain.NowMillis(),
+			CreatedAt:      domain.NowMillis(),
+			UpdatedAt:      domain.NowMillis(),
+		}))
+	}
+	seedMember(82001, ownerID, variables.MemberRoleOwner)
+	seedMember(82002, adminID, variables.MemberRoleAdmin)
+	seedMember(82003, normalID, variables.MemberRoleNormal)
+	seedMember(82004, pendingID, variables.MemberRolePending)
+
+	assertNoDoubleWrap := func(t *testing.T, err error, expectedStatus int, expectedCode string) {
+		t.Helper()
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, expectedStatus, appErr.HTTPStatus)
+		assert.Equal(t, expectedCode, appErr.Code)
+		innerAppErr, innerIsAppErr := numan_error.AsAppError(appErr.Unwrap())
+		assert.Nil(t, innerAppErr)
+		assert.False(t, innerIsAppErr)
+	}
+
+	t.Run("UpdateMemberSettings propagates EnqueueDB error without double-wrapping", func(t *testing.T) {
+		mr.SetFailCmd("RPUSH", numan_error.New("simulated rpush failure"))
+		t.Cleanup(func() { mr.SetFailCmd("RPUSH", nil) })
+
+		_, err := member_service.UpdateMemberSettings(ctx, normalID, member_models.UpdateMemberSettingsInput{
+			ConversationID: convID,
+			IsMuted:        1,
+		})
+		assertNoDoubleWrap(t, err, http.StatusInternalServerError, numan_error.CodeInternalError)
+	})
+
+	t.Run("PromoteMember propagates EnqueueDB error without double-wrapping", func(t *testing.T) {
+		mr.SetFailCmd("RPUSH", numan_error.New("simulated rpush failure"))
+		t.Cleanup(func() { mr.SetFailCmd("RPUSH", nil) })
+
+		_, err := member_service.PromoteMember(ctx, ownerID, member_models.PromoteMemberInput{
+			ConversationID: convID,
+			TargetUserID:   normalID,
+		})
+		assertNoDoubleWrap(t, err, http.StatusInternalServerError, numan_error.CodeInternalError)
+	})
+
+	t.Run("DemoteMember propagates EnqueueDB error without double-wrapping", func(t *testing.T) {
+		mr.SetFailCmd("RPUSH", numan_error.New("simulated rpush failure"))
+		t.Cleanup(func() { mr.SetFailCmd("RPUSH", nil) })
+
+		_, err := member_service.DemoteMember(ctx, ownerID, member_models.DemoteMemberInput{
+			ConversationID: convID,
+			TargetUserID:   adminID,
+		})
+		assertNoDoubleWrap(t, err, http.StatusInternalServerError, numan_error.CodeInternalError)
+	})
+
+	t.Run("RefuseCommunityRequest propagates EnqueueDB error without double-wrapping", func(t *testing.T) {
+		mr.SetFailCmd("RPUSH", numan_error.New("simulated rpush failure"))
+		t.Cleanup(func() { mr.SetFailCmd("RPUSH", nil) })
+
+		_, err := member_service.RefuseCommunityRequest(ctx, ownerID, member_models.RefuseCommunityRequestInput{
+			ConversationID: convID,
+			TargetUserID:   pendingID,
+		})
+		assertNoDoubleWrap(t, err, http.StatusInternalServerError, numan_error.CodeInternalError)
+	})
+
+	t.Run("BanMember returns 400 without double-wrapping when target is not an active member", func(t *testing.T) {
+		seedMember(82005, 605, variables.MemberRoleBanned)
+		_, err := member_service.BanMember(ctx, ownerID, member_models.BanMemberInput{
+			ConversationID: convID,
+			TargetUserID:   605,
+		})
+		assertNoDoubleWrap(t, err, http.StatusBadRequest, numan_error.CodeInvalidPayload)
+	})
 }

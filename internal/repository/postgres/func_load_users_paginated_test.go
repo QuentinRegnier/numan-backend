@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -69,7 +69,7 @@ func TestFuncLoadUsersPaginated(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db error")
+			return nil, numan_error.New("db error")
 		}, nil)
 
 		users, err := FuncLoadUsersPaginated(ctx, 10, 0)
@@ -81,7 +81,7 @@ func TestFuncLoadUsersPaginated(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(1), "alice", "Alice", "Dupont", nil, nil, 1, float64(0.20), 0, 0},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		users, err := FuncLoadUsersPaginated(ctx, 10, 0)

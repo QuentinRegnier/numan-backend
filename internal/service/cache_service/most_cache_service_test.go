@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"strings"
 	"testing"
 
@@ -70,7 +69,7 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		})
 
 		// Error branches in Evaluate and UpdateScoreWithMetrics / updateTrendZSETs
-		srv.SetFailCmd("EVAL", errors.New("eval err"))
+		srv.SetFailCmd("EVAL", numan_error.New("eval err"))
 		EvaluatePostAfterLike(ctx, post_models.PostPayload{ID: 999, Visibility: variables.PostVisibilityAll, Hashtags: []string{"golang"}})
 		EvaluatePostAfterView(ctx, post_models.PostPayload{ID: 999, Visibility: variables.PostVisibilityAll, Hashtags: []string{"golang"}})
 		srv.SetFailCmd("EVAL", nil)
@@ -112,7 +111,7 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		assert.Empty(t, emptyPosts)
 
 		// L1 ZRevRange error
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrev err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
 		_, err = GetRankedPosts(ctx, variables.RedisKeyStrictLikes, 0, 10)
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, err, &appErr)
@@ -166,7 +165,7 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
 
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg query err")
+			return nil, numan_error.New("pg query err")
 		}, nil)
 		_, err = getPostsFromPostgresPaginated(ctx, variables.RedisKeyStrictLikes, 0, 5, variables.LangFR)
 		require.ErrorAs(t, err, &appErr)
@@ -223,12 +222,34 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 			assert.Equal(t, int64(701), res[0].ID)
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg tag err")
+				return nil, numan_error.New("pg tag err")
 			}, nil)
 			_, err = GetTagPosts(ctx, "golang", int64(variables.MaxTagElements), 10, variables.LangFR)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
 			assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
+			nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+			assert.False(t, isDouble)
+			assert.Nil(t, nestedErr)
+		})
+	})
+
+	t.Run("getPostsFromMongoPaginated propagates L2 Mongo AppError without double wrapping", func(t *testing.T) {
+		mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+		restore := test.ResetCollections()
+		defer restore()
+
+		mt.Run("mongo GetPaginated AppError propagated directly", func(mt *mtest.T) {
+			repoMongo.Posts = test.NewMockCollection(mt, "content.posts", nil)
+			mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 1, Message: "mongo paginated err"}))
+
+			_, err := getPostsFromMongoPaginated("hashtags", "golang", 0, 10, variables.LangFR)
+			var appErr *numan_error.AppError
+			require.ErrorAs(mt, err, &appErr)
+			assert.Equal(mt, numan_error.CodeDatabaseError, appErr.Code)
+			nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+			assert.False(mt, isDouble, "must not double-wrap AppError from mongo.Posts.GetPaginated")
+			assert.Nil(mt, nestedErr)
 		})
 	})
 }

@@ -18,7 +18,7 @@ import (
 
 func TestRateLimiter_Exceeded_PublishesSpamDetectedAuto(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	gin.SetMode(gin.TestMode)
 
 	callerID := int64(987654)
@@ -36,7 +36,8 @@ func TestRateLimiter_Exceeded_PublishesSpamDetectedAuto(t *testing.T) {
 	// Exécute 51 requêtes pour dépasser rateLimitMaxRequests (50)
 	var resp *httptest.ResponseRecorder
 	for i := 0; i < 51; i++ {
-		req, _ := http.NewRequest("GET", "/test-ping", nil)
+		req, errReq := http.NewRequest(http.MethodGet, "/test-ping", nil)
+		require.NoError(t, errReq)
 		req.RemoteAddr = "192.168.1.100:1234"
 		resp = httptest.NewRecorder()
 		router.ServeHTTP(resp, req)

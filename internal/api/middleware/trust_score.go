@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -23,6 +24,7 @@ func TrustScoreMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		callerID, err := pkg.GetUserIDFromContext(c)
 		if err != nil {
+			// Error already wrapped by pkg.GetUserIDFromContext; propagate it without wrapping again.
 			numan_error.RespondWithError(c, err)
 			return
 		}
@@ -34,7 +36,9 @@ func TrustScoreMiddleware() gin.HandlerFunc {
 				"global",
 				fmt.Sprintf("%d", callerID),
 			)
-			if errBan == nil && isSteganoBanned {
+			if errBan != nil {
+				numan_log.Warn(c).Err(errBan).Int64("user_id", callerID).Msg("Échec vérification banlist stéganographique L1")
+			} else if isSteganoBanned {
 				numan_error.RespondWithError(c, numan_error.NewForbidden(
 					numan_error.CodeSteganoBanned,
 					"Votre compte et votre identifiant multimédia ont été définitivement bannis.",
@@ -47,6 +51,7 @@ func TrustScoreMiddleware() gin.HandlerFunc {
 		// 2. Récupération du profil allégé (Cascade L1 -> L2 -> L3)
 		userLite, errLite := cache_service.GetUserLite(c.Request.Context(), callerID)
 		if errLite != nil {
+			// Error already wrapped by cache_service.GetUserLite; propagate it without wrapping again.
 			numan_error.RespondWithError(c, errLite)
 			return
 		}

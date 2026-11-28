@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/admin_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/infra_telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/scheduler_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/internal/service/infra_telemetry_service"
@@ -19,6 +20,41 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type errReadCloser struct {
+	readErr  error
+	closeErr error
+	closed   bool
+}
+
+func (e *errReadCloser) Read(_ []byte) (int, error) {
+	return 0, e.readErr
+}
+
+func (e *errReadCloser) Close() error {
+	e.closed = true
+	return e.closeErr
+}
+
+type failingResponseWriter struct {
+	header http.Header
+	status int
+}
+
+func (f *failingResponseWriter) Header() http.Header {
+	if f.header == nil {
+		f.header = make(http.Header)
+	}
+	return f.header
+}
+
+func (f *failingResponseWriter) WriteHeader(statusCode int) {
+	f.status = statusCode
+}
+
+func (f *failingResponseWriter) Write(_ []byte) (int, error) {
+	return 0, numan_error.New("simulated write failure")
+}
 
 func TestInternalMetricsMux_CLITelemetryAndSchedulerControl(t *testing.T) {
 	_ = test.SetupTestRedis(t)
@@ -112,5 +148,69 @@ func TestInternalMetricsMux_CLITelemetryAndSchedulerControl(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), "numan_process_uptime_seconds")
 		assert.Contains(t, w.Body.String(), "numan_scheduler_regime")
+	}
+}
+
+func TestInternalMetricsMux_ErrorHandlingAndSafety(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+
+	cfg := scheduler_service.DefaultRegimeConfig()
+	eng := scheduler_service.NewEngine("fr-par", cfg, time.Now)
+	scheduler_service.SetDefault(eng)
+	defer scheduler_service.SetDefault(nil)
+
+	mux := buildInternalMetricsMux("fr-par")
+
+	// Method not allowed checks
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodDelete, "/internal/cli-telemetry"},
+		{http.MethodGet, "/internal/scheduler/pause"},
+		{http.MethodGet, "/internal/scheduler/resume"},
+		{http.MethodGet, "/internal/scheduler/jobs/trigger"},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		assert.Equal(t, http.StatusMethodNotAllowed, w.Code, "%s %s", tc.method, tc.path)
+	}
+
+	// Failing body read & close errors are handled cleanly without panic
+	for _, path := range []string{"/internal/cli-telemetry", "/internal/scheduler/pause", "/internal/scheduler/jobs/trigger"} {
+		body := &errReadCloser{
+			readErr:  numan_error.New("simulated read error"),
+			closeErr: numan_error.New("simulated close error"),
+		}
+		req := httptest.NewRequest(http.MethodPost, path, body)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "path=%s", path)
+		assert.True(t, body.closed, "request body must be closed on error for %s", path)
+	}
+
+	// Nonexistent scheduler job returns AppError HTTP status (404) and safe message
+	{
+		req := httptest.NewRequest(http.MethodPost, "/internal/scheduler/jobs/trigger", bytes.NewBufferString(`{"job_name":"nonexistent_job","force":true}`))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.NotContains(t, w.Body.String(), "RESOURCE_NOT_FOUND")
+	}
+
+	// writeInternalJSON handles ResponseWriter error without panicking
+	{
+		fw := &failingResponseWriter{}
+		assert.NotPanics(t, func() {
+			writeInternalJSON(context.Background(), fw, http.StatusOK, map[string]string{"status": "ok"})
+		})
+		assert.Equal(t, http.StatusOK, fw.status)
+	}
+
+	// safeErrorMessage extracts AppError.Message and falls back for raw errors
+	{
+		appErr := numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "safe public message", numan_error.New("secret internal detail"))
+		assert.Equal(t, "safe public message", safeErrorMessage(appErr, "fallback"))
+		assert.Equal(t, "fallback", safeErrorMessage(numan_error.New("raw internal error"), "fallback"))
 	}
 }

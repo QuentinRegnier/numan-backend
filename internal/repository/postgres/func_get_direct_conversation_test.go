@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +51,7 @@ func TestFuncGetDirectConversation(t *testing.T) {
 
 		c, err := FuncGetDirectConversation(ctx, 10, 20)
 		assert.Empty(t, c.ID)
-		test.AssertNotFoundError_Postgres(t, err, "CONV_NOT_FOUND")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("handles_null_json_bytes_not_found", func(t *testing.T) {
@@ -61,7 +61,7 @@ func TestFuncGetDirectConversation(t *testing.T) {
 
 		c, err := FuncGetDirectConversation(ctx, 10, 20)
 		assert.Empty(t, c.ID)
-		test.AssertNotFoundError_Postgres(t, err, "CONV_NOT_FOUND")
+		test.AssertNotFoundError_Postgres(t, err, numan_error.CodeNotFound)
 	})
 
 	t.Run("handles_invalid_json_deserialization_error", func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestFuncGetDirectConversation(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("query failed")
+			return nil, numan_error.New("query failed")
 		}, nil)
 
 		c, err := FuncGetDirectConversation(ctx, 10, 20)

@@ -21,7 +21,7 @@ import (
 func TestFinalVoteBlameHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		return test.NewMockRows([]string{"archived"}, [][]driver.Value{{true}}), nil
@@ -56,11 +56,12 @@ func TestFinalVoteBlameHandler(t *testing.T) {
 		ModeratorTrustScore: 0.95,
 	}))
 
-	body, _ := json.Marshal(moderation_models.FinalVoteBlameInput{
+	body, err := json.Marshal(moderation_models.FinalVoteBlameInput{
 		ReportID:  ticketID,
 		Decision:  "reject_blame",
 		Rationale: "Rejeté après analyse complémentaire",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/blame/final-vote", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -58,7 +57,7 @@ func GetUserPasskeysCascade(ctx context.Context, userID int64) ([]two_factor_mod
 	var cachedList []two_factor_models.PasskeyPayload
 	if errL1 := redis.Passkeys.GetObject(ctx, passkeyUserKey(userID), &cachedList); errL1 == nil && len(cachedList) > 0 {
 		return cachedList, nil
-	} else if errL1 != nil && !errors.Is(errL1, redis.ErrNotFound) {
+	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errL1).Int64("user_id", userID).Msg("Erreur L1 lors de la lecture des Passkeys utilisateur")
 	}
 
@@ -119,12 +118,14 @@ func GetPasskeyByCredentialIDCascade(ctx context.Context, credentialID string) (
 	var cached two_factor_models.PasskeyPayload
 	if errL1 := redis.Passkeys.GetObject(ctx, passkeyCredKey(credentialID), &cached); errL1 == nil && cached.ID != 0 {
 		return cached, nil
-	} else if errL1 != nil && !errors.Is(errL1, redis.ErrNotFound) {
+	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errL1).Msg("Erreur L1 lors de la lecture de la Passkey par CredentialID")
 	}
 
 	// 2. TENTATIVE L2 (MongoDB Warm Storage)
-	if pL2, errL2 := mongo.MongoGetPasskeyByCredentialID(ctx, credentialID); errL2 == nil && pL2.ID != 0 {
+	if pL2, errL2 := mongo.MongoGetPasskeyByCredentialID(ctx, credentialID); errL2 != nil {
+		numan_log.Warn(ctx).Err(errL2).Msg("Échec L2 lors de la lecture de la Passkey par CredentialID")
+	} else if pL2.ID != 0 {
 		if errSet := redis.Passkeys.SetObject(ctx, pL2.ID, pL2); errSet != nil {
 			numan_log.Warn(ctx).Err(errSet).Entity("passkey", pL2.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par ID depuis L2")
 		}

@@ -29,6 +29,7 @@ import (
 // Les métadonnées complètes (profil, avatar) seront appelées plus tard via /sync.
 func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []string) (auth_models.LoginResponse, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by LoginInput.Validate; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, err
 	}
 	numan_log.Info(ctx).Msg("Tentative de connexion entrante...")
@@ -42,14 +43,17 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	userPayload, errMongo := mongo.MongoLoadUser(ctx, -1, "", input.Email, "")
 	if errMongo != nil || userPayload.ID == 0 {
 		if errMongo != nil {
-			numan_log.Warn(ctx).Err(errMongo).Str("email", input.Email).Msg("Mongo L2 : Utilisateur absent ou erreur de connexion.")
+			if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
+				numan_log.Warn(ctx).Err(errMongo).Msg("Mongo L2 : Utilisateur absent ou erreur de connexion.")
+			}
 		}
 
 		// FALLBACK L3 (PostgreSQL - Cold Storage)
 		var errPg error
 		userPayload, errPg = postgresgo.FuncLoadUser(ctx, -1, "", input.Email, "")
 		if errPg != nil {
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
+			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
+			return auth_models.LoginResponse{}, errPg
 		}
 
 		if userPayload.ID == 0 {
@@ -82,8 +86,8 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	if userPayload.TwoFactorEnabled && userPayload.TwoFactorMethod > 0 {
 		payload, err := initiateLoginTwoFactorChallenge(ctx, userPayload, input, ipAddresses)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Int64("user_id", userPayload.ID).Msg("Échec critique de l'initialisation du challenge 2FA lors du login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal(err)
+			// Error already wrapped by initiateLoginTwoFactorChallenge; propagate it without wrapping again.
+			return auth_models.LoginResponse{}, err
 		}
 		return payload, nil
 	}
@@ -95,35 +99,38 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	deviceFirebaseID := input.FirebaseInstallationID
 
 	// TENTATIVE L1 (RAM)
-	sessionPayload, err := cache_service.LoadSessionFromCache(ctx, userPayload.ID, deviceFirebaseID, "")
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Str("firebase_id", deviceFirebaseID).Msg("Échec de la récupération de la session depuis le cache L1")
-		return auth_models.LoginResponse{}, numan_error.NewInternal()
+	sessionPayload, errL1 := cache_service.LoadSessionFromCache(ctx, userPayload.ID, deviceFirebaseID, "")
+	if errL1 != nil {
+		if appErr, ok := numan_error.AsAppError(errL1); !ok || appErr.Code != numan_error.CodeNotFound {
+			numan_log.Warn(ctx).Err(errL1).Int64("user_id", userPayload.ID).Msg("Échec de la récupération de la session depuis le cache L1")
+		}
 	}
 
 	if sessionPayload.ID == 0 {
 		// FALLBACK L2 (Mongo)
-		sessionPayload, err = mongo.MongoLoadSession(ctx, userPayload.ID, deviceFirebaseID, "", "")
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Str("firebase_id", deviceFirebaseID).Msg("Échec de la récupération de la session depuis Mongo L2")
+		var errL2 error
+		sessionPayload, errL2 = mongo.MongoLoadSession(ctx, userPayload.ID, deviceFirebaseID, "", "")
+		if errL2 != nil {
+			if appErr, ok := numan_error.AsAppError(errL2); !ok || appErr.Code != numan_error.CodeNotFound {
+				numan_log.Warn(ctx).Err(errL2).Int64("user_id", userPayload.ID).Msg("Échec de la récupération de la session depuis Mongo L2")
+			}
 		}
 
 		if sessionPayload.ID == 0 {
 			// FALLBACK L3 (Postgres)
-			sessionPayload, err = postgresgo.FuncLoadSession(ctx, -1, userPayload.ID, deviceFirebaseID, "")
-			if err != nil {
-				numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Str("firebase_id", deviceFirebaseID).Msg("Échec de la récupération de la session depuis Postgres L3")
-				return auth_models.LoginResponse{}, numan_error.NewInternal()
+			var errL3 error
+			sessionPayload, errL3 = postgresgo.FuncLoadSession(ctx, -1, userPayload.ID, deviceFirebaseID, "")
+			if errL3 != nil {
+				// Error already wrapped by FuncLoadSession; propagate it without wrapping again.
+				return auth_models.LoginResponse{}, errL3
 			}
 
 			if sessionPayload.ID != 0 {
 				// AUTO-GUÉRISON L3 -> L2
 				go func(s auth_models.SessionsPayload) {
 					bgCtx := context.Background()
-					err = redis.EnqueueDB(bgCtx, s.ID, s.UserID, redis.EntitySession, redis.ActionUpdate, s, redis.TargetMongo)
-					if err != nil {
-						numan_log.Warn(bgCtx).Err(err).Int64("session_id", s.ID).Msg("Échec de la guérison L2 pour la session")
-						return
+					if errQueue := redis.EnqueueDB(bgCtx, s.ID, s.UserID, redis.EntitySession, redis.ActionUpdate, s, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(bgCtx).Err(errQueue).Int64("session_id", s.ID).Msg("Échec de la guérison L2 pour la session")
 					}
 				}(sessionPayload)
 			}
@@ -131,10 +138,8 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 
 		if sessionPayload.ID != 0 {
 			// AUTO-GUÉRISON L3/L2 -> L1
-			err = cache_service.SetSessionInCache(ctx, sessionPayload)
-			if err != nil {
-				numan_log.Warn(ctx).Err(err).Int64("session_id", sessionPayload.ID).Msg("Échec de la guérison L1 pour la session")
-				return auth_models.LoginResponse{}, numan_error.NewInternal()
+			if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("session_id", sessionPayload.ID).Msg("Échec de la guérison L1 pour la session")
 			}
 		}
 	}
@@ -168,7 +173,11 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 
 	sessionPayload.MasterToken, errToken = pkg.GenerateToken(userPayload.ID, deviceFirebaseID, variables.MasterTokenExpirationSeconds)
 	if errToken != nil {
-		return auth_models.LoginResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errToken); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.LoginResponse{}, appErr
+		}
+		return auth_models.LoginResponse{}, numan_error.NewInternal(errToken)
 	}
 
 	sessionPayload.CurrentSecret = security.DeriveNextSecret(sessionPayload.FirebaseInstallationID, sessionPayload.MasterToken, sessionPayload.MasterToken, sessionPayload.FirebaseInstallationID)
@@ -178,10 +187,15 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 
 	newJWT, errJwt := pkg.GenerateToken(userPayload.ID, sessionPayload.FirebaseInstallationID, variables.JWTExpirationSeconds)
 	if errJwt != nil {
-		return auth_models.LoginResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errJwt); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.LoginResponse{}, appErr
+		}
+		return auth_models.LoginResponse{}, numan_error.NewInternal(errJwt)
 	}
 
 	if err := sessionPayload.Validate(); err != nil {
+		// Error already wrapped by SessionsPayload.Validate; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, err
 	}
 
@@ -195,25 +209,19 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	timelineKey := fmt.Sprintf("profile:posts:zset:%d", userPayload.ID)
 	timelineExists, errTimeline := redis.Exists(ctx, timelineKey)
 	if errTimeline != nil || !timelineExists {
-		err = cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Msg("Échec initialisation Timeline ZSET lors du Login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
+		if errMark := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errMark != nil {
+			numan_log.Warn(ctx).Err(errMark).Int64("user_id", userPayload.ID).Msg("Échec initialisation Timeline ZSET lors du Login")
 		}
 	}
 
 	// Vérification du Profil Lite (Pour affichage rapide UI)
 	var liteUser lite_models.UserLiteRequest
 	if errSpeed := redis.UsersLite.GetObject(ctx, userPayload.ID, &liteUser); errSpeed != nil {
-		settingsPayload, err := object_cache_service.GetUserSettingsCascade(ctx, userPayload.ID)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Msg("Échec récupération Settings pour Speed Cache lors du Login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
-		}
-		err = cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userPayload.ID).Msg("Échec ajout User au Speed Cache lors du Login")
-			return auth_models.LoginResponse{}, numan_error.NewInternal()
+		settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userPayload.ID)
+		if errSettings != nil {
+			numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userPayload.ID).Msg("Échec récupération Settings pour Speed Cache lors du Login")
+		} else if errAdd := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errAdd != nil {
+			numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userPayload.ID).Msg("Échec ajout User au Speed Cache lors du Login")
 		}
 	}
 
@@ -227,7 +235,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, userPayload.ID, redis.EntitySession, dbAction, sessionPayload, redis.TargetAll)
 	if errQueue != nil {
 		// Loggué en Error car la persistance est brisée, mais on ne bloque pas le retour du token au client
-		numan_log.Error(context.Background()).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Rupture du Write-Behind pour la session lors du Login")
+		numan_log.Error(ctx).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Rupture du Write-Behind pour la session lors du Login")
 	}
 
 	return auth_models.LoginResponse{

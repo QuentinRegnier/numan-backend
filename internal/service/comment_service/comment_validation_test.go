@@ -2,16 +2,20 @@ package comment_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/comment_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -30,7 +34,7 @@ func assertBadRequest(t *testing.T, err error) {
 
 func TestCommentServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	seedPost := post_models.PostPayload{
@@ -102,7 +106,7 @@ func TestCommentServices_InvalidPayloads_NoRedisSideEffects(t *testing.T) {
 
 func TestCreateComment_ValidInput_UpdatesCacheAndEnqueues(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	seedPost := post_models.PostPayload{
@@ -111,6 +115,7 @@ func TestCreateComment_ValidInput_UpdatesCacheAndEnqueues(t *testing.T) {
 		Content:    "Parent post",
 		Visibility: variables.PostVisibilityAll,
 	}
+	require.NoError(t, cache_service.MarkUserOnline(ctx, 201))
 	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, seedPost))
 
 	err := comment_service.CreateComment(ctx, 202, comment_models.CreateCommentInput{
@@ -126,4 +131,101 @@ func TestCreateComment_ValidInput_UpdatesCacheAndEnqueues(t *testing.T) {
 	queueKeys, err := repoRedis.ScanKeys(ctx, "request_cache:q:*", 200)
 	require.NoError(t, err)
 	assert.NotEmpty(t, queueKeys)
+
+	require.Eventually(t, func() bool {
+		n, errCard := repoRedis.NotificationsZSet.ZCard(ctx, 201)
+		return errCard == nil && n >= 1
+	}, 2*time.Second, 5*time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+}
+
+func TestCommentServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
+	fakeRedis := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	seedPost := post_models.PostPayload{
+		ID:         8010,
+		UserID:     201,
+		Content:    "Parent post",
+		Visibility: variables.PostVisibilityAll,
+	}
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, seedPost))
+
+	nowStr := domain.NowTime().Format(time.RFC3339)
+	seedComment := comment_models.CommentPayload{
+		ID:         8110,
+		PostID:     8010,
+		UserID:     202,
+		Content:    "Original comment",
+		Visibility: 0,
+		CreatedAt:  nowStr,
+		UpdatedAt:  nowStr,
+	}
+	require.NoError(t, object_cache_service.SetCommentInObjectCache(ctx, seedComment))
+
+	// 1. CreateComment propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errCreate := comment_service.CreateComment(ctx, 202, comment_models.CreateCommentInput{
+		PostID:  8010,
+		Content: "New comment",
+	})
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	appErrCreate, okCreate := numan_error.AsAppError(errCreate)
+	require.True(t, okCreate)
+	assert.Equal(t, http.StatusInternalServerError, appErrCreate.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErrCreate.Code)
+	nestedCreate, innerCreate := numan_error.AsAppError(appErrCreate.Unwrap())
+	assert.Nil(t, nestedCreate)
+	assert.False(t, innerCreate, "CreateComment must not double-wrap EnqueueDB AppError")
+
+	// 2. UpdateComment propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errUpd := comment_service.UpdateComment(ctx, 202, comment_models.UpdateCommentInput{
+		CommentID: 8110,
+		Content:   "Edited comment",
+	})
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	appErrUpd, okUpd := numan_error.AsAppError(errUpd)
+	require.True(t, okUpd)
+	assert.Equal(t, http.StatusInternalServerError, appErrUpd.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErrUpd.Code)
+	nestedUpd, innerUpd := numan_error.AsAppError(appErrUpd.Unwrap())
+	assert.Nil(t, nestedUpd)
+	assert.False(t, innerUpd, "UpdateComment must not double-wrap EnqueueDB AppError")
+
+	// 3. DeleteComment propagates EnqueueDB AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errDel := comment_service.DeleteComment(ctx, 202, comment_models.DeleteCommentInput{CommentID: 8110})
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	appErrDel, okDel := numan_error.AsAppError(errDel)
+	require.True(t, okDel)
+	assert.Equal(t, http.StatusInternalServerError, appErrDel.HTTPStatus)
+	assert.Equal(t, numan_error.CodeInternalError, appErrDel.Code)
+	nestedDel, innerDel := numan_error.AsAppError(appErrDel.Unwrap())
+	assert.Nil(t, nestedDel)
+	assert.False(t, innerDel, "DeleteComment must not double-wrap EnqueueDB AppError")
+
+	// 4. GetComments propagates L3 Postgres CodeDatabaseError without double-wrapping
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
+		ID:         8020,
+		UserID:     201,
+		Content:    "Post without cached comments",
+		Visibility: variables.PostVisibilityAll,
+	}))
+	_, cleanupDB := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		return nil, numan_error.New("postgres down")
+	}, nil)
+	defer cleanupDB()
+	_, errL3 := comment_service.GetComments(ctx, 202, comment_models.GetCommentsInput{
+		PostID: 8020,
+		Limit:  10,
+	})
+	appErrL3, okL3 := numan_error.AsAppError(errL3)
+	require.True(t, okL3)
+	assert.Equal(t, http.StatusInternalServerError, appErrL3.HTTPStatus)
+	assert.Equal(t, numan_error.CodeDatabaseError, appErrL3.Code)
+	nestedL3, innerL3 := numan_error.AsAppError(appErrL3.Unwrap())
+	assert.Nil(t, nestedL3)
+	assert.False(t, innerL3, "GetComments must not double-wrap L3 AppError")
 }

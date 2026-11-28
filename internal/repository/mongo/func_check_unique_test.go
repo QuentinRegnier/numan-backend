@@ -2,10 +2,11 @@ package mongo_test
 
 import (
 	"context"
-	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,10 @@ func TestMongoCheckUnique(t *testing.T) {
 		exists, err := mongo.MongoCheckUnique(ctx, redis.EntityUser, "username", "john")
 		assert.False(mt, exists)
 		test.AssertDatabaseError_Mongo(mt, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(mt, ok)
+		_, nestedAppErr := numan_error.AsAppError(appErr.Unwrap())
+		assert.False(mt, nestedAppErr, "AppError from Collection.Get must not be double-wrapped")
 	})
 
 	mt.Run("Found value (exists = true)", func(mt *mtest.T) {

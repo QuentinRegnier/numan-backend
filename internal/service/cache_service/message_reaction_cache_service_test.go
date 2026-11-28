@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -49,7 +48,7 @@ func TestMessageReactionCacheService(t *testing.T) {
 		assert.Equal(t, map[string]int{"🔥": 2, "❤️": 1}, counts)
 
 		// Decrement to 0 triggers auto HDel cleanup (also test HDel warning when HDel fails)
-		srv.SetFailCmd("HDEL", errors.New("hdel warn"))
+		srv.SetFailCmd("HDEL", numan_error.New("hdel warn"))
 		require.NoError(t, IncrementReactionCount(ctx, msgID, "❤️", -1))
 		srv.SetFailCmd("HDEL", nil)
 
@@ -64,29 +63,29 @@ func TestMessageReactionCacheService(t *testing.T) {
 		var appErr *numan_error.AppError
 
 		// Real Redis failure on GetUserReaction returns 500 CodeCacheError
-		srv.SetFailCmd("HGET", errors.New("hget err"))
+		srv.SetFailCmd("HGET", numan_error.New("hget err"))
 		_, err := GetUserReaction(ctx, 1, 1)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("HGET", nil)
 
-		srv.SetFailCmd("HSET", errors.New("hset err"))
+		srv.SetFailCmd("HSET", numan_error.New("hset err"))
 		require.ErrorAs(t, SetUserReaction(ctx, 1, 1, "👍"), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("HSET", nil)
 
-		srv.SetFailCmd("HDEL", errors.New("hdel err"))
+		srv.SetFailCmd("HDEL", numan_error.New("hdel err"))
 		require.ErrorAs(t, DeleteUserReaction(ctx, 1, 1), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("HDEL", nil)
 
-		srv.SetFailCmd("HINCRBY", errors.New("hincrby err"))
+		srv.SetFailCmd("HINCRBY", numan_error.New("hincrby err"))
 		require.ErrorAs(t, IncrementReactionCount(ctx, 1, "👍", 1), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("HINCRBY", nil)
 
-		srv.SetFailCmd("HGETALL", errors.New("hgetall err"))
+		srv.SetFailCmd("HGETALL", numan_error.New("hgetall err"))
 		_, err = GetMessageReactionCounts(ctx, 1)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

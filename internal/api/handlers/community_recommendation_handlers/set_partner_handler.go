@@ -138,11 +138,15 @@ func SetPartnerHandler(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	adminID, errAuth := pkg.GetUserIDFromContext(c)
-	if errAuth != nil || adminID <= 0 {
+	if errAuth != nil {
+		numan_error.RespondWithError(c, errAuth)
+		return
+	}
+	if adminID <= 0 {
 		numan_error.RespondWithError(c, numan_error.NewUnauthorized(
 			numan_error.CodeUserIsNotIdentified,
 			"Administrateur non identifié.",
-			errAuth,
+			nil,
 		))
 		return
 	}

@@ -6,13 +6,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"io"
-	"log"
 	"math"
 	"net/http"
 	"os"
@@ -23,6 +21,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/internal/pkg/logger"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
 	"github.com/gen2brain/avif"
 	"github.com/minio/minio-go/v7"
@@ -42,7 +43,11 @@ const (
 )
 
 func main() {
-	log.Println("🚀 Démarrage du micro-service de tatouage (Watermark)...")
+	ctx := context.Background()
+	logger.InitLogger()
+	defer logger.CloseLogger()
+
+	numan_log.Info(ctx).Msg("🚀 Démarrage du micro-service de tatouage (Watermark)...")
 
 	// 1. Chargement des variables d'environnement
 	endpoint := os.Getenv("MINIO_ENDPOINT")
@@ -60,7 +65,7 @@ func main() {
 	secretKey = os.Getenv("WATERMARK_SECRET_KEY")
 
 	if secretKey == "" {
-		log.Fatal("❌ ERREUR: WATERMARK_SECRET_KEY n'est pas défini")
+		numan_log.Fatal(ctx).Msg("❌ ERREUR: WATERMARK_SECRET_KEY n'est pas défini")
 	}
 
 	// 2. Initialisation du client S3 (MinIO/Scaleway) isolé
@@ -70,7 +75,7 @@ func main() {
 		Secure: useSSL,
 	})
 	if err != nil {
-		log.Fatalf("❌ ERREUR MinIO: %v", err)
+		numan_log.Fatal(ctx).Err(err).Str("endpoint", endpoint).Msg("❌ ERREUR MinIO")
 	}
 
 	// 3. Définition du routeur HTTP dédié (avec sondes Kubernetes /healthz et /readyz)
@@ -102,15 +107,15 @@ func main() {
 	defer stopSignals()
 
 	go func() {
-		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("⚠️ Serveur interne /metrics Watermark arrêté: %v", err)
+		if err := metricsSrv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
+			numan_log.Warn(ctx).Err(err).Str("metrics_port", metricsPort).Msg("⚠️ Serveur interne /metrics Watermark arrêté")
 		}
 	}()
 
 	srvErrCh := make(chan error, 1)
 	go func() {
-		log.Printf("✅ Service Watermark prêt sur le port %s (metrics_port=%s)", port, metricsPort)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		numan_log.Info(ctx).Str("port", port).Str("metrics_port", metricsPort).Msg("✅ Service Watermark prêt")
+		if err := srv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
 			srvErrCh <- err
 		}
 		close(srvErrCh)
@@ -119,18 +124,20 @@ func main() {
 	select {
 	case err := <-srvErrCh:
 		if err != nil {
-			log.Fatalf("❌ ERREUR Serveur HTTP: %v", err)
+			numan_log.Fatal(ctx).Err(err).Msg("❌ ERREUR Serveur HTTP")
 		}
 	case <-sigCtx.Done():
 		shuttingDown.Store(true)
-		log.Println("🛑 Signal d'arrêt reçu : vidage des requêtes Watermark en cours...")
+		numan_log.Info(ctx).Msg("🛑 Signal d'arrêt reçu : vidage des requêtes Watermark en cours...")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("⚠️ Arrêt forcé du serveur Watermark: %v", err)
+			numan_log.Warn(shutdownCtx).Err(err).Msg("⚠️ Arrêt forcé du serveur Watermark")
 		}
-		_ = metricsSrv.Shutdown(shutdownCtx)
+		if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+			numan_log.Warn(shutdownCtx).Err(err).Msg("⚠️ Arrêt forcé du serveur interne /metrics Watermark")
+		}
 		cancel()
-		log.Println("✅ Service Watermark arrêté proprement.")
+		numan_log.Info(ctx).Msg("✅ Service Watermark arrêté proprement.")
 	}
 }
 
@@ -153,26 +160,28 @@ func newWatermarkMux() *http.ServeMux {
 	return mux
 }
 
-func healthzHandler(w http.ResponseWriter, r *http.Request) {
+func writeHealthJSON(ctx context.Context, w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"alive"}`))
+	w.WriteHeader(status)
+	if _, err := w.Write([]byte(body)); err != nil {
+		numan_log.Warn(ctx).Err(err).Int("http_status", status).Msg("Échec écriture réponse sonde HTTP Watermark")
+	}
+}
+
+func healthzHandler(w http.ResponseWriter, r *http.Request) {
+	writeHealthJSON(r.Context(), w, http.StatusOK, `{"status":"alive"}`)
 }
 
 func readyzHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	if shuttingDown.Load() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"status":"shutting_down"}`))
+		writeHealthJSON(r.Context(), w, http.StatusServiceUnavailable, `{"status":"shutting_down"}`)
 		return
 	}
 	if secretKey == "" || minioClient == nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"status":"not_ready"}`))
+		writeHealthJSON(r.Context(), w, http.StatusServiceUnavailable, `{"status":"not_ready"}`)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ready"}`))
+	writeHealthJSON(r.Context(), w, http.StatusOK, `{"status":"ready"}`)
 }
 
 func resolveWatermarkTTLSeconds() int64 {
@@ -213,13 +222,17 @@ func verifyWatermarkHMAC(payload, clientSig, secret string) bool {
 		return false
 	}
 	h := hmac.New(sha256.New, []byte(secret))
-	h.Write([]byte(payload))
+	if _, err := h.Write([]byte(payload)); err != nil {
+		return false
+	}
 	expectedSig := hex.EncodeToString(h.Sum(nil))
 	normalizedClientSig := strings.ToLower(strings.TrimSpace(clientSig))
 	return hmac.Equal([]byte(normalizedClientSig), []byte(expectedSig))
 }
 
 func processHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	// --- A. EXTRACTION DES PARAMÈTRES ---
 	q := r.URL.Query()
 	key := q.Get("key")
@@ -241,35 +254,34 @@ func processHandler(w http.ResponseWriter, r *http.Request) {
 	// On reconstruit exactement la même chaîne que dans generateWatermarkedURL (helpers.go)
 	payload := fmt.Sprintf("key=%s&author=%s&post=%s&reader=%s&ts=%s", key, author, post, reader, ts)
 	if !verifyWatermarkHMAC(payload, clientSig, secretKey) {
-		log.Printf("⚠️ Signature invalide pour l'image: %s", key)
+		numan_log.Warn(ctx).Str("key", key).Msg("⚠️ Signature invalide pour l'image")
 		http.Error(w, "Accès refusé", http.StatusForbidden)
 		return
 	}
 
 	if !validateWatermarkTimestamp(ts, time.Now()) {
-		log.Printf("⚠️ Lien expiré ou horodatage invalide pour l'image: %s (ts=%s)", key, ts)
+		numan_log.Warn(ctx).Str("key", key).Str("ts", ts).Msg("⚠️ Lien expiré ou horodatage invalide pour l'image")
 		http.Error(w, "Lien expiré", http.StatusForbidden)
 		return
 	}
 
 	// --- C. TÉLÉCHARGEMENT DE L'IMAGE VIERGE EN RAM ---
-	ctx := context.Background()
 	object, err := minioClient.GetObject(ctx, bucketName, key, minio.GetObjectOptions{})
 	if err != nil {
+		numan_log.Warn(ctx).Err(err).Str("key", key).Msg("Image introuvable sur S3")
 		http.Error(w, "Image introuvable", http.StatusNotFound)
 		return
 	}
 	defer func(object *minio.Object) {
-		err := object.Close()
-		if err != nil {
-			log.Printf("⚠️ Erreur fermeture stream S3: %v", err)
+		if errClose := object.Close(); errClose != nil {
+			numan_log.Warn(ctx).Err(errClose).Str("key", key).Msg("⚠️ Erreur fermeture stream S3")
 		}
 	}(object)
 
 	// On lit tout le fichier binaire (AVIF) dans la RAM
 	imgBytes, err := io.ReadAll(object)
 	if err != nil {
-		log.Printf("❌ Erreur lecture stream S3: %v", err)
+		numan_log.Error(ctx).Err(err).Str("key", key).Msg("❌ Erreur lecture stream S3")
 		http.Error(w, "Erreur interne", http.StatusInternalServerError)
 		return
 	}
@@ -277,6 +289,7 @@ func processHandler(w http.ResponseWriter, r *http.Request) {
 	// Décodage AVIF uniquement
 	src, err := avif.Decode(bytes.NewReader(imgBytes))
 	if err != nil {
+		numan_log.Error(ctx).Err(err).Str("key", key).Msg("Erreur décodage AVIF")
 		http.Error(w, "Erreur décodage", http.StatusInternalServerError)
 		return
 	}
@@ -285,6 +298,7 @@ func processHandler(w http.ResponseWriter, r *http.Request) {
 	watermarkData := fmt.Sprintf("A:%s|P:%s|R:%s|T:%s", author, post, reader, ts)
 	watermarkedImg, err := applyDCTWatermark(src, watermarkData)
 	if err != nil {
+		numan_log.Error(ctx).Err(err).Str("key", key).Msg("Erreur traitement watermark DCT")
 		http.Error(w, "Erreur traitement", http.StatusInternalServerError)
 		return
 	}
@@ -292,6 +306,7 @@ func processHandler(w http.ResponseWriter, r *http.Request) {
 	// Encodage AVIF final
 	var buf bytes.Buffer
 	if err := avif.Encode(&buf, watermarkedImg, avif.Options{Quality: 65, Speed: 5}); err != nil {
+		numan_log.Error(ctx).Err(err).Str("key", key).Msg("Erreur encodage AVIF")
 		http.Error(w, "Erreur encodage", http.StatusInternalServerError)
 		return
 	}
@@ -299,7 +314,7 @@ func processHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/avif")
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", buf.Len()))
 	if _, err := io.Copy(w, &buf); err != nil {
-		log.Printf("⚠️ Erreur lors de l'envoi de l'image au client (connexion coupée ?) : %v", err)
+		numan_log.Warn(ctx).Err(err).Str("key", key).Msg("⚠️ Erreur lors de l'envoi de l'image au client (connexion coupée ?)")
 	}
 }
 

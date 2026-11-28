@@ -19,7 +19,7 @@ import (
 func TestAdminHardBanHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	r := gin.New()
 	r.POST("/admin/moderation/hard-ban", func(c *gin.Context) {
@@ -28,11 +28,12 @@ func TestAdminHardBanHandler(t *testing.T) {
 		AdminHardBanHandler(c)
 	})
 
-	body, _ := json.Marshal(admin_models.AdminHardBanInput{
+	body, err := json.Marshal(admin_models.AdminHardBanInput{
 		TargetUserID:    7010,
 		Reason:          "Violation extrême des CGU",
 		CGUFeedbackNote: "Compte banni définitivement",
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/hard-ban", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

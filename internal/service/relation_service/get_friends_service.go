@@ -18,6 +18,7 @@ func GetFriends(ctx context.Context, callerID int64, input relation_models.GetFr
 		return relation_models.GetFriendsOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by relation_models.GetFriendsInput.Validate; propagate it without wrapping again.
 		return relation_models.GetFriendsOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -27,7 +28,8 @@ func GetFriends(ctx context.Context, callerID int64, input relation_models.GetFr
 	// On cherche les relations entrantes (incoming) de type Ami.
 	friendsViews, errFetch := fetchRelationsHydrated(ctx, callerID, input.TargetID, variables.RelationStateFriend, "incoming", input.Limit, input.Offset)
 	if errFetch != nil {
-		return relation_models.GetFriendsOutput{}, numan_error.NewInternal()
+		// Error already wrapped by fetchRelationsHydrated; propagate it without wrapping again.
+		return relation_models.GetFriendsOutput{}, errFetch
 	}
 
 	return relation_models.GetFriendsOutput{

@@ -60,7 +60,8 @@ func TestVerifyWatermarkHMAC_ConstantTime(t *testing.T) {
 	payload := "key=users/1/img.avif&author=1&post=2&reader=3&ts=1700000000"
 
 	h := hmac.New(sha256.New, []byte(secret))
-	h.Write([]byte(payload))
+	_, err := h.Write([]byte(payload))
+	require.NoError(t, err)
 	validSig := hex.EncodeToString(h.Sum(nil))
 
 	assert.True(t, verifyWatermarkHMAC(payload, validSig, secret))
@@ -125,7 +126,8 @@ func TestProcessHandler_EndToEnd(t *testing.T) {
 	signURL := func(key, author, post, reader, ts string) string {
 		payload := fmt.Sprintf("key=%s&author=%s&post=%s&reader=%s&ts=%s", key, author, post, reader, ts)
 		h := hmac.New(sha256.New, []byte(secretKey))
-		h.Write([]byte(payload))
+		_, errWrite := h.Write([]byte(payload))
+		require.NoError(t, errWrite)
 		sig := hex.EncodeToString(h.Sum(nil))
 		return fmt.Sprintf("/process?%s&sig=%s", payload, sig)
 	}
@@ -162,4 +164,28 @@ func TestProcessHandler_EndToEnd(t *testing.T) {
 	wMissing := httptest.NewRecorder()
 	processHandler(wMissing, reqMissing)
 	assert.Equal(t, http.StatusBadRequest, wMissing.Code)
+
+	// 5. Nonexistent S3 object -> 500 Internal Server Error on stream read
+	reqMissingObj := httptest.NewRequest(http.MethodGet, signURL("users/42/does-not-exist.avif", "42", "100", "99", validTS), nil)
+	wMissingObj := httptest.NewRecorder()
+	processHandler(wMissingObj, reqMissingObj)
+	assert.Equal(t, http.StatusInternalServerError, wMissingObj.Code)
+
+	// 6. Corrupted non-AVIF object in S3 -> 500 Internal Server Error on decode
+	corruptKey := "users/42/corrupt.avif"
+	corruptData := []byte("not-a-valid-avif-stream")
+	_, errCorrupt := minioClient.PutObject(
+		context.Background(),
+		bucketName,
+		corruptKey,
+		bytes.NewReader(corruptData),
+		int64(len(corruptData)),
+		minio.PutObjectOptions{ContentType: "image/avif"},
+	)
+	require.NoError(t, errCorrupt)
+
+	reqCorrupt := httptest.NewRequest(http.MethodGet, signURL(corruptKey, "42", "100", "99", validTS), nil)
+	wCorrupt := httptest.NewRecorder()
+	processHandler(wCorrupt, reqCorrupt)
+	assert.Equal(t, http.StatusInternalServerError, wCorrupt.Code)
 }

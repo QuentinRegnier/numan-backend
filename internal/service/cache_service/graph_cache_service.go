@@ -2,11 +2,11 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"math"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -89,7 +89,7 @@ func updateEdge(ctx context.Context, sourceKey, targetTag string, currentTimesta
 			numan_log.Error(ctx).Err(err).Msg("Échec de la désérialisation MessagePack pour une arête de graphe")
 			return
 		}
-	} else if !errors.Is(errRedis, redis.ErrNotFound) {
+	} else if !numan_error.Is(errRedis, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("Échec de la lecture Redis pour une arête du graphe de Markov")
 		return
 	}
@@ -203,6 +203,7 @@ func SeedGraphCache(ctx context.Context) error {
 	// 1. Récupération de l'historique complet (Filtré : visibility = 0, > 1 tag, trié par date croissante)
 	historicalPosts, errPg := postgres.FuncLoadPostsForGraphSeeding(ctx)
 	if errPg != nil {
+		// Error already wrapped by FuncLoadPostsForGraphSeeding; propagate it without wrapping again.
 		return errPg
 	}
 

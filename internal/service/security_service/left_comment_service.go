@@ -38,7 +38,9 @@ func LeftComment(ctx context.Context, commentID int64, userID int64) (comment_mo
 			isCommentFound = true
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
-			_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload)
+			if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L2")
+			}
 
 		} else {
 
@@ -46,7 +48,7 @@ func LeftComment(ctx context.Context, commentID int64, userID int64) (comment_mo
 
 			pgComment, errPg := postgres.FuncGetComment(ctx, commentID)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("comment_id", commentID).Msg("Erreur L3 lors de la vérification de sécurité d'un commentaire")
+				// Error already wrapped by FuncGetComment; propagate it without wrapping again.
 				return comment_models.CommentPayload{}, errPg
 			}
 
@@ -55,13 +57,17 @@ func LeftComment(ctx context.Context, commentID int64, userID int64) (comment_mo
 				isCommentFound = true
 
 				// AUTO-GUÉRISON L1 (Immédiat en RAM)
-				_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload)
+				if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L3")
+				}
 
 				// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 				go func(c comment_models.CommentPayload) {
 					backgroundCtx := context.Background()
 					// PartitionKey = PostID pour grouper contextuellement les commentaires
-					_ = redis.EnqueueDB(backgroundCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo)
+					if errQueue := redis.EnqueueDB(backgroundCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+						numan_log.Warn(backgroundCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L3->L2 du commentaire")
+					}
 				}(commentPayload)
 			}
 		}

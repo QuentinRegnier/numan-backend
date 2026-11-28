@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -29,7 +28,7 @@ func TestSyncCacheService(t *testing.T) {
 		assert.Equal(t, []int64{999}, msgIDs)
 
 		// RefreshTTL warning branch in RecordMessageMutation
-		srv.SetFailCmd("EXPIRE", errors.New("expire warn"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire warn"))
 		require.NoError(t, RecordMessageMutation(ctx, 100, 1000, nil))
 		srv.SetFailCmd("EXPIRE", nil)
 	})
@@ -38,7 +37,7 @@ func TestSyncCacheService(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 		var appErr *numan_error.AppError
 
-		srv.SetFailCmd("ZADD", errors.New("zadd err"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 		require.ErrorAs(t, RecordConversationMutation(ctx, 100, []int64{1}), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
@@ -46,7 +45,7 @@ func TestSyncCacheService(t *testing.T) {
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("ZADD", nil)
 
-		srv.SetFailCmd("ZRANGEBYSCORE", errors.New("zrangebyscore err"))
+		srv.SetFailCmd("ZRANGEBYSCORE", numan_error.New("zrangebyscore err"))
 		_, err := GetModifiedConversationIDs(ctx, 1, 0)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -82,7 +81,8 @@ func TestGetInboxView(t *testing.T) {
 				"member":       lite_models.MemberLiteRequest{ConversationID: 11, UserID: userID, Settings: lite_models.MemberSettingsLite{Pinned: -1}},
 			},
 		}
-		rawJSON, _ := json.Marshal(fallbackPayload)
+		rawJSON, err := json.Marshal(fallbackPayload)
+		require.NoError(t, err)
 
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows([]string{"func_load_conversation_fallback_json"}, [][]driver.Value{{rawJSON}}), nil
@@ -97,7 +97,7 @@ func TestGetInboxView(t *testing.T) {
 
 	t.Run("ZRevRange error and MGet error with Postgres error", func(t *testing.T) {
 		srv := test.SetupTestRedis(t)
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrevrange err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrevrange err"))
 		_, err := GetInboxView(ctx, 1, 10, 0)
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, err, &appErr)
@@ -105,10 +105,10 @@ func TestGetInboxView(t *testing.T) {
 
 		srv.SetFailCmd("ZREVRANGE", nil)
 		require.NoError(t, redis.UserInbox.ZAddWithCap(ctx, 1, 100, 99, 100))
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg fallback err")
+			return nil, numan_error.New("pg fallback err")
 		}, nil)
 
 		items, err := GetInboxView(ctx, 1, 10, 0)
@@ -184,7 +184,7 @@ func TestProcessNewMessageInSpeedCache(t *testing.T) {
 
 		mt.Run("ConvMeta SetObject failure on L1 hit", func(mt *mtest.T) {
 			require.NoError(t, redis.ConvMeta.SetObject(ctx, 70, lite_models.ConvLiteRequest{ID: 70}))
-			srv.SetFailCmd("SET", errors.New("set err"))
+			srv.SetFailCmd("SET", numan_error.New("set err"))
 			_, err := ProcessNewMessageInSpeedCache(ctx, 100, 70, 1)
 			var appErr *numan_error.AppError
 			require.ErrorAs(t, err, &appErr)
@@ -197,7 +197,7 @@ func TestProcessNewMessageInSpeedCache(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 1, Message: "mongo err"}))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg err")
+				return nil, numan_error.New("pg err")
 			}, nil)
 
 			notified, err := ProcessNewMessageInSpeedCache(ctx, 100, 71, 1)
@@ -285,13 +285,13 @@ func TestMemberAndInboxOperations(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
 
 		// Redis errors
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 		_, err = GetDirectConversationCache(ctx, 1, 2)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("MGET", nil)
 
-		srv.SetFailCmd("ZREVRANGE", errors.New("zrev err"))
+		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
 		_, err = GetDirectConversationCache(ctx, 1, 2)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -333,36 +333,36 @@ func TestMemberAndInboxOperations(t *testing.T) {
 
 		mem := lite_models.MemberLiteRequest{ConversationID: 88, UserID: 9, Role: 1}
 
-		srv.SetFailCmd("SADD", errors.New("sadd err"))
+		srv.SetFailCmd("SADD", numan_error.New("sadd err"))
 		require.ErrorAs(t, AddMemberToSpeedCache(ctx, mem), &appErr)
 		srv.SetFailCmd("SADD", nil)
 
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, AddMemberToSpeedCache(ctx, mem), &appErr)
 		assert.Equal(t, int64(-1), TouchInboxActivity(ctx, 9))
 		require.ErrorAs(t, UpdateMemberSpeedCache(ctx, mem), &appErr)
 		srv.SetFailCmd("SET", nil)
 
-		srv.SetFailCmd("SREM", errors.New("srem err"))
+		srv.SetFailCmd("SREM", numan_error.New("srem err"))
 		require.ErrorAs(t, RemoveMemberFromSpeedCache(ctx, 88, 9), &appErr)
 		mem.Role = -1
 		require.ErrorAs(t, UpdateMemberSpeedCache(ctx, mem), &appErr)
 		srv.SetFailCmd("SREM", nil)
 
-		srv.SetFailCmd("DEL", errors.New("del err"))
+		srv.SetFailCmd("DEL", numan_error.New("del err"))
 		require.ErrorAs(t, RemoveMemberFromSpeedCache(ctx, 88, 9), &appErr)
 		require.ErrorAs(t, PurgeUserConversations(ctx, 9), &appErr)
 		srv.SetFailCmd("DEL", nil)
 
-		srv.SetFailCmd("ZREM", errors.New("zrem err"))
+		srv.SetFailCmd("ZREM", numan_error.New("zrem err"))
 		require.ErrorAs(t, RemoveMemberFromSpeedCache(ctx, 88, 9), &appErr)
 		srv.SetFailCmd("ZREM", nil)
 
-		srv.SetFailCmd("EVAL", errors.New("eval err"))
+		srv.SetFailCmd("EVAL", numan_error.New("eval err"))
 		require.ErrorAs(t, AddConversationToUserInbox(ctx, 9, 88, 1), &appErr)
 		srv.SetFailCmd("EVAL", nil)
 
-		srv.SetFailCmd("GET", errors.New("get err"))
+		srv.SetFailCmd("GET", numan_error.New("get err"))
 		require.NoError(t, ResetMemberUnreadCountInSpeedCache(ctx, 88, 9, 1))
 		srv.SetFailCmd("GET", nil)
 	})

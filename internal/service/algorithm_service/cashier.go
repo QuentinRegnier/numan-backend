@@ -177,6 +177,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 			pgPosts, err := postgres.FuncLoadPosts(ctx, stillMissingIDs, 1, 0)
 			if err != nil {
 				numan_log.Error(ctx).Err(err).Msg("buildPersonalizedFeed: Échec du chargement des posts depuis PostgreSQL")
+				// Error already wrapped by postgres.FuncLoadPosts; propagate it without wrapping again.
 				return nil, err
 			}
 			for _, post := range pgPosts {

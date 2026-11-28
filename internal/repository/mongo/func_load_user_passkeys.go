@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
@@ -17,21 +16,17 @@ func MongoLoadUserPasskeys(ctx context.Context, userID int64) ([]two_factor_mode
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Passkeys' is not initialized"),
+			numan_error.New("MongoDB collection 'Passkeys' is not initialized"),
 		)
 	}
 
 	filter := map[string]any{"user_id": userID}
 	sort := map[string]any{"created_at": -1}
 
-	docs, err := Passkeys.GetPaginated(filter, sort, 0, 20)
+	docs, err := Passkeys.GetPaginatedContext(ctx, filter, sort, 0, 20)
 	if err != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeDatabaseError,
-			"Impossible de récupérer les informations des passkeys.",
-			err,
-		)
+		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
+		return nil, err
 	}
 
 	res := make([]two_factor_models.PasskeyPayload, 0, len(docs))

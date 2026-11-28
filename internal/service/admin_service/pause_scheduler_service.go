@@ -25,6 +25,7 @@ func PauseSchedulerService(ctx context.Context, callerID int64, adminGrade int, 
 		input = &admin_models.PauseSchedulerInput{}
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by admin_models.PauseSchedulerInput.Validate; propagate it without wrapping again.
 		return admin_models.SchedulerActionOutput{}, err
 	}
 
@@ -38,6 +39,7 @@ func PauseSchedulerService(ctx context.Context, callerID int64, adminGrade int, 
 	}
 
 	if err := scheduler_service.PauseGlobal(ctx, time.Duration(ttlMin)*time.Minute, reason); err != nil {
+		// Error already wrapped by scheduler_service.PauseGlobal; propagate it without wrapping again.
 		return admin_models.SchedulerActionOutput{}, err
 	}
 

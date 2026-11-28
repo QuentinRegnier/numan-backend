@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/stretchr/testify/assert"
@@ -46,7 +47,7 @@ func TestMongoGetMember(t *testing.T) {
 
 		m, err := mongo.MongoGetMember(ctx, 10, 20)
 		assert.Empty(mt, m.ID)
-		test.AssertNotFoundError_Mongo(mt, err, "MEMBER_NOT_FOUND")
+		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
 	})
 
 	// 4. Deserialization error
@@ -83,5 +84,27 @@ func TestMongoGetMember(t *testing.T) {
 		require.NoError(mt, err)
 		assert.Equal(mt, int64(101), m.ID)
 		assert.Equal(mt, 2, m.UnreadCount)
+	})
+
+	// 6. Success when smart recount CountDocuments fails (logged warning, member still returned)
+	mt.Run("Success when smart recount fails", func(mt *mtest.T) {
+		mongo.Members = test.NewMockCollection(mt, "members", nil)
+		mongo.Messages = test.NewMockCollection(mt, "messages", nil)
+
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, "test.members", mtest.FirstBatch, bson.D{
+				{Key: "id", Value: int64(102)},
+				{Key: "conversation_id", Value: int64(10)},
+				{Key: "user_id", Value: int64(20)},
+				{Key: "unread_count", Value: int32(0)},
+				{Key: "updated_at", Value: int64(1)},
+			}),
+			mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 96, Message: "count failed"}),
+		)
+
+		m, err := mongo.MongoGetMember(ctx, 10, 20)
+		require.NoError(mt, err)
+		assert.Equal(mt, int64(102), m.ID)
+		assert.Equal(mt, 0, m.UnreadCount)
 	})
 }

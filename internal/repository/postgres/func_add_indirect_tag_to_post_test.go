@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -39,7 +39,7 @@ func TestFuncAddIndirectTagToPost(t *testing.T) {
 
 	t.Run("handles_exec_error", func(t *testing.T) {
 		test.SetupMockDB(t, nil, func(query string, args []driver.NamedValue) (driver.Result, error) {
-			return nil, errors.New("exec failed")
+			return nil, numan_error.New("exec failed")
 		})
 
 		err := FuncAddIndirectTagToPost(ctx, 100, "golang")

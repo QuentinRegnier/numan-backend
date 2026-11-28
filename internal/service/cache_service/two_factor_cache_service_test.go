@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -47,11 +46,13 @@ func TestTwoFactorCacheService(t *testing.T) {
 		// GetPreAuthSession when attempts >= max attempts deletes and returns Forbidden
 		maxedSess := auth_models.PreAuthSession{Token: "tok-max", UserID: 42, Attempts: variables.TwoFactorMaxAttempts}
 		require.NoError(t, SavePreAuthSession(ctx, maxedSess))
-		srv.SetFailCmd("DEL", errors.New("del warn"))
+		srv.SetFailCmd("DEL", numan_error.New("del warn"))
 		_, err = GetPreAuthSession(ctx, "tok-max")
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, http.StatusForbidden, appErr.HTTPStatus)
-		_ = IncrementPreAuthAttempts(ctx, maxedSess)
+		err = IncrementPreAuthAttempts(ctx, maxedSess)
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, http.StatusForbidden, appErr.HTTPStatus)
 		srv.SetFailCmd("DEL", nil)
 
 		require.NoError(t, DeletePreAuthSession(ctx, "tok-max"))
@@ -77,7 +78,7 @@ func TestTwoFactorCacheService(t *testing.T) {
 
 		// Error path
 		var appErr *numan_error.AppError
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		_, err = ConsumeTOTPCode(ctx, 42, "654321")
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -88,7 +89,7 @@ func TestTwoFactorCacheService(t *testing.T) {
 		var appErr *numan_error.AppError
 
 		sess := auth_models.PreAuthSession{Token: "tok-err", UserID: 1, Attempts: 0}
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, SavePreAuthSession(ctx, sess), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
@@ -96,7 +97,7 @@ func TestTwoFactorCacheService(t *testing.T) {
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SET", nil)
 
-		srv.SetFailCmd("DEL", errors.New("del err"))
+		srv.SetFailCmd("DEL", numan_error.New("del err"))
 		require.ErrorAs(t, DeletePreAuthSession(ctx, "tok-err"), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 	})

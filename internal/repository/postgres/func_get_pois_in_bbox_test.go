@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -62,7 +62,7 @@ func TestFuncGetPOIsInBBox(t *testing.T) {
 
 	t.Run("handles_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("query timeout")
+			return nil, numan_error.New("query timeout")
 		}, nil)
 
 		pois, err := FuncGetPOIsInBBox(ctx, 48.80, 2.25, 48.90, 2.40, 50)

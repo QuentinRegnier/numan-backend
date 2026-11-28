@@ -140,6 +140,7 @@ func runPGExpiredSessionsPurge(ctx context.Context, cp scheduler_models.JobCheck
 		}
 		deleted, err := repoPostgres.FuncPurgeExpiredSessions(ctx, cutoffMs, batchSize)
 		if err != nil {
+			// Error already wrapped by repoPostgres.FuncPurgeExpiredSessions; propagate it without wrapping again.
 			return cp, false, err
 		}
 		cp.ItemsDone += deleted
@@ -219,7 +220,9 @@ func runArticlesExpiredEvictAndMediaGC(ctx context.Context, cp scheduler_models.
 	}
 
 	if len(expiredIDs) > 0 {
-		_ = object_cache_service.DeleteArticlesBatchFromCache(ctx, expiredIDs)
+		if errDel := object_cache_service.DeleteArticlesBatchFromCache(ctx, expiredIDs); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Int("expired_articles", len(expiredIDs)).Msg("Scheduler: échec d'éviction L1 des articles expirés")
+		}
 	}
 	if len(candidateMediaIDs) > 0 {
 		if unref, errPG := repoPostgres.FuncFilterUnreferencedArticleMedia(ctx, candidateMediaIDs, 0); errPG == nil && len(unref) > 0 {
@@ -247,6 +250,7 @@ func runExpiredTempBansReconcile(ctx context.Context, cp scheduler_models.JobChe
 	}
 	userIDs, err := repoPostgres.FuncReconcileExpiredTempBans(ctx, nowMs, batchSize)
 	if err != nil {
+		// Error already wrapped by repoPostgres.FuncReconcileExpiredTempBans; propagate it without wrapping again.
 		return cp, false, err
 	}
 	cp.ItemsTotal = int64(len(userIDs))

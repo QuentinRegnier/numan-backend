@@ -75,7 +75,7 @@ func TestUploadArticleAssetHandler_SuccessMarkdownAndAVIF(t *testing.T) {
 	_ = test.SetupTestRedis(t)
 	_, minioClient := test.SetupTestMinio(t)
 	infraMinio.MinioClient = minioClient
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	router := buildUploadTestRouter(true, 9001)
 
@@ -113,7 +113,7 @@ func TestUploadArticleAssetHandler_ValidationAndAuth(t *testing.T) {
 	_ = test.SetupTestRedis(t)
 	_, minioClient := test.SetupTestMinio(t)
 	infraMinio.MinioClient = minioClient
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	t.Run("missing userID in context returns 401", func(t *testing.T) {
 		router := buildUploadTestRouter(false, 0)

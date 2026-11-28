@@ -10,6 +10,7 @@ import (
 // max(2 GiB, MostCacheEst + SpeedCacheEst + ActiveUsers*2KiB + MaxQueueDepth*2KiB + TelemetryOverhead)
 func EstimateCoreBytes(in cluster_models.CoreSizingInput) (int64, error) {
 	if err := in.Validate(); err != nil {
+		// Error already wrapped by cluster_models.CoreSizingInput.Validate; propagate it without wrapping again.
 		return 0, err
 	}
 	const minCore = 2 * cluster_models.GiB
@@ -28,6 +29,7 @@ func EstimateCoreBytes(in cluster_models.CoreSizingInput) (int64, error) {
 // max(0, TotalRAM - OSReserve - CoreAlloc - AppAlloc - SafetyOffset)
 func EstimateNodeObjectPoolSpareBytes(node cluster_models.NodeRAMProfile) (int64, error) {
 	if err := node.Validate(); err != nil {
+		// Error already wrapped by cluster_models.NodeRAMProfile.Validate; propagate it without wrapping again.
 		return 0, err
 	}
 	spare := node.TotalRAMBytes -
@@ -48,6 +50,7 @@ func EstimateObjectPoolBytes(nodes []cluster_models.NodeRAMProfile) (int64, map[
 	for _, n := range nodes {
 		spare, err := EstimateNodeObjectPoolSpareBytes(n)
 		if err != nil {
+			// Error already wrapped by EstimateNodeObjectPoolSpareBytes; propagate it without wrapping again.
 			return 0, nil, err
 		}
 		name := n.Hostname
@@ -64,6 +67,7 @@ func EstimateObjectPoolBytes(nodes []cluster_models.NodeRAMProfile) (int64, map[
 // max(256 MiB, ActiveWSPods*64MiB + (ConcurrentWSUsers/10000)*96MiB + PresenceKeys*256B + FanoutBurstBuffer)
 func EstimatePubSubBytes(in cluster_models.PubSubSizingInput) (int64, error) {
 	if err := in.Validate(); err != nil {
+		// Error already wrapped by cluster_models.PubSubSizingInput.Validate; propagate it without wrapping again.
 		return 0, err
 	}
 	const minPubSub = 256 * cluster_models.MiB
@@ -87,14 +91,17 @@ func EstimateRedis3TierSizingService(
 ) (cluster_models.TierSizingEstimate, error) {
 	coreUsable, err := EstimateCoreBytes(core)
 	if err != nil {
+		// Error already wrapped by EstimateCoreBytes; propagate it without wrapping again.
 		return cluster_models.TierSizingEstimate{}, err
 	}
 	objTotal, perNode, err := EstimateObjectPoolBytes(nodes)
 	if err != nil {
+		// Error already wrapped by EstimateObjectPoolBytes; propagate it without wrapping again.
 		return cluster_models.TierSizingEstimate{}, err
 	}
 	psBytes, err := EstimatePubSubBytes(pubsub)
 	if err != nil {
+		// Error already wrapped by EstimatePubSubBytes; propagate it without wrapping again.
 		return cluster_models.TierSizingEstimate{}, err
 	}
 
@@ -110,5 +117,9 @@ func EstimateRedis3TierSizingService(
 		ObjectPoolTotalBytes:   objTotal,
 		PubSubBytes:            psBytes,
 	}
-	return out, out.Validate()
+	if err := out.Validate(); err != nil {
+		// Error already wrapped by cluster_models.TierSizingEstimate.Validate; propagate it without wrapping again.
+		return cluster_models.TierSizingEstimate{}, err
+	}
+	return out, nil
 }

@@ -21,6 +21,7 @@ import (
 // collectCandidates construit les 3 paniers (A, B, C) avec leurs ADN respectifs dans la langue cible.
 func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas Quotas, lang ...int) (*feedBaskets, error) {
 	if err := quotas.validate(); err != nil {
+		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
 
@@ -60,6 +61,7 @@ func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas
 // Utilise la Seed du flux actif pour garantir la continuité de l'identité algorithmique.
 func collectSingleBasket(ctx context.Context, userID int64, activeSeed int64, quotas Quotas, lang ...int) (*candidateBasket, error) {
 	if err := quotas.validate(); err != nil {
+		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
 

@@ -37,7 +37,8 @@ func TestClaimTicketHandler(t *testing.T) {
 	require.NoError(t, cache_service.SaveModerationTicket(t.Context(), ticket))
 	require.NoError(t, cache_service.IndexTicketInModerationQueue(t.Context(), variables.ModerationQueueActive, ticketID, 20.0))
 
-	body, _ := json.Marshal(moderation_models.ClaimTicketInput{ReportID: ticketID})
+	body, err := json.Marshal(moderation_models.ClaimTicketInput{ReportID: ticketID})
+	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/admin/moderation/tickets/claim", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

@@ -119,6 +119,9 @@ func TestUserBadges_Scan(t *testing.T) {
 		var b badge_models.UserBadges
 		err := b.Scan(12345)
 		require.Error(t, err)
+		assert.Contains(t, err.Error(), "incompatible type int")
+		_, isAppErr := numan_error.AsAppError(err)
+		assert.False(t, isAppErr)
 	})
 
 	t.Run("invalid json returns error", func(t *testing.T) {

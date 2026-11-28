@@ -7,8 +7,8 @@ import (
 )
 
 func TestUserRecoConstantsAndRegistry(t *testing.T) {
-	resetAllVariablesForTest()
-	defer resetAllVariablesForTest()
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
 
 	if RedisKeyUserRecoListGeo != "user:reco:list:geo" ||
 		RedisKeyUserRecoListAff != "user:reco:list:aff" ||

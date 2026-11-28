@@ -2,6 +2,7 @@ package conversation_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
@@ -35,6 +36,7 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 		return conversation_models.JoinGroupOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return conversation_models.JoinGroupOutput{}, err
 	}
 
@@ -48,18 +50,30 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 		if errMongo != nil || conversationPayload.ID == 0 {
 			var errPostgres error
 			conversationPayload, errPostgres = postgres.FuncGetConversation(ctx, input.ConversationID)
-			if errPostgres != nil || conversationPayload.ID == 0 {
+			if errPostgres != nil {
+				if appErr, ok := numan_error.AsAppError(errPostgres); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
+					// Error already wrapped by postgres.FuncGetConversation; propagate it without wrapping again.
+					return conversation_models.JoinGroupOutput{}, errPostgres
+				}
+				return conversation_models.JoinGroupOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "La conversation n'existe pas ou a été supprimée.", nil)
+			}
+			if conversationPayload.ID == 0 {
 				return conversation_models.JoinGroupOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "La conversation n'existe pas ou a été supprimée.", nil)
 			}
 
 			// PROMOTION L3 -> L2 (Mongo Asynchrone)
 			go func(c conversation_models.ConversationPayload) {
-				_ = redis.EnqueueDB(context.Background(), c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo)
+				bgCtx := context.Background()
+				if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Int64("conv_id", c.ID).Msg("Échec d'auto-guérison L3->L2 de la conversation lors de JoinGroup")
+				}
 			}(conversationPayload)
 		}
 
 		// PROMOTION L3/L2 -> L1 (Redis Object Cache Immédiat)
-		_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+		if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec d'auto-guérison L1 de la conversation lors de JoinGroup")
+		}
 	}
 
 	// ── ÉTAPE 2 : VÉRIFICATIONS MÉTIER DE BASE ───────────────────────────────
@@ -92,7 +106,7 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 
 		inviteMessagePayload, errSecurity := security_service.LeftMessage(ctx, input.InviteMsgID, callerID)
 		if errSecurity != nil {
-			// LeftMessage renvoie déjà une AppError formatée
+			// Error already wrapped by security_service.LeftMessage; propagate it without wrapping again.
 			return conversation_models.JoinGroupOutput{}, errSecurity
 		}
 
@@ -181,12 +195,17 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 	}
 
 	if err := memberPayload.Validate(); err != nil {
+		// Error already wrapped by memberPayload.Validate; propagate it without wrapping again.
 		return conversation_models.JoinGroupOutput{}, err
 	}
 
 	// ── ÉTAPE 7 : CACHE L1 INSTANTANÉ (UI SPEED CACHE) ──────────────────────
-	_ = object_cache_service.SetMemberInObjectCache(ctx, memberPayload)
-	_ = cache_service.AddConversationToUserInbox(ctx, callerID, conversationPayload.ID, conversationPayload.LastMessageID)
+	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+		numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors de JoinGroup")
+	}
+	if errInbox := cache_service.AddConversationToUserInbox(ctx, callerID, conversationPayload.ID, conversationPayload.LastMessageID); errInbox != nil {
+		numan_log.Warn(ctx).Err(errInbox).Int64("conv_id", conversationPayload.ID).Int64("user_id", callerID).Msg("Échec d'ajout de la conversation à l'inbox lors de JoinGroup")
+	}
 
 	memberLiteRequest := lite_models.MemberLiteRequest{
 		ConversationID:    memberPayload.ConversationID,
@@ -200,9 +219,13 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 	}
 
 	if isAnUpdateOfExistingMember {
-		_ = cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest)
+		if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise à jour Speed Cache du membre lors de JoinGroup")
+		}
 	} else {
-		_ = cache_service.AddMemberToSpeedCache(ctx, memberLiteRequest)
+		if errSpeed := cache_service.AddMemberToSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec d'ajout Speed Cache du membre lors de JoinGroup")
+		}
 	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -212,7 +235,9 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 	}
 	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, dbAction, memberPayload, redis.TargetAll)
 	if errQueue != nil {
-		return conversation_models.JoinGroupOutput{}, numan_error.NewInternal()
+		numan_log.Error(ctx).Err(errQueue).Int64("conv_id", input.ConversationID).Int64("member_id", memberPayload.ID).Msg("Échec du Write-Behind lors de JoinGroup")
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return conversation_models.JoinGroupOutput{}, errQueue
 	}
 
 	// ── ÉTAPE 8B : INDEX & CROISSANCE RECOMMANDATION COMMUNAUTÉS PUBLIQUES ──
@@ -251,7 +276,9 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 						},
 					},
 				}
-				_, _ = message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true)
+				if _, errSysMsg := message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
+					numan_log.Warn(backgroundContext).Err(errSysMsg).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec d'envoi du message système lors de JoinGroup")
+				}
 
 				// B. Hydratation DTO pour le WebSocket
 				memberView := member_models.MemberView{
@@ -269,7 +296,9 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 				}
 
 				// C. Diffusion WebSocket temps réel
-				_ = realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberView)
+				if errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberView); errBroadcast != nil {
+					numan_log.Warn(backgroundContext).Err(errBroadcast).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de diffusion WebSocket member.joined lors de JoinGroup")
+				}
 			}
 		}()
 	}

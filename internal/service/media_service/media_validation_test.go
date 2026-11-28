@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infraMinio "github.com/QuentinRegnier/numan-backend/internal/infrastructure/minio"
@@ -34,7 +35,7 @@ func dummyPNGReader(t *testing.T) *bytes.Reader {
 
 func TestMediaServices_ValidationAndIAScorePersistence(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	fakeMinio, minioClient := test.SetupTestMinio(t)
 	infraMinio.MinioClient = minioClient
 	t.Setenv("MINIO_BUCKET_NAME", "test-bucket")
@@ -84,4 +85,75 @@ func TestMediaServices_ValidationAndIAScorePersistence(t *testing.T) {
 	cached, errGet := object_cache_service.GetMediaFromObjectCache(ctx, 777)
 	require.NoError(t, errGet)
 	assert.InDelta(t, 0.42, cached.IAScore, 0.0001)
+}
+
+func TestMediaServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
+	fakeRedis := test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	fakeMinio, minioClient := test.SetupTestMinio(t)
+	origMinio := infraMinio.MinioClient
+	infraMinio.MinioClient = minioClient
+	t.Cleanup(func() { infraMinio.MinioClient = origMinio })
+	t.Setenv("MINIO_BUCKET_NAME", "test-bucket")
+
+	ctx := context.Background()
+
+	// 1. UploadMediaWithStatusAndIAScore: EnqueueDB failure rolls back S3 and propagates AppError without double-wrapping
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errUpload := media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 55, 888, variables.MediaVisibilityPending, 0.2)
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	require.Error(t, errUpload)
+	uploadAppErr, ok := numan_error.AsAppError(errUpload)
+	require.True(t, ok)
+	_, nestedUpload := numan_error.AsAppError(uploadAppErr.Unwrap())
+	assert.False(t, nestedUpload, "EnqueueDB AppError must not be double-wrapped")
+	assert.Empty(t, fakeMinio.Buckets["test-bucket"], "S3 object must be rolled back on EnqueueDB failure")
+
+	// 2. ActivateMediaBatch: EnqueueDB failure propagates AppError without double-wrapping
+	now := domain.NowMillis()
+	require.NoError(t, object_cache_service.SetMediaInObjectCache(ctx, media_models.MediaPayload{
+		ID:          9901,
+		OwnerID:     55,
+		StoragePath: "users/55/media/9901.avif",
+		Visibility:  variables.MediaVisibilityPending,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}))
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
+	errAct := media_service.ActivateMediaBatch(ctx, []int64{9901}, 55)
+	fakeRedis.SetFailCmd("RPUSH", nil)
+	require.Error(t, errAct)
+	actAppErr, ok := numan_error.AsAppError(errAct)
+	require.True(t, ok)
+	_, nestedAct := numan_error.AsAppError(actAppErr.Unwrap())
+	assert.False(t, nestedAct, "ActivateMediaBatch must not double-wrap EnqueueDB AppError")
+
+	// 3. GetSignedURLForClient & GenerateMediaViewCascade: L3 404 propagates without double-wrapping
+	_, cleanupDB := test.SetupMockDB(t, nil, nil)
+	defer cleanupDB()
+
+	_, errSignMissing := media_service.GetSignedURLForClient(ctx, 55, media_models.SignMediaInput{MediaID: 77777})
+	require.Error(t, errSignMissing)
+	signAppErr, ok := numan_error.AsAppError(errSignMissing)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusNotFound, signAppErr.HTTPStatus)
+	_, nestedSign := numan_error.AsAppError(signAppErr.Unwrap())
+	assert.False(t, nestedSign, "GetSignedURLForClient must not double-wrap getMediaCascade AppError")
+
+	_, errViewMissing := media_service.GenerateMediaViewCascade(ctx, 77778, 55, 0, 55)
+	require.Error(t, errViewMissing)
+	viewAppErr, ok := numan_error.AsAppError(errViewMissing)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusNotFound, viewAppErr.HTTPStatus)
+	_, nestedView := numan_error.AsAppError(viewAppErr.Unwrap())
+	assert.False(t, nestedView, "GenerateMediaViewCascade must not double-wrap getMediaCascade AppError")
+
+	// 4. RemovePhysicalMedia with nil MinioClient returns typed AppError with cause
+	infraMinio.MinioClient = nil
+	errRm := media_service.RemovePhysicalMedia(ctx, "users/55/media/missing.avif")
+	require.Error(t, errRm)
+	rmAppErr, ok := numan_error.AsAppError(errRm)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusInternalServerError, rmAppErr.HTTPStatus)
+	assert.NotNil(t, rmAppErr.Unwrap())
 }

@@ -3,10 +3,10 @@ package worker
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
@@ -120,7 +120,7 @@ func TestRedisOrphanCleanupWorker_DryRunAndLiveModes(t *testing.T) {
 					// Soft-deleted post is NOT active -> derived PostLikesSet key is an orphan!
 					return map[int64]bool{}, nil
 				default:
-					return nil, errors.New("unexpected entity: " + entity)
+					return nil, numan_error.New("unexpected entity: " + entity)
 				}
 			},
 			MetricsRegistry: reg,
@@ -134,19 +134,25 @@ func TestRedisOrphanCleanupWorker_DryRunAndLiveModes(t *testing.T) {
 		assert.Equal(t, int64(0), summary.Errors)
 
 		// Verified orphans unlinked
-		exists, _ := redis.UsersLite.Exists(ctx, oldOrphanUserID)
+		exists, err := redis.UsersLite.Exists(ctx, oldOrphanUserID)
+		require.NoError(t, err)
 		assert.False(t, exists, "orphan UsersLite key must be unlinked")
-		exists, _ = redis.Posts.Exists(ctx, oldPurgedPostID)
+		exists, err = redis.Posts.Exists(ctx, oldPurgedPostID)
+		require.NoError(t, err)
 		assert.False(t, exists, "physically purged Post key must be unlinked")
-		exists, _ = redis.PostLikesSet.Exists(ctx, oldTombstonePostID)
+		exists, err = redis.PostLikesSet.Exists(ctx, oldTombstonePostID)
+		require.NoError(t, err)
 		assert.False(t, exists, "derived PostLikesSet of soft-deleted post must be unlinked")
 
 		// Protected keys preserved
-		exists, _ = redis.UsersLite.Exists(ctx, oldAliveUserID)
+		exists, err = redis.UsersLite.Exists(ctx, oldAliveUserID)
+		require.NoError(t, err)
 		assert.True(t, exists, "live user must stay")
-		exists, _ = redis.UsersLite.Exists(ctx, recentWriteBehindUserID)
+		exists, err = redis.UsersLite.Exists(ctx, recentWriteBehindUserID)
+		require.NoError(t, err)
 		assert.True(t, exists, "recent Write-Behind user in grace window must stay")
-		exists, _ = redis.Posts.Exists(ctx, oldTombstonePostID)
+		exists, err = redis.Posts.Exists(ctx, oldTombstonePostID)
+		require.NoError(t, err)
 		assert.True(t, exists, "Posts tombstone must be preserved")
 	})
 
@@ -168,7 +174,7 @@ func TestRedisOrphanCleanupWorker_DryRunAndLiveModes(t *testing.T) {
 			},
 			NowFn: func() time.Time { return now },
 			CheckExistingFn: func(_ context.Context, _ string, _ []int64) (map[int64]bool, error) {
-				return nil, errors.New("temporary replica timeout")
+				return nil, numan_error.New("temporary replica timeout")
 			},
 			MetricsRegistry: reg,
 		}
@@ -248,8 +254,10 @@ func TestRedisOrphanCleanupWorker_DryRunAndLiveModes(t *testing.T) {
 		assert.Equal(t, int64(1), summary.OrphansDetected)
 		assert.Equal(t, int64(1), summary.OrphansUnlinked)
 
-		existsAlive, _ := redis.POIs.Exists(ctx, oldAliveUserID)
-		existsOrphan, _ := redis.POIs.Exists(ctx, oldOrphanUserID)
+		existsAlive, err := redis.POIs.Exists(ctx, oldAliveUserID)
+		require.NoError(t, err)
+		existsOrphan, err := redis.POIs.Exists(ctx, oldOrphanUserID)
+		require.NoError(t, err)
 		assert.True(t, existsAlive)
 		assert.False(t, existsOrphan)
 	})

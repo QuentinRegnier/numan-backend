@@ -50,15 +50,13 @@ func (c *client) readPump() {
 	// Optionnel : Tu peux garder le SetPongHandler si tu veux supporter les deux méthodes
 	// (Pings natifs ET Pings JSON). C'est ce que je ferais en tant que Senior pour être ultra robuste.
 	c.Conn.SetPongHandler(func(string) error {
-		err = c.Conn.SetReadDeadline(domain.NowTime().Add(pongWait))
-		if err != nil {
-			numan_log.Error(context.Background()).Err(err).Msg("WS readPump: Erreur lors de la mise à jour du ReadDeadline après PONG")
-			return err
+		if errDeadline := c.Conn.SetReadDeadline(domain.NowTime().Add(pongWait)); errDeadline != nil {
+			numan_log.Error(context.Background()).Err(errDeadline).Msg("WS readPump: Erreur lors de la mise à jour du ReadDeadline après PONG")
+			return errDeadline
 		}
 		// Si un client envoie un vrai ping natif, on le marque aussi en ligne
-		err = cache_service.MarkUserOnline(context.Background(), c.UserID)
-		if err != nil {
-			numan_log.Warn(context.Background()).Err(err).Int64("user_id", c.UserID).Msg("WS readPump: Impossible de marquer l'utilisateur comme en ligne après PONG")
+		if errOnline := cache_service.MarkUserOnline(context.Background(), c.UserID); errOnline != nil {
+			numan_log.Warn(context.Background()).Err(errOnline).Int64("user_id", c.UserID).Msg("WS readPump: Impossible de marquer l'utilisateur comme en ligne après PONG")
 		}
 		return nil
 	})

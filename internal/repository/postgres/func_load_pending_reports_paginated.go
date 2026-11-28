@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/report_models"
@@ -14,6 +13,7 @@ import (
 
 // FuncLoadPendingReportsPaginated charge les tickets de signalement en attente triés par importance décroissante.
 func FuncLoadPendingReportsPaginated(ctx context.Context, limit, offset int64) ([]report_models.ReportPayload, error) {
+	// Error already wrapped by FuncLoadPendingReportsFilteredPaginated; propagate it without wrapping again.
 	return FuncLoadPendingReportsFilteredPaginated(ctx, limit, offset, nil, nil)
 }
 
@@ -24,7 +24,7 @@ func FuncLoadPendingReportsFilteredPaginated(ctx context.Context, limit, offset 
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 	var originArg, targetTypeArg any

@@ -36,8 +36,13 @@ func TestLanguageConstantsAndHelpers(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, variables.LangFR, code)
 
+		_, err = variables.ParseLanguageISO("   ")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "empty language code")
+
 		_, err = variables.ParseLanguageISO("xx")
-		assert.Error(t, err)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unsupported language code: xx")
 	})
 
 	t.Run("SnowballLanguageForCode", func(t *testing.T) {
@@ -55,14 +60,16 @@ func TestLanguageConstantsAndHelpers(t *testing.T) {
 
 		invalid := 99
 		_, err = variables.ResolveContentLanguage(&invalid, "", variables.LangFR)
-		assert.Error(t, err)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unsupported language code: 99")
 
 		resolved, err = variables.ResolveContentLanguage(nil, "es", variables.LangFR)
 		require.NoError(t, err)
 		assert.Equal(t, variables.LangES, resolved)
 
 		_, err = variables.ResolveContentLanguage(nil, "invalid_iso", variables.LangFR)
-		assert.Error(t, err)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unsupported language ISO: invalid_iso")
 
 		resolved, err = variables.ResolveContentLanguage(nil, "", variables.LangIT)
 		require.NoError(t, err)

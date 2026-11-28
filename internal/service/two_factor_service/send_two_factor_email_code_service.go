@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
@@ -16,10 +17,12 @@ import (
 // Permet à l'utilisateur qui a plusieurs méthodes 2FA de choisir l'Email à la volée lors du Login.
 func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwoFactorEmailInput) error {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by SendTwoFactorEmailInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	preAuth, err := cache_service.GetPreAuthSession(ctx, input.PreAuthToken)
 	if err != nil {
+		// Error already wrapped by GetPreAuthSession; propagate it without wrapping again.
 		return err
 	}
 
@@ -34,6 +37,7 @@ func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwo
 	} else {
 		userPayload, errUser := loadUserByIDCascade(ctx, preAuth.UserID)
 		if errUser != nil {
+			// Error already wrapped by loadUserByIDCascade; propagate it without wrapping again.
 			return errUser
 		}
 		targetEmail = userPayload.Email
@@ -47,15 +51,17 @@ func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwo
 
 	preAuth.CodeHash = codeHash
 	if err := preAuth.Validate(); err != nil {
+		// Error already wrapped by PreAuthSession.Validate; propagate it without wrapping again.
 		return err
 	}
 	if errSave := cache_service.SavePreAuthSession(ctx, preAuth); errSave != nil {
+		// Error already wrapped by SavePreAuthSession; propagate it without wrapping again.
 		return errSave
 	}
 
 	go func(targetID int64, email, username, code string) {
 		bgCtx := context.Background()
-		_ = email_service.DispatchEmail(
+		if errEmail := email_service.DispatchEmail(
 			bgCtx,
 			targetID,
 			email,
@@ -65,7 +71,9 @@ func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwo
 				"Username": username,
 				"Code":     code,
 			},
-		)
+		); errEmail != nil {
+			numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "two_factor_code").Msg("Write-Behind : Échec de la mise en file d'attente de l'email OTP 2FA")
+		}
 	}(preAuth.UserID, targetEmail, targetUsername, rawCode)
 
 	return nil

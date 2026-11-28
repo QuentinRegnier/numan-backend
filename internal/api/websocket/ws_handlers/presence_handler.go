@@ -20,15 +20,17 @@ func HandleSyncPresence(ctx context.Context, rawPayload []byte) (any, error) {
 	var input sync_models.SyncPresenceInput
 
 	if err := json.Unmarshal(rawPayload, &input); err != nil {
-		return nil, numan_error.NewBadRequest("INVALID_PAYLOAD", "Payload invalide.", err)
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Payload invalide.", err)
 	}
 
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by SyncPresenceInput.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 
 	presenceMap, err := cache_service.AreUsersOnline(ctx, input)
 	if err != nil {
+		// Error already wrapped by cache_service.AreUsersOnline; propagate it without wrapping again.
 		return nil, err
 	}
 
@@ -45,17 +47,22 @@ func HandleFocusConversation(ctx context.Context, callerID int64, rawPayload []b
 	var input sync_models.FocusConversationInput
 
 	if err := json.Unmarshal(rawPayload, &input); err != nil {
-		return numan_error.NewBadRequest("INVALID_PAYLOAD", "Payload invalide.", err)
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Payload invalide.", err)
 	}
 
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by FocusConversationInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	// 1. SÉCURITÉ ZERO-TRUST : On vérifie que l'utilisateur est bien membre de la conversation
 	mem, err := security_service.LeftMember(ctx, input.ConversationID, callerID)
-	if err != nil || mem.Role < 0 {
-		return numan_error.NewForbidden("ACCESS_DENIED", "Accès refusé.", err)
+	if err != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		return err
+	}
+	if mem.Role < 0 {
+		return numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé.", nil)
 	}
 
 	// 2. Événement diffusé en direct aux membres de la conversation
@@ -67,5 +74,6 @@ func HandleFocusConversation(ctx context.Context, callerID int64, rawPayload []b
 		"is_online":       input.Active,
 	}
 
+	// Error already wrapped by realtime_service.BroadcastToConversation; propagate it without wrapping again.
 	return realtime_service.BroadcastToConversation(ctx, input.ConversationID, "user.presence", broadcastPayload)
 }

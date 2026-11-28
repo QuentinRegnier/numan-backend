@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
@@ -19,7 +17,7 @@ func FuncGetConversation(ctx context.Context, convID int64) (conversation_models
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
 		)
 	}
 
@@ -29,11 +27,11 @@ func FuncGetConversation(ctx context.Context, convID int64) (conversation_models
 
 	err := postgres.ReadDB().QueryRowContext(ctx, query, convID).Scan(&b)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if numan_error.Is(err, sql.ErrNoRows) {
 			return conversation_models.ConversationPayload{}, numan_error.NewNotFound(
-				"CONV_NOT_FOUND",
+				numan_error.CodeNotFound,
 				"Conversation introuvable.",
-				fmt.Errorf("conversation %d was not found in PostgreSQL (L3)", convID),
+				numan_error.Errorf("conversation %d was not found in PostgreSQL (L3)", convID),
 			)
 		}
 		return conversation_models.ConversationPayload{}, numan_error.NewAppError(
@@ -46,9 +44,9 @@ func FuncGetConversation(ctx context.Context, convID int64) (conversation_models
 
 	if b == nil {
 		return conversation_models.ConversationPayload{}, numan_error.NewNotFound(
-			"CONV_NOT_FOUND",
+			numan_error.CodeNotFound,
 			"Conversation introuvable.",
-			fmt.Errorf("conversation %d was not found in PostgreSQL (L3)", convID),
+			numan_error.Errorf("conversation %d was not found in PostgreSQL (L3)", convID),
 		)
 	}
 

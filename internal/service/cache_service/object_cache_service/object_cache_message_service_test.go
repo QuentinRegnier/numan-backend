@@ -3,7 +3,6 @@ package object_cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -53,16 +52,16 @@ func TestMessageObjectCache_CRUD(t *testing.T) {
 	assertAppError(t, errAfterDel, http.StatusNotFound, numan_error.CodeNotFound)
 
 	// Error branches
-	srv.SetFailCmd("GET", errors.New("get err"))
+	srv.SetFailCmd("GET", numan_error.New("get err"))
 	_, errGet := GetMessageFromObjectCache(ctx, 1001)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
 
-	srv.SetFailCmd("SET", errors.New("set err"))
+	srv.SetFailCmd("SET", numan_error.New("set err"))
 	assertAppError(t, SetMessageInObjectCache(ctx, msg), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("SET", nil)
 
-	srv.SetFailCmd("DEL", errors.New("del err"))
+	srv.SetFailCmd("DEL", numan_error.New("del err"))
 	assertAppError(t, DeleteMessageFromObjectCache(ctx, 1001), http.StatusInternalServerError, numan_error.CodeCacheError)
 }
 
@@ -86,7 +85,7 @@ func TestGetMessagesView_HybridCascadeAndVisibilityFilter(t *testing.T) {
 
 		now := domain.NowMillis()
 		// Message 1 in L1 (visible)
-		_ = SetMessageInObjectCache(ctx, message_models.MessagePayload{
+		if err := SetMessageInObjectCache(ctx, message_models.MessagePayload{
 			ID:                1,
 			ConversationID:    100,
 			SenderID:          10,
@@ -96,9 +95,11 @@ func TestGetMessagesView_HybridCascadeAndVisibilityFilter(t *testing.T) {
 			AllowNewReactions: true,
 			CreatedAt:         now,
 			UpdatedAt:         now,
-		})
+		}); err != nil {
+			mt.Fatalf("SetMessageInObjectCache(1) failed: %v", err)
+		}
 		// Message 4 in L1 (soft-deleted, Visibility == false -> filtered out in Step 4)
-		_ = SetMessageInObjectCache(ctx, message_models.MessagePayload{
+		if err := SetMessageInObjectCache(ctx, message_models.MessagePayload{
 			ID:                4,
 			ConversationID:    100,
 			SenderID:          10,
@@ -108,9 +109,13 @@ func TestGetMessagesView_HybridCascadeAndVisibilityFilter(t *testing.T) {
 			AllowNewReactions: false,
 			CreatedAt:         now,
 			UpdatedAt:         now,
-		})
+		}); err != nil {
+			mt.Fatalf("SetMessageInObjectCache(4) failed: %v", err)
+		}
 		// Message 2 in L1 with corrupt MsgPack bytes -> should fall back to L2
-		_ = repoRedis.Messages.SetPrimitive(ctx, int64(2), "\xff\xfe\xfdcorrupt")
+		if err := repoRedis.Messages.SetPrimitive(ctx, int64(2), "\xff\xfe\xfdcorrupt"); err != nil {
+			mt.Fatalf("SetPrimitive(2) failed: %v", err)
+		}
 
 		// Message 2 in L2 MongoDB ("messaging.messages")
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.messaging.messages", mtest.FirstBatch, bson.D{
@@ -155,8 +160,13 @@ func TestGetMessagesView_HybridCascadeAndVisibilityFilter(t *testing.T) {
 			return err2 == nil && err3 == nil
 		})
 
+		// Evict message 2 so we can deterministically wait for async L2->L1 promotion below
+		if err := DeleteMessageFromObjectCache(ctx, 2); err != nil {
+			mt.Fatalf("DeleteMessageFromObjectCache(2) failed: %v", err)
+		}
+
 		// MGET error fallback to L2
-		srv.SetFailCmd("MGET", errors.New("mget failed"))
+		srv.SetFailCmd("MGET", numan_error.New("mget failed"))
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.messaging.messages", mtest.FirstBatch, bson.D{
 			{Key: "id", Value: int64(2)},
 			{Key: "conversation_id", Value: int64(100)},
@@ -173,6 +183,9 @@ func TestGetMessagesView_HybridCascadeAndVisibilityFilter(t *testing.T) {
 		if err != nil || len(resFallback) != 1 || resFallback[0].ID != 2 {
 			mt.Errorf("expected L2 fallback on MGET failure to return message 2, got %+v (err=%v)", resFallback, err)
 		}
-		time.Sleep(30 * time.Millisecond)
+		waitForCondition(mt, 250*time.Millisecond, func() bool {
+			_, err2 := GetMessageFromObjectCache(ctx, 2)
+			return err2 == nil
+		})
 	})
 }

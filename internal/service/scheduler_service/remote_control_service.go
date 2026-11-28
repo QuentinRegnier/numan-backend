@@ -21,8 +21,10 @@ func PauseGlobal(ctx context.Context, ttl time.Duration, reason string) error {
 		reason = "maintenance_pause"
 	}
 	if eng := Default(); eng != nil {
+		// Error already wrapped by Engine.Pause; propagate it without wrapping again.
 		return eng.Pause(ctx, ttl, reason)
 	}
+	// Error already wrapped by cache_service.SetSchedulerGlobalPause; propagate it without wrapping again.
 	return cache_service.SetSchedulerGlobalPause(ctx, scheduler_models.PausePayload{
 		PausedAtMs: domain.NowMillis(),
 		Reason:     reason,
@@ -32,8 +34,10 @@ func PauseGlobal(ctx context.Context, ttl time.Duration, reason string) error {
 // ResumeGlobal lève la pause globale du Scheduler (localement + Redis Core).
 func ResumeGlobal(ctx context.Context) error {
 	if eng := Default(); eng != nil {
+		// Error already wrapped by Engine.Resume; propagate it without wrapping again.
 		return eng.Resume(ctx)
 	}
+	// Error already wrapped by cache_service.ClearSchedulerGlobalPause; propagate it without wrapping again.
 	return cache_service.ClearSchedulerGlobalPause(ctx)
 }
 
@@ -62,6 +66,7 @@ func GetJobsOverview(ctx context.Context, datacenter string) scheduler_models.Sc
 
 	jobs, err := cache_service.ListAllSchedulerJobStatuses(ctx)
 	if err != nil {
+		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture des statuts des jobs scheduler en cache")
 		return ov
 	}
 	for _, st := range jobs {
@@ -86,7 +91,11 @@ func TriggerJobGlobal(ctx context.Context, name string, force bool) (*scheduler_
 	}
 	if eng := Default(); eng != nil {
 		st, err := eng.TriggerJob(ctx, name, force)
-		return st, false, err
+		if err != nil {
+			// Error already wrapped by Engine.TriggerJob; propagate it without wrapping again.
+			return nil, false, err
+		}
+		return st, false, nil
 	}
 
 	if !force {
@@ -104,6 +113,7 @@ func TriggerJobGlobal(ctx context.Context, name string, force bool) (*scheduler_
 		RequestedAtMs: domain.NowMillis(),
 	}, 2*time.Minute)
 	if err != nil {
+		// Error already wrapped by cache_service.EnqueueSchedulerRemoteTrigger; propagate it without wrapping again.
 		return nil, false, err
 	}
 	return &scheduler_models.JobStatus{

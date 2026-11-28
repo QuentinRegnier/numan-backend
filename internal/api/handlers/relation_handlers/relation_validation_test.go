@@ -17,7 +17,7 @@ import (
 
 func TestRelationHandlers_UnActionWithoutActionField(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	gin.SetMode(gin.TestMode)
 
 	endpoints := []struct {

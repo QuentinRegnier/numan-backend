@@ -2,7 +2,6 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -30,7 +29,7 @@ func BulkUpdateUserTrustScores(ctx context.Context, updates []UserTrustScoreUpda
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection Users is not initialized"),
+			numan_error.New("MongoDB collection Users is not initialized"),
 		)
 	}
 

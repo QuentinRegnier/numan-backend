@@ -1,10 +1,12 @@
 package middleware
 
 import (
+	"context"
 	"net"
 	"os"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -22,38 +24,41 @@ func AdminGuard() gin.HandlerFunc {
 	// Précompilation du CIDR au démarrage pour éviter de le parser à chaque requête
 	_, wgNet, err := net.ParseCIDR(wireguardCIDR)
 	if err != nil {
-		panic("CIDR WireGuard invalide configuré pour le middleware Admin: " + err.Error())
+		// Fail-closed : aucun panic au démarrage, mais toutes les requêtes admin seront rejetées.
+		numan_log.Error(context.Background()).Err(err).Str("wireguard_cidr", wireguardCIDR).Msg("CIDR WireGuard invalide configuré pour le middleware Admin ; bascule fail-closed")
 	}
 
 	return func(c *gin.Context) {
 		// 1. VÉRIFICATION RÉSEAU (WireGuard)
 		clientIP := net.ParseIP(c.ClientIP())
-		if clientIP == nil || !wgNet.Contains(clientIP) {
+		if wgNet == nil || clientIP == nil || !wgNet.Contains(clientIP) {
 			// On renvoie un 404 au lieu d'un 403 pour masquer l'existence même de la route
-			c.AbortWithStatusJSON(404, numan_error.PublicErrorResponse{
-				Error:   "Not Found",
-				Code:    numan_error.CodeNotFound,
-				TraceID: c.GetString("trace_id"),
-			})
+			numan_error.RespondWithError(c, numan_error.NewNotFound(numan_error.CodeNotFound, "Not Found", nil))
 			return
 		}
 
 		// 2. VÉRIFICATION APPLICATIVE (Rôle Admin)
 		userID, err := pkg.GetUserIDFromContext(c)
-		if err != nil || userID == 0 {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("", "Non authentifié", err))
+		if err != nil {
+			// Error already wrapped by pkg.GetUserIDFromContext; propagate it without wrapping again.
+			numan_error.RespondWithError(c, err)
+			return
+		}
+		if userID <= 0 {
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Non authentifié", nil))
 			return
 		}
 
 		userLite, err := cache_service.GetUserLite(c.Request.Context(), userID)
 		if err != nil {
-			numan_error.RespondWithError(c, numan_error.NewInternal(err))
+			// Error already wrapped by cache_service.GetUserLite; propagate it without wrapping again.
+			numan_error.RespondWithError(c, err)
 			return
 		}
 
 		// Grade Administrateur (4 ou fallback 1)
 		if userLite.Grade != variables.UserGradeAdmin && userLite.Grade != variables.MemberRoleAdmin {
-			numan_error.RespondWithError(c, numan_error.NewForbidden("", "Privilèges insuffisants.", nil))
+			numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Privilèges insuffisants.", nil))
 			return
 		}
 
@@ -66,19 +71,25 @@ func AdminGuard() gin.HandlerFunc {
 func ModeratorGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, err := pkg.GetUserIDFromContext(c)
-		if err != nil || userID == 0 {
-			numan_error.RespondWithError(c, numan_error.NewUnauthorized("", "Non authentifié", err))
+		if err != nil {
+			// Error already wrapped by pkg.GetUserIDFromContext; propagate it without wrapping again.
+			numan_error.RespondWithError(c, err)
+			return
+		}
+		if userID <= 0 {
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Non authentifié", nil))
 			return
 		}
 
 		userLite, err := cache_service.GetUserLite(c.Request.Context(), userID)
 		if err != nil {
-			numan_error.RespondWithError(c, numan_error.NewInternal(err))
+			// Error already wrapped by cache_service.GetUserLite; propagate it without wrapping again.
+			numan_error.RespondWithError(c, err)
 			return
 		}
 
 		if userLite.Grade < variables.UserGradeModerator && userLite.Grade != variables.MemberRoleAdmin {
-			numan_error.RespondWithError(c, numan_error.NewForbidden("", "Privilèges de modération requis.", nil))
+			numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Privilèges de modération requis.", nil))
 			return
 		}
 

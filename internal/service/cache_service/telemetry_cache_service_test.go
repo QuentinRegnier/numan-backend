@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -36,7 +35,7 @@ func TestTelemetryCacheService(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, expected, got)
 
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, SetTelemetryProfile(ctx, 1, expected), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -78,7 +77,7 @@ func TestTelemetryCacheService(t *testing.T) {
 				), nil
 			}, nil)
 
-			srv.SetFailCmd("SET", errors.New("set warn"))
+			srv.SetFailCmd("SET", numan_error.New("set warn"))
 			got, err := GetTelemetryProfile(ctx, 20)
 			require.NoError(t, err)
 			assert.Equal(t, []float32{0.7, 0.8}, got.Vector)
@@ -93,7 +92,7 @@ func TestTelemetryCacheService(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.user_settings", mtest.FirstBatch))
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-				return nil, errors.New("pg down")
+				return nil, numan_error.New("pg down")
 			}, nil)
 
 			_, err := GetTelemetryProfile(ctx, 404)

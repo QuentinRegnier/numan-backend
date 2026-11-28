@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -62,7 +61,7 @@ func TestVariablesCacheService(t *testing.T) {
 		var appErr *numan_error.AppError
 
 		// EVAL failures on Load and Save
-		srv.SetFailCmd("EVAL", errors.New("eval err"))
+		srv.SetFailCmd("EVAL", numan_error.New("eval err"))
 		_, _, err := LoadDynamicVariablesFromCache(ctx)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -77,14 +76,14 @@ func TestVariablesCacheService(t *testing.T) {
 		srv.SetFailCmd("EVAL", nil)
 
 		// GET failure on GetDynamicVariablesRemoteVersion
-		srv.SetFailCmd("GET", errors.New("get err"))
+		srv.SetFailCmd("GET", numan_error.New("get err"))
 		_, err = GetDynamicVariablesRemoteVersion(ctx)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("GET", nil)
 
 		// Publish failure (SET or PUBLISH)
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		err = PublishDynamicVariablesSync(ctx, VariablesSyncEvent{Version: 2, UpdatedAt: 100})
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

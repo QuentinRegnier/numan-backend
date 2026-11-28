@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -457,7 +456,7 @@ func ResetMemberUnreadCountInSpeedCache(ctx context.Context, conversationID int6
 	compositeMemberKey := fmt.Sprintf("%d:%d", conversationID, userID)
 
 	errGet := redis.ConvMembers.GetObject(ctx, compositeMemberKey, &memberLitePayload)
-	if errGet != nil && !errors.Is(errGet, redis.ErrNotFound) {
+	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
 		numan_log.Warn(ctx).Err(errGet).Int64("conversation_id", conversationID).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture du membre pour remise à zéro des non-lus")
 	}
 	if errGet == nil && memberLitePayload.ConversationID != 0 {

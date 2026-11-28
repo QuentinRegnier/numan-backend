@@ -14,13 +14,15 @@ import (
 // - Administrateur : articles publiés, brouillons (visibility == 1) et expirés.
 // - Personne : les articles supprimés logiquement (visibility == -1) sont toujours exclus.
 // Hydrate uniquement les URLs de couverture de la tranche paginée en un seul appel MGET batch.
-func ListArticlesService(ctx context.Context, callerID int64, isAdmin bool, input article_models.GetArticlesInput) (article_models.GetArticlesOutput, error) {
+func ListArticlesService(ctx context.Context, isAdmin bool, input article_models.GetArticlesInput) (article_models.GetArticlesOutput, error) {
 	if err := input.ValidateAndNormalize(); err != nil {
+		// Error already wrapped by input.ValidateAndNormalize; propagate it without wrapping again.
 		return article_models.GetArticlesOutput{}, err
 	}
 
 	allActive, err := object_cache_service.ListArticlesFromCache(ctx)
 	if err != nil {
+		// Error already wrapped by object_cache_service.ListArticlesFromCache; propagate it without wrapping again.
 		return article_models.GetArticlesOutput{}, err
 	}
 

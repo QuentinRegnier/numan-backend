@@ -173,7 +173,11 @@ func TestResolveTierConfig_ClusterAndZeroOverheadCollapse(t *testing.T) {
 
 	// Simulate collapsed tier wiring
 	coreClient := NewRedisClient(coreCfg)
-	t.Cleanup(func() { _ = coreClient.Close() })
+	t.Cleanup(func() {
+		if err := coreClient.Close(); err != nil {
+			t.Errorf("failed to close coreClient: %v", err)
+		}
+	})
 
 	prevRdb, prevCore, prevObj, prevPub := Rdb, RdbCore, RdbObjects, RdbPubSub
 	t.Cleanup(func() {
@@ -201,11 +205,59 @@ func TestResolveTierConfig_ClusterAndZeroOverheadCollapse(t *testing.T) {
 	assert.Equal(t, []string{"obj-0:6379", "obj-1:6379", "obj-2:6379"}, objClusterCfg.ClusterAddrs)
 
 	objClusterClient := NewRedisClient(objClusterCfg)
-	t.Cleanup(func() { _ = objClusterClient.Close() })
+	t.Cleanup(func() {
+		if err := objClusterClient.Close(); err != nil {
+			t.Errorf("failed to close objClusterClient: %v", err)
+		}
+	})
 	assert.True(t, IsClusterClient(objClusterClient))
 	assert.Equal(t, TopologyModeCluster, TierTopologyMode(objClusterClient))
 
 	RdbObjects = objClusterClient
 	assert.True(t, HasDedicatedObjectPool())
 	assert.NotEqual(t, CoreClient(), ObjectClient())
+}
+
+func TestCollectTierTelemetry_AndEvictedKeys_UnreachableCluster(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	clusterClient := NewRedisClient(RedisTierConfig{
+		ClusterAddrs: []string{"127.0.0.1:1"},
+		DialTimeout:  50 * time.Millisecond,
+		ReadTimeout:  50 * time.Millisecond,
+		WriteTimeout: 50 * time.Millisecond,
+		MaxRetries:   0,
+	})
+	t.Cleanup(func() {
+		if err := clusterClient.Close(); err != nil {
+			t.Errorf("failed to close clusterClient: %v", err)
+		}
+	})
+
+	evicted, ok := CollectTierEvictedKeys(ctx, clusterClient)
+	assert.False(t, ok)
+	assert.Zero(t, evicted)
+
+	snap := CollectTierTelemetry(ctx, "objects", clusterClient, true)
+	assert.Equal(t, "objects", snap.Tier)
+	assert.Equal(t, TopologyModeCluster, snap.Mode)
+	assert.True(t, snap.Dedicated)
+	assert.Empty(t, snap.Shards)
+}
+
+func TestCloseRedis_MultipleDistinctClients(t *testing.T) {
+	prevRdb, prevCore, prevObj, prevPub := Rdb, RdbCore, RdbObjects, RdbPubSub
+	t.Cleanup(func() {
+		Rdb, RdbCore, RdbObjects, RdbPubSub = prevRdb, prevCore, prevObj, prevPub
+	})
+
+	core := NewRedisClient(RedisTierConfig{Addr: "127.0.0.1:6379"})
+	objects := NewRedisClient(RedisTierConfig{Addr: "127.0.0.1:6380"})
+	Rdb = core
+	RdbCore = core
+	RdbObjects = objects
+	RdbPubSub = core
+
+	assert.NoError(t, CloseRedis())
 }

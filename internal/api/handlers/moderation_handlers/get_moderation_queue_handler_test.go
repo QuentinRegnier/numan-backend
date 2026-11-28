@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql/driver"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -149,7 +149,7 @@ func TestGetModerationQueueHandler(t *testing.T) {
 	t.Run("returns_500_when_database_fails_to_load_quarantined_media", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "moderation.func_load_quarantined_media_paginated") {
-				return nil, errors.New("database connection down")
+				return nil, numan_error.New("database connection down")
 			}
 			return test.NewMockRows([]string{}, nil), nil
 		}, nil)

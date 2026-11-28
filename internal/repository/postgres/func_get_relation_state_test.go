@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +51,7 @@ func TestFuncGetRelationState(t *testing.T) {
 
 	t.Run("returns_structured_error_on_query_failure", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("connection reset by peer")
+			return nil, numan_error.New("connection reset by peer")
 		}, nil)
 
 		state, err := FuncGetRelationState(ctx, 10, 20)

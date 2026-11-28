@@ -3,7 +3,6 @@ package cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
@@ -65,24 +64,25 @@ func TestGraphCacheService(t *testing.T) {
 		nowMs := domain.NowMillis()
 
 		// HGET non-Nil error in updateEdge
-		srv.SetFailCmd("HGET", errors.New("hget err"))
+		srv.SetFailCmd("HGET", numan_error.New("hget err"))
 		updateEdge(ctx, "a", "b", nowMs)
 		srv.SetFailCmd("HGET", nil)
 
 		// HSET error in updateEdge
-		srv.SetFailCmd("HSET", errors.New("hset err"))
+		srv.SetFailCmd("HSET", numan_error.New("hset err"))
 		updateEdge(ctx, "a", "b", nowMs)
 		srv.SetFailCmd("HSET", nil)
 
 		// HGETALL error in GetRelatedTagsLazy
-		srv.SetFailCmd("HGETALL", errors.New("hgetall err"))
+		srv.SetFailCmd("HGETALL", numan_error.New("hgetall err"))
 		assert.Nil(t, GetRelatedTagsLazy(ctx, "a"))
 		srv.SetFailCmd("HGETALL", nil)
 
 		// HDEL error in async lazy pruning goroutine
-		deadEdgeBytes, _ := msgpack.Marshal(&tagEdge{Weight: 0.00001, Timestamp: 1000})
+		deadEdgeBytes, err := msgpack.Marshal(&tagEdge{Weight: 0.00001, Timestamp: 1000})
+		require.NoError(t, err)
 		require.NoError(t, redis.GraphEdges.HSet(ctx, "prune_src", "dead", deadEdgeBytes))
-		srv.SetFailCmd("HDEL", errors.New("hdel err"))
+		srv.SetFailCmd("HDEL", numan_error.New("hdel err"))
 		_ = GetRelatedTagsLazy(ctx, "prune_src")
 		time.Sleep(20 * time.Millisecond)
 		srv.SetFailCmd("HDEL", nil)
@@ -108,12 +108,15 @@ func TestGraphCacheService(t *testing.T) {
 
 		// Postgres error is propagated directly without double wrapping
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("pg down")
+			return nil, numan_error.New("pg down")
 		}, nil)
 
 		err := SeedGraphCache(ctx)
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
+		nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+		assert.False(t, isDouble)
+		assert.Nil(t, nestedErr)
 	})
 }

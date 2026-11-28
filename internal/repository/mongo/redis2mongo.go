@@ -1,9 +1,6 @@
 package mongo
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -11,7 +8,7 @@ import (
 )
 
 // redis2Mongo fait le pont entre le domaine (Redis EntityType) et les collections MongoDB.
-func redis2Mongo(ctx context.Context, entity redis.EntityType) (*Collection, error) {
+func redis2Mongo(entity redis.EntityType) (*Collection, error) {
 	var coll *Collection
 
 	switch entity {
@@ -54,7 +51,7 @@ func redis2Mongo(ctx context.Context, entity redis.EntityType) (*Collection, err
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Entité non supportée.",
-			fmt.Errorf("unsupported entity type for MongoDB resolution: %s", entity),
+			numan_error.Errorf("unsupported entity type for MongoDB resolution: %s", entity),
 		)
 	}
 
@@ -63,7 +60,7 @@ func redis2Mongo(ctx context.Context, entity redis.EntityType) (*Collection, err
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection is not initialized"),
+			numan_error.New("MongoDB collection is not initialized"),
 		)
 	}
 

@@ -2,8 +2,9 @@ package redis
 
 import (
 	"context"
-	"errors"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -49,7 +50,9 @@ func (c *Collection) CFReserve(ctx context.Context, id any, capacity int) error 
 		return err
 	}
 	if c.DefaultTTL > 0 {
-		_ = c.client.Expire(ctx, key, c.DefaultTTL).Err()
+		if errExp := c.client.Expire(ctx, key, c.DefaultTTL).Err(); errExp != nil {
+			numan_log.Warn(ctx).Err(errExp).Str("key", key).Msg("Échec application TTL best-effort après CF.RESERVE")
+		}
 	}
 	return nil
 }
@@ -115,7 +118,7 @@ func (c *Collection) CFExistsMany(ctx context.Context, id any, items []int64) (m
 			cmds[i] = pipe.Do(ctx, "CF.EXISTS", key, item)
 		}
 		_, err := pipe.Exec(ctx)
-		if err != nil && !errors.Is(err, goredis.Nil) {
+		if err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {

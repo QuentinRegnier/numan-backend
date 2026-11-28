@@ -2,7 +2,6 @@ package message_models
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,9 +38,11 @@ func (p *WidgetPayload) Validate() error {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La description du widget ne peut pas dépasser 500 caractères.", nil)
 	}
 	if err := p.Action.Validate(); err != nil {
+		// Error already wrapped by WidgetAction.Validate; propagate it without wrapping again.
 		return err
 	}
 	if err := p.Visuals.Validate(); err != nil {
+		// Error already wrapped by WidgetVisuals.Validate; propagate it without wrapping again.
 		return err
 	}
 	return nil
@@ -116,7 +117,7 @@ func normalizeInterfaceMap(val any) any {
 // ParseWidgetPayload extrait et valide la structure WidgetPayload depuis une donnée brute (map, struct, etc.).
 func ParseWidgetPayload(raw any) (WidgetPayload, error) {
 	if raw == nil {
-		return WidgetPayload{}, errors.New("le payload du widget est manquant")
+		return WidgetPayload{}, numan_error.New("le payload du widget est manquant")
 	}
 
 	switch v := raw.(type) {
@@ -124,7 +125,7 @@ func ParseWidgetPayload(raw any) (WidgetPayload, error) {
 		return v, nil
 	case *WidgetPayload:
 		if v == nil {
-			return WidgetPayload{}, errors.New("le payload du widget est manquant")
+			return WidgetPayload{}, numan_error.New("le payload du widget est manquant")
 		}
 		return *v, nil
 	case []byte:

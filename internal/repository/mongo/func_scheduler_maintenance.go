@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	infraMongo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
@@ -61,6 +62,7 @@ func FuncAuditCollectionStats(ctx context.Context, collections []string) ([]Mong
 			Count       int64 `bson:"count"`
 		}
 		if err := db.RunCommand(ctx, bson.D{{Key: "collStats", Value: collName}}).Decode(&stats); err != nil {
+			numan_log.Warn(ctx).Err(err).Str("collection", collName).Msg("Échec de la lecture collStats MongoDB")
 			continue
 		}
 		out = append(out, MongoCollectionAuditStat{
@@ -81,6 +83,7 @@ func FuncIsSecondaryNode(ctx context.Context) bool {
 	db := infraMongo.MongoClient.Database(variables.MongoDatabaseName)
 	var helloRes bson.M
 	if err := db.RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&helloRes); err != nil {
+		numan_log.Warn(ctx).Err(err).Msg("Échec de la commande hello MongoDB pour vérification du rôle secondaire")
 		return false
 	}
 	sec, ok := helloRes["secondary"].(bool)
@@ -93,5 +96,8 @@ func FuncCompactCollectionIfSecondary(ctx context.Context, collectionName string
 		return nil
 	}
 	db := infraMongo.MongoClient.Database(variables.MongoDatabaseName)
-	return db.RunCommand(ctx, bson.D{{Key: "compact", Value: collectionName}}).Err()
+	if err := db.RunCommand(ctx, bson.D{{Key: "compact", Value: collectionName}}).Err(); err != nil {
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur lors de la compaction de la collection MongoDB.", err)
+	}
+	return nil
 }

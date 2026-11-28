@@ -25,6 +25,7 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by saved_models.GetSavedInput.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 	if input.Limit == 0 {
@@ -47,7 +48,9 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 				targetPostIDs = append(targetPostIDs, savedPayload.PostID)
 
 				// AUTO-GUÉRISON L1 (ZSET)
-				_ = object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt))
+				if errRehydrate := object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt)); errRehydrate != nil {
+					numan_log.Warn(ctx).Err(errRehydrate).Int64("user_id", callerID).Int64("post_id", savedPayload.PostID).Msg("Échec de l'auto-guérison L1 (ZSET favoris) depuis L2")
+				}
 			}
 		} else {
 
@@ -55,7 +58,8 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 			savedPayloadsFromPostgres, errPg := postgres.FuncLoadSavedPostsKeyset(ctx, callerID, input.BeforeCreatedAt, input.BeforeID, input.Limit)
 			if errPg != nil {
 				numan_log.Error(ctx).Err(errPg).Int64("user_id", callerID).Msg("Erreur L3 lors de la récupération des posts sauvegardés")
-				return nil, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncLoadSavedPostsKeyset; propagate it without wrapping again.
+				return nil, errPg
 			}
 
 			if len(savedPayloadsFromPostgres) > 0 {
@@ -63,13 +67,17 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 					targetPostIDs = append(targetPostIDs, savedPayload.PostID)
 
 					// AUTO-GUÉRISON L1 (Synchrone en RAM)
-					_ = object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt))
+					if errRehydrate := object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt)); errRehydrate != nil {
+						numan_log.Warn(ctx).Err(errRehydrate).Int64("user_id", callerID).Int64("post_id", savedPayload.PostID).Msg("Échec de l'auto-guérison L1 (ZSET favoris) depuis L3")
+					}
 
 					// AUTO-GUÉRISON L2 (Asynchrone via Workers)
 					go func(payload saved_models.SavedPayload) {
 						backgroundCtx := context.Background()
 						// PartitionKey = UserID pour centraliser les favoris d'un même utilisateur
-						_ = redis.EnqueueDB(backgroundCtx, payload.ID, payload.UserID, redis.EntitySaved, redis.ActionUpdate, payload, redis.TargetMongo)
+						if errQueue := redis.EnqueueDB(backgroundCtx, payload.ID, payload.UserID, redis.EntitySaved, redis.ActionUpdate, payload, redis.TargetMongo); errQueue != nil {
+							numan_log.Warn(backgroundCtx).Err(errQueue).Int64("user_id", payload.UserID).Int64("post_id", payload.PostID).Msg("Échec de l'auto-guérison L2 (MongoDB favoris) depuis L3")
+						}
 					}(savedPayload)
 				}
 			}
@@ -96,7 +104,8 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 	hydratedPostsResults, err := post_service.GetPosts(ctx, callerID, requestInput)
 	if err != nil {
 		numan_log.Error(ctx).Err(err).Int64("user_id", callerID).Msg("Erreur lors de l'hydratation des posts sauvegardés")
-		return nil, numan_error.NewInternal()
+		// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
+		return nil, err
 	}
 
 	return hydratedPostsResults, nil

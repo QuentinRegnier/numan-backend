@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -68,7 +68,7 @@ func TestFuncLoadPostsForTimeDecay(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db failure")
+			return nil, numan_error.New("db failure")
 		}, nil)
 
 		posts, err := FuncLoadPostsForTimeDecay(ctx, "1 day", "7 days")
@@ -80,7 +80,7 @@ func TestFuncLoadPostsForTimeDecay(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
 				{int64(100), 0, 0, 0, false, now, "{}", "{}", 1, 0, 0},
-			}, errors.New("iter err")), nil
+			}, numan_error.New("iter err")), nil
 		}, nil)
 
 		posts, err := FuncLoadPostsForTimeDecay(ctx, "1 day", "7 days")

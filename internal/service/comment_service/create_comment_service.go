@@ -26,6 +26,7 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD D'ENTRÉE ────────────────────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by comment_models.CreateCommentInput.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -64,6 +65,7 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	}
 
 	if err := commentPayload.Validate(); err != nil {
+		// Error already wrapped by comment_models.CommentPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -73,15 +75,21 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	if object_cache_service.IsPostInObjectCache(ctx, commentPayload.PostID) {
 
 		// Indexation et Sauvegarde du commentaire
-		_ = object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score))
-		_ = object_cache_service.SetCommentInObjectCache(ctx, commentPayload)
+		if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
+			numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de l'indexation L1 du commentaire dans le ZSET")
+		}
+		if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise en cache L1 du commentaire")
+		}
 
 		// Mise à jour en Temps Réel du Post Parent
 		if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil {
 			postAuthorID = postPayload.UserID
 			postPayload.CommentCount += 1
 
-			_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+			if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
+				numan_log.Warn(ctx).Err(errPostCache).Int64("post_id", postPayload.ID).Msg("Échec de la mise à jour L1 du compteur de commentaires du post parent")
+			}
 			cache_service.UpdatePostRecommendationScore(ctx, postPayload)
 		}
 	}
@@ -91,16 +99,18 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, 0, redis.EntityComment, redis.ActionCreate, commentPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", commentPayload.ID).Msg("Échec critique : Impossible d'enqueue la création du commentaire")
-		return numan_error.NewInternal()
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return errQueue
 	}
 
 	// ── ÉTAPE 6 : NOTIFICATION DE L'AUTEUR DU POST (ASYNCHRONE) ─────────────
 
 	if postAuthorID != 0 && postAuthorID != callerID {
 		go func(authorID int64) {
-			errNotif := notification_service.DispatchNotification(context.Background(), authorID, callerID, variables.EventCommentAdded, commentPayload.ID)
+			bgCtx := context.Background()
+			errNotif := notification_service.DispatchNotification(bgCtx, authorID, callerID, variables.EventCommentAdded, commentPayload.ID)
 			if errNotif != nil {
-				numan_log.Error(ctx).Err(errNotif).Int64("comment_id", commentPayload.ID).Msg("Échec de l'envoi de la notification de commentaire")
+				numan_log.Error(bgCtx).Err(errNotif).Int64("comment_id", commentPayload.ID).Msg("Échec de l'envoi de la notification de commentaire")
 			}
 		}(postAuthorID)
 	}

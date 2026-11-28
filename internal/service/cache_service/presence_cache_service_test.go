@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -40,19 +39,19 @@ func TestPresenceCacheService(t *testing.T) {
 		var appErr *numan_error.AppError
 
 		// SET error in MarkUserOnline
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		require.ErrorAs(t, MarkUserOnline(ctx, 1), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SET", nil)
 
 		// EXPIRE error in MarkUserOnline
-		srv.SetFailCmd("EXPIRE", errors.New("expire err"))
+		srv.SetFailCmd("EXPIRE", numan_error.New("expire err"))
 		require.ErrorAs(t, MarkUserOnline(ctx, 1), &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("EXPIRE", nil)
 
 		// EXISTS error in IsUserOnline returns false safely
-		srv.SetFailCmd("EXISTS", errors.New("exists err"))
+		srv.SetFailCmd("EXISTS", numan_error.New("exists err"))
 		assert.False(t, IsUserOnline(ctx, 1))
 		srv.SetFailCmd("EXISTS", nil)
 
@@ -63,7 +62,7 @@ func TestPresenceCacheService(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, appErr.HTTPStatus)
 
 		// MGET error in AreUsersOnline
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 		_, err = AreUsersOnline(ctx, sync_models.SyncPresenceInput{UserIDs: []int64{1, 2}})
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

@@ -18,7 +18,7 @@ import (
 
 func TestAddCertification_PublishesVerifiedIdentityEvent(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	userID := int64(456789)

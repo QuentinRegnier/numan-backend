@@ -176,6 +176,7 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 			acquired, errLock := cache_service.AcquireUserRecoComputeLock(ctx, userID)
 			if errLock != nil {
 				stats.ErrorsCount++
+				numan_log.Warn(ctx).Err(errLock).Int64("user_id", userID).Msg("Cron UserRecommendation : Échec d'acquisition du verrou de calcul")
 				continue
 			}
 			if !acquired {
@@ -216,6 +217,7 @@ func loadUserBatchForRecoCron(ctx context.Context, limit int, offset int) ([]int
 	if postgres.PostgresDB != nil {
 		usersBatch, errPg := pgRepo.FuncLoadUsersPaginated(ctx, limit, offset)
 		if errPg != nil {
+			// Error already wrapped by pgRepo.FuncLoadUsersPaginated; propagate it without wrapping again.
 			return nil, errPg
 		}
 		ids := make([]int64, 0, len(usersBatch))

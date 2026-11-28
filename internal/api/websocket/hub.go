@@ -103,7 +103,9 @@ func Shutdown() {
 func (h *hub) shutdown() {
 	h.shutdownOnce.Do(func() {
 		if h.PubSub != nil {
-			_ = h.PubSub.Close()
+			if err := h.PubSub.Close(); err != nil {
+				numan_log.Warn(context.Background()).Err(err).Msg("WS Hub Shutdown: Échec de la fermeture du Redis PubSub")
+			}
 		}
 		close(h.stopCh)
 		select {

@@ -7,14 +7,16 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/infra_telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/scheduler_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
+	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestInfraTelemetryCacheService(t *testing.T) {
-	_ = test.SetupTestRedis(t)
+	srv := test.SetupTestRedis(t)
 	ctx := context.Background()
 
 	t.Run("pod heartbeat round-trip and list scan", func(t *testing.T) {
@@ -91,5 +93,26 @@ func TestInfraTelemetryCacheService(t *testing.T) {
 		assert.GreaterOrEqual(t, depth, int64(0))
 		assert.GreaterOrEqual(t, age, 0.0)
 		assert.GreaterOrEqual(t, dlq, int64(0))
+	})
+
+	t.Run("degraded corrupt JSON and Redis write errors are handled gracefully", func(t *testing.T) {
+		require.NoError(t, repoRedis.InfraTelemetry.SetRawWithTTL(ctx, "profile:hourly:dc-corrupt", "{bad-json", time.Minute))
+		require.NoError(t, repoRedis.InfraTelemetry.SetRawWithTTL(ctx, "geoip:dc-corrupt", "{bad-json", time.Minute))
+
+		prof := cache_service.GetHourlyProfile(ctx, "dc-corrupt")
+		assert.Equal(t, 0.0, prof.Hours[0])
+
+		bucket := cache_service.GetGeoIPBucket(ctx, "dc-corrupt")
+		assert.NotNil(t, bucket.Countries)
+		assert.Empty(t, bucket.Countries)
+
+		srv.SetFailCmd("SET", numan_error.New("redis set down"))
+		cache_service.SaveHourlyProfile(ctx, "dc-corrupt", prof, time.Minute)
+		cache_service.SaveGeoIPBucket(ctx, "dc-corrupt", bucket, time.Minute)
+		srv.SetFailCmd("SET", nil)
+
+		srv.SetFailCmd("EVAL", numan_error.New("redis eval down"))
+		cache_service.ReleaseTelemetryAggregatorLock(ctx, "tok-fail")
+		srv.SetFailCmd("EVAL", nil)
 	})
 }

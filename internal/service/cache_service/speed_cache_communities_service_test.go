@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -58,12 +57,12 @@ func TestSpeedCacheCommunitiesService(t *testing.T) {
 		assert.Equal(t, 0, loaded.MemberCount)
 
 		// SET error logged gracefully
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		updateCommunityMemberCountInSpeedCache(ctx, 50, 1)
 		srv.SetFailCmd("SET", nil)
 
 		// GET error logged gracefully
-		srv.SetFailCmd("GET", errors.New("get err"))
+		srv.SetFailCmd("GET", numan_error.New("get err"))
 		updateCommunityMemberCountInSpeedCache(ctx, 50, 1)
 		srv.SetFailCmd("GET", nil)
 
@@ -75,7 +74,7 @@ func TestSpeedCacheCommunitiesService(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 
 		c := lite_models.CommunityLiteRequest{ID: 77, Name: "Test"}
-		srv.SetFailCmd("ZADD", errors.New("zadd err"))
+		srv.SetFailCmd("ZADD", numan_error.New("zadd err"))
 		err := StoreCommunityLiteInSpeedCache(ctx, c)
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, err, &appErr)
@@ -83,20 +82,20 @@ func TestSpeedCacheCommunitiesService(t *testing.T) {
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 
 		srv.SetFailCmd("ZADD", nil)
-		srv.SetFailCmd("SET", errors.New("set err"))
+		srv.SetFailCmd("SET", numan_error.New("set err"))
 		err = StoreCommunityLiteInSpeedCache(ctx, c)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("SET", nil)
 
-		srv.SetFailCmd("ZRANGEBYLEX", errors.New("lex err"))
+		srv.SetFailCmd("ZRANGEBYLEX", numan_error.New("lex err"))
 		_, err = SearchCommunitiesByPrefix(ctx, "te", 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("ZRANGEBYLEX", nil)
 
 		require.NoError(t, redis.CommunitiesLex.ZAdd(ctx, variables.LexicographicGlobalKey, 0, "test:77"))
-		srv.SetFailCmd("MGET", errors.New("mget err"))
+		srv.SetFailCmd("MGET", numan_error.New("mget err"))
 		_, err = SearchCommunitiesByPrefix(ctx, "te", 0, 10)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)

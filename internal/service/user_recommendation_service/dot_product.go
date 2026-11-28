@@ -1,7 +1,6 @@
 package user_recommendation_service
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -87,7 +86,7 @@ func DotProductSlice(target []float32, candidate []float32) (float64, error) {
 		return 0.0, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Dimensions du vecteur d'intérêt invalides (attendu : 224 float32).",
-			fmt.Errorf("expected vector dimension %d, got target=%d candidate=%d", VectorDimension, len(target), len(candidate)),
+			numan_error.Errorf("expected vector dimension %d, got target=%d candidate=%d", VectorDimension, len(target), len(candidate)),
 		)
 	}
 

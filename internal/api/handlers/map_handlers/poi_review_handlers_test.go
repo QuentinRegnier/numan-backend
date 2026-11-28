@@ -21,7 +21,7 @@ import (
 func TestPOIReviewHandlers(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 
 	require.NoError(t, object_cache_service.SetPOIInObjectCache(t.Context(), map_models.POIPayload{
 		ID:        5001,
@@ -49,11 +49,12 @@ func TestPOIReviewHandlers(t *testing.T) {
 	}
 
 	// 1. User 2001 sends pure rating (empty content) -> 200 OK
-	setBody1, _ := json.Marshal(map_models.CreatePOIReviewInput{
+	setBody1, err := json.Marshal(map_models.CreatePOIReviewInput{
 		POIID:   5001,
 		Rating:  5,
 		Content: "",
 	})
+	require.NoError(t, err)
 	req1 := httptest.NewRequest(http.MethodPost, "/map/poi/review/set", bytes.NewReader(setBody1))
 	req1.Header.Set("Content-Type", "application/json")
 	w1 := httptest.NewRecorder()
@@ -61,11 +62,12 @@ func TestPOIReviewHandlers(t *testing.T) {
 	require.Equal(t, http.StatusOK, w1.Code)
 
 	// 2. User 2002 sends review with text -> 200 OK
-	setBody2, _ := json.Marshal(map_models.CreatePOIReviewInput{
+	setBody2, err := json.Marshal(map_models.CreatePOIReviewInput{
 		POIID:   5001,
 		Rating:  4,
 		Content: "Vue incroyable au coucher du soleil",
 	})
+	require.NoError(t, err)
 	req2 := httptest.NewRequest(http.MethodPost, "/map/poi/review/set", bytes.NewReader(setBody2))
 	req2.Header.Set("Content-Type", "application/json")
 	w2 := httptest.NewRecorder()
@@ -78,7 +80,8 @@ func TestPOIReviewHandlers(t *testing.T) {
 	assert.Equal(t, 2, outSet2.POICommentCount)
 
 	// 3. POST /map/poi/review/get -> returns ONLY text review (2002), ignores pure rating (2001)
-	getBody, _ := json.Marshal(map_models.GetPOIReviewsInput{POIID: 5001, Limit: 20, Offset: 0})
+	getBody, err := json.Marshal(map_models.GetPOIReviewsInput{POIID: 5001, Limit: 20, Offset: 0})
+	require.NoError(t, err)
 	reqGet := httptest.NewRequest(http.MethodPost, "/map/poi/review/get", bytes.NewReader(getBody))
 	reqGet.Header.Set("Content-Type", "application/json")
 	wGet := httptest.NewRecorder()
@@ -92,7 +95,8 @@ func TestPOIReviewHandlers(t *testing.T) {
 	assert.Equal(t, "Vue incroyable au coucher du soleil", outGet.Reviews[0].Content)
 
 	// 4. DELETE /map/poi/review/delete -> removes user 2001's rating -> 200 OK
-	delBody, _ := json.Marshal(map_models.DeletePOIReviewInput{POIID: 5001})
+	delBody, err := json.Marshal(map_models.DeletePOIReviewInput{POIID: 5001})
+	require.NoError(t, err)
 	reqDel := httptest.NewRequest(http.MethodDelete, "/map/poi/review/delete", bytes.NewReader(delBody))
 	reqDel.Header.Set("Content-Type", "application/json")
 	wDel := httptest.NewRecorder()
@@ -106,7 +110,8 @@ func TestPOIReviewHandlers(t *testing.T) {
 	assert.Equal(t, 1, outDel.POICommentCount)
 
 	// 5. Validation & auth error checks
-	badRatingBody, _ := json.Marshal(map[string]any{"poi_id": 5001, "rating": 7})
+	badRatingBody, err := json.Marshal(map[string]any{"poi_id": 5001, "rating": 7})
+	require.NoError(t, err)
 	reqBad := httptest.NewRequest(http.MethodPost, "/map/poi/review/set", bytes.NewReader(badRatingBody))
 	reqBad.Header.Set("Content-Type", "application/json")
 	wBad := httptest.NewRecorder()

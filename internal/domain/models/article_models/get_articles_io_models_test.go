@@ -21,8 +21,8 @@ func TestGetArticlesInput_ValidateAndNormalize(t *testing.T) {
 	assert.Equal(t, 10, inTooHigh.Offset)
 
 	inNegOffset := article_models.GetArticlesInput{Limit: 10, Offset: -1}
-	assert.Error(t, inNegOffset.ValidateAndNormalize())
+	assertArticleBadRequest(t, inNegOffset.ValidateAndNormalize())
 
 	inNegLimit := article_models.GetArticlesInput{Limit: -5, Offset: 0}
-	assert.Error(t, inNegLimit.ValidateAndNormalize())
+	assertArticleBadRequest(t, inNegLimit.ValidateAndNormalize())
 }

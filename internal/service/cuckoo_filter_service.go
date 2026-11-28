@@ -157,6 +157,7 @@ func GetGlobalCuckooFillRatio() (float64, bool) {
 func RebuildCuckooFilterSafe(ctx context.Context) error {
 	identifiersList, err := postgres.FuncLoadAllUserIdentifiers(ctx)
 	if err != nil {
+		// Error already wrapped by postgres.FuncLoadAllUserIdentifiers; propagate it without wrapping again.
 		return err
 	}
 	cuckoo.InitCuckooFilter()

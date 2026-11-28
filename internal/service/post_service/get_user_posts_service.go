@@ -18,6 +18,7 @@ import (
 // GetUserPosts retourne la timeline complète d'un utilisateur.
 func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUserPostsInput) ([]post_models.GetPostOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by post_models.GetUserPostsInput.Validate; propagate it without wrapping again.
 		return []post_models.GetPostOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -41,34 +42,47 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 		}
 		// Capture propre de l'erreur propagée par GetPosts au lieu de forcer "nil"
 		outputs, err := GetPosts(ctx, callerID, post_models.GetPostInput{PostIDs: postIDsList})
-		return outputs, err
+		if err != nil {
+			// Error already wrapped by GetPosts; propagate it without wrapping again.
+			return []post_models.GetPostOutput{}, err
+		}
+		return outputs, nil
 	}
 
 	// ── ÉTAPE 2 : FALLBACK ABSOLU L3 (POSTGRESQL) - CONTOURNEMENT MONGO ─────
 	postsFromPostgres, errPg := postgres.FuncLoadUserPostsKeyset(ctx, input.TargetUserID, input.BeforeCreatedAt, input.BeforeID, input.Limit)
 	if errPg != nil {
 		numan_log.Error(ctx).Err(errPg).Int64("target_user_id", input.TargetUserID).Msg("Échec L3 lors de la récupération de la timeline utilisateur")
-		return []post_models.GetPostOutput{}, numan_error.NewInternal(errPg)
+		// Error already wrapped by postgres.FuncLoadUserPostsKeyset; propagate it without wrapping again.
+		return []post_models.GetPostOutput{}, errPg
 	}
 
 	// ── ÉTAPE 3 : HYDRATATION EN TEMPS RÉEL (PROTECTION & RECONSTRUCTION) ───
 	if len(postsFromPostgres) == 0 {
 		// Protection anti-fantôme même en mode force : on certifie le vide à Redis.
-		_ = cache_service.MarkUserTimelineEmpty(ctx, input.TargetUserID)
+		if errEmpty := cache_service.MarkUserTimelineEmpty(ctx, input.TargetUserID); errEmpty != nil {
+			numan_log.Warn(ctx).Err(errEmpty).Int64("target_user_id", input.TargetUserID).Msg("Échec du marquage L1 de la timeline utilisateur vide")
+		}
 		// Remplacement du "nil" : On lève une erreur NotFound explicite
 		return []post_models.GetPostOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
 	}
 
 	// PURGE AVANT BATCH : On rase le ZSET pour écraser proprement un éventuel "-1" ou une liste corrompue.
-	_ = cache_service.PurgeUserTimeline(ctx, input.TargetUserID)
+	if errPurge := cache_service.PurgeUserTimeline(ctx, input.TargetUserID); errPurge != nil {
+		numan_log.Warn(ctx).Err(errPurge).Int64("target_user_id", input.TargetUserID).Msg("Échec de la purge L1 de la timeline utilisateur avant reconstruction")
+	}
 
 	var recoveredPostIDs []int64
 	for _, postPayload := range postsFromPostgres {
 		// A. On reconstruit le ZSET de la timeline utilisateur de façon rectiligne.
-		_ = cache_service.AddPostToUserProfile(ctx, postPayload.UserID, postPayload.ID, float64(postPayload.CreatedAt))
+		if errProfile := cache_service.AddPostToUserProfile(ctx, postPayload.UserID, postPayload.ID, float64(postPayload.CreatedAt)); errProfile != nil {
+			numan_log.Warn(ctx).Err(errProfile).Int64("post_id", postPayload.ID).Int64("user_id", postPayload.UserID).Msg("Échec de la reconstruction L1 de la timeline utilisateur")
+		}
 
 		// B. On blinde la RAM L1 avec les payloads complets.
-		_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de la réhydratation L1 du post lors de la reconstruction de timeline")
+		}
 
 		recoveredPostIDs = append(recoveredPostIDs, postPayload.ID)
 	}
@@ -78,5 +92,9 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 	outputs, err := GetPosts(ctx, callerID, post_models.GetPostInput{
 		PostIDs: recoveredPostIDs,
 	})
-	return outputs, err
+	if err != nil {
+		// Error already wrapped by GetPosts; propagate it without wrapping again.
+		return []post_models.GetPostOutput{}, err
+	}
+	return outputs, nil
 }

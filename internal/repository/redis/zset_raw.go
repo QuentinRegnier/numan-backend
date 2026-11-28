@@ -2,8 +2,8 @@ package redis
 
 import (
 	"context"
-	"errors"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -63,14 +63,14 @@ func ZRevRangeByRanks(ctx context.Context, key string, ranks []int64) ([]string,
 		cmds = append(cmds, pipe.ZRevRange(ctx, key, rank, rank))
 	}
 	_, err := pipe.Exec(ctx)
-	if err != nil && !errors.Is(err, goredis.Nil) {
+	if err != nil && !numan_error.Is(err, goredis.Nil) {
 		return nil, err
 	}
 	results := make([]string, 0, len(ranks))
 	for _, cmd := range cmds {
 		res, err := cmd.Result()
 		if err != nil {
-			if errors.Is(err, goredis.Nil) {
+			if numan_error.Is(err, goredis.Nil) {
 				continue
 			}
 			return nil, err
@@ -116,14 +116,14 @@ func ZScores(ctx context.Context, key string, members []string) ([]float64, erro
 	for i, member := range members {
 		cmds[i] = pipe.ZScore(ctx, key, member)
 	}
-	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 		return nil, err
 	}
 	scores := make([]float64, len(members))
 	for i, cmd := range cmds {
 		val, errCmd := cmd.Result()
 		if errCmd != nil {
-			if errors.Is(errCmd, goredis.Nil) {
+			if numan_error.Is(errCmd, goredis.Nil) {
 				scores[i] = 0
 				continue
 			}

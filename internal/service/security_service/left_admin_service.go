@@ -38,8 +38,8 @@ func LeftAdmin(ctx context.Context, callerID int64) error {
 		var errPg error
 		userPayload, errPg = postgres.FuncLoadUser(ctx, callerID, "", "", "")
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("user_id", callerID).Msg("Erreur L3 lors de la vérification des droits administrateur")
-			return numan_error.NewInternal(errPg)
+			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
+			return errPg
 		}
 		if userPayload.ID == 0 {
 			return numan_error.NewNotFound(numan_error.CodeNotFound, "Compte utilisateur introuvable.", nil)
@@ -47,7 +47,10 @@ func LeftAdmin(ctx context.Context, callerID int64) error {
 
 		// Auto-guérison L3 -> L2 asynchrone
 		go func(u auth_models.UserPayload) {
-			_ = redis.EnqueueDB(context.Background(), u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo)
+			bgCtx := context.Background()
+			if errQueue := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errQueue != nil {
+				numan_log.Warn(bgCtx).Err(errQueue).Int64("user_id", u.ID).Msg("Échec de l'auto-guérison asynchrone L3->L2 du compte administrateur")
+			}
 		}(userPayload)
 	}
 

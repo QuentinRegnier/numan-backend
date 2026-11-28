@@ -2,11 +2,12 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -161,14 +162,14 @@ func (c *Collection) ZUnionStore(ctx context.Context, destID any, sourceIDs []an
 		for i, k := range keys {
 			cmds[i] = pipe.ZRangeWithScores(ctx, k, 0, -1)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return err
 		}
 		merged := make(map[string]float64)
 		for _, cmd := range cmds {
 			zs, errZ := cmd.Result()
 			if errZ != nil {
-				if errors.Is(errZ, goredis.Nil) {
+				if numan_error.Is(errZ, goredis.Nil) {
 					continue
 				}
 				return errZ
@@ -208,7 +209,9 @@ func (c *Collection) ZUnionStore(ctx context.Context, destID any, sourceIDs []an
 		return err
 	}
 	if c.DefaultTTL > 0 {
-		_ = c.client.Expire(ctx, destKey, c.DefaultTTL).Err()
+		if errExp := c.client.Expire(ctx, destKey, c.DefaultTTL).Err(); errExp != nil {
+			numan_log.Warn(ctx).Err(errExp).Str("dest_key", destKey).Msg("Échec application TTL best-effort après ZUnionStore")
+		}
 	}
 	return nil
 }
@@ -338,7 +341,7 @@ func (c *Collection) ZRevRangeByRanks(ctx context.Context, id any, ranks []int64
 	}
 
 	_, err := pipe.Exec(ctx)
-	if err != nil && !errors.Is(err, goredis.Nil) {
+	if err != nil && !numan_error.Is(err, goredis.Nil) {
 		return nil, err
 	}
 
@@ -346,7 +349,7 @@ func (c *Collection) ZRevRangeByRanks(ctx context.Context, id any, ranks []int64
 	for _, cmd := range cmds {
 		res, err := cmd.Result()
 		if err != nil {
-			if errors.Is(err, goredis.Nil) {
+			if numan_error.Is(err, goredis.Nil) {
 				continue
 			}
 			return nil, err

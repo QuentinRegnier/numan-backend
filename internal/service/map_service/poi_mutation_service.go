@@ -29,16 +29,19 @@ func ImportPOIsService(
 	input map_models.ImportPOIsInput,
 ) (map_models.ImportPOIsOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by map_models.ImportPOIsInput.Validate; propagate it without wrapping again.
 		return map_models.ImportPOIsOutput{}, err
 	}
 
 	payloads, ids, err := buildAndValidatePOIPayloads(input.POIs)
 	if err != nil {
+		// Error already wrapped by buildAndValidatePOIPayloads; propagate it without wrapping again.
 		return map_models.ImportPOIsOutput{}, err
 	}
 
 	// 1. Écriture synchrone L1 (Object Cache + GEO Index)
 	if errCache := object_cache_service.SetPOIsBatchInObjectCache(ctx, payloads); errCache != nil {
+		// Error already wrapped by object_cache_service.SetPOIsBatchInObjectCache; propagate it without wrapping again.
 		return map_models.ImportPOIsOutput{}, errCache
 	}
 
@@ -46,6 +49,7 @@ func ImportPOIsService(
 	for _, p := range payloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
 			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de l'import du POI")
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.ImportPOIsOutput{}, errQ
 		}
 	}
@@ -73,16 +77,19 @@ func SetPOIsService(
 	input map_models.SetPOIInput,
 ) (map_models.SetPOIOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by map_models.SetPOIInput.Validate; propagate it without wrapping again.
 		return map_models.SetPOIOutput{}, err
 	}
 
 	payloads, ids, err := buildAndValidatePOIPayloads(input.NormalizeItems())
 	if err != nil {
+		// Error already wrapped by buildAndValidatePOIPayloads; propagate it without wrapping again.
 		return map_models.SetPOIOutput{}, err
 	}
 
 	// 1. Écriture synchrone L1 (Object Cache + GEO Index)
 	if errCache := object_cache_service.SetPOIsBatchInObjectCache(ctx, payloads); errCache != nil {
+		// Error already wrapped by object_cache_service.SetPOIsBatchInObjectCache; propagate it without wrapping again.
 		return map_models.SetPOIOutput{}, errCache
 	}
 
@@ -90,6 +97,7 @@ func SetPOIsService(
 	for _, p := range payloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
 			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de la création du POI")
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.SetPOIOutput{}, errQ
 		}
 	}
@@ -117,6 +125,7 @@ func UpdatePOIsService(
 	input map_models.UpdatePOIInput,
 ) (map_models.UpdatePOIOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by map_models.UpdatePOIInput.Validate; propagate it without wrapping again.
 		return map_models.UpdatePOIOutput{}, err
 	}
 
@@ -129,11 +138,14 @@ func UpdatePOIsService(
 	// Récupération de l'état actuel depuis L1 (et fallback L3 pour les misses)
 	existingMap, missingIDs, errCache := object_cache_service.GetPOIsBatchFromObjectCache(ctx, targetIDs)
 	if errCache != nil {
+		// Error already wrapped by object_cache_service.GetPOIsBatchFromObjectCache; propagate it without wrapping again.
 		return map_models.UpdatePOIOutput{}, errCache
 	}
 	if len(missingIDs) > 0 {
 		l3POIs, errL3 := postgres.FuncGetPOIsByIDs(ctx, missingIDs)
-		if errL3 == nil {
+		if errL3 != nil {
+			numan_log.Warn(ctx).Err(errL3).Int("missing_count", len(missingIDs)).Msg("Impossible de réhydrater les POIs manquants depuis PostgreSQL L3 lors de la mise à jour")
+		} else {
 			for _, p := range l3POIs {
 				existingMap[p.ID] = p
 			}
@@ -200,6 +212,7 @@ func UpdatePOIsService(
 		current.UpdatedAt = now
 
 		if errVal := current.Validate(); errVal != nil {
+			// Error already wrapped by map_models.POIPayload.Validate; propagate it without wrapping again.
 			return map_models.UpdatePOIOutput{}, errVal
 		}
 
@@ -209,6 +222,7 @@ func UpdatePOIsService(
 
 	// 1. Mise à jour synchrone L1 (Object Cache + GEOADD qui déplace automatiquement les coordonnées)
 	if errSet := object_cache_service.SetPOIsBatchInObjectCache(ctx, updatedPayloads); errSet != nil {
+		// Error already wrapped by object_cache_service.SetPOIsBatchInObjectCache; propagate it without wrapping again.
 		return map_models.UpdatePOIOutput{}, errSet
 	}
 
@@ -216,6 +230,7 @@ func UpdatePOIsService(
 	for _, p := range updatedPayloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionUpdate, p, redis.TargetPostgres); errQ != nil {
 			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de la mise à jour du POI")
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.UpdatePOIOutput{}, errQ
 		}
 	}
@@ -243,6 +258,7 @@ func DeletePOIsService(
 	input map_models.DeletePOIInput,
 ) (map_models.DeletePOIOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by map_models.DeletePOIInput.Validate; propagate it without wrapping again.
 		return map_models.DeletePOIOutput{}, err
 	}
 
@@ -257,6 +273,7 @@ func DeletePOIsService(
 
 	// 1. Purge synchrone L1 (Object Cache + GEO ZREM + ZSET des avis associés)
 	if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, uniqueIDs); errDel != nil {
+		// Error already wrapped by object_cache_service.DeletePOIsFromObjectCache; propagate it without wrapping again.
 		return map_models.DeletePOIOutput{}, errDel
 	}
 	for _, id := range uniqueIDs {
@@ -273,6 +290,7 @@ func DeletePOIsService(
 		}
 		if errQ := redis.EnqueueDB(ctx, id, id, redis.EntityPOI, redis.ActionDelete, delPayload, redis.TargetPostgres); errQ != nil {
 			numan_log.Error(ctx).Err(errQ).Int64("poi_id", id).Msg("Échec EnqueueDB lors du Soft Delete du POI")
+			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.DeletePOIOutput{}, errQ
 		}
 	}
@@ -344,6 +362,7 @@ func buildAndValidatePOIPayloads(items []map_models.CreatePOIItemInput) ([]map_m
 		}
 
 		if err := p.Validate(); err != nil {
+			// Error already wrapped by map_models.POIPayload.Validate; propagate it without wrapping again.
 			return nil, nil, err
 		}
 

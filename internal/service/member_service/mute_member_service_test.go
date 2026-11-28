@@ -20,7 +20,7 @@ import (
 
 func TestMuteMember_PublishesMutedInPublicCommEvent(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	convID := int64(1001)

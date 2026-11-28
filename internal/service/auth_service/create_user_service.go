@@ -30,6 +30,7 @@ import (
 // écriture asynchrone (Write-Behind) et upload de l'avatar.
 func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress string) (auth_models.SignUpResponse, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by SignUpInput.Validate; propagate it without wrapping again.
 		return auth_models.SignUpResponse{}, err
 	}
 
@@ -64,6 +65,7 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 
 	// Interception Double Authentification (2FA) si demandée dès l'inscription
 	if input.TwoFactorMethod > 0 {
+		// Error already wrapped by initiateSignupTwoFactorChallenge; propagate it without wrapping again.
 		return initiateSignupTwoFactorChallenge(ctx, input, ipAddress)
 	}
 
@@ -78,7 +80,8 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	// ACTIVATION DU MÉDIA (Processus Out-of-Band)
 	if input.ProfilePictureID > 0 {
 		if errMedia := media_service.ActivateMediaBatch(ctx, []int64{input.ProfilePictureID}, newUserID); errMedia != nil {
-			return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Impossible de valider la photo de profil.", errMedia)
+			// Error already wrapped by ActivateMediaBatch; propagate it without wrapping again.
+			return auth_models.SignUpResponse{}, errMedia
 		}
 	}
 
@@ -131,7 +134,11 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	var errToken error
 	sessionPayload.MasterToken, errToken = pkg.GenerateToken(userPayload.ID, sessionPayload.FirebaseInstallationID, variables.MasterTokenExpirationSeconds)
 	if errToken != nil {
-		return auth_models.SignUpResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errToken); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.SignUpResponse{}, appErr
+		}
+		return auth_models.SignUpResponse{}, numan_error.NewInternal(errToken)
 	}
 
 	sessionPayload.CurrentSecret = security.DeriveNextSecret(sessionPayload.FirebaseInstallationID, sessionPayload.MasterToken, sessionPayload.MasterToken, sessionPayload.FirebaseInstallationID)
@@ -139,7 +146,11 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 
 	newJWT, errJwt := pkg.GenerateToken(userPayload.ID, sessionPayload.FirebaseInstallationID, variables.JWTExpirationSeconds)
 	if errJwt != nil {
-		return auth_models.SignUpResponse{}, numan_error.NewInternal()
+		if appErr, ok := numan_error.AsAppError(errJwt); ok {
+			// Error already wrapped by GenerateToken; propagate it without wrapping again.
+			return auth_models.SignUpResponse{}, appErr
+		}
+		return auth_models.SignUpResponse{}, numan_error.NewInternal(errJwt)
 	}
 
 	// C. Hydratation des Paramètres Utilisateurs (Settings)
@@ -161,12 +172,15 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	}
 
 	if err := userPayload.Validate(); err != nil {
+		// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 		return auth_models.SignUpResponse{}, err
 	}
 	if err := sessionPayload.Validate(); err != nil {
+		// Error already wrapped by SessionsPayload.Validate; propagate it without wrapping again.
 		return auth_models.SignUpResponse{}, err
 	}
 	if err := userSettingsPayload.Validate(); err != nil {
+		// Error already wrapped by UserSettingsPayload.Validate; propagate it without wrapping again.
 		return auth_models.SignUpResponse{}, err
 	}
 
@@ -222,6 +236,8 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	if userPayload.ProfilePictureID > 0 {
 		if view, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, newUserID, 0, newUserID); errMedia == nil {
 			avatarView = view
+		} else {
+			numan_log.Warn(ctx).Err(errMedia).Int64("user_id", newUserID).Int64("media_id", userPayload.ProfilePictureID).Msg("Impossible de générer la vue média pour l'avatar lors de l'inscription")
 		}
 	}
 

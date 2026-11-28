@@ -22,7 +22,7 @@ import (
 
 func TestActivateMediaBatch_OnboardingQuarantineVsEstablished(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	newUser := int64(101)
@@ -91,7 +91,7 @@ func TestActivateMediaBatch_OnboardingQuarantineVsEstablished(t *testing.T) {
 
 func TestGenerateMediaViewCascade_AccessControl(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	now := domain.NowMillis()
@@ -154,7 +154,7 @@ func TestGenerateMediaViewCascade_AccessControl(t *testing.T) {
 
 func TestGetSignedURLForClient_QuarantinedMediaDenial(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	now := domain.NowMillis()
@@ -212,7 +212,7 @@ func TestDecodeMediaVisibility_BackwardCompatibility(t *testing.T) {
 
 func TestActivateMediaBatchWithMaxIAScore(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	ownerID := int64(8001)

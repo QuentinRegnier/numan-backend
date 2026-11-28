@@ -3,12 +3,12 @@ package object_cache_service
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	repoMongo "github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	repoRedis "github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -50,7 +50,9 @@ func TestGetPostsView_HybridCascadeAndOrderPreservation(t *testing.T) {
 		}
 
 		// Post 20: corrupt MsgPack in L1 -> falls back to L2
-		_ = repoRedis.Posts.SetPrimitive(ctx, int64(20), "\xff\xfe\xfdcorrupt")
+		if err := repoRedis.Posts.SetPrimitive(ctx, int64(20), "\xff\xfe\xfdcorrupt"); err != nil {
+			mt.Fatalf("SetPrimitive failed: %v", err)
+		}
 
 		// Post 20: stored in L2 MongoDB ("content.posts")
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.content.posts", mtest.FirstBatch, bson.D{
@@ -60,11 +62,26 @@ func TestGetPostsView_HybridCascadeAndOrderPreservation(t *testing.T) {
 		}))
 
 		// Post 30: stored in L3 PostgreSQL
-		hashtagsVal, _ := pq.Array([]string{"go"}).Value()
-		indirectVal, _ := pq.Array([]string{}).Value()
-		identVal, _ := pq.Array([]int64{}).Value()
-		mediaVal, _ := pq.Array([]int64{}).Value()
-		vecVal, _ := pq.Array([]float32{}).Value()
+		hashtagsVal, err := pq.Array([]string{"go"}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array hashtags failed: %v", err)
+		}
+		indirectVal, err := pq.Array([]string{}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array indirect failed: %v", err)
+		}
+		identVal, err := pq.Array([]int64{}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array identifiers failed: %v", err)
+		}
+		mediaVal, err := pq.Array([]int64{}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array media failed: %v", err)
+		}
+		vecVal, err := pq.Array([]float32{}).Value()
+		if err != nil {
+			mt.Fatalf("pq.Array vector failed: %v", err)
+		}
 		now := domain.NowMillis()
 		cols := []string{
 			"id", "user_id", "content", "hashtags", "indirect_hashtags",
@@ -105,8 +122,13 @@ func TestGetPostsView_HybridCascadeAndOrderPreservation(t *testing.T) {
 			return IsPostInObjectCache(ctx, 20) && IsPostInObjectCache(ctx, 30)
 		})
 
+		// Evict post 20 so we can deterministically await the async promotion goroutine below
+		if err := DeletePostFromObjectCache(ctx, 20); err != nil {
+			mt.Fatalf("DeletePostFromObjectCache failed: %v", err)
+		}
+
 		// MGET error fallback to L2
-		srv.SetFailCmd("MGET", errors.New("mget failed"))
+		srv.SetFailCmd("MGET", numan_error.New("mget failed"))
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.content.posts", mtest.FirstBatch, bson.D{
 			{Key: "id", Value: int64(20)},
 			{Key: "user_id", Value: int64(2)},
@@ -117,5 +139,10 @@ func TestGetPostsView_HybridCascadeAndOrderPreservation(t *testing.T) {
 		if err != nil || len(postsMGetErr) != 1 || postsMGetErr[0].ID != 20 {
 			mt.Errorf("expected L2 fallback on MGET error, got %+v (err=%v)", postsMGetErr, err)
 		}
+
+		// Ensure the async L2->L1 promotion goroutine finishes before next test re-initializes Redis globals
+		waitForCondition(mt, 250*time.Millisecond, func() bool {
+			return IsPostInObjectCache(ctx, 20)
+		})
 	})
 }

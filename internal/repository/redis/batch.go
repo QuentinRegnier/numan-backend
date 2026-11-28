@@ -2,8 +2,8 @@ package redis
 
 import (
 	"context"
-	"errors"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/vmihailenco/msgpack/v5"
@@ -54,13 +54,13 @@ func mgetKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, ke
 		for i, k := range chunk {
 			cmds[i] = pipe.Get(ctx, k)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for i, cmd := range cmds {
 			val, err := cmd.Result()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					values[start+i] = nil
 					continue
 				}

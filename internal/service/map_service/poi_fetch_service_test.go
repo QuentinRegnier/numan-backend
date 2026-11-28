@@ -20,7 +20,7 @@ import (
 
 func TestGetPOIsInBBoxService_L1HitAndMediaResolution(t *testing.T) {
 	_ = test.SetupTestRedis(t)
-	_ = pkg.InitSnowflake(1)
+	require.NoError(t, pkg.InitSnowflake(1))
 	ctx := context.Background()
 
 	// Seed public media 701 and quarantined media 702 in L1 Media Object Cache
@@ -143,7 +143,7 @@ func TestGetPOIsInBBoxService_L3SelfHealingOnObjectMissAndColdGeo(t *testing.T) 
 	assert.Equal(t, "Hôtel de Ville", healed.Title)
 
 	// Case B: Cold GEO Cache -> falls back to FuncGetPOIsInBBox and self-heals both L1 Object Cache and GEO Index
-	_ = redis.FlushDB(ctx)
+	require.NoError(t, redis.FlushDB(ctx))
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		assert.Contains(t, query, "content.func_get_pois_in_bbox")
 		return test.NewMockRows(cols, [][]driver.Value{

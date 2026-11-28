@@ -2,9 +2,9 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/internal/infrastructure/redis"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/vmihailenco/msgpack/v5"
@@ -97,15 +97,6 @@ func (c *Collection) SetNX(ctx context.Context, id any, val any, ttl time.Durati
 // HELPERS STRING / OBJET BRUTS — CORE (BEST-EFFORT) & OBJECT POOL (FAIL-FAST)
 // ============================================================================
 
-// GetBytesOnCore retourne la valeur brute d'une clé complète sur Tier 1 Redis Core (best-effort : nil, nil si non initialisé).
-func GetBytesOnCore(ctx context.Context, fullKey string) ([]byte, error) {
-	core := redisgo.CoreClient()
-	if core == nil {
-		return nil, nil
-	}
-	return core.Get(ctx, fullKey).Bytes()
-}
-
 // GetBytesBatchOnCore lit en pipeline (lots bornés, Cluster-safe) plusieurs clés complètes sur Tier 1 Redis Core.
 // Ignore les clés absentes (ErrNotFound) et remonte les erreurs réelles (best-effort : nil, nil si non initialisé).
 func GetBytesBatchOnCore(ctx context.Context, fullKeys []string) ([][]byte, error) {
@@ -130,13 +121,13 @@ func GetBytesBatchOnCore(ctx context.Context, fullKeys []string) ([][]byte, erro
 		for i, k := range chunk {
 			cmds[i] = pipe.Get(ctx, k)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err
 		}
 		for _, cmd := range cmds {
 			raw, err := cmd.Bytes()
 			if err != nil {
-				if errors.Is(err, goredis.Nil) {
+				if numan_error.Is(err, goredis.Nil) {
 					continue
 				}
 				return nil, err

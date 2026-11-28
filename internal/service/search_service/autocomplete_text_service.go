@@ -2,7 +2,6 @@ package search_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
@@ -19,6 +18,7 @@ import (
 
 func AutocompleteText(ctx context.Context, callerID int64, input search_models.AutocompleteTextInput) (search_models.AutocompleteTextOutput, error) {
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by search_models.AutocompleteTextInput.Validate; propagate it without wrapping again.
 		return search_models.AutocompleteTextOutput{}, err
 	}
 	if input.Limit == 0 {
@@ -42,8 +42,8 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 
 	usersOutput, errUsers := searchUsers(ctx, callerID, usersSearchInput)
 	if errUsers != nil {
-		var appErr *numan_error.AppError
-		if errors.As(errUsers, &appErr) && appErr.HTTPStatus < http.StatusInternalServerError {
+		if appErr, ok := numan_error.AsAppError(errUsers); ok && appErr.HTTPStatus < http.StatusInternalServerError {
+			// Error already wrapped by searchUsers; propagate it without wrapping again.
 			return search_models.AutocompleteTextOutput{}, errUsers
 		}
 		numan_log.Warn(ctx).Err(errUsers).Msg("AutocompleteText : échec partiel lors de la recherche d'utilisateurs")
@@ -60,8 +60,8 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 
 	communitiesOutput, errCommunities := searchCommunities(ctx, callerID, communitiesSearchInput)
 	if errCommunities != nil {
-		var appErr *numan_error.AppError
-		if errors.As(errCommunities, &appErr) && appErr.HTTPStatus < http.StatusInternalServerError {
+		if appErr, ok := numan_error.AsAppError(errCommunities); ok && appErr.HTTPStatus < http.StatusInternalServerError {
+			// Error already wrapped by searchCommunities; propagate it without wrapping again.
 			return search_models.AutocompleteTextOutput{}, errCommunities
 		}
 		numan_log.Warn(ctx).Err(errCommunities).Msg("AutocompleteText : échec partiel lors de la recherche de communautés")
@@ -70,6 +70,7 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 	}
 
 	if errUsers != nil && errCommunities != nil {
+		// Error already wrapped by searchUsers; propagate it without wrapping again.
 		return search_models.AutocompleteTextOutput{}, errUsers
 	}
 

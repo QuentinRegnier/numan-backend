@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/moderation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/report_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
@@ -124,7 +125,9 @@ func RecordReporterAndComputePriority(
 	aggKey := fmt.Sprintf("%d:%d", targetType, targetID)
 	var agg TargetReportAggregation
 	if redis.ReportAggregators != nil {
-		_ = redis.ReportAggregators.GetObject(ctx, aggKey, &agg)
+		if errGet := redis.ReportAggregators.GetObject(ctx, aggKey, &agg); errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
+			numan_log.Warn(ctx).Err(errGet).Str("agg_key", aggKey).Msg("Échec de lecture de l'agrégateur de signalement L1")
+		}
 	}
 
 	nowMs := domain.NowMillis()
@@ -170,7 +173,9 @@ func RecordReporterAndComputePriority(
 	agg.ReportCount = len(agg.ReporterWeights)
 
 	if redis.ReportAggregators != nil {
-		_ = redis.ReportAggregators.SetObject(ctx, aggKey, agg)
+		if errSet := redis.ReportAggregators.SetObject(ctx, aggKey, agg); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Str("agg_key", aggKey).Msg("Échec de sauvegarde de l'agrégateur de signalement L1")
+		}
 	}
 
 	scoringRes := ComputeMasterModerationPriority(MasterScoringInput{
@@ -254,7 +259,9 @@ func EvaluateAndTriggerAutoReport(
 		CreatedAt:       nowMs,
 	}
 	if redis.ReportAggregators != nil {
-		_ = redis.ReportAggregators.SetObject(ctx, aggKey, agg)
+		if errSet := redis.ReportAggregators.SetObject(ctx, aggKey, agg); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Str("agg_key", aggKey).Msg("Échec de sauvegarde de l'agrégateur auto-IA L1")
+		}
 	}
 
 	autoReason := fmt.Sprintf(
@@ -300,17 +307,23 @@ func EvaluateAndTriggerAutoReport(
 		UpdatedAt:        nowMs,
 	}
 	if errVal := autoReportPayload.Validate(); errVal != nil {
+		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("Payload de signalement automatique IA invalide")
 		return false, shouldQuarantinePost, priority
 	}
 	if errVal := ticketRec.Validate(); errVal != nil {
+		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("Ticket de modération automatique IA invalide")
 		return false, shouldQuarantinePost, priority
 	}
 
 	if redis.ModerationTickets != nil {
-		_ = redis.ModerationTickets.SetObject(ctx, reportID, ticketRec)
+		if errSet := redis.ModerationTickets.SetObject(ctx, reportID, ticketRec); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("report_id", reportID).Msg("Échec de sauvegarde L1 du ticket de signalement automatique IA")
+		}
 	}
 	if redis.ModerationQueues != nil {
-		_ = redis.ModerationQueues.ZAdd(ctx, variables.ModerationQueueActive, priority, fmt.Sprintf("%d", reportID))
+		if errZAdd := redis.ModerationQueues.ZAdd(ctx, variables.ModerationQueueActive, priority, fmt.Sprintf("%d", reportID)); errZAdd != nil {
+			numan_log.Warn(ctx).Err(errZAdd).Int64("report_id", reportID).Msg("Échec d'indexation L1 du ticket automatique IA dans la file active")
+		}
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, autoReportPayload.ID, 0, redis.EntityReport, redis.ActionCreate, autoReportPayload, redis.TargetPostgres); errQueue != nil {

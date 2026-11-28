@@ -2,11 +2,11 @@ package mongo
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
@@ -20,7 +20,7 @@ func MongoLoadActiveArticles(ctx context.Context) ([]article_models.ArticlePaylo
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Le service de base de données est momentanément indisponible.",
-			errors.New("MongoDB collection 'Articles' is not initialized"),
+			numan_error.New("MongoDB collection 'Articles' is not initialized"),
 		)
 	}
 
@@ -41,7 +41,11 @@ func MongoLoadActiveArticles(ctx context.Context) ([]article_models.ArticlePaylo
 			err,
 		)
 	}
-	defer cursor.Close(ctx)
+	defer func() {
+		if closeErr := cursor.Close(ctx); closeErr != nil {
+			numan_log.Warn(ctx).Err(closeErr).Str("collection", Articles.Name).Msg("Échec de la fermeture du curseur MongoDB (active articles)")
+		}
+	}()
 
 	var docs []map[string]any
 	if err := cursor.All(ctx, &docs); err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -191,4 +192,21 @@ func TestCommunityRecommendationCache_RankedPinsAndHydrationBatches(t *testing.T
 	require.NoError(t, err)
 	assert.InDelta(t, 0.85, users[10].TrustScore, 1e-9)
 	assert.NotContains(t, users, int64(999))
+}
+
+func TestCommunityRecommendationCache_UninitializedCollectionReturnsAppError(t *testing.T) {
+	test.SetupTestRedis(t)
+	ctx := context.Background()
+
+	prev := redis.CommunityRecoRanked
+	redis.CommunityRecoRanked = nil
+	t.Cleanup(func() { redis.CommunityRecoRanked = prev })
+
+	err := ReplaceRankedCommunitiesByLang(ctx, "fr", []RankedCommunityEntry{{ConversationID: 1, Score: 1.0}})
+	appErr, ok := numan_error.AsAppError(err)
+	require.True(t, ok)
+	assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	nestedErr, isDouble := numan_error.AsAppError(appErr.Err)
+	assert.False(t, isDouble)
+	assert.Nil(t, nestedErr)
 }

@@ -31,6 +31,7 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 		return user_settings_models.UpdateProfileOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by UpdateProfileInput.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateProfileOutput{}, err
 	}
 
@@ -42,7 +43,8 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 		var errPg error
 		userPayload, errPg = postgres.FuncLoadUser(ctx, userID, "", "", "")
 		if errPg != nil {
-			return user_settings_models.UpdateProfileOutput{}, numan_error.NewInternal()
+			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
+			return user_settings_models.UpdateProfileOutput{}, errPg
 		}
 		if userPayload.ID == 0 {
 			return user_settings_models.UpdateProfileOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
@@ -99,14 +101,16 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 
 		// A. Tuer l'ancien fantôme de MinIO/Base (S'il en avait un)
 		if userPayload.ProfilePictureID > 0 {
-			_ = media_service.DeactivateMediaBatch(ctx, []int64{userPayload.ProfilePictureID}, userID)
+			if errDeact := media_service.DeactivateMediaBatch(ctx, []int64{userPayload.ProfilePictureID}, userID); errDeact != nil {
+				numan_log.Warn(ctx).Err(errDeact).Int64("user_id", userID).Int64("media_id", userPayload.ProfilePictureID).Msg("Impossible de désactiver l'ancienne photo de profil")
+			}
 		}
 
 		// B. Activer la nouvelle image (Processus Out-Of-Band)
 		if input.ProfilePictureID > 0 {
 			if errAct := media_service.ActivateMediaBatch(ctx, []int64{input.ProfilePictureID}, userID); errAct != nil {
-				// L'avatar envoyé n'est pas valide ou n'appartient pas à cet utilisateur.
-				return user_settings_models.UpdateProfileOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Impossible de valider la nouvelle photo de profil.", errAct)
+				// Error already wrapped by ActivateMediaBatch; propagate it without wrapping again.
+				return user_settings_models.UpdateProfileOutput{}, errAct
 			}
 		}
 		userPayload.ProfilePictureID = input.ProfilePictureID
@@ -115,13 +119,17 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 	userPayload.UpdatedAt = domain.NowMillis()
 
 	if err := userPayload.Validate(); err != nil {
+		// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 		return user_settings_models.UpdateProfileOutput{}, err
 	}
 
 	// ── ÉTAPE 5 : RAFRAÎCHISSEMENT IMMÉDIAT DU CACHE RAM (L1) ───────────────
 
 	// Récupération asynchrone/rapide des settings pour construire l'objet Lite du profil public
-	settingsPayload, _ := object_cache_service.GetUserSettingsCascade(ctx, userID)
+	settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userID)
+	if errSettings != nil {
+		numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userID).Msg("Impossible de charger les paramètres utilisateur pour le Speed Cache L1")
+	}
 	if errCache := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errCache != nil {
 		numan_log.Warn(ctx).Err(errCache).Msg("Impossible de mettre à jour l'utilisateur dans le Speed Cache L1")
 	}
@@ -143,7 +151,9 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 
 	// ── ÉTAPE 7 : ENVOI NOTIFICATION TEMPS RÉEL (WebSockets) ────────────────
 
-	_ = realtime_service.DistributeToUsers(ctx, variables.NotificationProfileUpdated, userPayload, []int64{userID})
+	if errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationProfileUpdated, userPayload, []int64{userID}); errBroadcast != nil {
+		numan_log.Warn(ctx).Err(errBroadcast).Int64("user_id", userID).Msg("Échec de la distribution WebSocket pour la mise à jour du profil")
+	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (Write-Behind) ─────────────────────
 

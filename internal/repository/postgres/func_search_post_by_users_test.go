@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	infradb "github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -65,7 +65,7 @@ func TestFuncSearchPostIDsByUsers(t *testing.T) {
 
 	t.Run("handles_database_query_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return nil, errors.New("db query error")
+			return nil, numan_error.New("db query error")
 		}, nil)
 
 		ids, err := FuncSearchPostIDsByUsers(ctx, []int64{10}, 0, 0, 10)
@@ -75,7 +75,7 @@ func TestFuncSearchPostIDsByUsers(t *testing.T) {
 
 	t.Run("handles_row_iteration_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(801)}}, errors.New("iter err")), nil
+			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(801)}}, numan_error.New("iter err")), nil
 		}, nil)
 
 		ids, err := FuncSearchPostIDsByUsers(ctx, []int64{10}, 0, 0, 10)

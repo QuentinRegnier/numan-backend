@@ -2,7 +2,6 @@ package article_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -68,9 +67,14 @@ func TestDeleteArticleService_SoftDeleteAndMediaProtection(t *testing.T) {
 	assert.Error(t, errBatchConc)
 
 	// 3. Restauration L1 si EnqueueDB échoue
-	fakeRedis.SetFailCmd("RPUSH", errors.New("queue down"))
+	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
 	_, errQueue := DeleteArticleService(ctx, adminID, article_models.DeleteArticleInput{ArticleID: 5001})
-	assert.Error(t, errQueue)
+	require.Error(t, errQueue)
+	queueAppErr, ok := numan_error.AsAppError(errQueue)
+	require.True(t, ok)
+	nestedErr, nested := numan_error.AsAppError(queueAppErr.Unwrap())
+	assert.Nil(t, nestedErr)
+	assert.False(t, nested, "EnqueueDB AppError must not be double-wrapped")
 	fakeRedis.SetFailCmd("RPUSH", nil)
 
 	stillThere, errGet := object_cache_service.GetArticleFromCache(ctx, 5001)

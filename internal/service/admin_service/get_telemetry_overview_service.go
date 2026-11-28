@@ -23,11 +23,16 @@ func GetTelemetryOverviewService(ctx context.Context, callerID int64, adminGrade
 		input = &admin_models.GetTelemetryOverviewInput{}
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by admin_models.GetTelemetryOverviewInput.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 
 	snap, err := infra_telemetry_service.GetOrComputeTelemetrySnapshot(ctx, input.Datacenter)
 	if err != nil {
+		if appErr, ok := numan_error.AsAppError(err); ok {
+			// Error already wrapped by infra_telemetry_service.GetOrComputeTelemetrySnapshot; propagate it without wrapping again.
+			return nil, appErr
+		}
 		return nil, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeInternalError, "Impossible de récupérer le snapshot de télémétrie datacenter.", err)
 	}
 	if snap == nil {

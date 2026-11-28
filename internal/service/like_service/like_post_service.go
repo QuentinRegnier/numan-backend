@@ -26,6 +26,7 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD D'ENTRÉE ────────────────────────────
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by like_models.LikePostInput.Validate; propagate it without wrapping again.
 		return err
 	}
 	if callerID <= 0 {
@@ -63,7 +64,9 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 		if postPayload.LikeCount < 0 {
 			postPayload.LikeCount = 0
 		}
-		_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Int64("post_id", input.PostID).Msg("Échec de la mise à jour L1 du compteur de likes du post")
+		}
 
 		// Routage intelligent vers l'IA de Classement (Most Cache)
 		if input.Action == "like" {
@@ -82,6 +85,7 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 	}
 
 	if err := likeRecordPayload.Validate(); err != nil {
+		// Error already wrapped by like_models.LikePayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
@@ -96,13 +100,15 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 	if input.Action == "like" && postAuthorID != 0 && postAuthorID != callerID {
 		// Bonus Trust Score si le contenu est aimé par un Modérateur ou Administrateur (§C.13 : +0.04)
 		if callerLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil && callerLite.Grade >= variables.UserGradeModerator {
-			_ = moderation_service.PublishTrustScoreEvent(
+			if errTrust := moderation_service.PublishTrustScoreEvent(
 				ctx,
 				postAuthorID,
 				variables.TrustTriggerLikedByAdmin,
 				input.PostID,
 				"Publication aimée par un modérateur ou administrateur",
-			)
+			); errTrust != nil {
+				numan_log.Warn(ctx).Err(errTrust).Int64("post_id", input.PostID).Int64("author_id", postAuthorID).Msg("Échec de publication de l'événement TrustScore lors d'un like modérateur/administrateur")
+			}
 		}
 
 		go func(authorID int64) {

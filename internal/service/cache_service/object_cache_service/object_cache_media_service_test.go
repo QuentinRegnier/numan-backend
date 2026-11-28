@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -69,15 +68,15 @@ func TestMediaObjectCache_LifecycleAndSoftDeleteCheck(t *testing.T) {
 	assertAppError(t, errAfterDel, http.StatusNotFound, numan_error.CodeNotFound)
 
 	// 4. Error branches
-	srv.SetFailCmd("GET", errors.New("get err"))
+	srv.SetFailCmd("GET", numan_error.New("get err"))
 	_, errGet := GetMediaFromObjectCache(ctx, 101)
 	assertAppError(t, errGet, http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("GET", nil)
 
-	srv.SetFailCmd("SET", errors.New("set err"))
+	srv.SetFailCmd("SET", numan_error.New("set err"))
 	assertAppError(t, SetMediaInObjectCache(ctx, visibleMedia), http.StatusInternalServerError, numan_error.CodeCacheError)
 	srv.SetFailCmd("SET", nil)
 
-	srv.SetFailCmd("DEL", errors.New("del err"))
+	srv.SetFailCmd("DEL", numan_error.New("del err"))
 	assertAppError(t, DeleteMediaFromObjectCache(ctx, 101), http.StatusInternalServerError, numan_error.CodeCacheError)
 }

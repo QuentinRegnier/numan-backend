@@ -28,6 +28,7 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
 	}
 	if err := input.Validate(); err != nil {
+		// Error already wrapped by input.Validate; propagate it without wrapping again.
 		return nil, err
 	}
 	if input.Limit == 0 {
@@ -40,8 +41,12 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS (SÉCURITÉ ZERO-TRUST) ────────────────────
 
 	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
-	if errSecurity != nil || callerMemberPayload.Role < variables.MemberRoleNormal {
-		return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous ne faites pas partie de cette conversation.", errSecurity)
+	if errSecurity != nil {
+		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		return nil, errSecurity
+	}
+	if callerMemberPayload.Role < variables.MemberRoleNormal {
+		return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous ne faites pas partie de cette conversation.", nil)
 	}
 
 	// ── ÉTAPE 2 : RÉCUPÉRATION DE LA CONVERSATION (CASCADE L1 -> L2 -> L3) ──
@@ -56,8 +61,8 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 			var errPg error
 			conversationPayload, errPg = postgres.FuncGetConversation(ctx, input.ConversationID)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("conv_id", input.ConversationID).Msg("Erreur L3 lors de la récupération de la conversation")
-				return nil, numan_error.NewInternal()
+				// Error already wrapped by postgres.FuncGetConversation; propagate it without wrapping again.
+				return nil, errPg
 			}
 			if conversationPayload.ID == 0 {
 				return nil, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation introuvable.", nil)
@@ -66,12 +71,16 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 			// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 			go func(c conversation_models.ConversationPayload) {
 				bgCtx := context.Background()
-				_ = redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo)
+				if errSync := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", c.ID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 de la conversation")
+				}
 			}(conversationPayload)
 		}
 
 		// AUTO-GUÉRISON L3/L2 -> L1 (Immédiate en RAM)
-		_ = object_cache_service.SetConversationInObjectCache(ctx, conversationPayload)
+		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
+			numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L1 de la conversation")
+		}
 	}
 
 	mustHideSystemMessages := conversationPayload.Settings.HideSystemMessages
@@ -80,8 +89,8 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 
 	messageIDsList, errIndex := cache_service.GetMessageIDsFromSpeedCache(ctx, input.ConversationID, input.OffsetID, input.Limit, input.Direction, callerMemberPayload.FrozenMessageID)
 	if errIndex != nil {
-		numan_log.Error(ctx).Err(errIndex).Msg("Erreur lors de la résolution de l'index des messages")
-		return nil, numan_error.NewInternal()
+		// Error already wrapped by cache_service.GetMessageIDsFromSpeedCache; propagate it without wrapping again.
+		return nil, errIndex
 	}
 	if len(messageIDsList) == 0 {
 		return []message_models.MessageView{}, nil
@@ -91,8 +100,7 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 
 	messagesPayloadList, errHydration := object_cache_service.GetMessagesView(ctx, messageIDsList)
 	if errHydration != nil {
-		numan_log.Error(ctx).Err(errHydration).Msg("Erreur lors de l'hydratation massive des messages")
-		return nil, numan_error.NewInternal()
+		return nil, numan_error.NewInternal(errHydration)
 	}
 
 	// ── ÉTAPE 5 : ASSEMBLAGE DES VUES (MÉDIAS, PSEUDOS & RÉACTIONS) ─────────
@@ -149,8 +157,14 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 		}
 
 		// C. Hydratation des Réactions (Fast Path O(1) depuis RAM)
-		reactionCountsMap, _ := cache_service.GetMessageReactionCounts(ctx, messagesPayloadList[i].ID)
-		userSpecificReaction, _ := cache_service.GetUserReaction(ctx, messagesPayloadList[i].ID, callerID)
+		reactionCountsMap, errCounts := cache_service.GetMessageReactionCounts(ctx, messagesPayloadList[i].ID)
+		if errCounts != nil {
+			numan_log.Warn(ctx).Err(errCounts).Int64("message_id", messagesPayloadList[i].ID).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 des compteurs de réactions")
+		}
+		userSpecificReaction, errUserReact := cache_service.GetUserReaction(ctx, messagesPayloadList[i].ID, callerID)
+		if errUserReact != nil {
+			numan_log.Warn(ctx).Err(errUserReact).Int64("message_id", messagesPayloadList[i].ID).Int64("user_id", callerID).Msg("Échec de lecture L1 de la réaction utilisateur")
+		}
 
 		// D. Assemblage de la vue finale
 		hydratedMessageViews = append(hydratedMessageViews, message_models.MessageView{
