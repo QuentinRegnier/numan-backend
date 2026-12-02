@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -80,14 +81,28 @@ func FuncReconcileExpiredTempBans(ctx context.Context, nowMs int64, limit int) (
 
 // FuncPurgeOldSoftDeletes exécute la purge RGPD par lots des enregistrements soft-deleted anciens.
 func FuncPurgeOldSoftDeletes(ctx context.Context, cutoffMs int64, limit int) (int64, error) {
+	return FuncPurgeOldSoftDeletesByEntity(ctx, cutoffMs, nil, limit)
+}
+
+// FuncPurgeOldSoftDeletesByEntity exécute la purge RGPD par lots avec des cutoffs dynamiques par entité.
+func FuncPurgeOldSoftDeletesByEntity(ctx context.Context, defaultCutoffMs int64, entityCutoffs map[string]int64, limit int) (int64, error) {
 	db := postgresInfra.WriteDB()
 	if db == nil {
 		return 0, nil
 	}
 	var deleted int64
-	err := db.QueryRowContext(ctx, "SELECT util.func_purge_old_soft_deletes($1, $2)", cutoffMs, limit).Scan(&deleted)
+	var err error
+	if len(entityCutoffs) == 0 {
+		err = db.QueryRowContext(ctx, "SELECT util.func_purge_old_soft_deletes($1, $2)", defaultCutoffMs, limit).Scan(&deleted)
+	} else {
+		rawJSON, errMarshal := json.Marshal(entityCutoffs)
+		if errMarshal != nil {
+			return 0, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeInternalError, "Erreur sérialisation cutoffs soft-deletes", errMarshal)
+		}
+		err = db.QueryRowContext(ctx, "SELECT util.func_purge_old_soft_deletes($1, $2, $3::jsonb)", defaultCutoffMs, limit, string(rawJSON)).Scan(&deleted)
+	}
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Int64("cutoff_ms", cutoffMs).Msg("Erreur SQL func_purge_old_soft_deletes")
+		numan_log.Error(ctx).Err(err).Int64("cutoff_ms", defaultCutoffMs).Msg("Erreur SQL func_purge_old_soft_deletes")
 		return 0, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur purge soft-deletes anciens", err)
 	}
 	return deleted, nil

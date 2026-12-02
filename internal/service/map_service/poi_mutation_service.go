@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/map_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
 
@@ -100,6 +102,7 @@ func SetPOIsService(
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.SetPOIOutput{}, errQ
 		}
+		compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityPOI, p.ID)
 	}
 
 	numan_log.Info(ctx).
@@ -293,6 +296,7 @@ func DeletePOIsService(
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.DeletePOIOutput{}, errQ
 		}
+		compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOI, id)
 	}
 
 	numan_log.Info(ctx).

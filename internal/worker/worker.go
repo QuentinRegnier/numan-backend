@@ -125,13 +125,20 @@ func processBatch(ctx context.Context, events []redis.AsyncEvent) {
 	// ── ÉTAPE 2 : ROUTAGE VERS LES BASES DE DONNÉES ─────────────────────────
 	var mongoEvents []redis.AsyncEvent
 	var pgEvents []redis.AsyncEvent
+	var algoEvents []redis.AsyncEvent
 
 	for _, evt := range validEvents {
-		if evt.Targets&redis.TargetMongo != 0 {
+		isComplianceOnly := evt.Type == redis.EntityLCENLog ||
+			evt.Type == redis.EntityLegalHold ||
+			evt.Type == redis.EntityErasureRequest
+		if !isComplianceOnly && evt.Targets&redis.TargetMongo != 0 {
 			mongoEvents = append(mongoEvents, evt)
 		}
 		if evt.Targets&redis.TargetPostgres != 0 {
 			pgEvents = append(pgEvents, evt)
+		}
+		if !isComplianceOnly {
+			algoEvents = append(algoEvents, evt)
 		}
 	}
 
@@ -163,18 +170,22 @@ func processBatch(ctx context.Context, events []redis.AsyncEvent) {
 
 	// ── ÉTAPE 5 : HYDRATATION DES CACHES ALGORITHMIQUES (L1) ────────────────
 	// À cet instant, on est certain que le disque est à jour.
+	// Les événements de conformité (LCEN, LegalHold, ErasureRequest) ne touchent JAMAIS L1.
+	if len(algoEvents) == 0 {
+		return
+	}
 
 	// 1. Le Cerveau (ZSETs et Vecteurs de Recommandations ML)
-	go updateMostCache(ctx, validEvents)
+	go updateMostCache(ctx, algoEvents)
 
 	// 2. Fan-Out Social de masse (Distribution dans les boîtes aux lettres L1)
-	handleSocialFanOut(ctx, validEvents)
+	handleSocialFanOut(ctx, algoEvents)
 
 	// 3. Mise à jour du Graphe Sémantique (Émergence Collective de Markov)
-	handleGraphUpdate(ctx, validEvents)
+	handleGraphUpdate(ctx, algoEvents)
 
 	// 4. Moteur de Recommandation d'Utilisateurs (Strictement isolé du contenu)
-	handleUserRecommendationEvents(ctx, validEvents)
+	handleUserRecommendationEvents(ctx, algoEvents)
 }
 
 // ============================================================================
@@ -187,6 +198,12 @@ func purifyBatch(ctx context.Context, events []redis.AsyncEvent) []redis.AsyncEv
 	validEvents := make([]redis.AsyncEvent, 0, len(events))
 
 	for _, e := range events {
+		// Les événements HARD_DELETE (purges RGPD, modération, réconciliation) traversent
+		// le pare-feu sans blocage, y compris lorsque la cible est déjà en soft-delete (visibility == -1).
+		if e.Action == redis.ActionHardDelete {
+			validEvents = append(validEvents, e)
+			continue
+		}
 
 		// On inspecte exclusivement les événements d'interactions (vulnérables au brigading)
 		if e.Type == redis.EntityLike || e.Type == redis.EntityView || e.Type == redis.EntityComment {

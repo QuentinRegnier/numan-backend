@@ -299,8 +299,9 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	likes := db.Collection("content.likes")
 	media := db.Collection("content.media")
 	conversations := db.Collection("messaging.conversations")
-	members := db.Collection("messaging.conversation_members")
+	members := db.Collection("messaging.members")
 	messages := db.Collection("messaging.messages")
+	messageReactions := db.Collection("messaging.message_reactions")
 	saved := db.Collection("content.saved")
 	notifications := db.Collection("activity.notifications")
 	userRecoSkips := db.Collection(variables.MongoCollUserRecoSkips)
@@ -320,6 +321,10 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	_, err9 := conversations.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "last_message_id", Value: 1}, {Key: "created_at", Value: -1}, {Key: "state", Value: 1}}}})
 	_, err10 := members.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "conversation_id", Value: 1}, {Key: "user_id", Value: 1}}}})
 	_, err11 := messages.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "conversation_id", Value: 1}, {Key: "created_at", Value: -1}}}})
+	_, err11b := messageReactions.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "message_id", Value: 1}, {Key: "user_id", Value: 1}}},
+		{Keys: bson.D{{Key: "message_id", Value: 1}, {Key: "created_at", Value: -1}}},
+	})
 
 	// Index pagination pour les notifications
 	_, err12 := notifications.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}}})
@@ -365,7 +370,7 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 
 	slidingCollections := []*mongo.Collection{
 		users, userSettings, sessions, relations, posts, comments,
-		likes, media, conversations, members, messages, saved, userPasskeys, articles,
+		likes, media, conversations, members, messages, messageReactions, saved, userPasskeys, articles,
 	}
 
 	var ttlErrs []error
@@ -376,5 +381,5 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err12, err13, err14, err15, err16, numan_error.Join(ttlErrs...))
+	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, numan_error.Join(ttlErrs...))
 }

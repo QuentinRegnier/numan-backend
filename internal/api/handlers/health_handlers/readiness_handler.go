@@ -3,6 +3,8 @@ package health_handlers
 import (
 	"net/http"
 
+	_ "github.com/QuentinRegnier/numan-backend/internal/domain/models/health_models"
+	_ "github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/service/health_service"
 	"github.com/gin-gonic/gin"
 )

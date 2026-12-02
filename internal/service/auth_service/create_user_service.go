@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/email_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -215,6 +217,7 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	if errQueue := redis.EnqueueDB(ctx, settingsID, newUserID, redis.EntityUserSettings, redis.ActionCreate, userSettingsPayload, redis.TargetAll); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Int64("settings_id", settingsID).Msg("CRITICAL: Impossible d'enqueue les UserSettings vers la BDD")
 	}
+	compliance_service.RecordLCENEvent(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
 
 	// ── ÉTAPE 5 : CUCKOO FILTERS (Prévention O(1) de l'unicité en RAM) ─────
 

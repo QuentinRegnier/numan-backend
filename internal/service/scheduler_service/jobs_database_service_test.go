@@ -50,4 +50,21 @@ func TestDatabaseJobsExecution(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "completed", st.Status)
 	})
+
+	t.Run("pg_mongo_old_soft_deletes_purge passes per-entity dynamic cutoffs including 0s immediate", func(t *testing.T) {
+		var sawJSONB bool
+		_, cleanup := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			if strings.Contains(query, "util.func_purge_old_soft_deletes($1, $2, $3::jsonb)") {
+				sawJSONB = true
+				return test.NewMockRows([]string{"deleted"}, [][]driver.Value{{int64(4)}}), nil
+			}
+			return test.NewMockRows([]string{"ok"}, [][]driver.Value{{true}}), nil
+		}, nil)
+		defer cleanup()
+
+		st, err := eng.TriggerJob(ctx, "pg_mongo_old_soft_deletes_purge", true)
+		require.NoError(t, err)
+		assert.Equal(t, "completed", st.Status)
+		assert.True(t, sawJSONB, "pg_mongo_old_soft_deletes_purge must call util.func_purge_old_soft_deletes with per-entity JSONB cutoffs")
+	})
 }

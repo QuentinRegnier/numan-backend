@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -129,6 +131,7 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return conversation_models.CreateConversationOutput{}, errEnqueueConv
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityConversation, conversationID)
 
 	output := conversation_models.CreateConversationOutput{
 		ConversationID: conversationID,

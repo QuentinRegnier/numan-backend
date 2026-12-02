@@ -13,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/user_recommendation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
@@ -98,6 +99,9 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			c = mongo.Passkeys
 		case redis.EntityArticle:
 			c = mongo.Articles
+		case redis.EntityLCENLog, redis.EntityLegalHold, redis.EntityErasureRequest:
+			// CNIL / Cost Rule: Compliance entities live EXCLUSIVELY in PostgreSQL (never replicated to MongoDB L2).
+			continue
 		default:
 			numan_log.Error(ctx).Interface("entity", entity).Msg("Worker Mongo : Entité non reconnue ou sans collection définie")
 			continue
@@ -110,6 +114,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 		coll := c.DB.Collection(c.Name)
 		var models []libMongo.WriteModel
+		hardDeleteCount := uint64(0)
 
 		if entity == redis.EntityArticle {
 			models = buildArticleMongoWriteModels(evts, now)
@@ -216,39 +221,42 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					}
 
 					// A. Soft Delete du Post
+					nowMs := domain.TimeToMillis(now)
 					models = append(models, libMongo.NewUpdateOneModel().
 						SetFilter(bson.M{"id": e.ID}).
-						SetUpdate(bson.M{"$set": bson.M{"visibility": -1, "last_use": now}}))
+						SetUpdate(bson.M{"$set": bson.M{"visibility": -1, "updated_at": nowMs, "last_use": now}}))
 
 					// B. Cascades Asynchrones NoSQL (Hard Deletes des enfants)
-					if mongo.Comments != nil {
+					if mongo.Comments != nil && mongo.Comments.DB != nil {
 						if _, errDel := mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Comments.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany commentaires")
 						}
 					}
-					if mongo.Likes != nil {
+					if mongo.Likes != nil && mongo.Likes.DB != nil {
 						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany likes")
 						}
 					}
-					if mongo.Saved != nil {
+					if mongo.Saved != nil && mongo.Saved.DB != nil {
 						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Saved.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany favoris")
 						}
 					}
-					if mongo.Media != nil && len(post.MediaIDs) > 0 {
-						models = append(models, libMongo.NewDeleteManyModel().
-							SetFilter(bson.M{"id": bson.M{"$in": post.MediaIDs}}))
+					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
+						if _, errDel := mongo.Media.DB.Collection(mongo.Media.Name).DeleteMany(ctx, bson.M{"id": bson.M{"$in": post.MediaIDs}}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Media.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany médias")
+						}
 					}
 
 				} else if entity == redis.EntityMessage {
 					// Soft Delete du Message
+					nowMs := domain.TimeToMillis(now)
 					models = append(models, libMongo.NewUpdateOneModel().
 						SetFilter(bson.M{"id": e.ID}).
-						SetUpdate(bson.M{"$set": bson.M{"visibility": false, "last_use": now}}))
+						SetUpdate(bson.M{"$set": bson.M{"visibility": false, "updated_at": nowMs, "last_use": now}}))
 
 					// Cascade Asynchrone (Réactions)
-					if mongo.MessageReactions != nil {
+					if mongo.MessageReactions != nil && mongo.MessageReactions.DB != nil {
 						if _, errDel := mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.MessageReactions.Name).Int64("message_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany réactions de message")
 						}
@@ -258,7 +266,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Soft Delete du Commentaire
 					models = append(models, libMongo.NewUpdateOneModel().
 						SetFilter(bson.M{"id": e.ID}).
-						SetUpdate(bson.M{"$set": bson.M{"visibility": -1, "last_use": now}}))
+						SetUpdate(bson.M{"$set": bson.M{"visibility": -1, "updated_at": now, "last_use": now}}))
 
 				} else if entity == redis.EntityRelation {
 					// Hard Delete (Relation)
@@ -315,6 +323,83 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					models = append(models, libMongo.NewDeleteOneModel().
 						SetFilter(bson.M{"id": e.ID}))
 				}
+
+			// --- SUPPRESSION PHYSIQUE IRRÉVERSIBLE (HARD DELETE L2) ---
+			case redis.ActionHardDelete:
+				hardDeleteCount++
+				if entity == redis.EntityPost {
+					var post post_models.PostPayload
+					if e.Payload != nil {
+						if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
+							_ = json.Unmarshal(jsonBytes, &post)
+						}
+					}
+					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
+
+					if mongo.Comments != nil && mongo.Comments.DB != nil {
+						if _, errDel := mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Comments.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete commentaires")
+						}
+					}
+					if mongo.Likes != nil && mongo.Likes.DB != nil {
+						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete likes")
+						}
+					}
+					if mongo.Saved != nil && mongo.Saved.DB != nil {
+						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Saved.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete favoris")
+						}
+					}
+					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
+						if _, errDel := mongo.Media.DB.Collection(mongo.Media.Name).DeleteMany(ctx, bson.M{"id": bson.M{"$in": post.MediaIDs}}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Media.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete médias")
+						}
+					}
+
+				} else if entity == redis.EntityMessage {
+					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
+					if mongo.MessageReactions != nil && mongo.MessageReactions.DB != nil {
+						if _, errDel := mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.MessageReactions.Name).Int64("message_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete réactions")
+						}
+					}
+
+				} else if entity == redis.EntityComment {
+					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
+					if mongo.Likes != nil && mongo.Likes.DB != nil {
+						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 1}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("comment_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete likes de commentaire")
+						}
+					}
+
+				} else if entity == redis.EntityRelation {
+					if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
+						var rel relation_models.RelationPayload
+						if errUnmarshal := json.Unmarshal(jsonBytes, &rel); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"primary_id": rel.PrimaryID, "secondary_id": rel.SecondaryID}))
+						}
+					}
+
+				} else if entity == redis.EntityMessageReaction {
+					if dataBytes, errMarshal := bson.Marshal(e.Payload); errMarshal == nil {
+						var doc bson.M
+						if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"message_id": doc["message_id"], "user_id": doc["user_id"]}))
+						}
+					}
+
+				} else if entity == redis.EntitySaved {
+					if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
+						var sav saved_models.SavedPayload
+						if errUnmarshal := json.Unmarshal(jsonBytes, &sav); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"user_id": sav.UserID, "post_id": sav.PostID}))
+						}
+					}
+
+				} else {
+					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
+				}
 			}
 		}
 
@@ -324,6 +409,11 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			_, err := coll.BulkWrite(ctx, models, opts)
 			if err != nil {
 				numan_log.Error(ctx).Err(err).Str("collection", c.Name).Msg("Worker Mongo : Échec de l'opération BulkWrite")
+				if hardDeleteCount > 0 {
+					metrics.Default().RecordHardDelete(string(entity), "l2", "error", hardDeleteCount)
+				}
+			} else if hardDeleteCount > 0 {
+				metrics.Default().RecordHardDelete(string(entity), "l2", "ok", hardDeleteCount)
 			}
 		}
 	}
@@ -351,9 +441,14 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 	telemetryClicks := make(map[int64]int)
 
 	for _, e := range events {
-		delta := 1
-		if e.Action == redis.ActionDelete {
+		delta := 0
+		if e.Action == redis.ActionCreate {
+			delta = 1
+		} else if e.Action == redis.ActionDelete {
 			delta = -1
+		}
+		if e.Action == redis.ActionHardDelete {
+			continue
 		}
 
 		jsonBytes, err := json.Marshal(e.Payload)
@@ -550,25 +645,27 @@ func shouldReplaceArticleState(existing article_models.ArticlePayload, existingD
 // et génère les opérations BulkWrite MongoDB L2.
 func buildArticleMongoWriteModels(evts []redis.AsyncEvent, now time.Time) []libMongo.WriteModel {
 	type consolidatedArticle struct {
-		payload  article_models.ArticlePayload
-		isDelete bool
+		payload      article_models.ArticlePayload
+		isDelete     bool
+		isHardDelete bool
 	}
 
 	dedup := make(map[int64]consolidatedArticle, len(evts))
 	order := make([]int64, 0, len(evts))
 
 	for _, e := range evts {
+		isHard := e.Action == redis.ActionHardDelete
 		var art article_models.ArticlePayload
 		if e.Payload != nil {
 			jsonBytes, errMarshal := json.Marshal(e.Payload)
 			if errMarshal != nil {
 				numan_log.Warn(context.Background()).Err(errMarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON article")
-				if e.Action != redis.ActionDelete {
+				if e.Action != redis.ActionDelete && !isHard {
 					continue
 				}
 			} else if errUnmarshal := json.Unmarshal(jsonBytes, &art); errUnmarshal != nil {
 				numan_log.Warn(context.Background()).Err(errUnmarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON article")
-				if e.Action != redis.ActionDelete {
+				if e.Action != redis.ActionDelete && !isHard {
 					continue
 				}
 			}
@@ -579,7 +676,7 @@ func buildArticleMongoWriteModels(evts []redis.AsyncEvent, now time.Time) []libM
 		if art.ID <= 0 {
 			continue
 		}
-		isDel := e.Action == redis.ActionDelete || art.Visibility < 0
+		isDel := e.Action == redis.ActionDelete || isHard || art.Visibility < 0
 		if isDel {
 			art.Visibility = variables.ArticleVisibilitySoftDeleted
 			if art.UpdatedAt <= 0 {
@@ -591,17 +688,25 @@ func buildArticleMongoWriteModels(evts []redis.AsyncEvent, now time.Time) []libM
 		cur, exists := dedup[art.ID]
 		if !exists {
 			order = append(order, art.ID)
-			dedup[art.ID] = consolidatedArticle{payload: art, isDelete: isDel}
+			dedup[art.ID] = consolidatedArticle{payload: art, isDelete: isDel, isHardDelete: isHard}
 			continue
 		}
-		if shouldReplaceArticleState(cur.payload, cur.isDelete, art, isDel) {
-			dedup[art.ID] = consolidatedArticle{payload: art, isDelete: isDel}
+		// Un HARD_DELETE est irréversible et l'emporte sur tout autre état
+		if cur.isHardDelete {
+			continue
+		}
+		if isHard || shouldReplaceArticleState(cur.payload, cur.isDelete, art, isDel) {
+			dedup[art.ID] = consolidatedArticle{payload: art, isDelete: isDel, isHardDelete: isHard}
 		}
 	}
 
 	models := make([]libMongo.WriteModel, 0, len(order))
 	for _, id := range order {
 		c := dedup[id]
+		if c.isHardDelete {
+			models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": id}))
+			continue
+		}
 		if c.isDelete {
 			models = append(models, libMongo.NewUpdateOneModel().
 				SetFilter(bson.M{"id": id}).

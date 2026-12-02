@@ -143,6 +143,11 @@ const (
 	CodeReadBodyError           = "READ_BODY_ERROR"
 	CodeInvalidHMAC             = "INVALID_HMAC"
 	CodeAmbiguousContext        = "AMBIGUOUS_CONTEXT"
+
+	// Codes RGPD / LCEN / DSA / Coffre-Fort
+	CodeErasureAlreadyPending = "ERASURE_ALREADY_PENDING"
+	CodeErasureNotCancelable  = "ERASURE_NOT_CANCELABLE"
+	CodeVaultCryptoError      = "VAULT_CRYPTO_ERROR"
 )
 
 // ############################################################################

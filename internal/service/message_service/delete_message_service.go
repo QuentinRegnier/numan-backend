@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -12,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/security_service"
 )
@@ -58,12 +60,13 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 
-	// On demande une ActionUpdate avec le Visibility flag = false.
-	errQueue := redis.EnqueueDB(ctx, messagePayload.ID, messagePayload.ConversationID, redis.EntityMessage, redis.ActionUpdate, messagePayload, redis.TargetAll)
+	// On demande une ActionDelete afin d'exécuter messaging.func_bulk_soft_delete_messages et la purge immédiate des réactions.
+	errQueue := redis.EnqueueDB(ctx, messagePayload.ID, messagePayload.ConversationID, redis.EntityMessage, redis.ActionDelete, messagePayload, redis.TargetAll)
 	if errQueue != nil {
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return message_models.DeleteMessageOutput{}, errQueue
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityMessage, messagePayload.ID)
 
 	// ── ÉTAPE 5 : SYNCHRONISATION TEMPS RÉEL (ASYNCHRONE) ───────────────────
 

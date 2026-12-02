@@ -81,4 +81,37 @@ func TestMongoSchedulerMaintenance_ErrorHandling(t *testing.T) {
 		assert.Equal(mt, numan_error.CodeDatabaseError, appErr.Code)
 		assert.NotNil(mt, appErr.Unwrap())
 	})
+
+	mt.Run("FuncPurgeOldSoftDeletes uses real collection schemas for comments and messages", func(mt *mtest.T) {
+		orig := infraMongo.MongoClient
+		infraMongo.MongoClient = mt.Client
+		t.Cleanup(func() { infraMongo.MongoClient = orig })
+
+		mt.AddMockResponses(
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(3)}),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(2)}),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(5)}),
+		)
+
+		cutoffs := map[string]int64{
+			"content.posts":      1700000000000,
+			"content.comments":   1700000001000,
+			"messaging.messages": 1700000002000,
+		}
+		deleted, err := FuncPurgeOldSoftDeletesByCollection(
+			context.Background(),
+			[]string{"content.posts", "content.comments", "messaging.messages"},
+			cutoffs,
+			1700000000000,
+		)
+		require.NoError(mt, err)
+		assert.Equal(mt, int64(10), deleted)
+
+		msgFilter := buildSoftDeletePurgeFilter("messaging.messages", 1700000002000)
+		assert.Equal(mt, false, msgFilter["visibility"])
+
+		commentFilter := buildSoftDeletePurgeFilter("content.comments", 1700000001000)
+		assert.Equal(mt, -1, commentFilter["visibility"])
+		assert.NotNil(mt, commentFilter["$or"], "content.comments filter must handle DateTime, int64, and RFC3339 updated_at")
+	})
 }

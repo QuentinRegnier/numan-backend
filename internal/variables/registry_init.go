@@ -56,6 +56,12 @@ func init() {
 		}
 		return nil
 	}
+	nonNegativeDuration := func(d time.Duration) error {
+		if d < 0 {
+			return numan_error.New("la durée doit être positive ou nulle (>= 0)")
+		}
+		return nil
+	}
 	nonEmptyString := func(s string) error {
 		if strings.TrimSpace(s) == "" {
 			return numan_error.New("la chaîne ne peut pas être vide")
@@ -363,4 +369,37 @@ func init() {
 	registerFloat64("CommunityRecoFriendBoostGamma", "community_recommendation", &CommunityRecoFriendBoostGamma, boundedFloat(0, CommunityRecoMaxMultiplier))
 	registerInt("CommunityRecoFriendEvalCap", "community_recommendation", &CommunityRecoFriendEvalCap, boundedInt(1, CommunityRecoMaxFriendEvalCap))
 	registerDuration("CommunityRecoCronInterval", "community_recommendation", &CommunityRecoCronInterval, boundedCronDuration, nil)
+
+	// 24. retention_constants.go (28 variables hot-reloadables — 0s = suppression immédiate au prochain cron/worker)
+	registerDuration("PostSoftDeleteRetention", "retention", &PostSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("CommentSoftDeleteRetention", "retention", &CommentSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("MessageSoftDeleteRetention", "retention", &MessageSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("POISoftDeleteRetention", "retention", &POISoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("POIReviewSoftDeleteRetention", "retention", &POIReviewSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("ArticleSoftDeleteRetention", "retention", &ArticleSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("MediaSoftDeleteRetention", "retention", &MediaSoftDeleteRetention, nonNegativeDuration, nil)
+	registerDuration("MediaRejectedRetention", "retention", &MediaRejectedRetention, nonNegativeDuration, nil)
+	registerDuration("MediaPendingUploadRetention", "retention", &MediaPendingUploadRetention, nonNegativeDuration, nil)
+	registerDuration("ArticlePendingMediaRetention", "retention", &ArticlePendingMediaRetention, nonNegativeDuration, nil)
+	registerDuration("AbortedMultipartRetention", "retention", &AbortedMultipartRetention, nonNegativeDuration, nil)
+	registerDuration("ExpiredSessionRetention", "retention", &ExpiredSessionRetention, nonNegativeDuration, nil)
+	registerDuration("SyncLedgerRetention", "retention", &SyncLedgerRetention, nonNegativeDuration, nil)
+	registerDuration("OrphanConversationRetention", "retention", &OrphanConversationRetention, nonNegativeDuration, nil)
+
+	registerDuration("AccountDeletionGracePeriod", "retention", &AccountDeletionGracePeriod, nonNegativeDuration, nil)
+	registerInt("AccountErasureBatchSize", "retention", &AccountErasureBatchSize, positiveInt)
+	registerBool("DMPrivateMediaPurgeOnAccountDelete", "retention", &DMPrivateMediaPurgeOnAccountDelete)
+	registerBool("S3EnablePrefixSweepOnAccountDelete", "retention", &S3EnablePrefixSweepOnAccountDelete)
+
+	registerDuration("LCENActivityLogRetention", "retention", &LCENActivityLogRetention, nonNegativeDuration, nil)
+	registerDuration("LCENAccountMetaRetention", "retention", &LCENAccountMetaRetention, nonNegativeDuration, nil)
+	registerDuration("LCENCivilIdentityRetention", "retention", &LCENCivilIdentityRetention, nonNegativeDuration, nil)
+	registerDuration("DSAModerationActiveRetention", "retention", &DSAModerationActiveRetention, nonNegativeDuration, nil)
+	registerDuration("ModerationProbativeArchiveRetention", "retention", &ModerationProbativeArchiveRetention, nonNegativeDuration, nil)
+	registerDuration("IllicitContentVaultRetention", "retention", &IllicitContentVaultRetention, nonNegativeDuration, nil)
+	registerDuration("VaultAccessAuditRetention", "retention", &VaultAccessAuditRetention, nonNegativeDuration, nil)
+	registerDuration("SteganoBanRetention", "retention", &SteganoBanRetention, nonNegativeDuration, nil)
+
+	registerDuration("MediaHardDeleteLeaseDuration", "retention", &MediaHardDeleteLeaseDuration, positiveDuration, nil)
+	registerInt("MediaHardDeleteBatchSize", "retention", &MediaHardDeleteBatchSize, positiveInt)
 }

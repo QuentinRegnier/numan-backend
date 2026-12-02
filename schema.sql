@@ -42,6 +42,7 @@ CREATE SCHEMA auth;        -- identity, sessions, social graph
 CREATE SCHEMA content;     -- posts, comments, media, likes, saved, tags
 CREATE SCHEMA messaging;   -- conversations, members, messages, reactions
 CREATE SCHEMA moderation;  -- reports, legal holds
+CREATE SCHEMA compliance;  -- CNIL intermediate archiving vault, LCEN logs, erasure saga, DPO audit (never in L1/L2)
 CREATE SCHEMA views;       -- read-optimised projections + generic helpers
 CREATE SCHEMA util;        -- time helpers shared by all domains
 
@@ -222,15 +223,16 @@ CREATE TABLE content.comments (
 ) WITH (fillfactor = 85, autovacuum_vacuum_scale_factor = 0.05);
 
 /* content.media — registry only (files live in S3/MinIO).
-   visibility states: -2 rejected/moderated, -1 soft-deleted, 0 pending upload, 1 public/active, 2 quarantine (under review). */
+   visibility states: -3 pending hard delete (2-phase S3 lease), -2 rejected/moderated, -1 soft-deleted, 0 pending upload, 1 public/active, 2 quarantine (under review). */
 CREATE TABLE content.media (
-   id            bigint           NOT NULL,
-   owner_id      bigint,
-   storage_path  text,
-   visibility    smallint         NOT NULL DEFAULT 0,
-   ia_score      double precision NOT NULL DEFAULT 0.0,
-   created_at    bigint           NOT NULL DEFAULT util.now_ms(),
-   updated_at    bigint           NOT NULL DEFAULT util.now_ms(),
+   id               bigint           NOT NULL,
+   owner_id         bigint,
+   storage_path     text,
+   visibility       smallint         NOT NULL DEFAULT 0,
+   ia_score         double precision NOT NULL DEFAULT 0.0,
+   purge_claimed_at bigint,
+   created_at       bigint           NOT NULL DEFAULT util.now_ms(),
+   updated_at       bigint           NOT NULL DEFAULT util.now_ms(),
    CONSTRAINT media_ia_score_range CHECK (ia_score >= 0.00 AND ia_score <= 1.00)
 );
 
@@ -363,14 +365,33 @@ CREATE TABLE moderation.posts_moderation (
      CONSTRAINT posts_moderation_pkey PRIMARY KEY (target_type, target_id)
 );
 
-/* moderation.stegano_bans — registre permanent des identifiants stéganographiques bannis (infraction majeure). */
+/* moderation.stegano_bans — registre borné des identifiants stéganographiques bannis (infraction majeure / DSA Art. 23). */
 CREATE TABLE moderation.stegano_bans (
     user_id        bigint NOT NULL,
-    stegano_Basic  text   NOT NULL,
+    stegano_id     text   NOT NULL,
     reason         text   NOT NULL,
     source_post_id bigint,
+    email_hash     text,
+    phone_hash     text,
+    expires_at     bigint,
     created_at     bigint NOT NULL DEFAULT util.now_ms(),
     CONSTRAINT stegano_bans_pkey PRIMARY KEY (user_id)
+);
+
+/* moderation.legal_holds — gels judiciaires et préservations LCEN art. 6 VI (polymorphique, sans ON DELETE CASCADE). */
+CREATE TABLE moderation.legal_holds (
+    id                bigint   PRIMARY KEY,
+    target_type       smallint NOT NULL,
+    target_id         bigint   NOT NULL,
+    post_id           bigint,
+    reason            text     NOT NULL,
+    case_ref          text,
+    created_by        bigint   NOT NULL,
+    snapshot_json     jsonb,
+    vault_media_paths text[],
+    expires_at        bigint,
+    released_at       bigint,
+    created_at        bigint   NOT NULL DEFAULT util.now_ms()
 );
 /* =============================================================================
    SECTION 4 — PRIMARY KEYS, UNIQUE & FOREIGN KEYS  (unchanged guarantees vs v1)
@@ -385,24 +406,24 @@ ALTER TABLE ONLY auth.users          ADD CONSTRAINT users_email_key    UNIQUE (e
 ALTER TABLE ONLY auth.users          ADD CONSTRAINT users_phone_key    UNIQUE (phone);
 ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_secondary_id_primary_id_key UNIQUE (secondary_id, primary_id);
-ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_primary_id_fkey   FOREIGN KEY (primary_id)   REFERENCES auth.users(id);
-ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_secondary_id_fkey FOREIGN KEY (secondary_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_primary_id_fkey   FOREIGN KEY (primary_id)   REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY auth.relations      ADD CONSTRAINT relations_secondary_id_fkey FOREIGN KEY (secondary_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY auth.user_settings  ADD CONSTRAINT user_settings_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY auth.user_settings  ADD CONSTRAINT user_settings_user_id_key UNIQUE (user_id);
 ALTER TABLE ONLY auth.user_settings  ADD CONSTRAINT user_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY auth.sessions       ADD CONSTRAINT sessions_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY auth.sessions       ADD CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY auth.sessions       ADD CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 -- content
 ALTER TABLE ONLY content.posts       ADD CONSTRAINT posts_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY content.posts       ADD CONSTRAINT posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY content.posts       ADD CONSTRAINT posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES content.posts(id) ON DELETE CASCADE;
-ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.media       ADD CONSTRAINT media_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY content.media       ADD CONSTRAINT media_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY content.media       ADD CONSTRAINT media_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_target_type_target_id_user_id_key UNIQUE (target_type, target_id, user_id);
-ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_user_id_post_id_key UNIQUE (user_id, post_id);
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
@@ -414,20 +435,18 @@ ALTER TABLE ONLY messaging.conversations ADD CONSTRAINT conversations_pin_slot_p
 ALTER TABLE ONLY messaging.conversations ADD CONSTRAINT conversations_community_fields_type_chk CHECK (type = 3 OR (lang IS NULL AND is_partner = false AND pin_slot IS NULL));
 ALTER TABLE ONLY messaging.conversations ADD CONSTRAINT conversations_pin_requires_lang_chk CHECK (pin_slot IS NULL OR (lang IS NOT NULL AND btrim(lang) <> ''));
 ALTER TABLE ONLY messaging.messages  ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY messaging.messages  ADD CONSTRAINT messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES messaging.conversations(id);
+ALTER TABLE ONLY messaging.messages  ADD CONSTRAINT messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES messaging.conversations(id) ON DELETE CASCADE;
 ALTER TABLE ONLY messaging.message_reactions ADD CONSTRAINT message_reactions_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY messaging.message_reactions ADD CONSTRAINT message_reactions_message_id_user_id_key UNIQUE (message_id, user_id);
 ALTER TABLE ONLY messaging.message_reactions ADD CONSTRAINT message_reactions_message_id_fkey FOREIGN KEY (message_id) REFERENCES messaging.messages(id) ON DELETE CASCADE;
-ALTER TABLE ONLY messaging.message_reactions ADD CONSTRAINT message_reactions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+ALTER TABLE ONLY messaging.message_reactions ADD CONSTRAINT message_reactions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_conversation_id_user_id_key UNIQUE (conversation_id, user_id);
-ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES messaging.conversations(id);
-ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
--- moderation (legal_holds FK needs posts_pkey, hence declared here — v1 declared it inline and failed to load)
+ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES messaging.conversations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY messaging.members   ADD CONSTRAINT members_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+-- moderation (legal_holds is polymorphic with PK on id and deliberately has NO ON DELETE CASCADE FK to content.posts)
 ALTER TABLE ONLY moderation.reports      ADD CONSTRAINT reports_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY moderation.reports      ADD CONSTRAINT reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES auth.users(id);
-ALTER TABLE ONLY moderation.legal_holds  ADD CONSTRAINT legal_holds_pkey PRIMARY KEY (post_id);
-ALTER TABLE ONLY moderation.legal_holds  ADD CONSTRAINT fk_legal_holds_post FOREIGN KEY (post_id) REFERENCES content.posts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY moderation.reports      ADD CONSTRAINT reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 /* =============================================================================
    SECTION 5 — INDEXES
@@ -475,9 +494,9 @@ CREATE INDEX idx_likes_user           ON content.likes (user_id, target_type, cr
 -- saved: newest-first pages + reverse lookup (also serves the FK cascade from posts)
 CREATE INDEX idx_saved_user_created ON content.saved (user_id, created_at DESC, id DESC);
 CREATE INDEX idx_saved_post         ON content.saved (post_id);
--- media: FK support + GC candidate scan (pending=0 or soft-deleted=-1/-2) + quarantine queue index (visibility=2)
+-- media: FK support + 2-phase GC candidate scan (pending_hard_delete=-3, rejected=-2, soft-deleted=-1, pending=0) + quarantine queue index (visibility=2)
 CREATE INDEX idx_media_owner      ON content.media (owner_id);
-CREATE INDEX idx_media_gc         ON content.media (updated_at) WHERE visibility IN (-2, -1, 0);
+CREATE INDEX idx_media_gc         ON content.media (visibility, updated_at, purge_claimed_at) WHERE visibility IN (-3, -2, -1, 0);
 CREATE INDEX idx_media_quarantine ON content.media (created_at ASC, id ASC) WHERE visibility = 2;
 
 -- ---- messaging --------------------------------------------------------------
@@ -509,6 +528,10 @@ CREATE INDEX idx_reports_created  ON moderation.reports (created_at);
 CREATE INDEX idx_reports_state    ON moderation.reports (state);
 CREATE INDEX idx_posts_priority ON moderation.posts_moderation (priority_score DESC, created_at ASC) WHERE status = 'pending';
 CREATE INDEX idx_reports_pending_priority ON moderation.reports (importance DESC, created_at ASC) WHERE state = 0;
+CREATE UNIQUE INDEX idx_legal_holds_active_target ON moderation.legal_holds (target_type, target_id) WHERE released_at IS NULL;
+CREATE INDEX idx_legal_holds_active_post ON moderation.legal_holds (post_id) WHERE released_at IS NULL AND post_id IS NOT NULL;
+CREATE INDEX idx_legal_holds_expires ON moderation.legal_holds (expires_at) WHERE released_at IS NULL AND expires_at IS NOT NULL;
+CREATE INDEX idx_stegano_bans_expires ON moderation.stegano_bans (expires_at) WHERE expires_at IS NOT NULL;
 /* =============================================================================
    SECTION 6 — ROW-SHAPE VIEWS (internal; single source of the column lists that
    the Go `Scan` calls depend on, so each shape is defined once)
@@ -1267,52 +1290,99 @@ LANGUAGE sql AS $$
     SELECT DISTINCT d.post_id FROM del d
 $$;
 
-/* Media GC. Shields and lifecycle windows:
-     shield 1 legal holds (forever) · shield 2 open reports (state < 2)
-     shield 3 active articles (visibility >= 0 referencing cover_media_id, markdown_media_id, or attachment_media_ids)
-     A) pending/orphan (visibility = 0), unreferenced:
-        - articles/% prefix: idle > 24 h (allows admin authoring & draft lifecycle before publish/save)
-        - standard user media: idle > 6 h
-     B) soft-deleted (visibility = -1), unreferenced by active articles, idle > 48 h
-   Rewritten so every reference probe is index-assisted: `m.id = ANY(p.media_ids)` -> `p.media_ids @> ARRAY[m.id]` (GIN),
-   `r.target_ids @> ARRAY[m.id]` (GIN), messages.attachments media_id via idx_messages_media_ref,
-   articles via idx_articles_cover_media, idx_articles_markdown_media, and idx_articles_attachment_media_gin.
-   storage_path NULL -> '' (Go scans into string; a NULL used to make the row vanish AFTER it was deleted => S3 leak). */
-CREATE FUNCTION content.func_delete_orphan_media() RETURNS TABLE(id bigint, storage_path text)
+/* 2-phase anti-orphan S3 media purge:
+   Phase 1 (Claim): atomically leases eligible media rows (visibility IN (-3, -2, -1, 0)) with
+   purge_claimed_at = p_now_ms (skipping rows locked by concurrent workers or within an active lease),
+   strictly excluding rows protected by active moderation.legal_holds, open moderation.reports (state IN (0, 1)),
+   or active content.articles. All cutoffs are passed dynamically from Go runtime variables (0s => immediate).
+   Phase 2 (Confirm): deletes content.media rows ONLY AFTER physical S3/MinIO deletion succeeds. */
+CREATE FUNCTION content.func_claim_media_for_hard_delete(
+    p_now_ms                    bigint,
+    p_soft_del_cutoff_ms        bigint,
+    p_rejected_cutoff_ms        bigint,
+    p_pending_cutoff_ms         bigint,
+    p_article_pending_cutoff_ms bigint,
+    p_lease_cutoff_ms           bigint,
+    p_limit                     integer DEFAULT 200
+) RETURNS TABLE(id bigint, storage_path text)
 LANGUAGE plpgsql AS $$
-DECLARE v_now bigint := util.now_ms();
 BEGIN
 RETURN QUERY
-    WITH del AS (
-        DELETE FROM content.media m
-        WHERE m.visibility IN (-2, -1, 0)
-          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh JOIN content.posts p ON p.id = lh.post_id
-                          WHERE p.media_ids @> ARRAY[m.id])
-          AND NOT EXISTS (SELECT 1 FROM moderation.reports r
-                          WHERE r.state < 2
-                            AND ((r.target_type = 3 AND r.target_ids @> ARRAY[m.id])
-                              OR (r.target_type = 1 AND EXISTS (SELECT 1 FROM content.posts p
-                                                                WHERE p.id = ANY(r.target_ids) AND p.media_ids @> ARRAY[m.id]))))
-          AND NOT EXISTS (SELECT 1 FROM content.articles a
-                          WHERE a.visibility >= 0
-                            AND (a.cover_media_id = m.id
-                              OR a.markdown_media_id = m.id
-                              OR a.attachment_media_ids @> ARRAY[m.id]))
+    WITH candidates AS (
+        SELECT m.id
+        FROM content.media m
+        WHERE m.visibility IN (-3, -2, -1, 0)
+          AND (m.purge_claimed_at IS NULL OR m.purge_claimed_at <= p_lease_cutoff_ms)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND (
+                    (lh.target_type = 4 AND lh.target_id = m.id)
+                    OR (lh.target_type = 0 AND EXISTS (SELECT 1 FROM content.posts p WHERE p.id = lh.target_id AND p.media_ids @> ARRAY[m.id]))
+                    OR (lh.post_id IS NOT NULL AND EXISTS (SELECT 1 FROM content.posts p WHERE p.id = lh.post_id AND p.media_ids @> ARRAY[m.id]))
+                    OR (lh.target_type = 3 AND EXISTS (SELECT 1 FROM messaging.messages msg WHERE msg.id = lh.target_id AND msg.attachments ? 'media_id' AND msg.attachments -> 'media_id' = to_jsonb(m.id)))
+                )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.reports r
+              WHERE r.state IN (0, 1)
+                AND (
+                    (r.target_type IN (3, 4) AND r.target_ids @> ARRAY[m.id])
+                    OR (r.target_type IN (0, 1) AND EXISTS (
+                        SELECT 1 FROM content.posts p
+                        WHERE p.id = ANY(r.target_ids) AND p.media_ids @> ARRAY[m.id]
+                    ))
+                )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM content.articles a
+              WHERE a.visibility >= 0
+                AND (a.cover_media_id = m.id
+                  OR a.markdown_media_id = m.id
+                  OR a.attachment_media_ids @> ARRAY[m.id])
+          )
           AND (
-                m.visibility = -2
+                m.visibility = -3
+                OR (m.visibility = -2 AND m.updated_at <= p_rejected_cutoff_ms)
+                OR (m.visibility = -1 AND m.updated_at <= p_soft_del_cutoff_ms)
                 OR (m.visibility = 0
                     AND (
-                        (COALESCE(m.storage_path, '') LIKE 'articles/%' AND m.updated_at < v_now - 24 * 3600000)
-                        OR (COALESCE(m.storage_path, '') NOT LIKE 'articles/%' AND m.updated_at < v_now - 6 * 3600000)
+                        (COALESCE(m.storage_path, '') LIKE 'articles/%' AND m.updated_at <= p_article_pending_cutoff_ms)
+                        OR (COALESCE(m.storage_path, '') NOT LIKE 'articles/%' AND m.updated_at <= p_pending_cutoff_ms)
                     )
                     AND NOT EXISTS (SELECT 1 FROM content.posts p WHERE p.media_ids @> ARRAY[m.id])
                     AND NOT EXISTS (SELECT 1 FROM messaging.messages msg
                                     WHERE msg.attachments ? 'media_id' AND msg.attachments -> 'media_id' = to_jsonb(m.id))
                     AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.profile_picture_id = m.id))
-                OR (m.visibility = -1 AND m.updated_at < v_now - 48 * 3600000)
               )
-        RETURNING m.id, m.storage_path)
-SELECT d.id, COALESCE(d.storage_path, '')::text FROM del d;
+        ORDER BY m.visibility ASC, m.updated_at ASC, m.id ASC
+        LIMIT GREATEST(COALESCE(p_limit, 200), 1)
+        FOR UPDATE SKIP LOCKED
+    ),
+    claimed AS (
+        UPDATE content.media m
+        SET visibility = -3,
+            purge_claimed_at = p_now_ms
+        FROM candidates c
+        WHERE m.id = c.id
+        RETURNING m.id, m.storage_path
+    )
+    SELECT cl.id, COALESCE(cl.storage_path, '')::text FROM claimed cl;
+END;
+$$;
+
+CREATE FUNCTION content.func_confirm_media_hard_delete(p_ids bigint[]) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE v_deleted bigint := 0;
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN 0;
+    END IF;
+    DELETE FROM content.media
+    WHERE id = ANY(p_ids)
+      AND visibility = -3;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    RETURN v_deleted;
 END;
 $$;
 /* ---------------------------------------------------------------------------
@@ -1917,15 +1987,21 @@ END;
 $$;
 
 CREATE FUNCTION moderation.func_register_stegano_ban(p_user_id bigint, p_stegano_id text, p_reason text,
-                                                     p_source_post_id bigint DEFAULT NULL)
+                                                     p_source_post_id bigint DEFAULT NULL,
+                                                     p_email_hash text DEFAULT NULL,
+                                                     p_phone_hash text DEFAULT NULL,
+                                                     p_expires_at bigint DEFAULT NULL)
 RETURNS void
 LANGUAGE sql AS $$
-    INSERT INTO moderation.stegano_bans (user_id, stegano_id, reason, source_post_id, created_at)
-    VALUES (p_user_id, p_stegano_id, p_reason, p_source_post_id, util.now_ms())
+    INSERT INTO moderation.stegano_bans (user_id, stegano_id, reason, source_post_id, email_hash, phone_hash, expires_at, created_at)
+    VALUES (p_user_id, p_stegano_id, p_reason, p_source_post_id, p_email_hash, p_phone_hash, p_expires_at, util.now_ms())
     ON CONFLICT (user_id) DO UPDATE
       SET stegano_id = EXCLUDED.stegano_id,
-      reason     = EXCLUDED.reason,
-      created_at = EXCLUDED.created_at
+          reason     = EXCLUDED.reason,
+          email_hash = COALESCE(EXCLUDED.email_hash, moderation.stegano_bans.email_hash),
+          phone_hash = COALESCE(EXCLUDED.phone_hash, moderation.stegano_bans.phone_hash),
+          expires_at = COALESCE(EXCLUDED.expires_at, moderation.stegano_bans.expires_at),
+          created_at = EXCLUDED.created_at
       $$;
 
 CREATE FUNCTION moderation.func_is_stegano_banned(p_user_id bigint)
@@ -2308,7 +2384,7 @@ $$;
 -- 5. Suppression logique (Soft Delete) en masse pour les Posts et exécution des cascades
 CREATE FUNCTION content.func_bulk_soft_delete_posts(p_ids bigint[], p_media_visibility smallint) RETURNS void
     LANGUAGE sql AS $$
-UPDATE content.posts SET visibility = -1 WHERE id = ANY(p_ids);
+UPDATE content.posts SET visibility = -1, updated_at = util.now_ms() WHERE id = ANY(p_ids);
 UPDATE content.comments SET visibility = -1, updated_at = now() WHERE post_id = ANY(p_ids);
 DELETE FROM content.likes WHERE target_type = 0 AND target_id = ANY(p_ids);
 DELETE FROM content.saved WHERE post_id = ANY(p_ids);
@@ -2325,7 +2401,7 @@ $$;
 -- 7. Suppression logique en masse pour les Commentaires
 CREATE FUNCTION content.func_bulk_soft_delete_comments(p_ids bigint[]) RETURNS void
     LANGUAGE sql AS $$
-UPDATE content.comments SET visibility = -1 WHERE id = ANY(p_ids);
+UPDATE content.comments SET visibility = -1, updated_at = now() WHERE id = ANY(p_ids);
 $$;
 
 -- 8. Utilitaire dynamique (PL/pgSQL) pour centraliser les Hard Deletes génériques
@@ -2334,6 +2410,164 @@ CREATE FUNCTION util.func_bulk_hard_delete(p_schema text, p_table text, p_ids bi
 BEGIN
 EXECUTE format('DELETE FROM %I.%I WHERE id = ANY($1)', p_schema, p_table) USING p_ids;
 END;
+$$;
+
+-- 9. Hard Delete atomique en masse pour les Posts (hors legal_holds actifs) + bascule médias non partagés vers visibility = -3
+CREATE FUNCTION content.func_bulk_hard_delete_posts(p_ids bigint[]) RETURNS void
+    LANGUAGE plpgsql AS $$
+DECLARE
+    v_eligible_ids bigint[];
+    v_now          bigint := util.now_ms();
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(
+        SELECT p.id
+        FROM content.posts p
+        WHERE p.id = ANY(p_ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND ((lh.target_type = 0 AND lh.target_id = p.id) OR lh.post_id = p.id)
+          )
+    ) INTO v_eligible_ids;
+
+    IF v_eligible_ids IS NULL OR cardinality(v_eligible_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    -- Bascule les médias liés non partagés vers visibility = -3 (2-phase S3 worker)
+    UPDATE content.media m
+    SET visibility = -3, updated_at = v_now, purge_claimed_at = NULL
+    WHERE m.id IN (SELECT DISTINCT unnest(p.media_ids) FROM content.posts p WHERE p.id = ANY(v_eligible_ids))
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL AND lh.target_type = 4 AND lh.target_id = m.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM content.posts op
+          WHERE op.id <> ALL(v_eligible_ids) AND op.media_ids @> ARRAY[m.id]
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM content.articles a
+          WHERE a.visibility >= 0
+            AND (a.cover_media_id = m.id OR a.markdown_media_id = m.id OR a.attachment_media_ids @> ARRAY[m.id])
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM auth.users u WHERE u.profile_picture_id = m.id
+      );
+
+    -- Purge des likes sur les commentaires enfants et sur les posts
+    DELETE FROM content.likes
+    WHERE (target_type = 0 AND target_id = ANY(v_eligible_ids))
+       OR (target_type = 1 AND target_id IN (SELECT c.id FROM content.comments c WHERE c.post_id = ANY(v_eligible_ids)));
+
+    DELETE FROM content.saved WHERE post_id = ANY(v_eligible_ids);
+    DELETE FROM content.comments WHERE post_id = ANY(v_eligible_ids);
+    DELETE FROM content.posts WHERE id = ANY(v_eligible_ids);
+END;
+$$;
+
+-- 10. Hard Delete atomique en masse pour les Commentaires (hors legal_holds actifs)
+CREATE FUNCTION content.func_bulk_hard_delete_comments(p_ids bigint[]) RETURNS void
+    LANGUAGE plpgsql AS $$
+DECLARE
+    v_eligible_ids bigint[];
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(
+        SELECT c.id
+        FROM content.comments c
+        WHERE c.id = ANY(p_ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL AND lh.target_type = 1 AND lh.target_id = c.id
+          )
+    ) INTO v_eligible_ids;
+
+    IF v_eligible_ids IS NULL OR cardinality(v_eligible_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    DELETE FROM content.likes WHERE target_type = 1 AND target_id = ANY(v_eligible_ids);
+    DELETE FROM content.comments WHERE id = ANY(v_eligible_ids);
+END;
+$$;
+
+-- 11. Hard Delete atomique en masse pour les Messages (hors legal_holds actifs) + bascule médias joints vers visibility = -3
+CREATE FUNCTION messaging.func_bulk_hard_delete_messages(p_ids bigint[]) RETURNS void
+    LANGUAGE plpgsql AS $$
+DECLARE
+    v_eligible_ids bigint[];
+    v_now          bigint := util.now_ms();
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(
+        SELECT m.id
+        FROM messaging.messages m
+        WHERE m.id = ANY(p_ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL AND lh.target_type = 3 AND lh.target_id = m.id
+          )
+    ) INTO v_eligible_ids;
+
+    IF v_eligible_ids IS NULL OR cardinality(v_eligible_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    -- Bascule les médias joints (attachments->>'media_id') non partagés vers visibility = -3
+    UPDATE content.media med
+    SET visibility = -3, updated_at = v_now, purge_claimed_at = NULL
+    WHERE med.id IN (
+        SELECT DISTINCT (msg.attachments ->> 'media_id')::bigint
+        FROM messaging.messages msg
+        WHERE msg.id = ANY(v_eligible_ids)
+          AND msg.attachments ? 'media_id'
+          AND (msg.attachments ->> 'media_id') ~ '^[0-9]+$'
+    )
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL AND lh.target_type = 4 AND lh.target_id = med.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM messaging.messages om
+          WHERE om.id <> ALL(v_eligible_ids)
+            AND om.attachments ? 'media_id'
+            AND om.attachments -> 'media_id' = to_jsonb(med.id)
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM content.posts p WHERE p.media_ids @> ARRAY[med.id]
+      );
+
+    DELETE FROM messaging.message_reactions WHERE message_id = ANY(v_eligible_ids);
+    UPDATE messaging.conversations SET last_message_id = NULL WHERE last_message_id = ANY(v_eligible_ids);
+    DELETE FROM messaging.messages WHERE id = ANY(v_eligible_ids);
+END;
+$$;
+
+-- 12. Marquage des médias pour purge physique 2-phase S3 (visibility = -3), hors legal_holds actifs
+CREATE FUNCTION content.func_mark_media_pending_hard_delete(p_ids bigint[]) RETURNS void
+    LANGUAGE sql AS $$
+    UPDATE content.media m
+    SET visibility = -3,
+        updated_at = util.now_ms(),
+        purge_claimed_at = NULL
+    WHERE m.id = ANY(p_ids)
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL
+            AND lh.target_type = 4
+            AND lh.target_id = m.id
+      );
 $$;
 
 /* =============================================================================
@@ -2389,8 +2623,8 @@ CREATE TABLE content.poi_reviews (
     created_at bigint   DEFAULT util.now_ms() NOT NULL,
     updated_at bigint   DEFAULT util.now_ms() NOT NULL,
     CONSTRAINT poi_reviews_pkey PRIMARY KEY (id),
-    CONSTRAINT poi_reviews_poi_id_fkey FOREIGN KEY (poi_id) REFERENCES content.pois(id),
-    CONSTRAINT poi_reviews_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
+    CONSTRAINT poi_reviews_poi_id_fkey FOREIGN KEY (poi_id) REFERENCES content.pois(id) ON DELETE CASCADE,
+    CONSTRAINT poi_reviews_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
     CONSTRAINT poi_reviews_rating_range CHECK (rating >= 1 AND rating <= 5),
     CONSTRAINT poi_reviews_visibility_valid CHECK (visibility IN (-1, 0))
 );
@@ -2613,6 +2847,65 @@ CREATE FUNCTION content.func_bulk_soft_delete_pois(p_ids bigint[]) RETURNS void
     WHERE poi_id = ANY(p_ids) AND visibility >= 0;
 $$;
 
+-- Hard Delete atomique en masse de POIs (hors legal_holds actifs) + bascule médias non partagés vers visibility = -3
+CREATE FUNCTION content.func_bulk_hard_delete_pois(p_ids bigint[]) RETURNS void
+    LANGUAGE plpgsql AS $$
+DECLARE
+    v_eligible_ids bigint[];
+    v_now          bigint := util.now_ms();
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(
+        SELECT p.id
+        FROM content.pois p
+        WHERE p.id = ANY(p_ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL AND lh.target_type = 6 AND lh.target_id = p.id
+          )
+    ) INTO v_eligible_ids;
+
+    IF v_eligible_ids IS NULL OR cardinality(v_eligible_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    UPDATE content.media m
+    SET visibility = -3, updated_at = v_now, purge_claimed_at = NULL
+    WHERE m.id IN (SELECT DISTINCT unnest(p.media_ids) FROM content.pois p WHERE p.id = ANY(v_eligible_ids))
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL AND lh.target_type = 4 AND lh.target_id = m.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM content.pois op
+          WHERE op.id <> ALL(v_eligible_ids) AND op.media_ids @> ARRAY[m.id]
+      );
+
+    DELETE FROM content.poi_reviews WHERE poi_id = ANY(v_eligible_ids);
+    DELETE FROM content.pois WHERE id = ANY(v_eligible_ids);
+END;
+$$;
+
+-- Hard Delete atomique en masse d'avis POI (hors legal_holds actifs)
+CREATE FUNCTION content.func_bulk_hard_delete_poi_reviews(p_ids bigint[]) RETURNS void
+    LANGUAGE plpgsql AS $$
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    DELETE FROM content.poi_reviews r
+    WHERE r.id = ANY(p_ids)
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL AND lh.target_type = 7 AND lh.target_id = r.id
+      );
+END;
+$$;
+
 /* =============================================================================
    10. ARTICLES MANAGEMENT SYSTEM (L3 PERSISTENCE)
    ============================================================================= */
@@ -2777,6 +3070,59 @@ CREATE FUNCTION content.func_bulk_soft_delete_articles(p_ids bigint[])
       AND visibility >= 0;
 $$;
 
+-- 5b. Hard Delete atomique en masse d'articles (hors legal_holds actifs) + bascule médias orphelins vers visibility = -3
+CREATE FUNCTION content.func_bulk_hard_delete_articles(p_ids bigint[])
+    RETURNS void
+    LANGUAGE plpgsql AS $$
+DECLARE
+    v_eligible_ids bigint[];
+    v_now          bigint := util.now_ms();
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(
+        SELECT a.id
+        FROM content.articles a
+        WHERE a.id = ANY(p_ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL AND lh.target_type = 8 AND lh.target_id = a.id
+          )
+    ) INTO v_eligible_ids;
+
+    IF v_eligible_ids IS NULL OR cardinality(v_eligible_ids) = 0 THEN
+        RETURN;
+    END IF;
+
+    UPDATE content.media m
+    SET visibility = -3, updated_at = v_now, purge_claimed_at = NULL
+    WHERE m.id IN (
+        SELECT DISTINCT mid FROM (
+            SELECT cover_media_id AS mid FROM content.articles WHERE id = ANY(v_eligible_ids) AND cover_media_id IS NOT NULL
+            UNION ALL
+            SELECT markdown_media_id AS mid FROM content.articles WHERE id = ANY(v_eligible_ids) AND markdown_media_id IS NOT NULL
+            UNION ALL
+            SELECT unnest(attachment_media_ids) AS mid FROM content.articles WHERE id = ANY(v_eligible_ids)
+        ) sub
+        WHERE mid > 0
+    )
+      AND NOT EXISTS (
+          SELECT 1 FROM moderation.legal_holds lh
+          WHERE lh.released_at IS NULL AND lh.target_type = 4 AND lh.target_id = m.id
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM content.articles oa
+          WHERE oa.id <> ALL(v_eligible_ids)
+            AND oa.visibility >= 0
+            AND (oa.cover_media_id = m.id OR oa.markdown_media_id = m.id OR oa.attachment_media_ids @> ARRAY[m.id])
+      );
+
+    DELETE FROM content.articles WHERE id = ANY(v_eligible_ids);
+END;
+$$;
+
 -- 6. Filtre les identifiants de médias candidats qui ne sont référencés par aucun article actif (hors p_exclude_article_id)
 CREATE FUNCTION content.func_filter_unreferenced_article_media(
     p_media_ids          bigint[],
@@ -2855,20 +3201,31 @@ CREATE FUNCTION auth.func_reconcile_expired_temp_bans(
 $$;
 
 -- 3. Purge RGPD par lots des enregistrements soft-deleted anciens (posts, comments, messages, pois, poi_reviews, articles)
+-- Supporte des cutoffs distincts par entité via p_entity_cutoffs JSONB (repli sur p_cutoff_ms).
+-- Protège systématiquement tout contenu sous moderation.legal_holds actif (released_at IS NULL) ou moderation.reports ouvert (state IN (0, 1)).
 CREATE FUNCTION util.func_purge_old_soft_deletes(
-    p_cutoff_ms bigint,
-    p_limit     integer DEFAULT 500
+    p_cutoff_ms      bigint,
+    p_limit          integer DEFAULT 500,
+    p_entity_cutoffs jsonb   DEFAULT NULL
 ) RETURNS bigint
     LANGUAGE plpgsql AS $$
 DECLARE
-    v_lim       integer := GREATEST(1, COALESCE(p_limit, 500));
-    v_total     bigint := 0;
-    v_cnt       bigint := 0;
-    v_cutoff_ts timestamptz := to_timestamp(p_cutoff_ms / 1000.0);
+    v_lim                integer := GREATEST(1, COALESCE(p_limit, 500));
+    v_total              bigint  := 0;
+    v_cnt                bigint  := 0;
+    v_poi_review_cutoff  bigint  := COALESCE((p_entity_cutoffs ->> 'poi_reviews')::bigint, p_cutoff_ms);
+    v_comment_cutoff     bigint  := COALESCE((p_entity_cutoffs ->> 'comments')::bigint, p_cutoff_ms);
+    v_post_cutoff        bigint  := COALESCE((p_entity_cutoffs ->> 'posts')::bigint, p_cutoff_ms);
+    v_message_cutoff     bigint  := COALESCE((p_entity_cutoffs ->> 'messages')::bigint, p_cutoff_ms);
+    v_poi_cutoff         bigint  := COALESCE((p_entity_cutoffs ->> 'pois')::bigint, p_cutoff_ms);
+    v_article_cutoff     bigint  := COALESCE((p_entity_cutoffs ->> 'articles')::bigint, p_cutoff_ms);
+    v_comment_cutoff_ts  timestamptz := to_timestamp(v_comment_cutoff / 1000.0);
 BEGIN
     WITH victims AS (
-        SELECT id FROM content.poi_reviews
-        WHERE visibility = -1 AND updated_at < p_cutoff_ms
+        SELECT t.id FROM content.poi_reviews t
+        WHERE t.visibility = -1 AND t.updated_at <= v_poi_review_cutoff
+          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh WHERE lh.released_at IS NULL AND lh.target_type = 7 AND lh.target_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 7 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
     )
     DELETE FROM content.poi_reviews t USING victims v WHERE t.id = v.id;
@@ -2876,8 +3233,10 @@ BEGIN
     v_total := v_total + v_cnt;
 
     WITH victims AS (
-        SELECT id FROM content.comments
-        WHERE visibility = -1 AND updated_at < v_cutoff_ts
+        SELECT t.id FROM content.comments t
+        WHERE t.visibility = -1 AND t.updated_at <= v_comment_cutoff_ts
+          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh WHERE lh.released_at IS NULL AND lh.target_type = 1 AND lh.target_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 1 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
     )
     DELETE FROM content.comments t USING victims v WHERE t.id = v.id;
@@ -2885,8 +3244,14 @@ BEGIN
     v_total := v_total + v_cnt;
 
     WITH victims AS (
-        SELECT id FROM content.posts
-        WHERE visibility = -1 AND updated_at < p_cutoff_ms
+        SELECT t.id FROM content.posts t
+        WHERE t.visibility = -1 AND t.updated_at <= v_post_cutoff
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND ((lh.target_type = 0 AND lh.target_id = t.id) OR lh.post_id = t.id)
+          )
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 0 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
     )
     DELETE FROM content.posts t USING victims v WHERE t.id = v.id;
@@ -2894,17 +3259,26 @@ BEGIN
     v_total := v_total + v_cnt;
 
     WITH victims AS (
-        SELECT id FROM messaging.messages
-        WHERE visibility = false AND updated_at < p_cutoff_ms
+        SELECT t.id FROM messaging.messages t
+        WHERE t.visibility = false AND t.updated_at <= v_message_cutoff
+          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh WHERE lh.released_at IS NULL AND lh.target_type = 3 AND lh.target_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 3 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
+    ),
+    clear_last AS (
+        UPDATE messaging.conversations c
+        SET last_message_id = NULL
+        WHERE c.last_message_id IN (SELECT id FROM victims)
     )
     DELETE FROM messaging.messages t USING victims v WHERE t.id = v.id;
     GET DIAGNOSTICS v_cnt = ROW_COUNT;
     v_total := v_total + v_cnt;
 
     WITH victims AS (
-        SELECT id FROM content.pois
-        WHERE visibility = -1 AND updated_at < p_cutoff_ms
+        SELECT t.id FROM content.pois t
+        WHERE t.visibility = -1 AND t.updated_at <= v_poi_cutoff
+          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh WHERE lh.released_at IS NULL AND lh.target_type = 6 AND lh.target_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 6 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
     )
     DELETE FROM content.pois t USING victims v WHERE t.id = v.id;
@@ -2912,8 +3286,10 @@ BEGIN
     v_total := v_total + v_cnt;
 
     WITH victims AS (
-        SELECT id FROM content.articles
-        WHERE visibility = -1 AND updated_at < p_cutoff_ms
+        SELECT t.id FROM content.articles t
+        WHERE t.visibility = -1 AND t.updated_at <= v_article_cutoff
+          AND NOT EXISTS (SELECT 1 FROM moderation.legal_holds lh WHERE lh.released_at IS NULL AND lh.target_type = 8 AND lh.target_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM moderation.reports r WHERE r.state IN (0, 1) AND r.target_type = 8 AND r.target_ids @> ARRAY[t.id])
         LIMIT v_lim
     )
     DELETE FROM content.articles t USING victims v WHERE t.id = v.id;
@@ -3029,6 +3405,487 @@ BEGIN
             RAISE EXCEPTION 'Unsupported entity type for func_filter_existing_entity_ids: %', p_entity;
     END CASE;
 END;
+$$;
+
+/* =============================================================================
+   SECTION 10 — COMPLIANCE SCHEMA (CNIL INTERMEDIATE ARCHIVING & LCEN LOGS)
+   Strictly isolated from public `views.*`, NEVER replicated to Redis L1 or Mongo L2.
+   All timestamps are Unix epoch milliseconds (BIGINT).
+   ============================================================================= */
+
+-- 10.1 Coffre-fort d'identité civile & métadonnées de compte (Décret 2021-1362 art. 2 & 3)
+-- Chiffrement applicatif AES-256-GCM (COMPLIANCE_VAULT_ENCRYPTION_KEY, key_version).
+CREATE TABLE compliance.lcen_identity_vault (
+    user_id            bigint    PRIMARY KEY,
+    email_sha256       text      NOT NULL,
+    civil_identity_enc bytea,
+    account_meta_enc   bytea,
+    key_version        smallint  NOT NULL DEFAULT 1,
+    closed_at          bigint    NOT NULL,
+    account_expires_at bigint    NOT NULL,
+    civil_expires_at   bigint    NOT NULL,
+    created_at         bigint    NOT NULL DEFAULT util.now_ms()
+);
+
+CREATE INDEX idx_lcen_identity_vault_account_exp ON compliance.lcen_identity_vault (account_expires_at) WHERE account_meta_enc IS NOT NULL;
+CREATE INDEX idx_lcen_identity_vault_civil_exp   ON compliance.lcen_identity_vault (civil_expires_at);
+CREATE INDEX idx_lcen_identity_vault_email_hash  ON compliance.lcen_identity_vault (email_sha256);
+
+-- 10.2 Journal technique LCEN partitionné par mois (Décret 2021-1362 art. 4 : 1 an glissant)
+-- action_type: 1=LOGIN, 2=LOGOUT, 3=CREATE, 4=UPDATE, 5=DELETE, 6=ACCOUNT_CLOSE, 7=MODERATION_TAKEDOWN
+CREATE TABLE compliance.lcen_activity_logs (
+    id              bigint   NOT NULL,
+    user_id         bigint   NOT NULL,
+    session_id      bigint,
+    ip_addr         inet     NOT NULL,
+    source_port     integer  NOT NULL DEFAULT 0,
+    action_type     smallint NOT NULL,
+    entity_type     smallint NOT NULL,
+    entity_id       bigint   NOT NULL,
+    user_agent_hash text,
+    occurred_at     bigint   NOT NULL,
+    PRIMARY KEY (id, occurred_at)
+) PARTITION BY RANGE (occurred_at);
+
+CREATE TABLE compliance.lcen_activity_logs_default PARTITION OF compliance.lcen_activity_logs DEFAULT;
+
+CREATE INDEX idx_lcen_activity_logs_user_time   ON compliance.lcen_activity_logs (user_id, occurred_at DESC);
+CREATE INDEX idx_lcen_activity_logs_entity_time ON compliance.lcen_activity_logs (entity_type, entity_id, occurred_at DESC);
+
+-- 10.3 Saga d'effacement de compte RGPD Art. 17 (résumable & idempotent)
+-- request_type: 1=USER_SELF, 2=GDPR_ART17_IMMEDIATE, 3=ADMIN_FORCED
+CREATE TABLE compliance.erasure_requests (
+    id             bigint      PRIMARY KEY,
+    user_id        bigint      NOT NULL,
+    email_sha256   text        NOT NULL,
+    request_type   smallint    NOT NULL,
+    state          varchar(32) NOT NULL,
+    grace_until_ms bigint      NOT NULL,
+    requested_by   bigint      NOT NULL,
+    reason         text,
+    progress_json  jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    report_json    jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    last_error     text,
+    created_at     bigint      NOT NULL DEFAULT util.now_ms(),
+    updated_at     bigint      NOT NULL DEFAULT util.now_ms(),
+    completed_at   bigint
+);
+
+CREATE UNIQUE INDEX idx_erasure_requests_active_user
+    ON compliance.erasure_requests (user_id)
+    WHERE state NOT IN ('COMPLETED', 'CANCELED', 'FAILED');
+CREATE INDEX idx_erasure_requests_state_grace ON compliance.erasure_requests (state, grace_until_ms);
+CREATE INDEX idx_erasure_requests_completed   ON compliance.erasure_requests (completed_at) WHERE state = 'COMPLETED';
+
+-- 10.4 Archive probatoire intermédiaire des dossiers de modération clôturés (DSA art. 20 / RGPD art. 17.3.e)
+CREATE TABLE compliance.moderation_archive (
+    id                      bigint   PRIMARY KEY,
+    original_report_id      bigint   NOT NULL,
+    target_type             smallint NOT NULL,
+    target_id               bigint   NOT NULL,
+    moderator_id            bigint,
+    decision_summary_json   jsonb    NOT NULL DEFAULT '{}'::jsonb,
+    dsa_statement_of_reasons text,
+    closed_at               bigint   NOT NULL,
+    archived_at             bigint   NOT NULL DEFAULT util.now_ms(),
+    expires_at              bigint   NOT NULL
+);
+
+CREATE INDEX idx_moderation_archive_expires ON compliance.moderation_archive (expires_at);
+CREATE INDEX idx_moderation_archive_report  ON compliance.moderation_archive (original_report_id);
+
+-- 10.5 Journal d'audit d'accès privilégié aux coffres-forts (CNIL Délib. 2021-122)
+CREATE TABLE compliance.vault_access_audit (
+    id              bigint      PRIMARY KEY,
+    actor_user_id   bigint      NOT NULL,
+    actor_ip        inet,
+    action          varchar(64) NOT NULL,
+    target_type     smallint    NOT NULL,
+    target_id       bigint      NOT NULL,
+    legal_basis_ref text        NOT NULL,
+    created_at      bigint      NOT NULL DEFAULT util.now_ms()
+);
+
+CREATE INDEX idx_vault_access_audit_created ON compliance.vault_access_audit (created_at);
+CREATE INDEX idx_vault_access_audit_actor   ON compliance.vault_access_audit (actor_user_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- 10.6 Fonctions de maintenance & purge des coffres-forts
+-- ---------------------------------------------------------------------------
+
+-- Crée les partitions mensuelles compliance.lcen_activity_logs_YYYY_MM à l'avance (idempotent).
+CREATE OR REPLACE FUNCTION compliance.func_ensure_lcen_log_partitions(p_months_ahead integer DEFAULT 3)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_created     integer := 0;
+    v_month_idx   integer;
+    v_start_ts    timestamptz;
+    v_end_ts      timestamptz;
+    v_start_ms    bigint;
+    v_end_ms      bigint;
+    v_part_name   text;
+BEGIN
+    IF p_months_ahead < 0 THEN
+        p_months_ahead := 0;
+    END IF;
+
+    FOR v_month_idx IN 0..p_months_ahead LOOP
+        v_start_ts  := date_trunc('month', pg_catalog.now() AT TIME ZONE 'UTC') + make_interval(months => v_month_idx);
+        v_end_ts    := v_start_ts + INTERVAL '1 month';
+        v_start_ms  := (extract(epoch FROM (v_start_ts AT TIME ZONE 'UTC')) * 1000)::bigint;
+        v_end_ms    := (extract(epoch FROM (v_end_ts   AT TIME ZONE 'UTC')) * 1000)::bigint;
+        v_part_name := 'lcen_activity_logs_' || to_char(v_start_ts, 'YYYY_MM');
+
+        IF to_regclass('compliance.' || v_part_name) IS NULL THEN
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS compliance.%I PARTITION OF compliance.lcen_activity_logs FOR VALUES FROM (%s) TO (%s)',
+                v_part_name, v_start_ms, v_end_ms
+            );
+            v_created := v_created + 1;
+        END IF;
+    END LOOP;
+
+    RETURN v_created;
+END;
+$$;
+
+-- Supprime instantanément (DROP TABLE) les partitions mensuelles entièrement antérieures à p_cutoff_ms,
+-- et exécute un DELETE borné sur les lignes restantes < p_cutoff_ms (supporte LCENActivityLogRetention = 0s).
+CREATE OR REPLACE FUNCTION compliance.func_drop_expired_lcen_log_partitions(
+    p_cutoff_ms bigint,
+    p_limit     integer DEFAULT 5000
+) RETURNS bigint
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_rec         RECORD;
+    v_year        integer;
+    v_month       integer;
+    v_part_end_ms bigint;
+    v_dropped     bigint := 0;
+    v_deleted     bigint := 0;
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 5000;
+    END IF;
+
+    FOR v_rec IN
+        SELECT c.relname
+        FROM pg_inherits i
+        JOIN pg_class c ON c.oid = i.inhrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE i.inhparent = 'compliance.lcen_activity_logs'::regclass
+          AND n.nspname = 'compliance'
+          AND c.relname ~ '^lcen_activity_logs_[0-9]{4}_[0-9]{2}$'
+    LOOP
+        v_year  := substring(v_rec.relname FROM '^lcen_activity_logs_([0-9]{4})_[0-9]{2}$')::integer;
+        v_month := substring(v_rec.relname FROM '^lcen_activity_logs_[0-9]{4}_([0-9]{2})$')::integer;
+        v_part_end_ms := (extract(epoch FROM ((make_timestamptz(v_year, v_month, 1, 0, 0, 0, 'UTC') + INTERVAL '1 month'))) * 1000)::bigint;
+
+        IF v_part_end_ms <= p_cutoff_ms THEN
+            EXECUTE format('DROP TABLE IF EXISTS compliance.%I', v_rec.relname);
+            v_dropped := v_dropped + 1;
+        END IF;
+    END LOOP;
+
+    -- Purge bornée sur la partition courante / default (indispensable quand rétention = 0s)
+    WITH doomed AS (
+        SELECT id, occurred_at
+        FROM compliance.lcen_activity_logs
+        WHERE occurred_at < p_cutoff_ms
+        LIMIT p_limit
+    )
+    DELETE FROM compliance.lcen_activity_logs l
+    USING doomed d
+    WHERE l.id = d.id AND l.occurred_at = d.occurred_at;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+    RETURN v_dropped + v_deleted;
+END;
+$$;
+
+-- Purge les entrées d'audit d'accès au coffre-fort au-delà de VaultAccessAuditRetention.
+CREATE OR REPLACE FUNCTION compliance.func_purge_expired_vault_audit(
+    p_cutoff_ms bigint,
+    p_limit     integer DEFAULT 5000
+) RETURNS bigint
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_deleted bigint := 0;
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 5000;
+    END IF;
+
+    WITH doomed AS (
+        SELECT id
+        FROM compliance.vault_access_audit
+        WHERE created_at < p_cutoff_ms
+        LIMIT p_limit
+    )
+    DELETE FROM compliance.vault_access_audit a
+    USING doomed d
+    WHERE a.id = d.id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+    RETURN v_deleted;
+END;
+$$;
+
+-- Purge à 2 niveaux du coffre d'identité LCEN :
+--  1) À account_expires_at (1 an) : efface account_meta_enc (SET NULL)
+--  2) À civil_expires_at   (5 ans) : supprime physiquement la ligne
+CREATE OR REPLACE FUNCTION compliance.func_purge_expired_lcen_vault(
+    p_now_ms bigint,
+    p_limit  integer DEFAULT 1000
+) RETURNS TABLE(scrubbed_account_meta bigint, deleted_civil_rows bigint)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_scrubbed bigint := 0;
+    v_deleted  bigint := 0;
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 1000;
+    END IF;
+
+    WITH to_scrub AS (
+        SELECT user_id
+        FROM compliance.lcen_identity_vault
+        WHERE account_meta_enc IS NOT NULL
+          AND account_expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    UPDATE compliance.lcen_identity_vault v
+    SET account_meta_enc = NULL
+    FROM to_scrub s
+    WHERE v.user_id = s.user_id;
+    GET DIAGNOSTICS v_scrubbed = ROW_COUNT;
+
+    WITH to_delete AS (
+        SELECT user_id
+        FROM compliance.lcen_identity_vault
+        WHERE civil_expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    DELETE FROM compliance.lcen_identity_vault v
+    USING to_delete d
+    WHERE v.user_id = d.user_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+    RETURN QUERY SELECT v_scrubbed, v_deleted;
+END;
+$$;
+
+-- Archive les dossiers de modération clôturés (state = -1) au-delà de DSAModerationActiveRetention
+-- vers compliance.moderation_archive, puis purge les archives expirées.
+CREATE OR REPLACE FUNCTION compliance.func_archive_and_purge_moderation(
+    p_active_cutoff_ms bigint,
+    p_archive_ttl_ms   bigint,
+    p_now_ms           bigint,
+    p_limit            integer DEFAULT 1000
+) RETURNS TABLE(archived_count bigint, purged_archive_count bigint)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_archived bigint := 0;
+    v_purged   bigint := 0;
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 1000;
+    END IF;
+
+    WITH eligible AS (
+        SELECT r.*
+        FROM moderation.reports r
+        WHERE r.state = -1
+          AND r.updated_at < p_active_cutoff_ms
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND lh.target_type = r.target_type
+                AND lh.target_id = ANY(r.target_ids)
+          )
+        LIMIT p_limit
+    ),
+    ins AS (
+        INSERT INTO compliance.moderation_archive (
+            id, original_report_id, target_type, target_id, moderator_id,
+            decision_summary_json, dsa_statement_of_reasons, closed_at, archived_at, expires_at
+        )
+        SELECT
+            e.id,
+            e.id,
+            e.target_type,
+            COALESCE(e.target_ids[1], 0),
+            NULL,
+            jsonb_build_object(
+                'category', e.category,
+                'report_origin', e.report_origin,
+                'report_count', e.report_count,
+                'ia_score_max', e.ia_score_max,
+                'target_owner_id', e.target_owner_id
+            ),
+            COALESCE(e.rationale, e.reason),
+            e.updated_at,
+            p_now_ms,
+            p_now_ms + GREATEST(p_archive_ttl_ms, 0)
+        FROM eligible e
+        WHERE p_archive_ttl_ms > 0
+        ON CONFLICT (id) DO NOTHING
+        RETURNING original_report_id
+    ),
+    del_reports AS (
+        DELETE FROM moderation.reports r
+        USING eligible e
+        WHERE r.id = e.id
+        RETURNING r.id
+    )
+    SELECT count(*) INTO v_archived FROM del_reports;
+
+    WITH expired_arch AS (
+        SELECT id
+        FROM compliance.moderation_archive
+        WHERE expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    DELETE FROM compliance.moderation_archive a
+    USING expired_arch x
+    WHERE a.id = x.id;
+    GET DIAGNOSTICS v_purged = ROW_COUNT;
+
+    RETURN QUERY SELECT v_archived, v_purged;
+END;
+$$;
+
+-- Purge les bannissements stéganographiques expirés et retourne les user_id pour SRem Redis SteganoBanlist.
+CREATE OR REPLACE FUNCTION moderation.func_purge_expired_stegano_bans(
+    p_now_ms bigint,
+    p_limit  integer DEFAULT 1000
+) RETURNS TABLE(user_id bigint)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 1000;
+    END IF;
+
+    RETURN QUERY
+    WITH doomed AS (
+        SELECT sb.user_id
+        FROM moderation.stegano_bans sb
+        WHERE sb.expires_at IS NOT NULL
+          AND sb.expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    DELETE FROM moderation.stegano_bans sb
+    USING doomed d
+    WHERE sb.user_id = d.user_id
+    RETURNING sb.user_id;
+END;
+$$;
+
+-- Clôture les gels juridiques expirés et retourne les chemins vault_media_paths à supprimer en lot sur minio-legal-vault (zéro ListObjects).
+CREATE OR REPLACE FUNCTION moderation.func_expire_legal_holds(
+    p_now_ms bigint,
+    p_limit  integer DEFAULT 500
+) RETURNS TABLE(hold_id bigint, vault_media_paths text[])
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 500;
+    END IF;
+
+    RETURN QUERY
+    WITH expiring AS (
+        SELECT lh.id
+        FROM moderation.legal_holds lh
+        WHERE lh.released_at IS NULL
+          AND lh.expires_at IS NOT NULL
+          AND lh.expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    UPDATE moderation.legal_holds lh
+    SET released_at = p_now_ms
+    FROM expiring e
+    WHERE lh.id = e.id
+    RETURNING lh.id, COALESCE(lh.vault_media_paths, ARRAY[]::text[]);
+END;
+$$;
+
+-- Supprime physiquement les conversations orphelines (0 membre actif depuis > OrphanConversationRetention)
+-- et bascule leurs médias attachés en visibility = -3 pour la purge S3 2-phase.
+CREATE OR REPLACE FUNCTION messaging.func_purge_orphan_conversations(
+    p_cutoff_ms bigint,
+    p_limit     integer DEFAULT 500
+) RETURNS TABLE(conversation_id bigint, media_ids bigint[])
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_conv_id   bigint;
+    v_media_ids bigint[];
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 500;
+    END IF;
+
+    FOR v_conv_id IN
+        SELECT c.id
+        FROM messaging.conversations c
+        WHERE NOT EXISTS (
+            SELECT 1 FROM messaging.members m WHERE m.conversation_id = c.id
+        )
+        AND COALESCE(c.updated_at, c.created_at) <= p_cutoff_ms
+        AND NOT EXISTS (
+            SELECT 1 FROM moderation.legal_holds lh
+            WHERE lh.released_at IS NULL
+              AND lh.target_type = 3
+              AND lh.target_id IN (SELECT msg.id FROM messaging.messages msg WHERE msg.conversation_id = c.id)
+        )
+        LIMIT p_limit
+    LOOP
+        SELECT COALESCE(array_agg(DISTINCT mid), ARRAY[]::bigint[])
+        INTO v_media_ids
+        FROM (
+            SELECT c.avatar_id AS mid FROM messaging.conversations c WHERE c.id = v_conv_id AND c.avatar_id IS NOT NULL
+            UNION
+            SELECT (elem)::bigint AS mid
+            FROM messaging.messages msg,
+                 LATERAL jsonb_array_elements_text(
+                     CASE WHEN jsonb_typeof(msg.attachments->'media_ids') = 'array' THEN msg.attachments->'media_ids' ELSE '[]'::jsonb END
+                 ) AS elem
+            WHERE msg.conversation_id = v_conv_id
+              AND elem ~ '^[0-9]+$'
+        ) s;
+
+        IF COALESCE(array_length(v_media_ids, 1), 0) > 0 THEN
+            UPDATE content.media
+            SET visibility = -3, updated_at = util.now_ms(), purge_claimed_at = NULL
+            WHERE id = ANY(v_media_ids);
+        END IF;
+
+        DELETE FROM messaging.conversations WHERE id = v_conv_id;
+
+        RETURN QUERY SELECT v_conv_id, v_media_ids;
+    END LOOP;
+END;
+$$;
+
+-- Liste les effacements achevés depuis p_since_ms pour le rejeu post-restauration de backup (POST /admin/gdpr/replay-erasures).
+CREATE OR REPLACE FUNCTION compliance.func_list_completed_erasures_since(p_since_ms bigint)
+RETURNS TABLE(request_id bigint, user_id bigint, email_sha256 text, completed_at bigint)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT er.id, er.user_id, er.email_sha256, COALESCE(er.completed_at, er.updated_at)
+    FROM compliance.erasure_requests er
+    WHERE er.state = 'COMPLETED'
+      AND COALESCE(er.completed_at, er.updated_at) >= p_since_ms
+    ORDER BY COALESCE(er.completed_at, er.updated_at) ASC;
 $$;
 
 /* =============================================================================

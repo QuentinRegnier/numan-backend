@@ -17,12 +17,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/minio"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/disintegration/imaging"
 	"github.com/gen2brain/avif"
@@ -169,6 +171,7 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
+	compliance_service.RecordLCENEvent(ctx, ownerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityMedia, mediaID)
 
 	numan_log.Info(ctx).
 		Int64("media_id", mediaID).

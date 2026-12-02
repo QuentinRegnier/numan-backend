@@ -10,10 +10,12 @@ import (
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/security_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg/security"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -175,6 +177,7 @@ func RefreshJWT(c *gin.Context) {
 		numan_error.RespondWithError(c, err)
 		return
 	}
+	compliance_service.RecordLCENEvent(c.Request.Context(), userID, 0, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, userID)
 
 	// ── ÉTAPE 6 : CONSTRUCTION ET SIGNATURE DE LA RÉPONSE ──────────────────
 

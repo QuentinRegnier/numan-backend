@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
@@ -18,6 +19,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/moderation_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/realtime_service"
@@ -358,6 +360,9 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	if errQueue != nil {
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return message_models.CreateMessageOutput{}, errQueue
+	}
+	if !isInternalCall {
+		compliance_service.RecordLCENEvent(ctx, senderID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityMessage, newMessageID)
 	}
 
 	// ── ÉTAPE 7B : TÉLÉMÉTRIE RECOMMANDATION COMMUNAUTÉS PUBLIQUES (NON-BLOQUANT)

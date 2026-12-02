@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/admin_models"
+	_ "github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/service/admin_service"
 	"github.com/gin-gonic/gin"
 )

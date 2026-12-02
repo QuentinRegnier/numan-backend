@@ -17,6 +17,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/infrastructure/postgres"
+	"github.com/QuentinRegnier/numan-backend/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/lib/pq"
@@ -113,7 +114,7 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 		return events
 	}
 
-	var inserts, updates, deletes, others []redis.AsyncEvent
+	var inserts, updates, deletes, hardDeletes, others []redis.AsyncEvent
 
 	for _, e := range events {
 		switch e.Action {
@@ -123,6 +124,8 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 			updates = append(updates, e)
 		case redis.ActionDelete:
 			deletes = append(deletes, e)
+		case redis.ActionHardDelete:
+			hardDeletes = append(hardDeletes, e)
 		default:
 			others = append(others, e)
 		}
@@ -154,6 +157,22 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 			persisted = append(persisted, deletes...)
 		}
 	}
+	if len(hardDeletes) > 0 {
+		if err := bulkHardDeletePostgres(ctx, entityType, hardDeletes); err != nil {
+			numan_log.Warn(ctx).Interface("entity", entityType).Msg("Fast Path HardDelete échoué. Déclenchement Dichotomie...")
+			recovered := slowPathDichotomy(ctx, entityType, redis.ActionHardDelete, hardDeletes)
+			persisted = append(persisted, recovered...)
+			if len(recovered) > 0 {
+				metrics.Default().RecordHardDelete(string(entityType), "l3", "ok", uint64(len(recovered)))
+			}
+			if failedCnt := len(hardDeletes) - len(recovered); failedCnt > 0 {
+				metrics.Default().RecordHardDelete(string(entityType), "l3", "error", uint64(failedCnt))
+			}
+		} else {
+			persisted = append(persisted, hardDeletes...)
+			metrics.Default().RecordHardDelete(string(entityType), "l3", "ok", uint64(len(hardDeletes)))
+		}
+	}
 
 	// Préserver les actions spéciales (ex: ActionBuild pour les réactions de messages)
 	persisted = append(persisted, others...)
@@ -181,6 +200,8 @@ func slowPathDichotomy(ctx context.Context, entity redis.EntityType, action redi
 		err = bulkUpdatePostgres(ctx, entity, events)
 	case redis.ActionDelete:
 		err = bulkDeletePostgres(ctx, entity, events)
+	case redis.ActionHardDelete:
+		err = bulkHardDeletePostgres(ctx, entity, events)
 	}
 
 	// Si ça passe, on a sauvé ce sous-lot, on arrête l'exploration.
@@ -891,6 +912,96 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		} else {
 			query = "SELECT util.func_bulk_hard_delete('public', $1, $2)"
 			if _, errExec := postgres.WriteDB().ExecContext(ctx, query, parts[0], pq.Array(ids)); errExec != nil {
+				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
+			}
+		}
+		return nil
+	}
+}
+
+// ============================================================================
+// 4. BULK HARD DELETE (SUPPRESSION PHYSIQUE ATOMIQUE + 2-PHASE S3)
+// ============================================================================
+
+func bulkHardDeletePostgres(ctx context.Context, entity redis.EntityType, events []redis.AsyncEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	// Les tables de jointure à clé composite sont déjà supprimées physiquement par bulkDeletePostgres.
+	switch entity {
+	case redis.EntityLike, redis.EntityRelation, redis.EntityMessageReaction, redis.EntitySaved:
+		return bulkDeletePostgres(ctx, entity, events)
+	}
+
+	ids := make([]int64, 0, len(events))
+	for _, e := range events {
+		if e.ID > 0 {
+			ids = append(ids, e.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	switch entity {
+	case redis.EntityPost:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_bulk_hard_delete_posts($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Posts & Cascades", errExec)
+		}
+		return nil
+
+	case redis.EntityComment:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_bulk_hard_delete_comments($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Commentaires", errExec)
+		}
+		return nil
+
+	case redis.EntityMessage:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT messaging.func_bulk_hard_delete_messages($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Messages & Cascades", errExec)
+		}
+		return nil
+
+	case redis.EntityPOI:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_bulk_hard_delete_pois($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete POIs & Cascades", errExec)
+		}
+		return nil
+
+	case redis.EntityPOIReview:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_bulk_hard_delete_poi_reviews($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Avis POI", errExec)
+		}
+		return nil
+
+	case redis.EntityArticle:
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_bulk_hard_delete_articles($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Articles", errExec)
+		}
+		return nil
+
+	case redis.EntityMedia:
+		// RÈGLE 2-PHASE ANTI-ORPHELINS S3 : ne jamais DELETE content.media avant confirmation MinIO.
+		// On bascule uniquement en visibility = -3 ; le worker 2-phase détruira l'objet MinIO puis confirmera le DELETE SQL.
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_mark_media_pending_hard_delete($1)", pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec marquage Médias pending hard delete (-3)", errExec)
+		}
+		return nil
+
+	default:
+		mapper := getMapper(entity)
+		if mapper == nil {
+			err := numan_error.New("Aucun mapper Postgres défini pour Hard Delete")
+			return numan_error.NewNotFound(numan_error.CodeNotFound, "Échec BulkHardDelete : mapper introuvable", err)
+		}
+		parts := strings.SplitN(mapper.TableName(), ".", 2)
+		if len(parts) == 2 {
+			if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT util.func_bulk_hard_delete($1, $2, $3)", parts[0], parts[1], pq.Array(ids)); errExec != nil {
+				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
+			}
+		} else {
+			if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT util.func_bulk_hard_delete('public', $1, $2)", parts[0], pq.Array(ids)); errExec != nil {
 				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
 			}
 		}

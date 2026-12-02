@@ -333,7 +333,7 @@ func RemovePhysicalMedia(ctx context.Context, storagePath string) error {
 	bucketName := resolveBucketForStoragePath(cleanPath)
 
 	err := minio.MinioClient.RemoveObject(ctx, bucketName, cleanPath, miniogo.RemoveObjectOptions{})
-	if err != nil {
+	if err != nil && !isS3NoSuchKeyError(err) {
 		numan_log.Error(ctx).Err(err).Str("bucket", bucketName).Str("path", cleanPath).Msg("Échec de la suppression physique du fichier sur MinIO")
 		return numan_error.NewInternal(err)
 	}

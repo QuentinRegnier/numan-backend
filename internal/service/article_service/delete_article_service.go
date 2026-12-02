@@ -5,10 +5,12 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -73,6 +75,7 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return article_models.DeleteArticleOutput{}, errQ
 		}
+		compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityArticle, id)
 
 		deletedArticles = append(deletedArticles, existing)
 		deletedIDs = append(deletedIDs, id)

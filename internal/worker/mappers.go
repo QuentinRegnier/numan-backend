@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/comment_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/map_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
@@ -81,6 +82,8 @@ func getMapper(entity redis.EntityType) entityMapper {
 		return &poiReviewMapper{}
 	case redis.EntityArticle:
 		return &articleMapper{}
+	case redis.EntityLCENLog:
+		return &lcenLogMapper{}
 	default:
 		return nil
 	}
@@ -1044,6 +1047,56 @@ func (m *articleMapper) BuildUpdateQuery(tempTable string) string {
 		"%s AND %s.updated_at <= %s.updated_at AND %s.visibility >= 0",
 		baseQuery, m.TableName(), tempTable, m.TableName(),
 	)
+}
+
+// ############################################################################
+// # SCHÉMA : COMPLIANCE (Journaux techniques LCEN Décret 2021-1362)
+// ############################################################################
+
+// lcenLogMapper persiste en mode append-only haute performance (pq.CopyIn) dans
+// la table partitionnée PostgreSQL compliance.lcen_activity_logs.
+type lcenLogMapper struct{}
+
+func (m *lcenLogMapper) TableName() string { return "compliance.lcen_activity_logs" }
+
+func (m *lcenLogMapper) Columns() []string {
+	return []string{
+		"id", "user_id", "session_id", "ip_addr", "source_port",
+		"action_type", "entity_type", "entity_id", "user_agent_hash", "occurred_at",
+	}
+}
+
+func (m *lcenLogMapper) ToRow(data any) ([]any, error) {
+	jsonBytes, err := json.Marshal(data)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "LCENLogMapper : Échec de la sérialisation", err)
+	}
+	var l compliance_models.LCENActivityLogPayload
+	if err := json.Unmarshal(jsonBytes, &l); err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "LCENLogMapper : Échec de la désérialisation", err)
+	}
+	if err := l.Validate(); err != nil {
+		return nil, err
+	}
+
+	var sessionDB any
+	if l.SessionID > 0 {
+		sessionDB = l.SessionID
+	}
+	var uaDB any
+	if l.UserAgentHash != "" {
+		uaDB = l.UserAgentHash
+	}
+
+	return []any{
+		l.ID, l.UserID, sessionDB, l.IPAddr, l.SourcePort,
+		l.ActionType, l.EntityType, l.EntityID, uaDB, l.OccurredAt,
+	}, nil
+}
+
+// BuildUpdateQuery retourne une requête no-op car compliance.lcen_activity_logs est append-only (immuable).
+func (m *lcenLogMapper) BuildUpdateQuery(tempTable string) string {
+	return fmt.Sprintf("SELECT 1 FROM %s WHERE FALSE", tempTable)
 }
 
 // ============================================================================

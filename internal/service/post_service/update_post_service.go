@@ -10,12 +10,14 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -114,6 +116,7 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityPost, postPayload.ID)
 
 	return nil
 }

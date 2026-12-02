@@ -488,6 +488,43 @@ spec:
       ports:
         - {protocol: TCP, port: 9000}
 ---
+# Datastore access: minio-legal-vault:9000 (CNIL intermediate archive — strictly restricted; NEVER websocket or watermark)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-minio-legal-vault
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: minio-legal-vault
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              numan.io/uses-minio-legal-vault: "true"
+      ports:
+        - {protocol: TCP, port: 9000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-minio-legal-vault
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/uses-minio-legal-vault: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: minio-legal-vault
+      ports:
+        - {protocol: TCP, port: 9000}
+---
 # -------------------------------------------------------------------------
 # Datastore access: maddy:2525 (MTA Interne)
 # -------------------------------------------------------------------------

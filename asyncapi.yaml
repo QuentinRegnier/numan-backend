@@ -53,6 +53,8 @@ channels:
         $ref: '#/components/messages/MessageReactedEvent'
       MessageUnreactedEvent:
         $ref: '#/components/messages/MessageUnreactedEvent'
+      SessionRevokedEvent:
+        $ref: '#/components/messages/SessionRevokedEvent'
 
 operations:
   receiveRequest:
@@ -92,6 +94,7 @@ operations:
       - $ref: '#/channels/wsChannel/messages/MessageDeletedEvent'
       - $ref: '#/channels/wsChannel/messages/MessageReactedEvent'
       - $ref: '#/channels/wsChannel/messages/MessageUnreactedEvent'
+      - $ref: '#/channels/wsChannel/messages/SessionRevokedEvent'
 
 components:
   messages:
@@ -155,6 +158,9 @@ components:
     MessageUnreactedEvent:
       payload:
         $ref: '#/components/schemas/WsEventMessageUnreacted'
+    SessionRevokedEvent:
+      payload:
+        $ref: '#/components/schemas/WsEventSessionRevoked'
   schemas:
     WsRequestPing:
       type: object
@@ -506,6 +512,26 @@ components:
           const: message.unreacted
         payload:
           $ref: '#/components/schemas/MessageView'
+    WsEventSessionRevoked:
+      type: object
+      required:
+      - event_type
+      - payload
+      properties:
+        event_type:
+          type: string
+          const: session.revoked
+        payload:
+          type: object
+          required:
+          - user_id
+          - reason
+          properties:
+            user_id:
+              type: integer
+            reason:
+              type: string
+              description: Revocation reason (e.g. account_erasure_completed, deletion_requested).
     SyncPresenceInput:
       type: object
       required:
@@ -640,6 +666,9 @@ components:
         properties:
           sender_username:
             type: string
+          sender_is_deleted:
+            type: boolean
+            description: True when sender_id is 0 (erased account sentinel "deleted_user").
           sender_avatar:
             type: object
             additionalProperties: true

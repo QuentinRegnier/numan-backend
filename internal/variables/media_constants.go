@@ -5,9 +5,10 @@ package variables
 // ============================================================================
 
 const (
+	// Note : la valeur -3 est réservée côté SQL (content.func_claim_media_for_hard_delete) pour le bail 2-phase S3.
 	MediaVisibilityRejected    = -2 // Contenu illicite rejeté par un modérateur (purgé par GC)
-	MediaVisibilitySoftDeleted = -1 // Média rattaché à un post/message supprimé (purgé après 48h)
-	MediaVisibilityPending     = 0  // Coquille uploadée sur S3 en attente d'attachement (purgée après 6h)
+	MediaVisibilitySoftDeleted = -1 // Média rattaché à un post/message supprimé (purgé après MediaSoftDeleteRetention)
+	MediaVisibilityPending     = 0  // Coquille uploadée sur S3 en attente d'attachement (purgée après MediaPendingUploadRetention)
 	MediaVisibilityPublic      = 1  // Média actif, validé et chargeable via URL signée HMAC
 	MediaVisibilityQuarantine  = 2  // Média uploadé sur S3 mais bloqué en quarantaine (attente modérateur)
 )

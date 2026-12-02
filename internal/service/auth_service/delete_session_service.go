@@ -4,10 +4,12 @@ import (
 	"context"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -70,6 +72,7 @@ func RevokeSession(ctx context.Context, callerID int64, targetSessionID int64) e
 		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, targetSessionID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, targetSessionID)
 
 	return nil
 }

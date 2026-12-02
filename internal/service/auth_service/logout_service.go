@@ -4,12 +4,14 @@ import (
 	"context"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 )
 
 // ############################################################################
@@ -81,6 +83,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 		// Log en erreur car le worker n'a pas reçu l'ordre, la session risque de rester fantôme en L3.
 		numan_log.Error(ctx).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Échec de la mise en file d'attente du Logout")
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, sessionPayload.ID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, sessionPayload.ID)
 
 	return nil
 }

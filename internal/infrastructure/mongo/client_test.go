@@ -14,13 +14,26 @@ func TestEnsureIndexes(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 
 	mt.Run("success_all_collections_including_user_reco_skips", func(mt *mtest.T) {
-		// EnsureIndexes calls CreateMany / CreateOne 28 times across all collections
-		for i := 0; i < 30; i++ {
+		// EnsureIndexes calls CreateMany / CreateOne 32 times across all collections
+		// (including messaging.members and messaging.message_reactions + sliding TTLs)
+		for i := 0; i < 32; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
 		err := infraMongo.EnsureIndexes(context.Background(), mt.DB)
 		require.NoError(mt, err)
+
+		seenColls := make(map[string]int)
+		for _, evt := range mt.GetAllStartedEvents() {
+			if evt.CommandName == "createIndexes" {
+				if raw := evt.Command.Lookup("createIndexes"); raw.Type != 0 {
+					seenColls[raw.StringValue()]++
+				}
+			}
+		}
+		assert.Equal(mt, 0, seenColls["messaging.conversation_members"], "legacy misspelled collection name must not be indexed")
+		assert.GreaterOrEqual(mt, seenColls["messaging.members"], 2, "messaging.members must have search + sliding TTL indexes")
+		assert.GreaterOrEqual(mt, seenColls["messaging.message_reactions"], 2, "messaging.message_reactions must have search + sliding TTL indexes")
 	})
 
 	mt.Run("propagates_index_creation_errors", func(mt *mtest.T) {
@@ -28,7 +41,7 @@ func TestEnsureIndexes(t *testing.T) {
 			Code:    85,
 			Message: "IndexOptionsConflict",
 		}))
-		for i := 0; i < 30; i++ {
+		for i := 0; i < 31; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
@@ -37,8 +50,8 @@ func TestEnsureIndexes(t *testing.T) {
 	})
 
 	mt.Run("propagates_passkeys_and_articles_index_errors", func(mt *mtest.T) {
-		// 14 initial CreateMany/CreateOne calls succeed, then userPasskeys (15th) and articles (16th) fail.
-		for i := 0; i < 14; i++ {
+		// 15 initial CreateMany/CreateOne calls succeed, then userPasskeys (16th) and articles (17th) fail.
+		for i := 0; i < 15; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 		mt.AddMockResponses(
@@ -51,7 +64,7 @@ func TestEnsureIndexes(t *testing.T) {
 				Message: "ArticlesIndexConflict",
 			}),
 		)
-		for i := 0; i < 14; i++ {
+		for i := 0; i < 15; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 

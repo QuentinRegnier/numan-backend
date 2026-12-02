@@ -13,7 +13,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
-	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
 
@@ -649,17 +648,5 @@ func triggerThreeBlameSystemAudit(ctx context.Context, targetUserID int64, histo
 }
 
 func applyContentSoftDelete(ctx context.Context, targetType int, targetID int64) {
-	if targetType == variables.ReportTargetPost {
-		post, err := object_cache_service.GetPostFromObjectCache(ctx, targetID)
-		if err != nil {
-			if !numan_error.Is(err, redis.ErrNotFound) {
-				numan_log.Warn(ctx).Err(err).Int64("post_id", targetID).Msg("Échec de lecture L1 du post lors du soft-delete de modération")
-			}
-			return
-		}
-		post.Visibility = variables.PostVisibilitySoftDeleted
-		if errSet := object_cache_service.SetPostInObjectCache(ctx, post); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("post_id", targetID).Msg("Échec de mise à jour L1 du post lors du soft-delete de modération")
-		}
-	}
+	applyMultiEntityContentTakedown(ctx, 0, targetType, targetID)
 }

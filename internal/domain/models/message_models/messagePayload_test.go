@@ -57,8 +57,9 @@ func TestMessagePayload_Validate(t *testing.T) {
 		Visibility:     false,
 	}).Validate())
 
+	require.NoError(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: 0, MessageType: variables.MessageTypeText, Content: "Message d'un compte supprimé", Visibility: true}).Validate())
 	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 0, SenderID: 1, MessageType: variables.MessageTypeText, Content: "x", Visibility: true}).Validate())
-	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: 0, MessageType: variables.MessageTypeText, Content: "x", Visibility: true}).Validate())
+	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: -1, MessageType: variables.MessageTypeText, Content: "x", Visibility: true}).Validate())
 	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: 1, MessageType: -1}).Validate())
 	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: 1, MessageType: 99}).Validate())
 	assertBadRequest(t, (&message_models.MessagePayload{ConversationID: 1, SenderID: 1, MessageType: variables.MessageTypeText, Content: "   ", Visibility: true}).Validate())

@@ -484,6 +484,7 @@ def resolve(path, strict=False):
         + q("PVC_SIZE_REDIS") * (redis_replicas + redis_core_cluster_replicas)
         + q("PVC_SIZE_MINIO_HOT")
         + q("PVC_SIZE_MINIO_COLD")
+        + q("PVC_SIZE_MINIO_LEGAL_VAULT")
     )
     if total > q("QUOTA_REQUESTS_STORAGE"):
         errs.append(
@@ -605,6 +606,17 @@ def resolve(path, strict=False):
         errs.append("MINIO_COLD_RETENTION_MODE and MINIO_COLD_RETENTION_DAYS must be set together (or both empty)")
     if lock == "true" and R["MINIO_COLD_VERSIONING"] != "true":
         errs.append("MINIO_COLD_OBJECT_LOCK=true requires MINIO_COLD_VERSIONING=true")
+    lv_lock, lv_mode, lv_days = (
+        R["MINIO_LEGAL_VAULT_OBJECT_LOCK"],
+        R["MINIO_LEGAL_VAULT_RETENTION_MODE"],
+        R["MINIO_LEGAL_VAULT_RETENTION_DAYS"],
+    )
+    if (lv_mode or lv_days) and lv_lock != "true":
+        errs.append("MINIO_LEGAL_VAULT_RETENTION_MODE/DAYS require MINIO_LEGAL_VAULT_OBJECT_LOCK=true")
+    if bool(lv_mode) != bool(lv_days):
+        errs.append("MINIO_LEGAL_VAULT_RETENTION_MODE and MINIO_LEGAL_VAULT_RETENTION_DAYS must be set together (or both empty)")
+    if lv_lock == "true" and R["MINIO_LEGAL_VAULT_VERSIONING"] != "true":
+        errs.append("MINIO_LEGAL_VAULT_OBJECT_LOCK=true requires MINIO_LEGAL_VAULT_VERSIONING=true")
     dc_index = int(R["DC_INDEX"])
     dc_min, dc_max = dc_index * 128, dc_index * 128 + 127
     ranges = []

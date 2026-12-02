@@ -3,6 +3,7 @@ package two_factor_handlers
 import (
 	"net/http"
 
+	_ "github.com/QuentinRegnier/numan-backend/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/service/two_factor_service"

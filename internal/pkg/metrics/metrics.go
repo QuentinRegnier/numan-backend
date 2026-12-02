@@ -41,8 +41,9 @@ type Registry struct {
 	queueDepthFn   func(ctx context.Context) (int64, bool)
 	redisEvictedFn func(ctx context.Context) (int64, bool)
 
-	ext    *extendedState
-	orphan *orphanCleanerMetricsState
+	ext        *extendedState
+	orphan     *orphanCleanerMetricsState
+	compliance *complianceMetricsState
 }
 
 var defaultRegistry = NewRegistry()
@@ -54,6 +55,7 @@ func NewRegistry() *Registry {
 		httpCounters: make(map[httpMetricKey]*atomic.Uint64),
 		ext:          newExtendedState(),
 		orphan:       newOrphanCleanerMetricsState(),
+		compliance:   newComplianceMetricsState(),
 	}
 }
 
@@ -326,6 +328,7 @@ func (r *Registry) Render(ctx context.Context) string {
 
 	r.renderExtendedMetrics(ctx, &b)
 	r.renderOrphanCleanerMetrics(&b)
+	r.renderComplianceMetrics(&b)
 
 	return b.String()
 }

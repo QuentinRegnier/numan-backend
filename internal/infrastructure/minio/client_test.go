@@ -61,3 +61,46 @@ func TestResolveMinioConfig_FallbacksToMinioAccessThenRoot(t *testing.T) {
 	assert.Equal(t, "root-user", cfgRoot.AccessKeyID)
 	assert.Equal(t, "root-pass", cfgRoot.SecretAccessKey)
 }
+
+func TestResolveMinioColdAndLegalVaultConfigs(t *testing.T) {
+	for _, k := range []string{
+		"MINIO_COLD_ENDPOINT", "MINIO_COLD_ACCESS_KEY", "MINIO_COLD_SECRET_KEY", "MINIO_COLD_BUCKET_NAME", "MINIO_COLD_USE_SSL",
+		"MINIO_LEGAL_VAULT_ENDPOINT", "MINIO_LEGAL_VAULT_ACCESS_KEY", "MINIO_LEGAL_VAULT_SECRET_KEY", "MINIO_LEGAL_VAULT_BUCKET_NAME", "MINIO_LEGAL_VAULT_USE_SSL",
+		"LEGAL_VAULT_WRITER_ACCESS_KEY", "LEGAL_VAULT_WRITER_SECRET_KEY",
+		"LEGAL_VAULT_PURGER_ACCESS_KEY", "LEGAL_VAULT_PURGER_SECRET_KEY",
+		"APP_ENV", "ENV", "GIN_MODE", "MINIO_LEGAL_VAULT_DEV_FALLBACK_HOT",
+	} {
+		t.Setenv(k, "")
+	}
+
+	t.Setenv("MINIO_COLD_ENDPOINT", "minio-cold:9000")
+	t.Setenv("MINIO_COLD_ACCESS_KEY", "cold-key")
+	t.Setenv("MINIO_COLD_SECRET_KEY", "cold-sec")
+	t.Setenv("MINIO_COLD_USE_SSL", "true")
+
+	cold := ResolveMinioColdConfig()
+	assert.Equal(t, "minio-cold:9000", cold.Endpoint)
+	assert.Equal(t, "cold-key", cold.AccessKeyID)
+	assert.Equal(t, "cold-sec", cold.SecretAccessKey)
+	assert.Equal(t, "numan-cold", cold.BucketName)
+	assert.True(t, cold.UseSSL)
+
+	t.Setenv("MINIO_LEGAL_VAULT_ENDPOINT", "minio-legal-vault:9000")
+	t.Setenv("LEGAL_VAULT_WRITER_ACCESS_KEY", "vault-writer")
+	t.Setenv("LEGAL_VAULT_WRITER_SECRET_KEY", "vault-secret")
+
+	vault := ResolveMinioLegalVaultConfig()
+	assert.Equal(t, "minio-legal-vault:9000", vault.Endpoint)
+	assert.Equal(t, "vault-writer", vault.AccessKeyID)
+	assert.Equal(t, "vault-secret", vault.SecretAccessKey)
+	assert.Equal(t, "numan-legal-vault", vault.BucketName)
+	assert.False(t, vault.UseSSL)
+
+	// Graceful degradation when endpoints are empty in dev mode
+	t.Setenv("MINIO_COLD_ENDPOINT", "")
+	t.Setenv("MINIO_LEGAL_VAULT_ENDPOINT", "")
+	InitMinioCold()
+	assert.Nil(t, MinioColdClient)
+	InitMinioLegalVault()
+	assert.Nil(t, MinioLegalVaultClient)
+}

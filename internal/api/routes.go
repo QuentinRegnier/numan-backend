@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/community_recommendation_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/conversation_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/feed_handlers"
+	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/gdpr_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/like_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/map_handlers"
 	"github.com/QuentinRegnier/numan-backend/internal/api/handlers/media_handlers"
@@ -59,7 +60,10 @@ func SetupCommonMiddlewares(r *gin.Engine) {
 	// 3. CORS : Active la gestion automatique des OPTIONS et du CORS
 	r.Use(middleware.CORSMiddleware())
 
-	// 4. RECOVERY : Récupération automatique des panics (évite que le serveur crash totalement)
+	// 4. CLIENT META : Extrait l'IP client, le port source et le hash UA pour les logs techniques LCEN et l'audit CNIL
+	r.Use(middleware.ClientMetaMiddleware())
+
+	// 5. RECOVERY : Récupération automatique des panics (évite que le serveur crash totalement)
 	r.Use(gin.Recovery())
 }
 
@@ -116,6 +120,11 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.POST("/auth/2fa/disable", two_factor_handlers.DisableTwoFactorHandler)
 	secured.GET("/auth/passkeys", two_factor_handlers.GetPasskeysHandler)
 	secured.DELETE("/auth/passkeys", two_factor_handlers.DeletePasskeyHandler)
+
+	// --- RGPD / Effacement de compte (Art. 17) ---
+	secured.POST("/users/me/delete-request", gdpr_handlers.RequestAccountDeletionHandler)
+	secured.POST("/users/me/cancel-deletion", gdpr_handlers.CancelAccountDeletionHandler)
+	secured.GET("/users/me/deletion-status", gdpr_handlers.GetDeletionStatusHandler)
 
 	// --- Recommandations d'Utilisateurs ---
 	secured.POST("/users/recommendations", user_recommendation_handlers.GetUserRecommendationsHandler)
@@ -258,8 +267,17 @@ func SetupRESTRoutes(r *gin.Engine) {
 	adminGroup.GET("/variables/get", variables_handlers.GetVariablesHandler)
 	adminGroup.POST("/moderation/audit/resolve", admin_handlers.ResolveAdminAuditHandler)
 	adminGroup.POST("/moderation/hard-ban", admin_handlers.AdminHardBanHandler)
+	adminGroup.POST("/moderation/pharos-package", admin_handlers.GeneratePHAROSPackageHandler)
 	adminGroup.GET("/moderation/delegation-switch", admin_handlers.GetDelegationSwitchHandler)
 	adminGroup.POST("/moderation/delegation-switch", admin_handlers.SetDelegationSwitchHandler)
+
+	// --- Admin RGPD / Legal Hold (Coffre-Fort Judiciaire & LCEN) ---
+	adminGroup.POST("/gdpr/legal-hold", admin_handlers.CreateLegalHoldHandler)
+	adminGroup.POST("/gdpr/legal-hold/release", admin_handlers.ReleaseLegalHoldHandler)
+	adminGroup.POST("/gdpr/erasure", gdpr_handlers.AdminForceErasureHandler)
+	adminGroup.POST("/gdpr/requisition/export", gdpr_handlers.AdminExportRequisitionHandler)
+	adminGroup.POST("/gdpr/replay-erasures", gdpr_handlers.AdminReplayErasuresHandler)
+	adminGroup.POST("/gdpr/redact-message", gdpr_handlers.AdminRedactMessageHandler)
 
 	// --- Admin Discovery Map & Points d'Intérêt (POI) ---
 	adminGroup.POST("/map/poi/import", map_handlers.ImportPOIsHandler)
@@ -302,6 +320,7 @@ func SetupRESTRoutes(r *gin.Engine) {
 
 	modGroup.POST("/queue", moderation_handlers.GetModerationQueueHandler)
 	modGroup.POST("/quarantine/review", moderation_handlers.ReviewQuarantineHandler)
+	modGroup.POST("/content/takedown", moderation_handlers.TakedownContentHandler)
 	modGroup.POST("/tickets/claim", moderation_handlers.ClaimTicketHandler)
 	modGroup.POST("/tickets/release", moderation_handlers.ReleaseTicketHandler)
 	modGroup.POST("/tickets/close", moderation_handlers.CloseTicketHandler)

@@ -9,7 +9,10 @@ const (
 	ReportTargetComment      = 1
 	ReportTargetConversation = 2
 	ReportTargetMessage      = 3
+	ReportTargetMedia        = 4
 	ReportTargetUser         = 5
+	ReportTargetPOI          = 6
+	ReportTargetPOIReview    = 7
 
 	ReportCatSpam             = 1
 	ReportCatHarassmentMoral  = 2  // Harcèlement moral / Cyberintimidation

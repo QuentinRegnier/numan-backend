@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/member_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
@@ -147,19 +148,26 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 
 		// Résolution de l'interlocuteur pour les messages privés
 		if item.Conversation.Type == variables.ConversationTypeDirect {
+			foundOther := false
 			participantsStringList, errParticipants := redis.ConvParticipants.SMembers(ctx, item.Conversation.ID)
 			if errParticipants == nil {
 				for _, participantStr := range participantsStringList {
 					if participantStr != callerIDString {
 						if otherParticipantID := pkg.ParseInt64(participantStr); otherParticipantID != 0 {
+							foundOther = true
 							if otherUserLite, errLite := cache_service.GetUserLite(ctx, otherParticipantID); errLite == nil {
 								displayTitle = otherUserLite.Username
+							} else {
+								displayTitle = message_models.DeletedUserUsername
 							}
 							isUserOnline = cache_service.IsUserOnline(ctx, otherParticipantID)
 							break
 						}
 					}
 				}
+			}
+			if !foundOther && displayTitle == "" {
+				displayTitle = message_models.DeletedUserUsername
 			}
 		}
 

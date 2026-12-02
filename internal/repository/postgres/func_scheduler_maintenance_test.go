@@ -63,6 +63,26 @@ func TestFuncSchedulerMaintenance_AllFunctions(t *testing.T) {
 		assert.Equal(t, int64(19), n)
 	})
 
+	t.Run("PurgeOldSoftDeletesByEntity", func(t *testing.T) {
+		_, cleanup := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			assert.Contains(t, query, "util.func_purge_old_soft_deletes($1, $2, $3::jsonb)")
+			require.Len(t, args, 3)
+			jsonArg, ok := args[2].Value.(string)
+			require.True(t, ok)
+			assert.Contains(t, jsonArg, `"posts":1700000001000`)
+			assert.Contains(t, jsonArg, `"messages":1700000002000`)
+			return test.NewMockRows([]string{"func_purge_old_soft_deletes"}, [][]driver.Value{{int64(25)}}), nil
+		}, nil)
+		defer cleanup()
+
+		n, err := FuncPurgeOldSoftDeletesByEntity(ctx, 1700000000000, map[string]int64{
+			"posts":    1700000001000,
+			"messages": 1700000002000,
+		}, 500)
+		require.NoError(t, err)
+		assert.Equal(t, int64(25), n)
+	})
+
 	t.Run("ReconcileDerivedCounters", func(t *testing.T) {
 		_, cleanup := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			assert.Contains(t, query, "util.func_reconcile_derived_counters")

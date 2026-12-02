@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -18,6 +19,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
 
@@ -237,6 +239,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		// Loggué en Error car la persistance est brisée, mais on ne bloque pas le retour du token au client
 		numan_log.Error(ctx).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Rupture du Write-Behind pour la session lors du Login")
 	}
+	compliance_service.RecordLCENEvent(ctx, userPayload.ID, sessionPayload.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionPayload.ID)
 
 	return auth_models.LoginResponse{
 		RequiresTwoFactor: false,

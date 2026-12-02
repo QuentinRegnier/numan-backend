@@ -58,15 +58,28 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 
-		// ÉTAPE 2 : SUPPRESSION D'UN POST (NETTOYAGE INTÉGRAL DES ZSETS TENDANCES)
-		if e.Type == redis.EntityPost && e.Action == redis.ActionDelete {
-			jsonBytes, errMarshal := json.Marshal(e.Payload)
-			if errMarshal == nil {
-				var post post_models.PostPayload
-				if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal == nil {
-					evictPostFromPublicTrends(ctx, post)
+		// ÉTAPE 2 : SUPPRESSION LOGIQUE OU PHYSIQUE D'UN POST (NETTOYAGE INTÉGRAL DES ZSETS TENDANCES)
+		if e.Type == redis.EntityPost && (e.Action == redis.ActionDelete || e.Action == redis.ActionHardDelete) {
+			post := post_models.PostPayload{ID: e.ID}
+			if e.Payload != nil {
+				if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
+					_ = json.Unmarshal(jsonBytes, &post)
+					if post.ID == 0 {
+						post.ID = e.ID
+					}
 				}
 			}
+			evictPostFromPublicTrends(ctx, post)
+			if e.Action == redis.ActionHardDelete && post.ID > 0 {
+				if errDel := object_cache_service.DeletePostFromObjectCache(ctx, post.ID); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Str("worker", "most_cache").Int64("post_id", post.ID).Msg("MostCache Worker : Échec éviction Object Cache (L1) sur ActionHardDelete")
+				}
+			}
+			continue
+		}
+
+		// ÉTAPE 2b : ZERO RÉ-INDEXATION POUR TOUT AUTRE ÉVÉNEMENT HARD_DELETE
+		if e.Action == redis.ActionHardDelete {
 			continue
 		}
 

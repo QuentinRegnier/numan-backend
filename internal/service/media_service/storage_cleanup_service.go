@@ -20,8 +20,8 @@ func CleanupAbortedMultipartUploads(ctx context.Context, maxAge time.Duration, m
 	if bucket == "" {
 		return 0, nil
 	}
-	if maxAge <= 0 {
-		maxAge = 24 * time.Hour
+	if maxAge < 0 {
+		maxAge = 0
 	}
 	if maxItems <= 0 {
 		maxItems = 200
@@ -36,7 +36,7 @@ func CleanupAbortedMultipartUploads(ctx context.Context, maxAge time.Duration, m
 			numan_log.Warn(ctx).Err(upload.Err).Str("bucket", bucket).Msg("Erreur lors du listage des uploads multipart incomplets sur MinIO")
 			break
 		}
-		if upload.Initiated.Before(cutoff) {
+		if !upload.Initiated.After(cutoff) {
 			if errRm := infraMinio.MinioClient.RemoveIncompleteUpload(ctx, bucket, upload.Key); errRm != nil {
 				numan_log.Warn(ctx).Err(errRm).Str("bucket", bucket).Str("key", upload.Key).Msg("Échec de la suppression d'un upload multipart abandonné sur MinIO")
 			} else {

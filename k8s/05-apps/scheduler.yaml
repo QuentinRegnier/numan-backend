@@ -57,6 +57,7 @@ spec:
         numan.io/uses-redis: "true"
         numan.io/uses-minio-hot: "true"
         numan.io/uses-minio-cold: "true"
+        numan.io/uses-minio-legal-vault: "true"
     spec:
       serviceAccountName: scheduler
       automountServiceAccountToken: false
@@ -177,6 +178,29 @@ spec:
               valueFrom: {secretKeyRef: {name: minio-hot-users, key: S3_ACCESS_KEY}}
             - name: S3_SECRET_KEY
               valueFrom: {secretKeyRef: {name: minio-hot-users, key: S3_SECRET_KEY}}
+            # ---- MinIO / S3 (cold) ----
+            - name: MINIO_COLD_ENDPOINT
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_COLD_ENDPOINT}}
+            - name: MINIO_COLD_BUCKET_NAME
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_COLD_BUCKET_NAME}}
+            - name: MINIO_COLD_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-cold-users, key: S3_ACCESS_KEY}}
+            - name: MINIO_COLD_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-cold-users, key: S3_SECRET_KEY}}
+            # ---- MinIO / S3 (legal-vault): purger IAM user (authorized to read/delete expired legal holds on scheduler) ----
+            - name: MINIO_LEGAL_VAULT_ENDPOINT
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_LEGAL_VAULT_ENDPOINT}}
+            - name: MINIO_LEGAL_VAULT_BUCKET_NAME
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_LEGAL_VAULT_BUCKET_NAME}}
+            - name: MINIO_LEGAL_VAULT_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_ACCESS_KEY}}
+            - name: MINIO_LEGAL_VAULT_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_SECRET_KEY}}
+            # ---- CNIL / LCEN Compliance Vault encryption keys (used by GDPR Account Erasure Saga) ----
+            - name: COMPLIANCE_VAULT_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: compliance-vault-secrets, key: COMPLIANCE_VAULT_ENCRYPTION_KEY}}
+            - name: COMPLIANCE_HASH_PEPPER
+              valueFrom: {secretKeyRef: {name: compliance-vault-secrets, key: COMPLIANCE_HASH_PEPPER}}
           startupProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 5

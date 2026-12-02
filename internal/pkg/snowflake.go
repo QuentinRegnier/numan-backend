@@ -28,6 +28,15 @@ func GenerateID() int64 {
 	return generator.generate()
 }
 
+// SafeGenerateID retourne un identifiant Snowflake s'il est initialisé, ou un ID positif monotone
+// basé sur le temps en environnement de test unitaire où InitSnowflake n'a pas été appelé.
+func SafeGenerateID() int64 {
+	if generator != nil {
+		return generator.generate()
+	}
+	return time.Now().UnixNano()
+}
+
 // ExtractSnowflakeTime décode le timestamp UTC de création embarqué dans un identifiant Snowflake.
 // Retourne (zero, false) si l'ID est <= 0 ou ne correspond pas à une date postérieure à variables.Epoch.
 func ExtractSnowflakeTime(id int64) (time.Time, bool) {

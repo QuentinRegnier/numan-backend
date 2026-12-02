@@ -3,7 +3,6 @@ package scheduler_service
 import (
 	"context"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,11 +12,7 @@ import (
 	repoMongo "github.com/QuentinRegnier/numan-backend/internal/repository/mongo"
 	repoPostgres "github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
-)
-
-const (
-	defaultSoftDeleteRetentionDays = 30
-	abortedMultipartMaxAge         = 24 * time.Hour
+	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
 
 func registerCategoryBDatabaseJobs(eng *Engine) {
@@ -38,7 +33,7 @@ func registerCategoryBDatabaseJobs(eng *Engine) {
 	eng.Register(JobDefinition{
 		Name:         "pg_mongo_old_soft_deletes_purge",
 		Category:     "database",
-		Description:  "Batched RGPD hard-delete of aged soft-deleted rows in Postgres and residual Mongo L2 docs",
+		Description:  "Batched RGPD hard-delete of aged soft-deleted rows in Postgres and residual Mongo L2 docs using dynamic retention variables",
 		MinRegime:    scheduler_models.RegimeDeepIdle,
 		LockScope:    scheduler_models.LockScopeGlobalSQL,
 		MinInterval:  24 * time.Hour,
@@ -74,7 +69,7 @@ func registerCategoryBDatabaseJobs(eng *Engine) {
 	eng.Register(JobDefinition{
 		Name:         "storage_aborted_multipart_cleanup",
 		Category:     "database",
-		Description:  "Aborts incomplete S3/MinIO multipart uploads older than 24h to prevent phantom storage billing",
+		Description:  "Aborts incomplete S3/MinIO multipart uploads older than variables.AbortedMultipartRetention to prevent phantom storage billing",
 		MinRegime:    scheduler_models.RegimeDeepIdle,
 		LockScope:    scheduler_models.LockScopeGlobalSQL,
 		MinInterval:  24 * time.Hour,
@@ -114,13 +109,23 @@ func runPGVacuumAnalyzeHotTables(ctx context.Context, cp scheduler_models.JobChe
 }
 
 func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobCheckpoint, trickle bool) (scheduler_models.JobCheckpoint, bool, error) {
-	retentionDays := defaultSoftDeleteRetentionDays
-	if raw := strings.TrimSpace(os.Getenv("SCHEDULER_SOFT_DELETE_RETENTION_DAYS")); raw != "" {
-		if d, err := strconv.Atoi(raw); err == nil && d >= 7 {
-			retentionDays = d
-		}
+	nowMs := domain.NowMillis()
+	postCutoff := variables.CutoffMillis(nowMs, variables.PostSoftDeleteRetention)
+	commentCutoff := variables.CutoffMillis(nowMs, variables.CommentSoftDeleteRetention)
+	messageCutoff := variables.CutoffMillis(nowMs, variables.MessageSoftDeleteRetention)
+	poiCutoff := variables.CutoffMillis(nowMs, variables.POISoftDeleteRetention)
+	poiReviewCutoff := variables.CutoffMillis(nowMs, variables.POIReviewSoftDeleteRetention)
+	articleCutoff := variables.CutoffMillis(nowMs, variables.ArticleSoftDeleteRetention)
+
+	pgEntityCutoffs := map[string]int64{
+		"posts":       postCutoff,
+		"comments":    commentCutoff,
+		"messages":    messageCutoff,
+		"pois":        poiCutoff,
+		"poi_reviews": poiReviewCutoff,
+		"articles":    articleCutoff,
 	}
-	cutoffMs := domain.NowMillis() - int64((time.Duration(retentionDays)*24*time.Hour)/time.Millisecond)
+
 	batchSize := 500
 	if trickle {
 		batchSize = 100
@@ -130,9 +135,9 @@ func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobC
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}
-		deleted, err := repoPostgres.FuncPurgeOldSoftDeletes(ctx, cutoffMs, batchSize)
+		deleted, err := repoPostgres.FuncPurgeOldSoftDeletesByEntity(ctx, postCutoff, pgEntityCutoffs, batchSize)
 		if err != nil {
-			// Error already wrapped by repoPostgres.FuncPurgeOldSoftDeletes; propagate it without wrapping again.
+			// Error already wrapped by repoPostgres.FuncPurgeOldSoftDeletesByEntity; propagate it without wrapping again.
 			return cp, false, err
 		}
 		cp.ItemsDone += deleted
@@ -145,7 +150,18 @@ func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobC
 	}
 
 	if ctx.Err() == nil {
-		mongoDeleted, err := repoMongo.FuncPurgeOldSoftDeletes(ctx, cutoffMs, []string{"posts", "comments", "pois", "poi_reviews", "articles"})
+		mongoCutoffs := map[string]int64{
+			"content.posts":      postCutoff,
+			"content.comments":   commentCutoff,
+			"content.articles":   articleCutoff,
+			"messaging.messages": messageCutoff,
+		}
+		mongoDeleted, err := repoMongo.FuncPurgeOldSoftDeletesByCollection(
+			ctx,
+			[]string{"content.posts", "content.comments", "content.articles", "messaging.messages"},
+			mongoCutoffs,
+			postCutoff,
+		)
 		if err != nil {
 			numan_log.Warn(ctx).Err(err).Msg("Scheduler: échec partiel de purge soft-deletes MongoDB L2")
 		} else {
@@ -172,7 +188,7 @@ func runCounterSelfHealing(ctx context.Context, cp scheduler_models.JobCheckpoin
 }
 
 func runMongoL2HygieneAndFragmentationAudit(ctx context.Context, cp scheduler_models.JobCheckpoint, trickle bool) (scheduler_models.JobCheckpoint, bool, error) {
-	collections := []string{"posts", "messages", "comments", "notifications", "users"}
+	collections := []string{"content.posts", "messaging.messages", "content.comments", "activity.notifications", "auth.users"}
 	cp.ItemsTotal = int64(len(collections))
 
 	allowCompact := strings.EqualFold(strings.TrimSpace(os.Getenv("SCHEDULER_MONGO_COMPACT_ENABLED")), "true")
@@ -212,7 +228,7 @@ func runStorageAbortedMultipartCleanup(ctx context.Context, cp scheduler_models.
 	if trickle {
 		maxItems = 50
 	}
-	aborted, err := media_service.CleanupAbortedMultipartUploads(ctx, abortedMultipartMaxAge, maxItems)
+	aborted, err := media_service.CleanupAbortedMultipartUploads(ctx, variables.AbortedMultipartRetention, maxItems)
 	cp.ItemsDone += aborted
 	if err != nil {
 		// Error already wrapped by media_service.CleanupAbortedMultipartUploads; propagate it without wrapping again.

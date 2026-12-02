@@ -81,6 +81,11 @@ data:
   MINIO_BUCKET_NAME: "${MINIO_HOT_BUCKET}"
   MINIO_PUBLIC_BUCKET_NAME: "${MINIO_PUBLIC_BUCKET}"
   PUBLIC_MEDIA_BASE_URL: "https://${NUMAN_DOMAIN}/public"
+  # Cold & Legal Vault MinIO pools (internal ClusterIP services; Legal Vault is strictly for binary media holds)
+  MINIO_COLD_ENDPOINT: "minio-cold:9000"
+  MINIO_COLD_BUCKET_NAME: "${MINIO_COLD_BUCKET}"
+  MINIO_LEGAL_VAULT_ENDPOINT: "minio-legal-vault:9000"
+  MINIO_LEGAL_VAULT_BUCKET_NAME: "${MINIO_LEGAL_VAULT_BUCKET}"
   # Public base URL embedded in HMAC-signed URLs returned to clients (routed by Traefik /process -> watermark:8080).
   WATERMARK_API_URL: "https://${NUMAN_DOMAIN}"
 
@@ -110,6 +115,7 @@ data:
   HOT_BUCKET: "${MINIO_HOT_BUCKET}"
   PUBLIC_BUCKET: "${MINIO_PUBLIC_BUCKET}"
   COLD_BUCKET: "${MINIO_COLD_BUCKET}"
+  LEGAL_VAULT_BUCKET: "${MINIO_LEGAL_VAULT_BUCKET}"
 
   # Anonymous read on the hot bucket. The Go application streams media itself with its own S3 credentials
   # (confirmed), so nothing in the cluster needs unauthenticated reads. Default is therefore "false".
@@ -117,11 +123,12 @@ data:
   # consumer still fetches unsigned object URLs, set the variable to true. The Job applies the value on every run,
   # so "false" also REMOVES a pre-existing anonymous policy from an already existing bucket.
   HOT_ANONYMOUS_READ: "${MINIO_HOT_ANONYMOUS_READ}"
-  # The cold bucket is never anonymous.
+  # The cold and legal-vault buckets are never anonymous.
 
   # Versioning protects against accidental deletes/overwrites. Reversible (can be suspended).
   HOT_VERSIONING: "${MINIO_HOT_VERSIONING}"
   COLD_VERSIONING: "${MINIO_COLD_VERSIONING}"
+  LEGAL_VAULT_VERSIONING: "${MINIO_LEGAL_VAULT_VERSIONING}"
 
   # Object Lock can only be enabled when a bucket is created, and requires versioning. Retention duration/mode is a
   # legal decision (docs/01-ARCHITECTURE.md section 7). Defaults: no lock, no retention, nothing is auto-deleted.
@@ -129,3 +136,8 @@ data:
   # Only honoured when COLD_OBJECT_LOCK is true.
   COLD_DEFAULT_RETENTION_MODE: "${MINIO_COLD_RETENTION_MODE}"
   COLD_DEFAULT_RETENTION_DAYS: "${MINIO_COLD_RETENTION_DAYS}"
+
+  # Legal Vault Object Lock (optional WORM governance/compliance lock on frozen binary media).
+  LEGAL_VAULT_OBJECT_LOCK: "${MINIO_LEGAL_VAULT_OBJECT_LOCK}"
+  LEGAL_VAULT_RETENTION_MODE: "${MINIO_LEGAL_VAULT_RETENTION_MODE}"
+  LEGAL_VAULT_RETENTION_DAYS: "${MINIO_LEGAL_VAULT_RETENTION_DAYS}"

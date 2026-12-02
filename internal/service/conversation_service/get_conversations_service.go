@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/conversation_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
@@ -83,14 +84,18 @@ func GetConversations(ctx context.Context, callerID int64, input conversation_mo
 		isUserOnline := false
 
 		if conversationPayload.Type == variables.ConversationTypeDirect {
+			foundOther := false
 			participantsStringList, errParticipants := redis.ConvParticipants.SMembers(ctx, conversationPayload.ID)
 			if errParticipants == nil {
 				for _, participantStr := range participantsStringList {
 					if participantStr != callerIDString {
 						if otherParticipantID := pkg.ParseInt64(participantStr); otherParticipantID != 0 {
+							foundOther = true
 							// Extraction du pseudo de l'interlocuteur
 							if otherUserLite, errLite := cache_service.GetUserLite(ctx, otherParticipantID); errLite == nil {
 								displayTitle = otherUserLite.Username
+							} else {
+								displayTitle = message_models.DeletedUserUsername
 							}
 							// Vérification de sa présence en ligne
 							isUserOnline = cache_service.IsUserOnline(ctx, otherParticipantID)
@@ -98,6 +103,9 @@ func GetConversations(ctx context.Context, callerID int64, input conversation_mo
 						}
 					}
 				}
+			}
+			if !foundOther && displayTitle == "" {
+				displayTitle = message_models.DeletedUserUsername
 			}
 		}
 

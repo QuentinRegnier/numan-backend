@@ -37,6 +37,12 @@ services:
       - NODE_ID=1
       - MINIO_PUBLIC_BUCKET_NAME=${MINIO_PUBLIC_BUCKET:-numan-public}
       - PUBLIC_MEDIA_BASE_URL=${PUBLIC_MEDIA_BASE_URL:-http://localhost/public}
+      - MINIO_COLD_ENDPOINT=minio-cold:9000
+      - MINIO_COLD_BUCKET_NAME=${MINIO_COLD_BUCKET:-numan-cold-bucket}
+      - MINIO_LEGAL_VAULT_ENDPOINT=minio-legal-vault:9000
+      - MINIO_LEGAL_VAULT_BUCKET_NAME=${MINIO_LEGAL_VAULT_BUCKET:-numan-legal-vault}
+      - MINIO_LEGAL_VAULT_ACCESS_KEY=${MINIO_LEGAL_VAULT_ROOT_USER:-numan_vault_dev}
+      - MINIO_LEGAL_VAULT_SECRET_KEY=${MINIO_LEGAL_VAULT_ROOT_PASSWORD:-numan_vault_dev_secret}
       # --- INJECTION SMTP LOCAL ---
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
@@ -48,6 +54,8 @@ services:
       - "traefik.http.services.api.loadbalancer.server.port=8080"
     depends_on:
       - minio-hot
+      - minio-cold
+      - minio-legal-vault
       - postgres
       - redis
       - mongo
@@ -119,19 +127,37 @@ services:
       - minio_cold_data:/data
     restart: always
 
+  minio-legal-vault:
+    image: minio/minio
+    container_name: numan_minio_legal_vault
+    command: server /data --console-address ":9005"
+    ports:
+      - "9004:9000" # S3 API (Coffre-fort juridique isolé pour médias binaires sous legal_hold uniquement)
+      - "9005:9005" # Console Admin
+    environment:
+      - MINIO_ROOT_USER=${MINIO_LEGAL_VAULT_ROOT_USER:-numan_vault_dev}
+      - MINIO_ROOT_PASSWORD=${MINIO_LEGAL_VAULT_ROOT_PASSWORD:-numan_vault_dev_secret}
+    volumes:
+      - minio_legal_vault_data:/data
+    restart: always
+
   createbuckets:
     image: minio/mc
     depends_on:
       - minio-hot
       - minio-cold
+      - minio-legal-vault
     environment:
       - MINIO_HOT_ROOT_USER=${MINIO_HOT_ROOT_USER}
       - MINIO_HOT_ROOT_PASSWORD=${MINIO_HOT_ROOT_PASSWORD}
       - MINIO_COLD_ROOT_USER=${MINIO_COLD_ROOT_USER}
       - MINIO_COLD_ROOT_PASSWORD=${MINIO_COLD_ROOT_PASSWORD}
+      - MINIO_LEGAL_VAULT_ROOT_USER=${MINIO_LEGAL_VAULT_ROOT_USER:-numan_vault_dev}
+      - MINIO_LEGAL_VAULT_ROOT_PASSWORD=${MINIO_LEGAL_VAULT_ROOT_PASSWORD:-numan_vault_dev_secret}
       - MINIO_HOT_BUCKET=${MINIO_HOT_BUCKET:-numan-bucket}
       - MINIO_PUBLIC_BUCKET=${MINIO_PUBLIC_BUCKET:-numan-public}
       - MINIO_COLD_BUCKET=${MINIO_COLD_BUCKET:-numan-cold-bucket}
+      - MINIO_LEGAL_VAULT_BUCKET=${MINIO_LEGAL_VAULT_BUCKET:-numan-legal-vault}
     entrypoint: >
       /bin/sh -c "
       sleep 5;
@@ -143,6 +169,10 @@ services:
       mc alias set cold http://minio-cold:9000 $MINIO_COLD_ROOT_USER $MINIO_COLD_ROOT_PASSWORD;
       mc mb --ignore-existing cold/$MINIO_COLD_BUCKET;
       mc anonymous set none cold/$MINIO_COLD_BUCKET;
+      mc alias set legalvault http://minio-legal-vault:9000 $MINIO_LEGAL_VAULT_ROOT_USER $MINIO_LEGAL_VAULT_ROOT_PASSWORD;
+      mc mb --ignore-existing legalvault/$MINIO_LEGAL_VAULT_BUCKET;
+      mc anonymous set none legalvault/$MINIO_LEGAL_VAULT_BUCKET;
+      mc version enable legalvault/$MINIO_LEGAL_VAULT_BUCKET;
       exit 0;
       "
 
@@ -239,4 +269,5 @@ volumes:
   mongo_data:
   minio_hot_data:
   minio_cold_data:
+  minio_legal_vault_data:
   pgadmin_data:

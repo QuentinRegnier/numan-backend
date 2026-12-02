@@ -5,10 +5,12 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 )
@@ -77,6 +79,7 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errQ
 	}
+	compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityArticle, payload.ID)
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).

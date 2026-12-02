@@ -7,8 +7,8 @@ import (
 
 const trickleSleepDuration = 500 * time.Millisecond
 
-// RegisterAllDefaultJobs enregistre l'intégralité du catalogue des 18 domaines de jobs planifiés
-// (Catégorie A : 8 jobs hygiène, Catégorie B : 5 jobs BDD/Stockage, Catégorie C : 4 jobs algo/cache + 7 crons migrés).
+// RegisterAllDefaultJobs enregistre l'intégralité du catalogue des jobs planifiés
+// (Catégorie A : 8 jobs hygiène, Catégorie B : 5 jobs BDD/Stockage, Catégorie C : 5 algo/cache + 7 crons migrés, Catégorie D : conformité RGPD/LCEN/DSA).
 func RegisterAllDefaultJobs(eng *Engine) {
 	if eng == nil {
 		return
@@ -16,6 +16,7 @@ func RegisterAllDefaultJobs(eng *Engine) {
 	registerCategoryAHygieneJobs(eng)
 	registerCategoryBDatabaseJobs(eng)
 	registerCategoryCAlgoAndMigratedJobs(eng)
+	registerCategoryDComplianceJobs(eng)
 }
 
 func pauseIfTrickle(ctx context.Context, trickle bool) error {

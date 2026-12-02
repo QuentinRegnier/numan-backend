@@ -3,6 +3,7 @@ package variables_handlers
 import (
 	"net/http"
 
+	_ "github.com/QuentinRegnier/numan-backend/internal/domain/models/variables_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/internal/service/variables_service"

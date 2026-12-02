@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/map_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/QuentinRegnier/numan-backend/internal/worker"
@@ -143,6 +145,11 @@ func CreatePOIReviewService(
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return map_models.CreatePOIReviewOutput{}, errQ
 	}
+	lcenAction := compliance_models.LCENActionCreate
+	if isUpdate {
+		lcenAction = compliance_models.LCENActionUpdate
+	}
+	compliance_service.RecordLCENEvent(ctx, callerID, 0, lcenAction, compliance_models.LCENEntityPOIReview, review.ID)
 
 	// 6. Enregistrement du delta de compteurs dans l'Interaction Worker (flush batché unique par POI)
 	if ratingDelta != 0 || countDelta != 0 {
@@ -346,6 +353,7 @@ func DeletePOIReviewService(
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return map_models.DeletePOIReviewOutput{}, errQ
 	}
+	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOIReview, existing.ID)
 
 	worker.RegisterPOIReview(input.POIID, ratingDelta, countDelta)
 

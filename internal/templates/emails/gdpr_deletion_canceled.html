@@ -1,0 +1,6 @@
+{{ define "content" }}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#FAF7F2;">La demande de suppression de ton compte Numan a été annulée.</div>
+<h1 style="margin:0 0 14px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-0.4px;color:#22252A;">Suppression annulée</h1>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Bonjour {{ .Username }}, ta demande de suppression de compte (référence <strong>#{{ .RequestID }}</strong>) a bien été annulée pendant le délai de grâce le <strong>{{ .CanceledAt }}</strong>.</p>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Ton compte a été réactivé. Si tu n'es pas à l'origine de cette annulation, change immédiatement ton mot de passe et contacte notre équipe sécurité.</p>
+{{ end }}

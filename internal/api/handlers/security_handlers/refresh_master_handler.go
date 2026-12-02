@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/models/security_models"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/internal/domain/numan_log"
@@ -21,6 +22,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/gin-gonic/gin"
 )
@@ -247,6 +249,7 @@ func RefreshMaster(c *gin.Context) {
 	if err := redis.EnqueueDB(c, sessionRaw.ID, 0, redis.EntitySession, redis.ActionUpdate, sessionRaw, redis.TargetAll); err != nil {
 		numan_log.Error(c).Err(err).Msg("Error enqueuing to DB")
 	}
+	compliance_service.RecordLCENEvent(c.Request.Context(), sessionRaw.UserID, sessionRaw.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionRaw.ID)
 
 	// ── ÉTAPE 7 : CONSTRUCTION ET SIGNATURE DE LA RÉPONSE ──────────────────
 

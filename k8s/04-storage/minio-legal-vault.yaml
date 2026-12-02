@@ -1,0 +1,155 @@
+# MinIO "legal-vault" - CNIL-compliant isolated intermediate archive ("coffre-fort juridique") for
+# frozen BINARY media placed under judicial legal_hold or severe illicit moderation takedown (LCEN/DSA).
+#
+# STRICT COST & COMPLIANCE RULE:
+#   * ONLY binary media files (images/videos/attachments) are stored here.
+#   * NEVER store technical logs, audit trails, or JSON snapshots here — those live exclusively in
+#     PostgreSQL (`compliance.*` & `moderation.legal_holds.snapshot_json`) at zero per-request S3 cost.
+#   * Separate StatefulSet, PVC, Service, ServiceAccount, NetworkPolicy and IAM policies enforce strict
+#     physical & operational isolation from active production storage (`minio-hot`).
+#   * Only S3 API port 9000 is exposed internally via ClusterIP; console port 9001 is NEVER exposed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-legal-vault-headless
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: minio-legal-vault
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: storage
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: minio-legal-vault
+  ports:
+    - {name: api, port: 9000, targetPort: api}
+---
+# Client-facing S3 endpoint: minio-legal-vault:9000 (internal ClusterIP only)
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-legal-vault
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: minio-legal-vault
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: storage
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: minio-legal-vault
+  ports:
+    - {name: api, port: 9000, targetPort: api}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio-legal-vault
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: minio-legal-vault
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: storage
+spec:
+  serviceName: minio-legal-vault-headless
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio-legal-vault
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio-legal-vault
+        app.kubernetes.io/part-of: numan
+        app.kubernetes.io/component: storage
+    spec:
+      serviceAccountName: minio-legal-vault
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: numan.io/node-profile
+                    operator: In
+                    values: ["storage"]
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: numan.io/node-profile
+                    operator: In
+                    values: ["all-in-one"]
+      tolerations:
+        - key: numan.io/dedicated
+          operator: Equal
+          value: storage
+          effect: NoSchedule
+      containers:
+        - name: minio
+          image: ${MINIO_IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: ["server", "/data", "--console-address", ":9001"]
+          ports:
+            - {name: api, containerPort: 9000}
+            - {name: console, containerPort: 9001}
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-root, key: MINIO_ROOT_USER}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-root, key: MINIO_ROOT_PASSWORD}}
+            - name: MINIO_UPDATE
+              value: "off"
+            - name: HOME
+              value: /tmp
+          readinessProbe:
+            httpGet: {path: /minio/health/ready, port: api}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /minio/health/live, port: api}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          startupProbe:
+            httpGet: {path: /minio/health/live, port: api}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: "${MINIO_LEGAL_VAULT_CPU_REQUEST}", memory: "${MINIO_LEGAL_VAULT_MEMORY_REQUEST}"}
+            limits: {cpu: "${MINIO_LEGAL_VAULT_CPU_LIMIT}", memory: "${MINIO_LEGAL_VAULT_MEMORY_LIMIT}"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: minio-legal-vault
+          app.kubernetes.io/part-of: numan
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: "${PVC_SIZE_MINIO_LEGAL_VAULT}"

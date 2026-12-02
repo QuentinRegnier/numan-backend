@@ -30,8 +30,8 @@ func (p *MessagePayload) Validate() error {
 	if p.ConversationID <= 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de conversation du message doit être strictement positif.", nil)
 	}
-	if p.SenderID <= 0 {
-		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'expéditeur doit être strictement positif.", nil)
+	if p.SenderID < 0 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'expéditeur ne peut pas être négatif.", nil)
 	}
 	if p.MessageType < variables.MessageTypeText || p.MessageType > variables.MessageTypeWidget {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Type de message inconnu.", nil)

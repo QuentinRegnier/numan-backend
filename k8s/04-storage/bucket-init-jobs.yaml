@@ -75,6 +75,15 @@ spec:
               mc anonymous set download "$ALIAS/$PUBLIC_BUCKET"
               if [ "$HOT_VERSIONING" = "true" ]; then mc version enable "$ALIAS/$PUBLIC_BUCKET"; fi
 
+              # --- native S3 Lifecycle rule: auto-abort incomplete multipart uploads after 24h (zero ListMultipartUploads API cost) ---
+              cat > /tmp/ilm-abort-multipart.json <<'ILM'
+              {"Rules":[{"ID":"abort-incomplete-multipart-24h","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}
+              ILM
+              for b in "$BUCKET" "$PUBLIC_BUCKET"; do
+                mc ilm rule ls "$ALIAS/$b" 2>/dev/null | grep -q "abort-incomplete-multipart-24h" \
+                  || mc ilm rule import "$ALIAS/$b" < /tmp/ilm-abort-multipart.json
+              done
+
               # --- least-privilege application user: read/write on hot private and public buckets only, no admin actions ---
               cat > /tmp/policy-app.json <<POLICY
               {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::$BUCKET","arn:aws:s3:::$BUCKET/*","arn:aws:s3:::$PUBLIC_BUCKET","arn:aws:s3:::$PUBLIC_BUCKET/*"]}]}
@@ -213,6 +222,135 @@ spec:
               valueFrom: {secretKeyRef: {name: minio-cold-users, key: BACKUP_ACCESS_KEY}}
             - name: BACKUP_SECRET_KEY
               valueFrom: {secretKeyRef: {name: minio-cold-users, key: BACKUP_SECRET_KEY}}
+          envFrom:
+            - configMapRef: {name: minio-init-config}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-legal-vault-init
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: minio-legal-vault-init
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: init
+    numan.io/job-type: init
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio-legal-vault-init
+        app.kubernetes.io/part-of: numan
+        app.kubernetes.io/component: init
+        numan.io/uses-minio-legal-vault: "true"
+    spec:
+      serviceAccountName: minio-init
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: init
+          image: ${MINIO_MC_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              export MC_CONFIG_DIR=/tmp/.mc
+              ALIAS=legalvault
+              ENDPOINT="http://minio-legal-vault:9000"
+              echo "Waiting for $ENDPOINT ..."
+              i=0
+              until mc alias set "$ALIAS" "$ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 \
+                    && mc admin info "$ALIAS" >/dev/null 2>&1; do
+                i=$((i+1))
+                if [ "$i" -ge 90 ]; then echo "ERROR: MinIO legal-vault not ready after 15 min" >&2; exit 1; fi
+                sleep 10
+              done
+              echo "MinIO legal-vault reachable."
+
+              BUCKET="$LEGAL_VAULT_BUCKET"
+              LOCKFLAG=""
+              if [ "$LEGAL_VAULT_OBJECT_LOCK" = "true" ]; then LOCKFLAG="--with-lock"; fi
+              if [ -n "$LEGAL_VAULT_RETENTION_DAYS" ] && [ "$LEGAL_VAULT_OBJECT_LOCK" != "true" ]; then
+                echo "ERROR: LEGAL_VAULT_RETENTION_DAYS needs LEGAL_VAULT_OBJECT_LOCK=true" >&2; exit 1
+              fi
+              mc mb --ignore-existing $LOCKFLAG "$ALIAS/$BUCKET"
+              # Legal Vault is NEVER anonymous/public
+              mc anonymous set none "$ALIAS/$BUCKET"
+              if [ "$LEGAL_VAULT_VERSIONING" = "true" ] || [ "$LEGAL_VAULT_OBJECT_LOCK" = "true" ]; then
+                mc version enable "$ALIAS/$BUCKET"
+              fi
+              if [ "$LEGAL_VAULT_OBJECT_LOCK" = "true" ] && [ -n "$LEGAL_VAULT_RETENTION_DAYS" ]; then
+                mc retention set --default "$LEGAL_VAULT_RETENTION_MODE" "$LEGAL_VAULT_RETENTION_DAYS"d "$ALIAS/$BUCKET"
+              fi
+
+              # --- native S3 Lifecycle rule: auto-abort incomplete multipart uploads after 24h ---
+              cat > /tmp/ilm-abort-multipart.json <<'ILM'
+              {"Rules":[{"ID":"abort-incomplete-multipart-24h","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}
+              ILM
+              mc ilm rule ls "$ALIAS/$BUCKET" 2>/dev/null | grep -q "abort-incomplete-multipart-24h" \
+                || mc ilm rule import "$ALIAS/$BUCKET" < /tmp/ilm-abort-multipart.json
+
+              # --- 1. Writer IAM user (API/Worker): write-only evidence sealing, NO ListBucket / GetObject / DeleteObject ---
+              cat > /tmp/policy-writer.json <<POLICY
+              {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject","s3:GetObjectRetention","s3:PutObjectLegalHold"],"Resource":["arn:aws:s3:::$BUCKET/*"]}]}
+              POLICY
+              mc admin policy create "$ALIAS" numan-legal-vault-writer /tmp/policy-writer.json
+              mc admin user add "$ALIAS" "$LEGAL_VAULT_WRITER_ACCESS_KEY" "$LEGAL_VAULT_WRITER_SECRET_KEY"
+              mc admin user info "$ALIAS" "$LEGAL_VAULT_WRITER_ACCESS_KEY" | grep -q "numan-legal-vault-writer" \
+                || mc admin policy attach "$ALIAS" numan-legal-vault-writer --user "$LEGAL_VAULT_WRITER_ACCESS_KEY"
+
+              # --- 2. Purger/Admin IAM user (Scheduler/DPO): full object lifecycle on legal-vault bucket only ---
+              cat > /tmp/policy-purger.json <<POLICY
+              {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:DeleteObject","s3:ListBucket","s3:GetObjectRetention","s3:PutObjectLegalHold"],"Resource":["arn:aws:s3:::$BUCKET","arn:aws:s3:::$BUCKET/*"]}]}
+              POLICY
+              mc admin policy create "$ALIAS" numan-legal-vault-purger /tmp/policy-purger.json
+              mc admin user add "$ALIAS" "$LEGAL_VAULT_PURGER_ACCESS_KEY" "$LEGAL_VAULT_PURGER_SECRET_KEY"
+              mc admin user info "$ALIAS" "$LEGAL_VAULT_PURGER_ACCESS_KEY" | grep -q "numan-legal-vault-purger" \
+                || mc admin policy attach "$ALIAS" numan-legal-vault-purger --user "$LEGAL_VAULT_PURGER_ACCESS_KEY"
+
+              # --- 3. Read-only backup user for backup-minio-legal-vault CronJob ---
+              mc admin user add "$ALIAS" "$LEGAL_VAULT_BACKUP_ACCESS_KEY" "$LEGAL_VAULT_BACKUP_SECRET_KEY"
+              mc admin user info "$ALIAS" "$LEGAL_VAULT_BACKUP_ACCESS_KEY" | grep -q "readonly" \
+                || mc admin policy attach "$ALIAS" readonly --user "$LEGAL_VAULT_BACKUP_ACCESS_KEY"
+
+              echo "minio-legal-vault bootstrap OK"
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-root, key: MINIO_ROOT_USER}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-root, key: MINIO_ROOT_PASSWORD}}
+            - name: LEGAL_VAULT_WRITER_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_WRITER_ACCESS_KEY}}
+            - name: LEGAL_VAULT_WRITER_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_WRITER_SECRET_KEY}}
+            - name: LEGAL_VAULT_PURGER_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_ACCESS_KEY}}
+            - name: LEGAL_VAULT_PURGER_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_SECRET_KEY}}
+            - name: LEGAL_VAULT_BACKUP_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_BACKUP_ACCESS_KEY}}
+            - name: LEGAL_VAULT_BACKUP_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_BACKUP_SECRET_KEY}}
           envFrom:
             - configMapRef: {name: minio-init-config}
           resources:

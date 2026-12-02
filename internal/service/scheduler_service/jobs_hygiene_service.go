@@ -13,15 +13,14 @@ import (
 	"github.com/QuentinRegnier/numan-backend/internal/service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/internal/variables"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
 const (
-	sessionRetentionDays = 7
-	syncLedgerMaxAgeDays = 30
-	graphEdgeMinWeight   = 0.05
-	dlqMaxAgeDays        = 7
-	dlqMaxRetries        = 3
+	graphEdgeMinWeight = 0.05
+	dlqMaxAgeDays      = 7
+	dlqMaxRetries      = 3
 )
 
 func registerCategoryAHygieneJobs(eng *Engine) {
@@ -29,7 +28,7 @@ func registerCategoryAHygieneJobs(eng *Engine) {
 	eng.Register(JobDefinition{
 		Name:         "pg_expired_sessions_purge",
 		Category:     "hygiene",
-		Description:  "Batched DELETE of expired auth.sessions older than 7 days",
+		Description:  "Batched DELETE of expired auth.sessions older than variables.ExpiredSessionRetention",
 		MinRegime:    scheduler_models.RegimeDeepIdle,
 		LockScope:    scheduler_models.LockScopeGlobalSQL,
 		MinInterval:  24 * time.Hour,
@@ -42,7 +41,7 @@ func registerCategoryAHygieneJobs(eng *Engine) {
 	eng.Register(JobDefinition{
 		Name:         "redis_sync_ledger_prune",
 		Category:     "hygiene",
-		Description:  "Prunes ZSET entries older than 30 days in UserSyncLedger and ConvMessageLedger",
+		Description:  "Prunes ZSET entries older than variables.SyncLedgerRetention in UserSyncLedger and ConvMessageLedger",
 		MinRegime:    scheduler_models.RegimeIdle,
 		LockScope:    scheduler_models.LockScopeLocalDC,
 		MinInterval:  12 * time.Hour,
@@ -131,7 +130,7 @@ func runPGExpiredSessionsPurge(ctx context.Context, cp scheduler_models.JobCheck
 	if trickle {
 		batchSize = 500
 	}
-	cutoffMs := domain.NowMillis() - int64((sessionRetentionDays*24*time.Hour)/time.Millisecond)
+	cutoffMs := variables.CutoffMillis(domain.NowMillis(), variables.ExpiredSessionRetention)
 	const maxChunksPerRun = 20
 
 	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
@@ -155,7 +154,7 @@ func runPGExpiredSessionsPurge(ctx context.Context, cp scheduler_models.JobCheck
 }
 
 func runRedisSyncLedgerPrune(ctx context.Context, cp scheduler_models.JobCheckpoint, trickle bool) (scheduler_models.JobCheckpoint, bool, error) {
-	cutoffMs := domain.NowMillis() - int64((syncLedgerMaxAgeDays*24*time.Hour)/time.Millisecond)
+	cutoffMs := variables.CutoffMillis(domain.NowMillis(), variables.SyncLedgerRetention)
 	done, total, err := cache_service.PruneSyncLedgersBefore(ctx, cutoffMs, func(d, _ int64) error {
 		if trickle && d%50 == 0 {
 			return pauseIfTrickle(ctx, true)

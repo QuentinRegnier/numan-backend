@@ -108,9 +108,13 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 			continue
 		}
 
-		// A. Hydratation de l'image rattachée avec signature HMAC (S3/MinIO)
+		// A. Hydratation de l'image rattachée avec signature HMAC (S3/MinIO) ou placeholder média purgé (RGPD)
 		if messagePayload.Attachments != nil {
-			if rawMediaID, hasMedia := messagePayload.Attachments["media_id"]; hasMedia {
+			if isUnavailable, _ := messagePayload.Attachments["media_unavailable"].(bool); isUnavailable {
+				if _, hasPlaceholder := messagePayload.Attachments["placeholder"]; !hasPlaceholder {
+					messagePayload.Attachments["placeholder"] = "[media_unavailable]"
+				}
+			} else if rawMediaID, hasMedia := messagePayload.Attachments["media_id"]; hasMedia {
 				var targetMediaID int64
 
 				switch parsedValue := rawMediaID.(type) {
@@ -123,6 +127,9 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 				if targetMediaID > 0 {
 					if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, targetMediaID, messagePayload.SenderID, messagePayload.ID, callerID); errMedia == nil {
 						messagePayload.Attachments["media_view"] = mediaView
+					} else {
+						messagePayload.Attachments["media_unavailable"] = true
+						messagePayload.Attachments["placeholder"] = "[media_unavailable]"
 					}
 				}
 			}
@@ -133,12 +140,16 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 			message_service.HydrateWidgetMedia(ctx, &messagePayload, callerID)
 		}
 
-		// B. Hydratation de l'expéditeur (Profil Lite L1)
+		// B. Hydratation de l'expéditeur (Profil Lite L1 — sentinelle RGPD sender_id == 0 -> deleted_user)
 		var resolvedSenderUsername string
+		var resolvedSenderIsDeleted bool
 		var resolvedSenderAvatar media_models.MediaView
 		var resolvedSenderAvatarCommunityID int64
 
-		if senderUserLite, errLite := cache_service.GetUserLite(ctx, messagePayload.SenderID); errLite == nil {
+		if messagePayload.SenderID == 0 {
+			resolvedSenderUsername = message_models.DeletedUserUsername
+			resolvedSenderIsDeleted = true
+		} else if senderUserLite, errLite := cache_service.GetUserLite(ctx, messagePayload.SenderID); errLite == nil {
 			resolvedSenderUsername = senderUserLite.Username
 
 			if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
@@ -149,6 +160,9 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 					resolvedSenderAvatar = avatarView
 				}
 			}
+		} else {
+			resolvedSenderUsername = message_models.DeletedUserUsername
+			resolvedSenderIsDeleted = true
 		}
 
 		// C. Hydratation des réactions (Fast Path L1)
@@ -165,6 +179,7 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 		hydratedMessageViews = append(hydratedMessageViews, message_models.MessageView{
 			MessagePayload:          messagePayload,
 			SenderUsername:          resolvedSenderUsername,
+			SenderIsDeleted:         resolvedSenderIsDeleted,
 			SenderAvatar:            resolvedSenderAvatar,
 			SenderAvatarCommunityID: resolvedSenderAvatarCommunityID,
 			ReactionCounts:          reactionCountsMap,

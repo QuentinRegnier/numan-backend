@@ -11,7 +11,8 @@ var MessagesSchema = map[string]reflect.Kind{
 	"state":               reflect.Int,
 	"content":             reflect.String,
 	"attachments":         reflect.Map, // JSONB
+	"visibility":          reflect.Bool,
 	"allow_new_reactions": reflect.Bool,
-	"created_at":          reflect.Struct,
-	"updated_at":          reflect.Struct,
+	"created_at":          reflect.Int64,
+	"updated_at":          reflect.Int64,
 }

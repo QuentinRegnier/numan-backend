@@ -24,6 +24,7 @@ const (
 	ActionCreate                      ActionType = "ADD"
 	ActionUpdate                      ActionType = "UPD"
 	ActionDelete                      ActionType = "DEL"
+	ActionHardDelete                  ActionType = "HARD_DELETE"
 	ActionBuild                       ActionType = "BUILD"
 	ActionGenerateUserRecommendations ActionType = "GENERATE_USER_RECOMMENDATIONS"
 )
@@ -56,6 +57,9 @@ const (
 	EntityUserRecoSkip       EntityType = "UserRecoSkips"
 	EntityUserRecommendation EntityType = "UserRecommendations"
 	EntityArticle            EntityType = "Articles"
+	EntityLCENLog            EntityType = "LCENLogs"
+	EntityLegalHold          EntityType = "LegalHolds"
+	EntityErasureRequest     EntityType = "ErasureRequests"
 )
 
 // DBTarget : Bitmask pour savoir où envoyer (Mongo, Postgres, ou les deux)

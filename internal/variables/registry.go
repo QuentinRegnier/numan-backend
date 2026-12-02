@@ -516,6 +516,9 @@ func parseStrictString(raw json.RawMessage) (string, error) {
 }
 
 func parseStrictDuration(raw json.RawMessage) (time.Duration, error) {
+	if bytes.Equal(raw, []byte("0")) {
+		return 0, nil
+	}
 	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -523,11 +526,11 @@ func parseStrictDuration(raw json.RawMessage) (time.Duration, error) {
 		}
 		d, err := time.ParseDuration(s)
 		if err != nil {
-			return 0, numan_error.Errorf("format de durée Go invalide (ex: '30m', '5s', '24h') : %w", err)
+			return 0, numan_error.Errorf("format de durée Go invalide (ex: '0s', '30m', '5s', '24h') : %w", err)
 		}
 		return d, nil
 	}
-	return 0, numan_error.New("attendu une chaîne de durée valide (ex: \"30m\", \"5s\", \"24h\")")
+	return 0, numan_error.New("attendu une chaîne de durée valide (ex: \"0s\", \"30m\", \"5s\", \"24h\") ou 0")
 }
 
 func parseStrictStringSlice(raw json.RawMessage) ([]string, error) {

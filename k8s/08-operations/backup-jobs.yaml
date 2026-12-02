@@ -411,11 +411,19 @@ spec:
                   mc alias set src http://minio-hot:9000 "$BACKUP_ACCESS_KEY" "$BACKUP_SECRET_KEY" >/dev/null
                   mc alias set offsite "$BACKUP_S3_ENDPOINT" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" >/dev/null
                   BUCKET="$MINIO_BUCKET"
-                  # No --remove on purpose: a deletion on the source must never silently delete the off-site copy.
-                  mc mirror --preserve --overwrite "src/$BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-hot/$BUCKET"
-                  mc mirror --preserve --overwrite "src/$PUBLIC_BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-hot/$PUBLIC_BUCKET"
-                  echo "minio-hot mirror OK"
+                  # GDPR OFF-SITE RETENTION POLICY:
+                  # By default (HOT_MIRROR_SYNC_DELETES=false), mc mirror omits --remove so a compromised cluster cannot
+                  # wipe backups; you MUST configure a 30-90 day S3 Lifecycle rule on the off-site backup bucket so
+                  # hard-deleted user media expires automatically off-site. Set BACKUP_HOT_MIRROR_SYNC_DELETES=true to
+                  # propagate hard deletes directly to the off-site mirror (relies on off-site bucket versioning + ILM).
+                  REMOVE_FLAG=""
+                  if [ "$HOT_MIRROR_SYNC_DELETES" = "true" ]; then REMOVE_FLAG="--remove"; fi
+                  mc mirror --preserve --overwrite $REMOVE_FLAG "src/$BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-hot/$BUCKET"
+                  mc mirror --preserve --overwrite $REMOVE_FLAG "src/$PUBLIC_BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-hot/$PUBLIC_BUCKET"
+                  echo "minio-hot mirror OK (sync_deletes=$HOT_MIRROR_SYNC_DELETES)"
               env:
+                - name: HOT_MIRROR_SYNC_DELETES
+                  value: "${BACKUP_HOT_MIRROR_SYNC_DELETES}"
                 - name: BACKUP_ACCESS_KEY
                   valueFrom: {secretKeyRef: {name: minio-hot-users, key: BACKUP_ACCESS_KEY}}
                 - name: BACKUP_SECRET_KEY
@@ -511,6 +519,86 @@ spec:
                   valueFrom: {secretKeyRef: {name: backup-credentials, key: BACKUP_MIRROR_BUCKET}}
                 - name: MINIO_BUCKET
                   valueFrom: {configMapKeyRef: {name: minio-init-config, key: COLD_BUCKET}}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: "${BACKUP_CPU_LIMIT}", memory: "${BACKUP_MEMORY_LIMIT}"}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {}}
+---
+# Dedicated encrypted off-site mirror for MinIO Legal Vault (frozen binary media under judicial legal_hold / severe illicit takedown).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-minio-legal-vault
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: backup-minio-legal-vault
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "${BACKUP_SCHEDULE_MINIO_LEGAL_VAULT}"
+  timeZone: "${SYSTEM_TIMEZONE}"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 21600
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup-minio-legal-vault
+            app.kubernetes.io/part-of: numan
+            app.kubernetes.io/component: backup
+            numan.io/egress-internet: "true"
+            numan.io/uses-minio-legal-vault: "true"
+        spec:
+          serviceAccountName: backup
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: ${MINIO_MC_IMAGE}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  export MC_CONFIG_DIR=/tmp/.mc
+                  mc alias set src http://minio-legal-vault:9000 "$LEGAL_VAULT_BACKUP_ACCESS_KEY" "$LEGAL_VAULT_BACKUP_SECRET_KEY" >/dev/null
+                  mc alias set offsite "$BACKUP_S3_ENDPOINT" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" >/dev/null
+                  BUCKET="$LEGAL_VAULT_BUCKET"
+                  # Off-site legal vault mirror: relies on off-site bucket SSE + S3 Lifecycle / Object Lock aligned with statutory retention.
+                  mc mirror --preserve --overwrite "src/$BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-legal-vault/$BUCKET"
+                  echo "minio-legal-vault mirror OK"
+              env:
+                - name: LEGAL_VAULT_BACKUP_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_BACKUP_ACCESS_KEY}}
+                - name: LEGAL_VAULT_BACKUP_SECRET_KEY
+                  valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_BACKUP_SECRET_KEY}}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: AWS_ACCESS_KEY_ID}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: AWS_SECRET_ACCESS_KEY}}
+                - name: BACKUP_S3_ENDPOINT
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: BACKUP_S3_ENDPOINT}}
+                - name: BACKUP_MIRROR_BUCKET
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: BACKUP_MIRROR_BUCKET}}
+                - name: LEGAL_VAULT_BUCKET
+                  valueFrom: {configMapKeyRef: {name: minio-init-config, key: LEGAL_VAULT_BUCKET}}
               resources:
                 requests: {cpu: 100m, memory: 128Mi}
                 limits: {cpu: "${BACKUP_CPU_LIMIT}", memory: "${BACKUP_MEMORY_LIMIT}"}

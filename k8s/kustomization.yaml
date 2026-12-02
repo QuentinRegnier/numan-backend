@@ -28,6 +28,7 @@ resources:
   - 03-databases/redis-sentinel.yaml
   - 04-storage/minio-hot.yaml
   - 04-storage/minio-cold.yaml
+  - 04-storage/minio-legal-vault.yaml
   - 04-storage/bucket-init-jobs.yaml
   - 05-apps/api.yaml
   - 05-apps/websocket.yaml
