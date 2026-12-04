@@ -1,73 +1,85 @@
 # ==============================================================================
-# MAKEFILE NUMAN BACKEND - DÉVELOPPEMENT LOCAL
+# MAKEFILE NUMAN BACKEND — MULTI-MODULE (server/ + serverless/watermark/)
 # ==============================================================================
 
-# Variables pour centraliser l'appel à Docker Compose avec les bons environnements
 ENV_ARGS = --env-file k8s/infrastructure.env --env-file k8s/01-config/secrets.env
 COMPOSE  = docker compose $(ENV_ARGS) -f docker-compose.dev.yml
 
-.PHONY: help docs dev down logs test lint check-sql check clean
+.PHONY: help docs dev down logs test test-server test-watermark lint check-sql check build-server build-watermark build-images clean
 
 default: help
 
-# ------------------------------------------------------------------------------
-# 1. DÉVELOPPEMENT ET EXÉCUTION
-# ------------------------------------------------------------------------------
-
-help: ## Affiche la liste des commandes disponibles
+help: ## Display available commands
 	@echo "=================================================="
-	@echo "🛠️  NUMAN BACKEND - LOCAL DEV ENVIRONMENT"
+	@echo "🛠️  NUMAN BACKEND - LOCAL DEV & VERIFICATION"
 	@echo "=================================================="
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-docs: ## Génère la documentation Swagger (Met à jour le dossier docs/)
-	@echo "📚 Génération de la documentation Swagger..."
-	go run github.com/swaggo/swag/cmd/swag@latest init -g cmd/main.go -d . --parseDependency --parseInternal
-	@echo "✅ Swagger à jour."
+docs: ## Regenerate Swagger documentation inside server/docs/
+	@echo "📚 Generating Swagger documentation in server/docs/..."
+	cd server && go run github.com/swaggo/swag/cmd/swag@latest init -g cmd/api/main.go -d . --parseDependency --parseInternal
+	@echo "✅ Swagger documentation updated."
 
-dev: docs ## Lance l'environnement local complet (Hot-Reload activé via Air)
-	@echo "🚀 Démarrage de l'infrastructure de développement..."
+dev: docs ## Start local dev stack (API + standalone watermark + datastores)
+	@echo "🚀 Starting local development infrastructure..."
 	$(COMPOSE) up -d --build --remove-orphans
-	@echo "✅ Numan est en ligne ! Modifie ton code Go, Air rechargera l'API automatiquement."
+	@echo "✅ Numan dev stack is online."
 
-down: ## Arrête les conteneurs locaux (Conserve les données en base)
-	@echo "🛑 Arrêt en cours..."
+down: ## Stop local dev containers (preserves database volumes)
+	@echo "🛑 Stopping containers..."
 	$(COMPOSE) down
 
-logs: ## Affiche les logs de tous les conteneurs locaux en direct
-	@echo "📋 Lecture des logs (Ctrl+C pour quitter)..."
+logs: ## Follow container logs
 	$(COMPOSE) logs -f
 
 # ------------------------------------------------------------------------------
-# 2. OUTILS, QUALITÉ ET NETTOYAGE
+# TESTING & STATIC ANALYSIS (INDEPENDENT MODULE VERIFICATION)
 # ------------------------------------------------------------------------------
 
-test: ## Lance tous les tests unitaires du projet Go
-	@echo "🧪 Exécution des tests..."
-	go test -v ./...
+test-server: ## Run unit tests inside server/ module
+	@echo "🧪 Running server/ unit tests..."
+	cd server && GOWORK=off go test -v ./...
 
-lint: ## Exécute go vet et staticcheck (si compilé pour Go 1.25+) sur tout le module Go
-	@echo "🔍 Analyse statique (go vet)..."
-	go vet ./...
+test-watermark: ## Run unit tests inside standalone serverless/watermark/ module (GOWORK=off)
+	@echo "🧪 Running serverless/watermark/ standalone unit tests..."
+	cd serverless/watermark && GOWORK=off go test -v ./...
+
+test: test-server test-watermark ## Run unit tests for both server/ and serverless/watermark/
+
+lint: ## Run go vet (and staticcheck when built for Go 1.25+) on both modules
+	@echo "🔍 Running go vet on server/ and serverless/watermark/..."
+	cd server && GOWORK=off go vet ./...
+	cd serverless/watermark && GOWORK=off go vet ./...
 	@SC_BIN="$$(command -v staticcheck || echo "$$(go env GOPATH)/bin/staticcheck")"; \
 	if [ -x "$$SC_BIN" ]; then \
 		SC_GO=$$(go version -m "$$SC_BIN" 2>/dev/null | awk 'NR==1{print $$2}'); \
 		if echo "$$SC_GO" | grep -qE '^go1\.(2[5-9]|[3-9][0-9])'; then \
-			echo "🔍 Exécution de staticcheck ($$SC_GO)..."; \
-			"$$SC_BIN" ./...; \
+			echo "🔍 Running staticcheck ($$SC_GO)..."; \
+			(cd server && GOWORK=off "$$SC_BIN" ./...) && (cd serverless/watermark && GOWORK=off "$$SC_BIN" ./...); \
 		else \
-			echo "⚠️ staticcheck ($$SC_GO) est plus ancien que go1.25.0 ; relancez 'go install honnef.co/go/tools/cmd/staticcheck@latest' pour l'activer."; \
+			echo "⚠️ staticcheck ($$SC_GO) is older than go1.25.0; reinstall to enable."; \
 		fi; \
 	else \
-		echo "⚠️ staticcheck introuvable dans PATH ou GOPATH/bin, ignoré."; \
+		echo "⚠️ staticcheck not found in PATH or GOPATH/bin, skipping."; \
 	fi
 
-check-sql: ## Vérifie l'alignement entre schema.sql et les rows.Scan() Go
+check-sql: ## Verify alignment between server/schema.sql and Go rows.Scan()
 	@python3 skills/schema-contract-validator/scripts/check_sql_scans.py
 
-check: lint check-sql test ## Lance l'analyse statique, le contrôle SQL et les tests unitaires
+check: lint check-sql test ## Run static analysis, SQL contract checks, and all module tests
 
-clean: down ## ⚠️ Arrête et DÉTRUIT les bases de données locales (Hard Reset)
-	@echo "🧹 Suppression des conteneurs, réseaux et volumes locaux..."
+# ------------------------------------------------------------------------------
+# INDEPENDENT IMAGE BUILDS
+# ------------------------------------------------------------------------------
+
+build-server: ## Build the main backend server Docker image (numan-api)
+	docker build --target prod -t numan-api:local .
+
+build-watermark: ## Build the standalone watermark serverless Docker image (context: serverless/watermark ONLY)
+	docker build -t numan-watermark:test serverless/watermark
+
+build-images: build-server build-watermark ## Build both server and standalone watermark images independently
+
+clean: down ## Stop and destroy local dev volumes (Hard Reset)
 	$(COMPOSE) down -v --remove-orphans
-	@echo "✅ Environnement de développement totalement remis à zéro."
+	@echo "✅ Local dev environment reset."

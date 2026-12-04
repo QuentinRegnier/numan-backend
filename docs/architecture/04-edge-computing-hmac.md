@@ -14,5 +14,7 @@
    - `middleware.JWTMiddleware()`: user authentication and claims extraction.
    - `middleware.HMACMiddleware()`: request integrity (`Method|Path|Ts|Body`), anti-replay, and rotating session Ratchet (`internal/pkg/security/ratchet.go`).
 
-## DCT Steganographic Watermarking
-- `cmd/watermark/main.go` embeds frequency-domain DCT watermarks into AVIF images entirely in RAM ("Zero Disk") with author, post, recipient, and timestamp metadata, extractable offline via `cmd/admin/main.go`.
+## DCT Steganographic Watermarking (Standalone Serverless v2)
+- `serverless/watermark/` is an independently built Go module and container image embedding 61-bit BCH(127, 92, t=5) canonical watermark IDs into AVIF luminance DCT blocks entirely in RAM ("Zero Disk").
+- Public retrieval uses opaque Ed25519-signed capability URLs (`GET /process?cap=<opaque>`), with data-center-local canonical resolution via internal `worker-ingest:8081` (never routed through Traefik).
+- Forensic attribution is performed via `server/cmd/admin` (v2 BCH5 + PostgreSQL `content.watermark_deliveries` lookup, with automatic v1 legacy `A|P|R|T` fallback). See [08-standalone-watermark-and-worker-ingest.md](./08-standalone-watermark-and-worker-ingest.md).

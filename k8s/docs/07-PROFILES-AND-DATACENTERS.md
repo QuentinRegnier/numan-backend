@@ -6,17 +6,17 @@ Ce document décrit le contrat d'architecture et d'intégration CLI permettant d
 
 ## 1. Architecture « Monolithe Modulaire » (`./numan` multi-rôle)
 
-Un seul binaire Go (`./numan`, image `numan-api`) pilote cinq rôles opérationnels via la variable `SERVER_ROLE` (`cmd/role.go`) :
+Un seul binaire Go (`./numan`, image `numan-api`, compilé depuis `server/cmd/api`) pilote cinq rôles opérationnels via la variable `SERVER_ROLE` (`server/cmd/api/role.go`) :
 
-| `SERVER_ROLE` | Routes HTTP REST | WebSocket `/ws` & Hub | Workers Write-Behind | Activity-Aware Scheduler | Cuckoo Filter & Smart Seeding | Pool Postgres par pod |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`monolith`** (défaut) | ✅ | ✅ | ✅ | ✅ (embarqué) | ✅ (verrou Redis `startup_seeding`) | 15 conns |
-| **`api_node`** | ✅ | ❌ (404) | ❌ | ❌ | ✅ (verrou Redis `startup_seeding`) | 15 conns |
-| **`ws_node`** | ❌ (404) | ✅ | ❌ | ❌ | ❌ (boot éclair) | 5 conns |
-| **`worker_node`** | ❌ (404) | ❌ (404) | ✅ | ❌ | ✅ (verrou Redis `startup_seeding`) | 15 conns |
-| **`scheduler_node`** | ❌ (404) | ❌ (404) | ❌ | ✅ (pod dédié) | ✅ (Cuckoo health/rebuild) | 15 conns |
+| `SERVER_ROLE` | Routes HTTP REST | WebSocket `/ws` & Hub | Workers Write-Behind | Worker-Ingest `:8081` | Activity-Aware Scheduler | Cuckoo Filter & Smart Seeding | Pool Postgres par pod |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`monolith`** (défaut) | ✅ | ✅ | ✅ | ✅ (`API_WORKER_INGEST_CAPABLE=true`) | ✅ (embarqué) | ✅ (verrou Redis `startup_seeding`) | 15 conns |
+| **`api_node`** | ✅ | ❌ (404) | ❌ | ❌ (`API_WORKER_INGEST_CAPABLE=false`) | ❌ | ✅ (verrou Redis `startup_seeding`) | 15 conns |
+| **`ws_node`** | ❌ (404) | ✅ | ❌ | ❌ | ❌ | ❌ (boot éclair) | 5 conns |
+| **`worker_node`** | ❌ (404) | ❌ (404) | ✅ | ✅ (ClusterIP `worker-ingest-${DC_ID}`) | ❌ | ✅ (verrou Redis `startup_seeding`) | 15 conns |
+| **`scheduler_node`** | ❌ (404) | ❌ (404) | ❌ | ❌ | ✅ (pod dédié) | ✅ (Cuckoo health/rebuild) | 15 conns |
 
-- **Microservice indépendant :** `cmd/watermark` (`numan-watermark`) reste un binaire et un `Deployment` séparés (stéganographie AVIF DCT sans accès BDD).
+- **Microservice serverless autonome :** `serverless/watermark/` (`numan-watermark`) possède son propre module Go (`go.mod`/`go.sum`) et son propre `Dockerfile` sans aucune dépendance sur `server/`, ni accès BDD/JWT. Il communique exclusivement avec le service ClusterIP local `http://worker-ingest-${DC_ID}:8081` (jamais exposé via Traefik) pour les baux HiLo 61 bits et la résolution canonique des tatouages BCH5.
 - **Dépendances réelles respectées :** tous les rôles `./numan` initialisent Redis 3-Tiers (Core / Object Pool / PubSub), MongoDB L2, PostgreSQL L3, MinIO (`ws_node` en a besoin pour activer les médias dans les messages, `worker_node` / `scheduler_node` pour purger les orphelins) et les variables dynamiques.
 - **Sondes unifiées :** tous les rôles exposent `/healthz`, `/readyz` (incluant `datacenter`, `role`, `node_id` et tolérance dégradée sur Tier 2 Object Pool) ainsi que `/metrics` + `/internal/cli-telemetry` + `/internal/scheduler/pause|resume` sur `:9090`.
 - **Anti-collision au démarrage :** le Smart Seeding et `mongo.EnsureIndexes` sont protégés par le verrou distribué Redis `startup_seeding` (TTL 2 min, libéré dès la fin du seeding).
@@ -76,11 +76,13 @@ Les IDs Snowflake Go utilisent 10 bits de `NODE_ID` (`0..1023`). L'espace est d�
 
 ## 4. Presets de Profils (`k8s/profiles/`)
 
-| Fichier | Usage | `API_SERVER_ROLE` | `WS_BACKEND_SERVICE` | `WS_REPLICAS` | `WORKER_REPLICAS` |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| `profiles/all-in-one.env.example` | 1 serveur ou petit cluster compact (`fr-par`, DC 0) | `monolith` | `api` | `0` | `0` |
-| `profiles/distributed.env.example` | Production multi-nœuds découplée (`fr-par`, DC 0) | `api_node` | `websocket` | `2` | `2` |
-| `profiles/edge-stateless.env.example` | 2ᵉ datacenter régional (`de-fra`, DC 1) | `api_node` | `websocket` | `2` | `2` |
+| Fichier | Usage | `API_SERVER_ROLE` | `API_WORKER_INGEST_CAPABLE` | `WS_BACKEND_SERVICE` | `WS_REPLICAS` | `WORKER_REPLICAS` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `profiles/all-in-one.env.example` | 1 serveur ou petit cluster compact (`fr-par`, DC 0) | `monolith` | `true` | `api` | `0` | `0` |
+| `profiles/distributed.env.example` | Production multi-nœuds découplée (`fr-par`, DC 0) | `api_node` | `false` | `websocket` | `2` | `2` |
+| `profiles/ha-cluster.env.example` | Production HA complète (PG CNPG 3x + Mongo 3x + Redis Sentinel) | `api_node` | `false` | `websocket` | `2` | `2` |
+| `profiles/edge-stateless.env.example` | 2ᵉ datacenter régional (`de-fra`, DC 1) | `api_node` | `false` | `websocket` | `2` | `2` |
+| `profiles/dev-replica-test.env.example` | Dev local compact 1 Primary + 1 Replica (`dev-local`, DC 0) | `monolith` | `true` | `api` | `0` | `0` |
 
 ---
 

@@ -29,6 +29,47 @@ spec:
   selector:
     app.kubernetes.io/name: worker
 ---
+# Internal ClusterIP Service for watermark-to-worker command ingestion (:8081).
+# NEVER routed through public Traefik Ingress; selects ONLY worker-capable pods in THIS datacenter
+# (worker StatefulSet in distributed/HA profiles, or monolith API StatefulSet in all-in-one profiles).
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-ingest
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: worker-ingest
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: worker-ingest
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    numan.io/worker-ingest-capable: "true"
+    numan.io/datacenter: "${DC_ID}"
+  ports:
+    - {name: worker-ingest, port: 8081, targetPort: worker-ingest}
+---
+# Explicit per-datacenter ClusterIP Service alias guaranteeing same-datacenter locality even
+# in shared multi-datacenter clusters (Paris watermark -> worker-ingest-fr-par:8081 only).
+apiVersion: v1
+kind: Service
+metadata:
+  name: "worker-ingest-${DC_ID}"
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: worker-ingest
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: worker-ingest
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    numan.io/worker-ingest-capable: "true"
+    numan.io/datacenter: "${DC_ID}"
+  ports:
+    - {name: worker-ingest, port: 8081, targetPort: worker-ingest}
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -60,6 +101,8 @@ spec:
         app.kubernetes.io/name: worker
         app.kubernetes.io/part-of: numan
         app.kubernetes.io/component: worker
+        numan.io/datacenter: "${DC_ID}"
+        numan.io/worker-ingest-capable: "true"
         numan.io/exposes-internal-metrics: "true"
         numan.io/uses-postgres: "true"
         numan.io/uses-mongo: "true"
@@ -143,6 +186,7 @@ spec:
           command: ["./numan"]
           ports:
             - {name: http, containerPort: 8080}
+            - {name: worker-ingest, containerPort: 8081}
             - {name: metrics, containerPort: 9090}
           envFrom:
             - configMapRef: {name: numan-config}
@@ -184,8 +228,11 @@ spec:
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: JWT_SECRET}}
             - name: HMAC_SECRET
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: HMAC_SECRET}}
-            - name: WATERMARK_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: numan-app-secrets, key: WATERMARK_SECRET_KEY}}
+            # ---- dedicated internal watermark-to-worker ingestion secrets (separate from client & capability keys) ----
+            - name: WATERMARK_WORKER_INGEST_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEY_ID}}
+            - name: WATERMARK_WORKER_INGEST_KEYS
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEYS}}
             # ---- SMTP (Email) ----
             - name: SMTP_HOST
               valueFrom: { configMapKeyRef: { name: numan-config, key: SMTP_HOST } }

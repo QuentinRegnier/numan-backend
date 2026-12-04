@@ -55,3 +55,14 @@ spec:
     logs:
       access:
         enabled: true
+        # Privacy & capability-token protection: drop RequestPath (which includes query strings such as ?cap=<opaque>)
+        # and sensitive headers so signed capability URLs are never exposed in reverse-proxy access logs.
+        fields:
+          defaultMode: keep
+          names:
+            RequestPath: drop
+          headers:
+            defaultMode: drop
+            names:
+              User-Agent: keep
+              Content-Type: keep

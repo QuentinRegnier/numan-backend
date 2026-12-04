@@ -70,6 +70,35 @@ for d in docs:
 PY
 grep -rIn 'edge-gateway\|nginx-gateway' "$T/a/manifests" "$T/a/rendered" >/dev/null && bad "gateway reference in rendered output" || ok "no gateway reference in rendered output"
 
+echo "== 7b. distributed profile worker-ingest endpoints & secret isolation"
+cat tests/sample.env > "$T/dist.env"
+cat >> "$T/dist.env" <<'EOF'
+DC_ID=de-fra
+DC_INDEX=1
+CLUSTER_PROFILE=distributed
+API_SERVER_ROLE=api_node
+API_WORKER_INGEST_CAPABLE=false
+API_NODE_ID_START=129
+WS_BACKEND_SERVICE=websocket
+WS_REPLICAS=2
+WS_NODE_ID_START=192
+WORKER_REPLICAS=2
+WORKER_NODE_ID_START=224
+SCHEDULER_REPLICAS=1
+QUOTA_MAX_PODS=80
+QUOTA_REQUESTS_CPU=24
+QUOTA_REQUESTS_MEMORY=48Gi
+QUOTA_LIMITS_CPU=64
+QUOTA_LIMITS_MEMORY=96Gi
+EOF
+if bash scripts/render.sh --env-file "$T/dist.env" --out "$T/dist" >"$T/dist.log" 2>&1 \
+  && python3 scripts/check-refs.py 01-config/secret-templates.yaml < "$T/dist/manifests/core.yaml" >"$T/dist-refs.log" 2>&1; then
+  ok "distributed profile renders with active DC-scoped worker-ingest endpoints & isolated watermark"
+else
+  bad "distributed profile validation failed"
+  tail -20 "$T/dist.log" "$T/dist-refs.log" 2>/dev/null || true
+fi
+
 echo "== 8. the unrendered source tree cannot be built or applied"
 if kbuild . >/dev/null 2>"$T/guard.err"; then bad "source tree built without rendering"; else grep -q '__TEMPLATE_NOT_RENDERED__' "$T/guard.err" && ok "guard blocks building the unrendered tree" || bad "guard message missing"; fi
 

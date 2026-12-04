@@ -64,7 +64,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/router.middlewares: numan-hsts@kubernetescrd,numan-limit-body-20m@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: numan-hsts@kubernetescrd,numan-limit-body-20m@kubernetescrd,numan-watermark-headers@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

@@ -27,14 +27,20 @@ services:
       target: dev       # Live Reload avec Air
     container_name: numan_api
     volumes:
-      - ./:/app
+      - ./server:/app
+      - ./.air.toml:/repo/.air.toml:ro
       - /app/tmp
-      - ./docs:/app/docs:ro
+      - ./server/docs:/app/docs:ro
     env_file:
       - ./k8s/infrastructure.env
       - ./k8s/01-config/secrets.env
     environment:
       - NODE_ID=1
+      - DATACENTER_ID=${DC_ID:-fr-par}
+      - WORKER_INGEST_PORT=8081
+      - WATERMARK_CAPABILITY_ALG=ed25519
+      - WATERMARK_CAPABILITY_AUDIENCE=numan-watermark
+      - WATERMARK_CAPABILITY_TTL_SECONDS=300
       - MINIO_PUBLIC_BUCKET_NAME=${MINIO_PUBLIC_BUCKET:-numan-public}
       - PUBLIC_MEDIA_BASE_URL=${PUBLIC_MEDIA_BASE_URL:-http://localhost/public}
       - MINIO_COLD_ENDPOINT=minio-cold:9000
@@ -61,25 +67,35 @@ services:
       - mongo
     restart: always
 
-  # --- 3. WATERMARK (Serverless) ---
+  # --- 3. WATERMARK (Standalone Serverless — built strictly from serverless/watermark/) ---
   watermark:
     build:
-      context: .
+      context: ./serverless/watermark
       dockerfile: Dockerfile
-      target: dev
     container_name: numan_watermark
-    command: sh -c "go run cmd/watermark/main.go"
-    volumes:
-      - ./:/app
-      - /app/tmp
-    env_file:
-      - ./k8s/infrastructure.env
-      - ./k8s/01-config/secrets.env
+    environment:
+      - PORT=8080
+      - METRICS_PORT=9090
+      - DATACENTER_ID=${DC_ID:-fr-par}
+      - WORKER_INGEST_URL=http://api:8081
+      - WATERMARK_CAPABILITY_ALG=ed25519
+      - WATERMARK_CAPABILITY_AUDIENCE=numan-watermark
+      - WATERMARK_CAPABILITY_PUBLIC_KEYS=${WATERMARK_CAPABILITY_PUBLIC_KEYS}
+      - WATERMARK_WORKER_INGEST_KEY_ID=${WATERMARK_WORKER_INGEST_KEY_ID:-ingest-v1}
+      - WATERMARK_WORKER_INGEST_KEYS=${WATERMARK_WORKER_INGEST_KEYS}
+      - MINIO_ENDPOINT=minio-hot:9000
+      - MINIO_BUCKET_NAME=${MINIO_HOT_BUCKET:-numan-bucket}
+      - WATERMARK_S3_ACCESS_KEY=${MINIO_HOT_WATERMARK_RO_ACCESS_KEY:-${MINIO_HOT_ROOT_USER}}
+      - WATERMARK_S3_SECRET_KEY=${MINIO_HOT_WATERMARK_RO_SECRET_KEY:-${MINIO_HOT_ROOT_PASSWORD}}
+      - USE_SSL=false
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.watermark.rule=PathPrefix(`/process`)"
       - "traefik.http.routers.watermark.entrypoints=web"
       - "traefik.http.services.watermark.loadbalancer.server.port=8080"
+    depends_on:
+      - api
+      - minio-hot
     restart: always
 
   # --- 4. STOCKAGE MINIO (DOUBLE S3) ---

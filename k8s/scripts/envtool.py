@@ -657,8 +657,15 @@ def resolve(path, strict=False):
         errs.append("WS_BACKEND_SERVICE=websocket requires WS_REPLICAS >= 1")
     if R["API_SERVER_ROLE"] == "api_node" and R["WS_BACKEND_SERVICE"] == "api":
         errs.append("API_SERVER_ROLE=api_node does not expose /ws; set WS_BACKEND_SERVICE=websocket and WS_REPLICAS >= 1")
+    if R["API_SERVER_ROLE"] == "monolith" and R["API_WORKER_INGEST_CAPABLE"] != "true":
+        errs.append("API_SERVER_ROLE=monolith requires API_WORKER_INGEST_CAPABLE=true so worker-ingest has endpoints in all-in-one mode")
+    if R["API_SERVER_ROLE"] == "api_node" and R["API_WORKER_INGEST_CAPABLE"] != "false":
+        errs.append("API_SERVER_ROLE=api_node must set API_WORKER_INGEST_CAPABLE=false so worker-ingest targets dedicated worker pods only")
     if R["API_SERVER_ROLE"] == "api_node" and worker_replicas < 1:
-        notes.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0: no Write-Behind workers will run in this cluster")
+        if int(R["WATERMARK_MIN_REPLICAS"]) >= 1:
+            errs.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0 leaves Service/worker-ingest with zero endpoints while watermark is enabled")
+        else:
+            notes.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0: no Write-Behind workers will run in this cluster")
     if strict:
         for n in ("NUMAN_DOMAIN", "IMAGE_REGISTRY"):
             host = R[n].split("/")[0].split(":")[0]

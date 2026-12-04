@@ -210,6 +210,77 @@ for kind, items in by_kind.items():
         if "gateway" in n:
             errors.append(f"{kind}/{n}: obsolete gateway object still rendered")
 
+# ---- Watermark isolation, worker-ingest locality & no public Ingress exposure checks ----
+# 1. No Ingress or IngressRoute may target worker-ingest or port 8081.
+for n, ing in by_kind.get("Ingress", {}).items():
+    for r in ing["spec"].get("rules", []):
+        for p in r["http"]["paths"]:
+            sv = p["backend"]["service"]
+            if sv["name"].startswith("worker-ingest") or sv["port"].get("number") == 8081:
+                errors.append(f"Ingress {n}: worker-ingest must NEVER be exposed via public Ingress")
+for n, ir in by_kind.get("IngressRoute", {}).items():
+    for r in ir["spec"].get("routes", []):
+        for sv in r.get("services", []):
+            if str(sv.get("name", "")).startswith("worker-ingest") or sv.get("port") == 8081:
+                errors.append(f"IngressRoute {n}: worker-ingest must NEVER be exposed via public Traefik IngressRoute")
+
+# 2. Service/worker-ingest* must select at least one active workload (replicas >= 1) and pin numan.io/datacenter.
+replicas_by_workload = {
+    f'{d["kind"]}/{d["metadata"]["name"]}': int(d["spec"].get("replicas", 1))
+    for d in rendered
+    if d["kind"] in ("Deployment", "StatefulSet")
+}
+for n, s in by_kind.get("Service", {}).items():
+    if n == "worker-ingest" or n.startswith("worker-ingest-"):
+        sel = s["spec"].get("selector") or {}
+        if "numan.io/datacenter" not in sel:
+            errors.append(f"Service {n}: selector must pin numan.io/datacenter to prevent cross-DC routing")
+        if sel.get("numan.io/worker-ingest-capable") != "true":
+            errors.append(f"Service {n}: selector must require numan.io/worker-ingest-capable=true")
+        matched = [w for w, t in workloads.items() if not w.startswith(("CronJob", "Job")) and match(sel, t["metadata"]["labels"])]
+        active = [w for w in matched if replicas_by_workload.get(w, 0) >= 1]
+        if not active:
+            errors.append(f"Service {n}: matches no active worker-capable workload with replicas >= 1 (matched={matched})")
+
+# 3. Deployment/watermark secret & ConfigMap least-privilege isolation.
+wm_dep = by_kind.get("Deployment", {}).get("watermark")
+if wm_dep:
+    wm_forbidden_secrets = {
+        "numan-app-secrets",
+        "numan-watermark-signing-secrets",
+        "postgres-credentials",
+        "postgres-cnpg-credentials",
+        "mongo-credentials",
+        "mongo-app-credentials",
+        "mongo-keyfile",
+        "redis-credentials",
+        "compliance-vault-secrets",
+        "minio-hot-root",
+        "minio-hot-users",
+        "minio-cold-root",
+        "minio-cold-users",
+        "minio-legal-vault-root",
+        "minio-legal-vault-users",
+        "backup-credentials",
+    }
+    wm_forbidden_env = {"JWT_SECRET", "HMAC_SECRET", "DB_DSN", "POSTGRES_PASSWORD", "MONGO_APP_PASSWORD", "REDIS_PASSWORD", "WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY"}
+    wm_spec = wm_dep["spec"]["template"]["spec"]
+    for c in wm_spec.get("containers", []):
+        for ef in c.get("envFrom", []):
+            cm_name = ef.get("configMapRef", {}).get("name")
+            if cm_name == "numan-config":
+                errors.append("Deployment/watermark must NOT mount shared ConfigMap numan-config (use numan-watermark-config)")
+        for e in c.get("env", []):
+            if e.get("name") in wm_forbidden_env:
+                errors.append(f"Deployment/watermark exposes forbidden env var {e.get('name')}")
+            sec_ref = e.get("valueFrom", {}).get("secretKeyRef", {}).get("name")
+            if sec_ref in wm_forbidden_secrets:
+                errors.append(f"Deployment/watermark mounts forbidden secret {sec_ref}")
+    wm_labels = wm_dep["spec"]["template"]["metadata"]["labels"]
+    for forbidden_lbl in ("numan.io/uses-postgres", "numan.io/uses-mongo", "numan.io/uses-redis", "numan.io/uses-minio-cold", "numan.io/uses-minio-legal-vault", "numan.io/egress-internet", "numan.io/uses-smtp"):
+        if wm_labels.get(forbidden_lbl) == "true":
+            errors.append(f"Deployment/watermark must NOT declare forbidden network label {forbidden_lbl}")
+
 print(f"checked {len(rendered)} objects, {len(workloads)} pod templates, {len(secrets)} secret templates")
 if errors:
     print("\n".join("ERROR: " + e for e in errors)); sys.exit(1)

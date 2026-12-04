@@ -89,6 +89,7 @@ spec:
         app.kubernetes.io/name: websocket
         app.kubernetes.io/part-of: numan
         app.kubernetes.io/component: app
+        numan.io/datacenter: "${DC_ID}"
         numan.io/exposed-via-traefik: "true"
         numan.io/exposes-internal-metrics: "true"
         numan.io/uses-postgres: "true"
@@ -212,8 +213,10 @@ spec:
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: JWT_SECRET}}
             - name: HMAC_SECRET
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: HMAC_SECRET}}
-            - name: WATERMARK_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: numan-app-secrets, key: WATERMARK_SECRET_KEY}}
+            - name: WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: numan-watermark-signing-secrets, key: WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY}}
+            - name: WATERMARK_CAPABILITY_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-watermark-signing-secrets, key: WATERMARK_CAPABILITY_ACTIVE_KEY_ID}}
             - name: SMTP_HOST
               valueFrom: {configMapKeyRef: {name: numan-config, key: SMTP_HOST}}
             - name: SMTP_PORT

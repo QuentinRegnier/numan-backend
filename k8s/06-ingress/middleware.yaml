@@ -99,6 +99,21 @@ spec:
       Cache-Control: "public, max-age=31536000, immutable"
       X-Content-Type-Options: "nosniff"
 ---
+# Defense-in-depth response headers on /process (prevents shared CDN/proxy caching and Referer leaks of ?cap=<token>).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: watermark-headers
+  namespace: numan
+  labels:
+    app.kubernetes.io/part-of: numan
+spec:
+  headers:
+    customResponseHeaders:
+      Cache-Control: "private, no-store"
+      Referrer-Policy: "no-referrer"
+      X-Content-Type-Options: "nosniff"
+---
 # WireGuard VPN source-IP allow-list for optional Admin UI Ingresses (08-operations/admin-tools/wireguard-ingress/).
 # CRITICAL PREREQUISITE: K3s Traefik Service MUST run with `externalTrafficPolicy: Local` (`make deploy-traefik`).
 # Without `Local`, kube-proxy SNATs incoming packets to an internal node IP and ipAllowList will NOT see the real

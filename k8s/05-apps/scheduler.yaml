@@ -51,6 +51,7 @@ spec:
         app.kubernetes.io/name: scheduler
         app.kubernetes.io/part-of: numan
         app.kubernetes.io/component: scheduler
+        numan.io/datacenter: "${DC_ID}"
         numan.io/exposes-internal-metrics: "true"
         numan.io/uses-postgres: "true"
         numan.io/uses-mongo: "true"

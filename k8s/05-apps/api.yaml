@@ -85,6 +85,8 @@ spec:
         app.kubernetes.io/name: api
         app.kubernetes.io/part-of: numan
         app.kubernetes.io/component: app
+        numan.io/datacenter: "${DC_ID}"
+        numan.io/worker-ingest-capable: "${API_WORKER_INGEST_CAPABLE}"
         numan.io/exposed-via-traefik: "true"
         numan.io/exposes-internal-metrics: "true"
         numan.io/uses-postgres: "true"
@@ -170,6 +172,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}
+            - {name: worker-ingest, containerPort: 8081}
             - {name: metrics, containerPort: 9090}
           envFrom:
             - configMapRef: {name: numan-config}
@@ -209,8 +212,16 @@ spec:
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: JWT_SECRET}}
             - name: HMAC_SECRET
               valueFrom: {secretKeyRef: {name: numan-app-secrets, key: HMAC_SECRET}}
-            - name: WATERMARK_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: numan-app-secrets, key: WATERMARK_SECRET_KEY}}
+            # ---- watermark capability signing (Ed25519 private key ONLY on API/WS; watermark pods never see this) ----
+            - name: WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: numan-watermark-signing-secrets, key: WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY}}
+            - name: WATERMARK_CAPABILITY_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-watermark-signing-secrets, key: WATERMARK_CAPABILITY_ACTIVE_KEY_ID}}
+            # ---- internal worker-ingest credentials (active when API runs SERVER_ROLE=monolith) ----
+            - name: WATERMARK_WORKER_INGEST_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEY_ID}}
+            - name: WATERMARK_WORKER_INGEST_KEYS
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEYS}}
             # ---- SMTP (Email) ----           # <--- AJOUTE TOUT CE BLOC ICI
             - name: SMTP_HOST
               valueFrom: { configMapKeyRef: { name: numan-config, key: SMTP_HOST } }

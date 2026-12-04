@@ -1,18 +1,16 @@
-# Watermark ("Tatouage") service - ClusterIP only, reached through Traefik at /process (legacy nginx route)
-# and by the API through WATERMARK_API_URL=http://watermark:8080.
+# Standalone Watermark ("Tatouage") serverless workload — built from serverless/watermark/.
 #
-# Evidence & assumptions:
-#  * Legacy dev: `go run cmd/watermark/main.go`, host port 8083 -> container 8080, env_file .env, source bind-mount
-#    only. No data volume => no local persistent state is evidenced, so it is deployed as a stateless Deployment
-#    with an emptyDir /tmp. VERIFY in the Go code (temp files, caches).
-#  * The legacy prod/infra Compose files have NO watermark service at all, although nginx routes /process to it.
-#    A dedicated image is therefore REQUIRED: build one whose ENTRYPOINT runs cmd/watermark and listens on $PORT
-#    (a Dockerfile target is outside this repo's scope - no Dockerfile was supplied).
-#  * Least privilege: it receives ONLY WATERMARK_SECRET_KEY + PORT (not JWT/HMAC/DB/S3). The legacy container got the
-#    whole .env. If it fails with a missing variable, add that single variable here and open the matching
-#    NetworkPolicy path (02-security) - do not copy the whole environment.
-#  * /process is PUBLIC through the Ingress (as in legacy nginx). Authentication relies on WATERMARK_SECRET_KEY being
-#    enforced by the Go code (UNVERIFIED). Prefer making it internal-only if browsers/mobile do not need it.
+# Security & isolation invariants:
+#  * Independently built and tagged container image (serverless/watermark/Dockerfile, UID/GID 10001).
+#  * Mounts ONLY:
+#      - ConfigMap/numan-watermark-config (PORT, METRICS_PORT, DATACENTER_ID, WORKER_INGEST_URL, MINIO_ENDPOINT)
+#      - Secret/numan-watermark-verify-secrets (Ed25519 PUBLIC verification keys ONLY — cannot mint capabilities)
+#      - Secret/numan-watermark-ingest-secrets (dedicated internal worker-ingest HMAC credentials)
+#      - Secret/minio-hot-watermark-ro (dedicated read-only S3 IAM user: s3:GetObject on hot bucket/* ONLY)
+#  * NEVER mounts PostgreSQL, MongoDB, Redis, JWT, client session HMAC, SMTP, Cold S3, or Legal-Vault secrets.
+#  * NetworkPolicy permits egress ONLY to DNS (53), minio-hot (9000), and local-DC worker-ingest (8081).
+#  * /process is routed via Traefik Ingress (GET only, opaque `?cap=<token>`, private/no-store headers).
+#  * /metrics (port 9090) and /healthz / /readyz remain cluster-internal.
 apiVersion: v1
 kind: Service
 metadata:
@@ -22,10 +20,12 @@ metadata:
     app.kubernetes.io/name: watermark
     app.kubernetes.io/part-of: numan
     app.kubernetes.io/component: app
+    numan.io/datacenter: "${DC_ID}"
 spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/name: watermark
+    numan.io/datacenter: "${DC_ID}"
   ports:
     - {name: http, port: 8080, targetPort: http}
 ---
@@ -42,6 +42,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: watermark
+      numan.io/datacenter: "${DC_ID}"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -52,6 +53,7 @@ metadata:
     app.kubernetes.io/name: watermark
     app.kubernetes.io/part-of: numan
     app.kubernetes.io/component: app
+    numan.io/datacenter: "${DC_ID}"
 spec:
   replicas: ${WATERMARK_MIN_REPLICAS}
   revisionHistoryLimit: 5
@@ -62,6 +64,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: watermark
+      numan.io/datacenter: "${DC_ID}"
   template:
     metadata:
       annotations:
@@ -72,8 +75,11 @@ spec:
         app.kubernetes.io/name: watermark
         app.kubernetes.io/part-of: numan
         app.kubernetes.io/component: app
+        numan.io/datacenter: "${DC_ID}"
         numan.io/exposed-via-traefik: "true"
+        numan.io/exposes-internal-metrics: "true"
         numan.io/uses-minio-hot: "true"
+        numan.io/uses-worker-ingest: "true"
     spec:
       serviceAccountName: watermark
       automountServiceAccountToken: false
@@ -111,31 +117,30 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: watermark
+              numan.io/datacenter: "${DC_ID}"
       containers:
         - name: watermark
-          image: numan-watermark          # resolved in kustomization.yaml (images:)
+          image: numan-watermark          # resolved in kustomization.yaml (built from serverless/watermark/)
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}
             - {name: metrics, containerPort: 9090}
+          envFrom:
+            - configMapRef: {name: numan-watermark-config}
           env:
-            - name: PORT
-              valueFrom: {configMapKeyRef: {name: numan-config, key: PORT}}
-            - name: METRICS_PORT
-              valueFrom: {configMapKeyRef: {name: numan-config, key: METRICS_PORT}}
-            - name: WATERMARK_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: numan-watermark-secrets, key: WATERMARK_SECRET_KEY}}
-            # --- AJOUTS POUR LA CONNEXION S3 ---
-            - name: MINIO_ENDPOINT
-              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_ENDPOINT}}
-            - name: MINIO_BUCKET_NAME
-              valueFrom: {configMapKeyRef: {name: minio-init-config, key: HOT_BUCKET}}
-            - name: MINIO_ACCESS_KEY
-              valueFrom: {secretKeyRef: {name: minio-hot-users, key: S3_ACCESS_KEY}}
-            - name: MINIO_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: minio-hot-users, key: S3_SECRET_KEY}}
-            - name: USE_SSL
-              value: "false"
+            # --- Capability verification ONLY (Ed25519 public key ring; cannot forge capabilities) ---
+            - name: WATERMARK_CAPABILITY_PUBLIC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-watermark-verify-secrets, key: WATERMARK_CAPABILITY_PUBLIC_KEYS}}
+            # --- Dedicated local worker-ingest credentials (separate from capability & client secrets) ---
+            - name: WATERMARK_WORKER_INGEST_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEY_ID}}
+            - name: WATERMARK_WORKER_INGEST_KEYS
+              valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEYS}}
+            # --- Dedicated read-only MinIO hot credentials (s3:GetObject on hot bucket/* ONLY) ---
+            - name: WATERMARK_S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-hot-watermark-ro, key: WATERMARK_S3_ACCESS_KEY}}
+            - name: WATERMARK_S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-hot-watermark-ro, key: WATERMARK_S3_SECRET_KEY}}
           startupProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 5
@@ -154,7 +159,7 @@ spec:
           lifecycle:
             preStop:
               sleep: {seconds: 5}
-          resources:                      # INITIAL RECOMMENDATION - image processing is CPU/memory hungry; measure
+          resources:
             requests: {cpu: "${WATERMARK_CPU_REQUEST}", memory: "${WATERMARK_MEMORY_REQUEST}"}
             limits: {cpu: "${WATERMARK_CPU_LIMIT}", memory: "${WATERMARK_MEMORY_LIMIT}"}
           securityContext:
@@ -165,4 +170,4 @@ spec:
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: tmp
-          emptyDir: {sizeLimit: 1Gi}
+          emptyDir: {sizeLimit: 128Mi}

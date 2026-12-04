@@ -11,8 +11,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-SCHEMA_PATH = ROOT / "schema.sql"
-PG_REPO_DIR = ROOT / "internal" / "repository" / "postgres"
+SCHEMA_PATH = ROOT / "server" / "schema.sql"
+PG_REPO_DIR = ROOT / "server" / "internal" / "repository" / "postgres"
 
 
 def split_top_level_commas(text: str) -> list[str]:

@@ -40,6 +40,8 @@ data:
   WORKER_MAX_BATCH_SIZE: "5000"
   WORKER_MIN_BACKOFF_MS: "50"
   WORKER_MAX_BACKOFF_MS: "1000"
+  # Dedicated internal ClusterIP worker-ingest port (never exposed by Traefik Ingress).
+  WORKER_INGEST_PORT: "8081"
 
   # --- ACTIVITY-AWARE SCHEDULER THRESHOLDS (consumed by scheduler_node / monolith) --
   NUMAN_SCHEDULER_IDLE_THRESHOLD: "${SCHEDULER_IDLE_THRESHOLD}"
@@ -86,8 +88,11 @@ data:
   MINIO_COLD_BUCKET_NAME: "${MINIO_COLD_BUCKET}"
   MINIO_LEGAL_VAULT_ENDPOINT: "minio-legal-vault:9000"
   MINIO_LEGAL_VAULT_BUCKET_NAME: "${MINIO_LEGAL_VAULT_BUCKET}"
-  # Public base URL embedded in HMAC-signed URLs returned to clients (routed by Traefik /process -> watermark:8080).
+  # Public base URL embedded in opaque Ed25519 capability URLs returned to clients (routed by Traefik /process -> watermark:8080).
   WATERMARK_API_URL: "https://${NUMAN_DOMAIN}"
+  WATERMARK_CAPABILITY_ALG: "ed25519"
+  WATERMARK_CAPABILITY_AUDIENCE: "numan-watermark"
+  WATERMARK_CAPABILITY_TTL_SECONDS: "300"
 
   # --- REDIS SIZING (source: .env; also consumed by the redis StatefulSet) ------
   REDIS_MAXMEMORY: "4gb"
@@ -99,6 +104,34 @@ data:
   SMTP_HOST: "maddy"
   SMTP_PORT: "2525"
   SMTP_FROM_ADDRESS: "${MAIL_FROM_ADDRESS}"
+---
+# Strictly isolated ConfigMap consumed ONLY by Deployment/watermark.
+# Contains ZERO PostgreSQL, MongoDB, Redis, SMTP, or Cold/Legal-Vault endpoints.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: numan-watermark-config
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: numan-watermark-config
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: config
+data:
+  PORT: "8080"
+  METRICS_PORT: "9090"
+  LOG_LEVEL: "info"
+  DATACENTER_ID: "${DC_ID}"
+  # Data-center-local ClusterIP Service targeting worker-capable pods in ${DC_ID} ONLY (never Traefik).
+  WORKER_INGEST_URL: "http://worker-ingest-${DC_ID}:8081"
+  WORKER_INGEST_TIMEOUT_MS: "5000"
+  WATERMARK_CAPABILITY_ALG: "ed25519"
+  WATERMARK_CAPABILITY_AUDIENCE: "numan-watermark"
+  WATERMARK_CAPABILITY_MAX_TTL_SECONDS: "3600"
+  WATERMARK_CAPABILITY_CLOCK_SKEW_SECONDS: "60"
+  WATERMARK_LEASE_BLOCK_SIZE: "1000"
+  MINIO_ENDPOINT: "minio-hot:9000"
+  MINIO_BUCKET_NAME: "${MINIO_HOT_BUCKET}"
+  USE_SSL: "false"
 ---
 # Settings used ONLY by the MinIO bootstrap Jobs (04-storage/bucket-init-jobs.yaml).
 # Not injected into the application.

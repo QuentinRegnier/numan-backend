@@ -68,42 +68,47 @@ spec:
       ports:
         - {protocol: TCP, port: 8080}
 ---
-# api -> watermark (WATERMARK_API_URL)
+# Local-datacenter watermark -> worker-ingest (TCP/8081 ONLY; NEVER routed via Traefik Ingress).
+# Enforces same-datacenter locality via numan.io/datacenter=${DC_ID} on both source and destination.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-api-to-watermark
+  name: allow-ingress-to-worker-ingest
   namespace: numan
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: watermark
+      numan.io/worker-ingest-capable: "true"
+      numan.io/datacenter: "${DC_ID}"
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: api
+              app.kubernetes.io/name: watermark
+              numan.io/datacenter: "${DC_ID}"
       ports:
-        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8081}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: api-egress-to-watermark
+  name: allow-egress-to-worker-ingest
   namespace: numan
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: api
+      numan.io/uses-worker-ingest: "true"
+      numan.io/datacenter: "${DC_ID}"
   policyTypes: [Egress]
   egress:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: watermark
+              numan.io/worker-ingest-capable: "true"
+              numan.io/datacenter: "${DC_ID}"
       ports:
-        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8081}
 ---
 # Datastore access: postgres:5432 (+ CloudNativePG HA replication & operator control plane)
 apiVersion: networking.k8s.io/v1
