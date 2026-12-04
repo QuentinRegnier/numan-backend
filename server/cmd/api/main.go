@@ -403,6 +403,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	srvErrCh := make(chan error, 2)
+
 	// Serveur interne dédié d'ingestion Watermark (:8081, jamais exposé par Traefik Ingress).
 	// Actif EXCLUSIVEMENT sur les nœuds qui exécutent les workers Write-Behind (monolith ou worker_node).
 	var workerIngestSrv *http.Server
@@ -425,7 +427,8 @@ func main() {
 				Str("server_role", string(role)).
 				Msg("🔐 Serveur interne worker-ingest Watermark démarré (ClusterIP uniquement)")
 			if err := workerIngestSrv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
-				numan_log.Warn(ctx).Err(err).Str("worker_ingest_port", ingestPort).Msg("Serveur interne worker-ingest arrêté avec erreur")
+				numan_log.Error(ctx).Err(err).Str("worker_ingest_port", ingestPort).Msg("Serveur interne worker-ingest arrêté avec erreur critique")
+				srvErrCh <- err
 			}
 		}()
 	}
@@ -439,7 +442,6 @@ func main() {
 		}
 	}()
 
-	srvErrCh := make(chan error, 1)
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
 			srvErrCh <- err

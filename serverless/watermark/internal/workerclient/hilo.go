@@ -77,6 +77,8 @@ type Coordinator struct {
 	active      *leaseRange
 	standby     *leaseRange
 	prefetching bool
+	refillCh    chan struct{}
+	refillErr   error
 
 	cacheMu sync.RWMutex
 	cache   map[DeliveryScope]cachedCanonical
@@ -87,6 +89,7 @@ type Coordinator struct {
 	asyncCh   chan RenderEventRequest
 	asyncStop chan struct{}
 	asyncWG   sync.WaitGroup
+	closeOnce sync.Once
 }
 
 type inflightCall struct {
@@ -167,6 +170,7 @@ func (c *Coordinator) NextCandidateID(ctx context.Context) (int64, error) {
 		needsPrefetch := c.shouldPrefetchLocked(now, rem)
 		if needsPrefetch {
 			c.prefetching = true
+			c.asyncWG.Add(1)
 		}
 		c.leaseMu.Unlock()
 
@@ -176,29 +180,74 @@ func (c *Coordinator) NextCandidateID(ctx context.Context) (int64, error) {
 		}
 		return id, nil
 	}
+
+	// Single-flight cold-start / exhausted lease refill so N concurrent requests do not waste N HiLo blocks.
+	if c.refillCh != nil {
+		waitCh := c.refillCh
+		c.leaseMu.Unlock()
+		select {
+		case <-waitCh:
+			// Retry from the newly installed lease (or surface refill error if still unavailable).
+			return c.consumeOrFailAfterRefill(ctx)
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	waitCh := make(chan struct{})
+	c.refillCh = waitCh
+	c.refillErr = nil
 	c.leaseMu.Unlock()
 
-	// Synchronous refill under lock-free RPC followed by atomic install.
 	lease, err := c.fetchLease(ctx)
-	if err != nil {
-		return 0, err
-	}
 
 	c.leaseMu.Lock()
-	defer c.leaseMu.Unlock()
+	c.refillErr = err
+	c.refillCh = nil
+	if err == nil {
+		now = c.nowFn().UTC()
+		if !c.active.valid(now) {
+			c.active = lease
+		} else if c.standby == nil {
+			c.standby = lease
+		}
+	}
+	close(waitCh)
+
+	if err != nil {
+		c.leaseMu.Unlock()
+		return 0, err
+	}
 	now = c.nowFn().UTC()
 	if !c.active.valid(now) {
-		c.active = lease
-	} else if c.standby == nil {
-		c.standby = lease
-	}
-	if !c.active.valid(now) {
+		c.leaseMu.Unlock()
 		return 0, errors.New("allocated HiLo lease is already invalid or expired")
 	}
 	id := c.active.nextID
 	c.active.nextID++
-	c.metrics.SetLeaseRemaining(c.active.remaining())
+	rem := c.active.remaining()
+	c.leaseMu.Unlock()
+	c.metrics.SetLeaseRemaining(rem)
 	return id, nil
+}
+
+func (c *Coordinator) consumeOrFailAfterRefill(ctx context.Context) (int64, error) {
+	c.leaseMu.Lock()
+	now := c.nowFn().UTC()
+	if c.active.valid(now) {
+		id := c.active.nextID
+		c.active.nextID++
+		rem := c.active.remaining()
+		c.leaseMu.Unlock()
+		c.metrics.SetLeaseRemaining(rem)
+		return id, nil
+	}
+	lastErr := c.refillErr
+	c.leaseMu.Unlock()
+	if lastErr != nil {
+		return 0, lastErr
+	}
+	// Lease was exhausted again before this waiter ran; recurse once with caller ctx.
+	return c.NextCandidateID(ctx)
 }
 
 func (c *Coordinator) shouldPrefetchLocked(now time.Time, rem int64) bool {
@@ -219,6 +268,7 @@ func (c *Coordinator) shouldPrefetchLocked(now time.Time, rem int64) bool {
 }
 
 func (c *Coordinator) prefetchLease() {
+	defer c.asyncWG.Done()
 	defer func() {
 		c.leaseMu.Lock()
 		c.prefetching = false
@@ -277,6 +327,7 @@ func (c *Coordinator) ResolveCanonicalWatermarkID(
 	authorID int64,
 	idempotencyKey string,
 	issuedAtMs int64,
+	preferredCandidateID int64,
 ) (int64, error) {
 	now := c.nowFn().UTC()
 
@@ -309,11 +360,17 @@ func (c *Coordinator) ResolveCanonicalWatermarkID(
 		c.inflightMu.Unlock()
 	}()
 
-	// 3. Allocate a local HiLo candidate ID (fail-closed if no durable lease is available).
-	candidateID, err := c.NextCandidateID(ctx)
-	if err != nil {
-		call.err = err
-		return 0, err
+	// 3. Allocate a local HiLo candidate ID (fail-closed if no durable lease is available),
+	//    unless the signed capability already carries a valid 61-bit preferred candidate ID
+	//    which still MUST be verified/persisted atomically in PostgreSQL via /resolve.
+	candidateID := preferredCandidateID
+	if candidateID <= 0 || candidateID > MaxWatermarkID61Bit {
+		var err error
+		candidateID, err = c.NextCandidateID(ctx)
+		if err != nil {
+			call.err = err
+			return 0, err
+		}
 	}
 
 	// 4. Atomically resolve/persist in PostgreSQL via local worker-ingest BEFORE rendering.
@@ -355,36 +412,58 @@ func (c *Coordinator) EmitRenderEventAsync(evt RenderEventRequest) {
 
 func (c *Coordinator) runAsyncRenderDispatcher() {
 	defer c.asyncWG.Done()
+	sendWithRetry := func(evt RenderEventRequest, perAttempt time.Duration) {
+		for attempt := 0; attempt < 2; attempt++ {
+			ctx, cancel := context.WithTimeout(context.Background(), perAttempt)
+			err := c.api.SendRenderEvent(ctx, evt)
+			cancel()
+			if err == nil {
+				return
+			}
+			if attempt == 0 {
+				time.Sleep(200 * time.Millisecond)
+				continue
+			}
+			c.metrics.IncWorkerError("render_events")
+			if c.logger != nil {
+				c.logger.Warn("async render event delivery failed", "error", err.Error())
+			}
+		}
+	}
+
 	for {
 		select {
 		case evt := <-c.asyncCh:
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			if err := c.api.SendRenderEvent(ctx, evt); err != nil {
-				c.metrics.IncWorkerError("render_events")
-				if c.logger != nil {
-					c.logger.Warn("async render event delivery failed", "error", err.Error())
-				}
-			}
-			cancel()
+			sendWithRetry(evt, 3*time.Second)
 		case <-c.asyncStop:
-			// Best-effort drain of queued telemetry events during graceful shutdown.
-			for {
+			// Bounded best-effort drain of queued telemetry events during graceful shutdown (10s max).
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
 				select {
 				case evt := <-c.asyncCh:
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-					_ = c.api.SendRenderEvent(ctx, evt)
+					rem := time.Until(deadline)
+					if rem > 2*time.Second {
+						rem = 2 * time.Second
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), rem)
+					if err := c.api.SendRenderEvent(ctx, evt); err != nil {
+						c.metrics.IncWorkerError("render_events")
+					}
 					cancel()
 				default:
 					return
 				}
 			}
+			return
 		}
 	}
 }
 
 // Close flushes queued async render events and stops background goroutines cleanly.
 func (c *Coordinator) Close() {
-	close(c.asyncStop)
+	c.closeOnce.Do(func() {
+		close(c.asyncStop)
+	})
 	c.asyncWG.Wait()
 }
 

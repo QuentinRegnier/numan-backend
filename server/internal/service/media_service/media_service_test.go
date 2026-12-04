@@ -2,12 +2,16 @@ package media_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"net/http"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -224,4 +228,113 @@ func TestActivateMediaBatchWithMaxIAScore(t *testing.T) {
 	maxScore, err := media_service.ActivateMediaBatchWithMaxIAScore(ctx, []int64{101, 102}, ownerID)
 	require.NoError(t, err)
 	assert.Equal(t, 0.78, maxScore)
+}
+
+func TestGetSignedURLForClient_AntiIDOR(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+	now := domain.NowMillis()
+
+	const (
+		ownerID      = int64(5001)
+		readerID     = int64(5002)
+		avatarMedia  = int64(6001)
+		privateMedia = int64(6002)
+		convAvatar   = int64(6003)
+		msgMedia     = int64(6004)
+		convID       = int64(7001)
+		msgID        = int64(8001)
+	)
+
+	// Owner profile points strictly to avatarMedia (NOT privateMedia).
+	require.NoError(t, redis.UsersLite.SetObject(ctx, ownerID, lite_models.UserLiteRequest{
+		ID:               ownerID,
+		Username:         "alice",
+		ProfilePictureID: avatarMedia,
+	}))
+
+	for _, m := range []media_models.MediaPayload{
+		{ID: avatarMedia, OwnerID: ownerID, StoragePath: "users/5001/media/avatar.avif", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now},
+		{ID: privateMedia, OwnerID: ownerID, StoragePath: "users/5001/media/private.avif", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now},
+		{ID: convAvatar, OwnerID: ownerID, StoragePath: "users/5001/media/conv_avatar.avif", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now},
+		{ID: msgMedia, OwnerID: ownerID, StoragePath: "users/5001/media/dm.avif", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now},
+	} {
+		require.NoError(t, object_cache_service.SetMediaInObjectCache(ctx, m))
+	}
+
+	// Reader is an active member of convID.
+	require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, member_models.MemberPayload{
+		ID:             1,
+		ConversationID: convID,
+		UserID:         readerID,
+		Role:           variables.MemberRoleNormal,
+	}))
+	require.NoError(t, object_cache_service.SetConversationInObjectCache(ctx, conversation_models.ConversationPayload{
+		ID:       convID,
+		AvatarID: convAvatar,
+		State:    variables.ConversationStateActive,
+	}))
+	require.NoError(t, object_cache_service.SetMessageInObjectCache(ctx, message_models.MessagePayload{
+		ID:             msgID,
+		ConversationID: convID,
+		SenderID:       ownerID,
+		Visibility:     true,
+		Attachments:    map[string]any{"media_id": msgMedia},
+	}))
+
+	// 1. Avatar IDOR: privateMedia requested with empty context -> 403 Forbidden.
+	_, err := media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID: privateMedia,
+	})
+	require.Error(t, err)
+	var appErr *numan_error.AppError
+	require.ErrorAs(t, err, &appErr)
+	assert.Equal(t, http.StatusForbidden, appErr.HTTPStatus)
+
+	// 2. Valid Avatar: owner's actual ProfilePictureID -> 200 OK.
+	outAvatar, err := media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID: avatarMedia,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, avatarMedia, outAvatar.MediaID)
+	assert.Contains(t, outAvatar.URL, "/process?cap=")
+
+	// 3. Conversation IDOR: privateMedia does not belong to convID -> 403 Forbidden.
+	test.SetupMockDB(t, func(query string, _ []driver.NamedValue) (driver.Rows, error) {
+		return test.NewMockRows([]string{"exists"}, [][]driver.Value{{false}}), nil
+	}, nil)
+	_, err = media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID:        privateMedia,
+		ConversationID: convID,
+	})
+	require.Error(t, err)
+	require.ErrorAs(t, err, &appErr)
+	assert.Equal(t, http.StatusForbidden, appErr.HTTPStatus)
+
+	// 4. Valid Conversation avatar -> 200 OK.
+	outConvAvatar, err := media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID:        convAvatar,
+		ConversationID: convID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, convAvatar, outConvAvatar.MediaID)
+
+	// 5. Valid Conversation message media via explicit MessageID -> 200 OK.
+	outMsg, err := media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID:        msgMedia,
+		ConversationID: convID,
+		MessageID:      msgID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, msgMedia, outMsg.MediaID)
+
+	// 6. Valid Conversation message media via L1 MessagesIndex (Write-Behind) without MessageID -> 200 OK.
+	require.NoError(t, redis.MessagesIndex.ZAdd(ctx, convID, float64(msgID), "8001"))
+	outMsgIdx, err := media_service.GetSignedURLForClient(ctx, readerID, media_models.SignMediaInput{
+		MediaID:        msgMedia,
+		ConversationID: convID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, msgMedia, outMsgIdx.MediaID)
 }

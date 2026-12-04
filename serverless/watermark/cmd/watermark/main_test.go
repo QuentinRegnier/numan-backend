@@ -30,17 +30,21 @@ type memStorage struct {
 	objs map[string]*storage.SourceObject
 }
 
-func (m *memStorage) GetObject(_ context.Context, objectKey string, _ string) (*storage.SourceObject, error) {
+func (m *memStorage) GetObject(_ context.Context, objectKey string, expectedETag string, strictETag bool) (*storage.SourceObject, error) {
 	obj, ok := m.objs[objectKey]
 	if !ok {
 		return nil, storage.ErrObjectNotFound
+	}
+	if strictETag && (expectedETag == "" || expectedETag[:3] == "v1:") {
+		return nil, storage.ErrETagMismatch
 	}
 	return obj, nil
 }
 
 type stubWorkerAPI struct {
-	canonicalID int64
-	resolveErr  error
+	canonicalID  int64
+	resolveErr   error
+	resolveCalls int
 }
 
 func (s *stubWorkerAPI) AllocateLease(_ context.Context, blockSize int64) (*workerclient.LeaseResponse, error) {
@@ -55,6 +59,7 @@ func (s *stubWorkerAPI) AllocateLease(_ context.Context, blockSize int64) (*work
 }
 
 func (s *stubWorkerAPI) ResolveDelivery(_ context.Context, req workerclient.ResolveRequest) (*workerclient.ResolveResponse, error) {
+	s.resolveCalls++
 	if s.resolveErr != nil {
 		return nil, s.resolveErr
 	}
@@ -78,11 +83,16 @@ func TestService_EndToEndCapabilityWatermarkAndFailClosed(t *testing.T) {
 	}, auth.DefaultAudience, 3600, 60)
 	require.NoError(t, err)
 
-	// Prepare 128x128 colored AVIF in memory.
+	// Prepare 128x128 textured colored AVIF in memory.
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for y := 0; y < 128; y++ {
 		for x := 0; x < 128; x++ {
-			src.SetRGBA(x, y, color.RGBA{R: 40, G: 185, B: 95, A: 255})
+			src.SetRGBA(x, y, color.RGBA{
+				R: uint8(190 + (x % 20)),
+				G: uint8(60 + (y % 20)),
+				B: uint8(35 + ((x + y) % 15)),
+				A: 255,
+			})
 		}
 	}
 	var avifBuf bytes.Buffer
@@ -161,6 +171,27 @@ func TestService_EndToEndCapabilityWatermarkAndFailClosed(t *testing.T) {
 	mux.ServeHTTP(recFail, httptest.NewRequest(http.MethodGet, "/process?cap="+cap2, nil))
 	assert.Equal(t, http.StatusServiceUnavailable, recFail.Code)
 	assert.Equal(t, "private, no-store", recFail.Header().Get("Cache-Control"))
+
+	// 3b. Even if capability contains a pre-filled wid > 0, it MUST NOT bypass /resolve (fail-closed if worker down).
+	claimsWithWid := claims
+	claimsWithWid.RecipientID = 101
+	claimsWithWid.WatermarkID = 777777
+	rawClaimsWid, _ := json.Marshal(claimsWithWid)
+	pWid := base64.RawURLEncoding.EncodeToString(rawClaimsWid)
+	capWid := pWid + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, []byte(pWid)))
+	recWidFail := httptest.NewRecorder()
+	mux.ServeHTTP(recWidFail, httptest.NewRequest(http.MethodGet, "/process?cap="+capWid, nil))
+	assert.Equal(t, http.StatusServiceUnavailable, recWidFail.Code)
+	assert.Equal(t, "private, no-store", recWidFail.Header().Get("Cache-Control"))
+
+	// 3c. Strict ETag mode rejects synthetic "v1:..." version markers with 410 Gone.
+	workerStub.resolveErr = nil
+	svc.cfg.RequireStrictETag = true
+	recStrict := httptest.NewRecorder()
+	mux.ServeHTTP(recStrict, httptest.NewRequest(http.MethodGet, "/process?cap="+capToken, nil))
+	assert.Equal(t, http.StatusGone, recStrict.Code)
+	assert.Equal(t, "private, no-store", recStrict.Header().Get("Cache-Control"))
+	svc.cfg.RequireStrictETag = false
 
 	// 4. Health & readiness probes.
 	recH := httptest.NewRecorder()

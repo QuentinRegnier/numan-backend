@@ -12,26 +12,26 @@ import (
 )
 
 // SignMediaHandler godoc
-// @Summary      Générer une URL sécurisée (Signée)
-// @Description  Génère une URL signée (Sceau Cryptographique HMAC) pour autoriser un client mobile/web à accéder à un média privé sur le CDN. Évalue un accès Zero-Trust en fonction du contexte fourni.
+// @Summary      Générer une URL sécurisée (Capacité Watermark opaque)
+// @Description  Génère une URL de capacité opaque (`GET /process?cap=<opaque>`) signée cryptographiquement (Ed25519 par défaut, clé privée côté API uniquement) pour autoriser un client mobile/web à récupérer un média filigrané. Évalue un accès Zero-Trust anti-IDOR en fonction du contexte fourni.
 // @Description
 // @Description  **Authentication & Authorization:**
-// @Description  - Authentication requirements: Route sécurisée (Token JWT requis). L'accès public (avatars) est techniquement validé via `context_id=0`.
-// @Description  - Required permissions or roles: Pour une image dans un Post, vérifie l'accès au post (Blocages, Visibilité). Pour un message, vérifie la participation à la Conversation (Rôle > 0).
+// @Description  - Authentication requirements: Route sécurisée (Token JWT requis).
+// @Description  - Required permissions or roles: Pour un Post, vérifie l'accès au post et l'appartenance du média au post. Pour une Conversation, vérifie la participation (`Role >= 0`) et l'appartenance du média à la conversation (avatar ou message visible dans la limite `frozen_message_id`). Pour un Avatar (`post_id=0, conversation_id=0`), vérifie que le média est bien le `profile_picture_id` actif de son propriétaire.
 // @Description
 // @Description  **Request Contract:**
 // @Description  - Required fields: `media_id` (int64).
-// @Description  - Optional fields: Soit `post_id` (int64) soit `conversation_id` (int64) selon le contexte de l'image.
+// @Description  - Optional fields: `post_id` (int64), ou `conversation_id` (int64) avec `message_id` (int64 optionnel).
 // @Description
 // @Description  **Execution Workflow:**
-// @Description  1. **Validation** : Vérifie qu'il n'y a pas d'ambiguïté (On ne peut pas fournir à la fois un `post_id` ET un `conversation_id`).
-// @Description  2. **Hydratation du média** : Le média ciblé est cherché en base L1/L2/L3. S'il n'existe pas ou n'est plus visible, rejet 404.
-// @Description  3. **Matrice de Sécurité** :
-// @Description     - Si `post_id` fourni : Appelle `security_service.LeftPost` pour vérifier l'accès au post, puis confirme fermement que le `media_id` appartient bien à ce post (Anti-Usurpation).
-// @Description     - Si `conversation_id` fourni : Appelle `security_service.LeftMember` pour s'assurer que l'utilisateur est bien membre de cette conversation.
-// @Description     - Si rien de fourni : Accepte l'accès, considéré comme un Avatar public (Contexte 0).
-// @Description  4. **Signature HMAC** : Crée un sceau d'intégrité associant le chemin du média, l'id du propriétaire, le contexte et l'id du requérant (sans durée limite stricte dans ce fragment de code de la signature).
-// @Description  5. **Réponse** : L'URL signée prête à être utilisée est renvoyée.
+// @Description  1. **Validation** : Vérifie qu'il n'y a pas d'ambiguïté (`post_id` et `conversation_id` mutuellement exclusifs ; `message_id` requiert `conversation_id`).
+// @Description  2. **Hydratation du média** : Le média ciblé est cherché en base L1/L2/L3. S'il est en quarantaine/rejeté, rejet 403 ; s'il n'existe pas, rejet 404.
+// @Description  3. **Matrice de Sécurité Anti-IDOR** :
+// @Description     - Si `post_id` fourni : `security_service.LeftPost` + vérification d'appartenance du `media_id` au post.
+// @Description     - Si `conversation_id` fourni : `security_service.LeftMember` + vérification d'appartenance du `media_id` à la conversation (avatar ou message visible).
+// @Description     - Si rien de fourni : vérifie que `media_id` correspond au `profile_picture_id` actif du propriétaire.
+// @Description  4. **Émission de Capacité** : Émet un jeton de capacité court-vécu (`exp`, `jti`, `aud="numan-watermark"`, `m="GET"`, `oe`, `kid`) signé par Ed25519 (ou HMAC dédié).
+// @Description  5. **Réponse** : L'URL `/process?cap=<opaque>` est renvoyée.
 // @Description
 // @Description  **Success Behavior:**
 // @Description  - HTTP status: 200 OK

@@ -57,7 +57,12 @@ func TestWatermarkCodec_BCH5ErrorCorrectionAndAVIFRoundtrip(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for y := 0; y < 128; y++ {
 		for x := 0; x < 128; x++ {
-			src.SetRGBA(x, y, color.RGBA{R: 170, G: 80, B: 50, A: 255})
+			src.SetRGBA(x, y, color.RGBA{
+				R: uint8(170 + (x % 20)),
+				G: uint8(80 + (y % 20)),
+				B: uint8(50 + ((x + y) % 15)),
+				A: 255,
+			})
 		}
 	}
 	wmImg, err := EmbedWatermarkID(src, wid)

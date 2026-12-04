@@ -23,11 +23,15 @@ func TestSignMediaInput_Validate(t *testing.T) {
 	require.NoError(t, (&media_models.SignMediaInput{MediaID: 1}).Validate())
 	require.NoError(t, (&media_models.SignMediaInput{MediaID: 1, PostID: 10}).Validate())
 	require.NoError(t, (&media_models.SignMediaInput{MediaID: 1, ConversationID: 20}).Validate())
+	require.NoError(t, (&media_models.SignMediaInput{MediaID: 1, ConversationID: 20, MessageID: 30}).Validate())
 
 	var nilPtr *media_models.SignMediaInput
 	assertBadRequestCode(t, nilPtr.Validate(), numan_error.CodeInvalidPayload)
 	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 0}).Validate(), numan_error.CodeInvalidPayload)
 	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, PostID: -5}).Validate(), numan_error.CodeInvalidPayload)
 	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, ConversationID: -5}).Validate(), numan_error.CodeInvalidPayload)
+	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, ConversationID: 20, MessageID: -1}).Validate(), numan_error.CodeInvalidPayload)
 	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, PostID: 10, ConversationID: 20}).Validate(), "AMBIGUOUS_CONTEXT")
+	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, MessageID: 30}).Validate(), "AMBIGUOUS_CONTEXT")
+	assertBadRequestCode(t, (&media_models.SignMediaInput{MediaID: 1, PostID: 10, MessageID: 30}).Validate(), "AMBIGUOUS_CONTEXT")
 }

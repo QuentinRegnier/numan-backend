@@ -19,6 +19,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/watermark_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/health_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/watermark_ingest_service"
 )
@@ -159,28 +160,46 @@ func BuildCanonicalSignatureInput(method, path, timestamp, nonce, datacenter, bo
 	)
 }
 
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
 func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.ResponseWriter, body []byte)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
+		cw := &statusCapturingWriter{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			metrics.Default().RecordWatermarkIngestRequest(r.URL.Path, cw.status)
+		}()
+
 		if r.Method != http.MethodPost {
-			writeIngestError(ctx, w, numan_error.NewAppError(http.StatusMethodNotAllowed, numan_error.CodeInvalidPayload, "Méthode HTTP non autorisée.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("method_not_allowed")
+			writeIngestError(ctx, cw, numan_error.NewAppError(http.StatusMethodNotAllowed, numan_error.CodeInvalidPayload, "Méthode HTTP non autorisée.", nil))
 			return
 		}
 		if s.svc == nil || len(s.keys) == 0 {
-			writeIngestError(ctx, w, numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeServiceUnavailable, "Service worker-ingest non configuré.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("not_configured")
+			writeIngestError(ctx, cw, numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeServiceUnavailable, "Service worker-ingest non configuré.", nil))
 			return
 		}
 
 		// 1. Read bounded JSON body (64 KiB max).
-		r.Body = http.MaxBytesReader(w, r.Body, maxIngestBodyBytes)
+		r.Body = http.MaxBytesReader(cw, r.Body, maxIngestBodyBytes)
 		bodyBytes, err := io.ReadAll(r.Body)
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if numan_error.As(err, &maxErr) {
-				writeIngestError(ctx, w, numan_error.NewAppError(http.StatusRequestEntityTooLarge, numan_error.CodePayloadTooLarge, "Payload worker-ingest trop volumineux.", err))
+				metrics.Default().RecordWatermarkIngestAuthReject("payload_too_large")
+				writeIngestError(ctx, cw, numan_error.NewAppError(http.StatusRequestEntityTooLarge, numan_error.CodePayloadTooLarge, "Payload worker-ingest trop volumineux.", err))
 				return
 			}
-			writeIngestError(ctx, w, numan_error.NewBadRequest(numan_error.CodeReadBodyError, "Impossible de lire le corps de la requête.", err))
+			writeIngestError(ctx, cw, numan_error.NewBadRequest(numan_error.CodeReadBodyError, "Impossible de lire le corps de la requête.", err))
 			return
 		}
 
@@ -193,35 +212,40 @@ func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.Respons
 		sigHdr := strings.ToLower(strings.TrimSpace(r.Header.Get(HeaderSignature)))
 
 		if kid == "" || tsRaw == "" || nonce == "" || bodyHashHdr == "" || dcHdr == "" || sigHdr == "" {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeMissingHeaders, "En-têtes d'authentification worker-ingest manquants.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("missing_headers")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeMissingHeaders, "En-têtes d'authentification worker-ingest manquants.", nil))
 			return
 		}
 		if len(nonce) < 16 || len(nonce) > 128 {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeInvalidPayload, "Nonce worker-ingest invalide.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("invalid_nonce")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidPayload, "Nonce worker-ingest invalide.", nil))
 			return
 		}
 
 		// 3. Enforce strict datacenter locality on header BEFORE touching DB.
 		if dcHdr != s.svc.LocalDatacenter() {
+			metrics.Default().RecordWatermarkIngestAuthReject("datacenter_mismatch")
 			numan_log.Warn(ctx).
 				Str("expected_dc", s.svc.LocalDatacenter()).
 				Str("received_dc", dcHdr).
 				Str("path", r.URL.Path).
 				Msg("Rejet worker-ingest : datacenter mismatch")
-			writeIngestError(ctx, w, numan_error.NewForbidden(numan_error.CodeDatacenterMismatch, "Datacenter mismatch.", nil))
+			writeIngestError(ctx, cw, numan_error.NewForbidden(numan_error.CodeDatacenterMismatch, "Datacenter mismatch.", nil))
 			return
 		}
 
 		// 4. Timestamp freshness window (±60s).
 		tsSec, errTS := strconv.ParseInt(tsRaw, 10, 64)
 		if errTS != nil || tsSec <= 0 {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeInvalidTimestamp, "Horodatage invalide.", errTS))
+			metrics.Default().RecordWatermarkIngestAuthReject("invalid_timestamp")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidTimestamp, "Horodatage invalide.", errTS))
 			return
 		}
 		nowSec := s.nowFn().UTC().Unix()
 		diff := nowSec - tsSec
 		if diff < -maxIngestClockSkew || diff > maxIngestClockSkew {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeRequestExpired, "Requête worker-ingest expirée ou hors fenêtre temporelle.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("timestamp_skew")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeRequestExpired, "Requête worker-ingest expirée ou hors fenêtre temporelle.", nil))
 			return
 		}
 
@@ -229,14 +253,16 @@ func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.Respons
 		actualSum := sha256.Sum256(bodyBytes)
 		actualHashHex := hex.EncodeToString(actualSum[:])
 		if subtle.ConstantTimeCompare([]byte(actualHashHex), []byte(bodyHashHdr)) != 1 {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Empreinte SHA-256 du corps invalide.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("body_digest_mismatch")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Empreinte SHA-256 du corps invalide.", nil))
 			return
 		}
 
 		// 6. Verify HMAC-SHA256 signature with dedicated worker-ingest secret in constant time.
 		secret, ok := s.keys[kid]
 		if !ok {
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Identifiant de clé worker-ingest inconnu.", nil))
+			metrics.Default().RecordWatermarkIngestAuthReject("unknown_key_id")
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Identifiant de clé worker-ingest inconnu.", nil))
 			return
 		}
 		canonical := BuildCanonicalSignatureInput(r.Method, r.URL.Path, tsRaw, nonce, dcHdr, bodyHashHdr)
@@ -244,18 +270,20 @@ func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.Respons
 		_, _ = mac.Write([]byte(canonical))
 		expectedSigHex := hex.EncodeToString(mac.Sum(nil))
 		if !hmac.Equal([]byte(expectedSigHex), []byte(sigHdr)) {
+			metrics.Default().RecordWatermarkIngestAuthReject("invalid_signature")
 			numan_log.Warn(ctx).Str("path", r.URL.Path).Str("key_id", kid).Msg("Rejet worker-ingest : signature HMAC invalide")
-			writeIngestError(ctx, w, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Signature worker-ingest invalide.", nil))
+			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Signature worker-ingest invalide.", nil))
 			return
 		}
 
 		// 7. Replay protection (Redis SET NX EX on nonce).
 		if errNonce := s.svc.VerifyAndClaimNonce(ctx, dcHdr, nonce); errNonce != nil {
-			writeIngestError(ctx, w, errNonce)
+			metrics.Default().RecordWatermarkIngestAuthReject("replay_or_nonce_error")
+			writeIngestError(ctx, cw, errNonce)
 			return
 		}
 
-		next(ctx, w, bodyBytes)
+		next(ctx, cw, bodyBytes)
 	}
 }
 

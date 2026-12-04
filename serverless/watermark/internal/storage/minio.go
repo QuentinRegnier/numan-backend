@@ -26,7 +26,7 @@ type SourceObject struct {
 
 // Reader abstracts read-only access to the source media bucket.
 type Reader interface {
-	GetObject(ctx context.Context, objectKey string, expectedETag string) (*SourceObject, error)
+	GetObject(ctx context.Context, objectKey string, expectedETag string, strictETag bool) (*SourceObject, error)
 }
 
 // MinioReader is an isolated, read-only MinIO/S3 client wrapper owned by the standalone watermark service.
@@ -64,8 +64,10 @@ func NewMinioReaderWithClient(cli *minio.Client, bucket string, maxBytes int64) 
 }
 
 // GetObject downloads an object completely into RAM (Zero Disk) with bounded memory limits.
-// If expectedETag begins with "etag:", the object's S3 ETag is strictly verified.
-func (r *MinioReader) GetObject(ctx context.Context, objectKey string, expectedETag string) (*SourceObject, error) {
+//   - If expectedETag begins with "etag:", the object's S3 ETag is ALWAYS strictly verified.
+//   - If strictETag is true, expectedETag MUST be a real S3 ETag (not empty and not a synthetic
+//     "v1:<timestamp>" version marker) and MUST match the object's S3 ETag, otherwise ErrETagMismatch.
+func (r *MinioReader) GetObject(ctx context.Context, objectKey string, expectedETag string, strictETag bool) (*SourceObject, error) {
 	if r == nil || r.client == nil {
 		return nil, errors.New("storage client not initialized")
 	}
@@ -88,9 +90,19 @@ func (r *MinioReader) GetObject(ctx context.Context, objectKey string, expectedE
 	}
 
 	normalizedETag := normalizeETag(stat.ETag)
-	if strings.HasPrefix(expectedETag, "etag:") {
-		want := normalizeETag(strings.TrimPrefix(expectedETag, "etag:"))
-		if want != "" && normalizedETag != "" && !strings.EqualFold(want, normalizedETag) {
+	trimmedExpected := strings.TrimSpace(expectedETag)
+	if strings.HasPrefix(trimmedExpected, "etag:") {
+		want := normalizeETag(strings.TrimPrefix(trimmedExpected, "etag:"))
+		if want == "" || normalizedETag == "" || !strings.EqualFold(want, normalizedETag) {
+			return nil, ErrETagMismatch
+		}
+	} else if strictETag {
+		// In strict ETag mode, synthetic "v1:<timestamp>" metadata versions cannot satisfy S3 ETag binding.
+		if trimmedExpected == "" || strings.HasPrefix(trimmedExpected, "v1:") {
+			return nil, ErrETagMismatch
+		}
+		want := normalizeETag(trimmedExpected)
+		if want == "" || normalizedETag == "" || !strings.EqualFold(want, normalizedETag) {
 			return nil, ErrETagMismatch
 		}
 	}

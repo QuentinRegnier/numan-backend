@@ -91,10 +91,12 @@ func TestGetPOIsInBBoxService_L1HitAndMediaResolution(t *testing.T) {
 	assert.Equal(t, int64(1001), out.POIs[0].ID)
 	assert.Equal(t, int64(1002), out.POIs[1].ID)
 
-	// Only public media 701 is resolved; quarantined media 702 is filtered out
+	// Only public media 701 is resolved into an opaque signed capability URL (never leaking raw object key);
+	// quarantined media 702 is filtered out.
 	require.Len(t, out.POIs[0].Media, 1)
 	assert.Equal(t, int64(701), out.POIs[0].Media[0].MediaID)
-	assert.Contains(t, out.POIs[0].Media[0].URL, "pois/eiffel.avif")
+	assert.Contains(t, out.POIs[0].Media[0].URL, "/process?cap=")
+	assert.NotContains(t, out.POIs[0].Media[0].URL, "pois/eiffel.avif")
 
 	// Provided links respected; omitted links remain empty
 	assert.Equal(t, "https://maps.google.com/?cid=eiffel", out.POIs[0].GoogleMapsLink)

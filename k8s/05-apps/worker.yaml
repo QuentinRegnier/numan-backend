@@ -1,20 +1,15 @@
-# Background workers as a separate workload - DISABLED BY DEFAULT (replicas: 0). Read before enabling:
+# Background Write-Behind workers + internal worker-ingest (:8081) ClusterIP Services.
 #
-#  1. Evidence: the legacy prod stack (docker-compose.prod.yml) has NO worker service; api1/api2 run with
-#     SERVER_ROLE=monolith (.env), i.e. background workers run INSIDE the API processes (2 concurrent
-#     instances today). Only docker-compose.infra.yml defines a "worker" with command ./numan-worker.
-#  2. If you enable this while the API still runs SERVER_ROLE=monolith, jobs are processed by BOTH. That is
-#     a duplicate-processing risk unless the Go code claims jobs atomically/idempotently (UNVERIFIED).
-#     Safe cut-over order: (a) confirm ./numan-worker exists in the image and the role semantics in the
-#     Go code, (b) set SERVER_ROLE=api_node on the API, (c) scale this to 1, watch, then scale further.
-#  3. The command ./numan-worker comes from docker-compose.infra.yml and is relative to the image WORKDIR
-#     (no Dockerfile was supplied) - VERIFY. SERVER_ROLE=worker_node is one of the values listed in .env.
-#  4. NODE_ID: same reasoning as the API; ordinals start at 11 so worker IDs never collide with API IDs
-#     (1..10). VERIFY the maximum NODE_ID the application accepts.
-#  5. Concurrency is controlled by WORKER_CONCURRENCY (from WORKER_POOL_SIZE: 1..1024, default 64 across all 64 Redis shards)
+#  1. In distributed / ha-cluster / edge-stateless profiles, API runs SERVER_ROLE=api_node
+#     (API_WORKER_INGEST_CAPABLE=false) and this StatefulSet runs SERVER_ROLE=worker_node
+#     (./numan binary, replicas=${WORKER_REPLICAS}, NODE_ID offset ${WORKER_NODE_ID_START}).
+#  2. In all-in-one / dev-replica-test profiles, WORKER_REPLICAS=0 and API runs SERVER_ROLE=monolith
+#     with API_WORKER_INGEST_CAPABLE=true, so worker-ingest / worker-ingest-${DC_ID} always target
+#     active worker-capable pods (never 0 endpoints).
+#  3. Concurrency is controlled by WORKER_CONCURRENCY (from WORKER_POOL_SIZE: 1..1024, default 64 across all 64 Redis shards)
 #     and batch tuning WORKER_MAX_BATCH_SIZE / WORKER_MIN_BACKOFF_MS / WORKER_MAX_BACKOFF_MS (numan-config).
-#  6. No HPA: CPU is a poor signal for queue workers (consider KEDA on Redis queue length later).
-#  7. No health probes: the supplied files expose no worker health surface.
+#  4. Health probes target /healthz and /readyz on port 8080; internal watermark ingestion runs on port 8081
+#     and is NEVER exposed via public Traefik Ingress.
 apiVersion: v1
 kind: Service
 metadata:

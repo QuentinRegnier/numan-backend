@@ -27,6 +27,6 @@ Traefik Ingress ──► Gin API (cmd/main.go, port 8080)
 - `API_NODE`: runs HTTP/WebSocket handlers only, with background workers disabled.
 
 ## Binary Entrypoints
-- `cmd/main.go`: Main HTTP/WebSocket API + WebSocket Hub + Workers.
-- `cmd/watermark/main.go`: Zero-disk serverless microservice for AVIF DCT steganography watermarking.
-- `cmd/admin/main.go`: Forensic inspection CLI for watermarked media (`admin/service`).
+- `server/cmd/api/main.go`: Main HTTP/WebSocket API + WebSocket Hub + Write-Behind Workers + internal `worker-ingest:8081` server.
+- `serverless/watermark/cmd/watermark/main.go`: Standalone zero-disk serverless microservice for 61-bit BCH5 AVIF DCT steganography watermarking (independent Go module & Docker build context).
+- `server/cmd/admin/main.go`: Forensic inspection CLI for watermarked media (`server/admin/service`, supports v2 BCH5 + legacy v1 fallback).

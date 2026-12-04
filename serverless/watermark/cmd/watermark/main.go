@@ -228,42 +228,34 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Resolve authoritative canonical 61-bit watermark ID BEFORE rendering.
-	// Critical invariant: NEVER render an image with an unresolved candidate ID.
-	var canonicalID int64
-	if claims.WatermarkID > 0 {
-		canonicalID = claims.WatermarkID
-	} else {
-		scope := workerclient.DeliveryScope{
-			MediaID:            claims.MediaID,
-			MediaVersionOrETag: claims.ObjectETag,
-			RecipientID:        claims.RecipientID,
-			ContextType:        claims.ContextType,
-			ContextID:          claims.ContextID,
-		}
-		var err error
-		canonicalID, err = s.coordinator.ResolveCanonicalWatermarkID(
-			r.Context(),
-			scope,
-			claims.AuthorID,
-			claims.JTI,
-			claims.IssuedAt*1000,
+	// Critical invariant: NEVER render an image with an unresolved or unverified ID — even if
+	// the capability carries a pre-filled wid, we still verify/persist canonically via /resolve.
+	scope := workerclient.DeliveryScope{
+		MediaID:            claims.MediaID,
+		MediaVersionOrETag: claims.ObjectETag,
+		RecipientID:        claims.RecipientID,
+		ContextType:        claims.ContextType,
+		ContextID:          claims.ContextID,
+	}
+	canonicalID, err := s.coordinator.ResolveCanonicalWatermarkID(
+		r.Context(),
+		scope,
+		claims.AuthorID,
+		claims.JTI,
+		claims.IssuedAt*1000,
+		claims.WatermarkID,
+	)
+	if err != nil {
+		s.metrics.IncRequest("/process", http.StatusServiceUnavailable)
+		s.logger.Error("failed to resolve canonical watermark ID (fail-closed)",
+			"error", err.Error(),
 		)
-		if err != nil {
-			s.metrics.IncRequest("/process", http.StatusServiceUnavailable)
-			s.logger.Error("failed to resolve canonical watermark ID (fail-closed)",
-				"error", err.Error(),
-			)
-			writeErrorJSON(w, http.StatusServiceUnavailable, "watermark_resolution_unavailable", "watermark service temporarily unavailable")
-			return
-		}
+		writeErrorJSON(w, http.StatusServiceUnavailable, "watermark_resolution_unavailable", "watermark service temporarily unavailable")
+		return
 	}
 
 	// 3. Fetch source image completely in RAM (Zero Disk) via read-only MinIO client.
-	expectedETag := claims.ObjectETag
-	if !s.cfg.RequireStrictETag && len(expectedETag) > 0 && expectedETag[0] != 'e' {
-		expectedETag = ""
-	}
-	srcObj, err := s.storage.GetObject(r.Context(), claims.ObjectKey, expectedETag)
+	srcObj, err := s.storage.GetObject(r.Context(), claims.ObjectKey, claims.ObjectETag, s.cfg.RequireStrictETag)
 	if err != nil {
 		status := http.StatusServiceUnavailable
 		code := "storage_unavailable"
@@ -360,7 +352,9 @@ func setWatermarkSecurityHeaders(w http.ResponseWriter) {
 
 func writeJSON(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(body))
 }

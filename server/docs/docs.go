@@ -57,7 +57,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.CreateArticleInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.CreateArticleInput"
                         }
                     }
                 ],
@@ -65,49 +65,49 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.CreateArticleOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.CreateArticleOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only or non-article/rejected media)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Outside WireGuard VPN)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 2 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Cache or Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -155,7 +155,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.DeleteArticleInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.DeleteArticleInput"
                         }
                     }
                 ],
@@ -163,55 +163,55 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.DeleteArticleOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.DeleteArticleOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Article Not Found (single ID) or Outside WireGuard VPN",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Optimistic Concurrency Conflict",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 2 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Cache or Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -277,49 +277,49 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.UploadAdminArticleAssetOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadAdminArticleAssetOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload, Missing File, File Read Error, or Service Quota Exceeded",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Outside WireGuard VPN)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 15 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -367,7 +367,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.UpdateArticleInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.UpdateArticleInput"
                         }
                     }
                 ],
@@ -375,55 +375,55 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.UpdateArticleOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.UpdateArticleOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only or non-article/rejected media)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Article Not Found (or outside WireGuard VPN)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Optimistic Concurrency Conflict",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 2 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Cache or Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -451,7 +451,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_service_cluster_service.ClusterTopologyResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_service_cluster_service.ClusterTopologyResponse"
                         }
                     }
                 }
@@ -498,7 +498,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.SetPartnerInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.SetPartnerInput"
                         }
                     }
                 ],
@@ -506,37 +506,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.SetPartnerOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.SetPartnerOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON invalide, conversation_id \u003c= 0 ou cible non publique/inactive)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou administrateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Grade Administrateur requis ou compte suspendu)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Communauté/admin introuvable ou appel hors VPN WireGuard)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Database / Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -583,7 +583,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.PinCommunityInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.PinCommunityInput"
                         }
                     }
                 ],
@@ -591,43 +591,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.PinCommunityOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.PinCommunityOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON invalide, slot hors 1..100, cible non publique/inactive ou sans langue)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou administrateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Grade Administrateur requis ou compte suspendu)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Communauté/admin introuvable ou appel hors VPN WireGuard)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Slot déjà occupé pour cette langue avec force_replace=false)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Database / Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -674,7 +674,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.UnpinCommunityInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.UnpinCommunityInput"
                         }
                     }
                 ],
@@ -682,37 +682,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.UnpinCommunityOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.UnpinCommunityOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON invalide, conversation_id \u003c= 0 ou conversation non publique)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou administrateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Grade Administrateur requis ou compte suspendu)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Communauté/admin introuvable ou appel hors VPN WireGuard)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Database / Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -759,7 +759,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminForceErasureInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminForceErasureInput"
                         }
                     }
                 ],
@@ -767,37 +767,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminForceErasureOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminForceErasureOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Erasure Already Pending",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -844,7 +844,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CreateLegalHoldInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CreateLegalHoldInput"
                         }
                     }
                 ],
@@ -852,31 +852,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CreateLegalHoldOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CreateLegalHoldOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -923,7 +923,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseLegalHoldInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseLegalHoldInput"
                         }
                     }
                 ],
@@ -931,37 +931,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseLegalHoldOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseLegalHoldOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Legal Hold Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1008,7 +1008,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRedactMessageInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRedactMessageInput"
                         }
                     }
                 ],
@@ -1016,37 +1016,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRedactMessageOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRedactMessageOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Message Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1093,7 +1093,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminReplayErasuresInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminReplayErasuresInput"
                         }
                     }
                 ],
@@ -1101,31 +1101,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminReplayErasuresOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminReplayErasuresOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1172,7 +1172,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRequisitionExportInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRequisitionExportInput"
                         }
                     }
                 ],
@@ -1180,31 +1180,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRequisitionExportOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRequisitionExportOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1252,7 +1252,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIInput"
                         }
                     }
                 ],
@@ -1260,31 +1260,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1332,7 +1332,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.ImportPOIsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.ImportPOIsInput"
                         }
                     }
                 ],
@@ -1340,31 +1340,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.ImportPOIsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.ImportPOIsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1412,7 +1412,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.SetPOIInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.SetPOIInput"
                         }
                     }
                 ],
@@ -1420,31 +1420,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.SetPOIOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.SetPOIOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1492,7 +1492,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIInput"
                         }
                     }
                 ],
@@ -1500,37 +1500,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "POI Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1577,7 +1577,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.ResolveAdminAuditInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.ResolveAdminAuditInput"
                         }
                     }
                 ],
@@ -1585,37 +1585,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.ResolveAdminAuditOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.ResolveAdminAuditOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1662,7 +1662,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModBatchLikeInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModBatchLikeInput"
                         }
                     }
                 ],
@@ -1670,31 +1670,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModBatchLikeOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModBatchLikeOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1740,19 +1740,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminDelegationSwitchOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminDelegationSwitchOutput"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1797,7 +1797,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminDelegationSwitchInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminDelegationSwitchInput"
                         }
                     }
                 ],
@@ -1805,31 +1805,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminDelegationSwitchOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminDelegationSwitchOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1876,7 +1876,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminHardBanInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminHardBanInput"
                         }
                     }
                 ],
@@ -1884,37 +1884,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminHardBanOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminHardBanOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Target User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -1961,7 +1961,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.PHAROSPackageInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.PHAROSPackageInput"
                         }
                     }
                 ],
@@ -1969,31 +1969,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.PHAROSPackageOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.PHAROSPackageOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2040,7 +2040,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewQuarantineInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewQuarantineInput"
                         }
                     }
                 ],
@@ -2048,37 +2048,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewQuarantineOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewQuarantineOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Moderator or Admin required)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Media Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2124,7 +2124,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.GetModerationQueueInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.GetModerationQueueInput"
                         }
                     }
                 ],
@@ -2132,31 +2132,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.GetModerationQueueOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.GetModerationQueueOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Moderator or Admin required)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2203,7 +2203,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.FinalVoteBlameInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.FinalVoteBlameInput"
                         }
                     }
                 ],
@@ -2211,43 +2211,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Wrong state)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2294,7 +2294,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ProposeBlameInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ProposeBlameInput"
                         }
                     }
                 ],
@@ -2302,43 +2302,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Ticket not in progress)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2385,7 +2385,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewBlameInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewBlameInput"
                         }
                     }
                 ],
@@ -2393,43 +2393,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Auto-validation impossible)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Wrong state)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2476,7 +2476,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ClaimTicketInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ClaimTicketInput"
                         }
                     }
                 ],
@@ -2484,43 +2484,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Already claimed or wrong state)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2567,7 +2567,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CloseTicketInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CloseTicketInput"
                         }
                     }
                 ],
@@ -2575,43 +2575,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CloseTicketOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CloseTicketOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Already closed)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2658,7 +2658,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.EscalateTicketInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.EscalateTicketInput"
                         }
                     }
                 ],
@@ -2666,43 +2666,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Ticket not in progress)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2749,7 +2749,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.RequestTicketInfoInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.RequestTicketInfoInput"
                         }
                     }
                 ],
@@ -2757,43 +2757,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Ticket not in progress)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2840,7 +2840,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseTicketInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseTicketInput"
                         }
                     }
                 ],
@@ -2848,43 +2848,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Ticket not in progress)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -2930,7 +2930,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetSchedulerJobsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetSchedulerJobsInput"
                         }
                     }
                 ],
@@ -2938,31 +2938,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetSchedulerJobsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetSchedulerJobsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3009,7 +3009,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.TriggerSchedulerJobInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.TriggerSchedulerJobInput"
                         }
                     }
                 ],
@@ -3017,49 +3017,49 @@ const docTemplate = `{
                     "200": {
                         "description": "Executed synchronously on local scheduler",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.SchedulerActionOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.SchedulerActionOutput"
                         }
                     },
                     "202": {
                         "description": "Queued for remote scheduler_node execution",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.SchedulerActionOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.SchedulerActionOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Job Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Paused / Overload / Busy)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3105,7 +3105,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.PauseSchedulerInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.PauseSchedulerInput"
                         }
                     }
                 ],
@@ -3113,31 +3113,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.SchedulerActionOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.SchedulerActionOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3183,31 +3183,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.SchedulerActionOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.SchedulerActionOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (Forbidden Query Parameters)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3253,7 +3253,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetTelemetryOverviewInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetTelemetryOverviewInput"
                         }
                     }
                 ],
@@ -3261,31 +3261,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetTelemetryOverviewOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetTelemetryOverviewOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3332,7 +3332,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticleInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticleInput"
                         }
                     }
                 ],
@@ -3340,49 +3340,49 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticleOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticleOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (on /admin/articles/get only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Article Not Found (or Draft/Expired for non-admin)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 2 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3428,7 +3428,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticlesInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticlesInput"
                         }
                     }
                 ],
@@ -3436,49 +3436,49 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticlesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticlesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (on /admin/articles/list only)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (on /admin/articles/list outside WireGuard VPN)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large (\u003e 2 MiB)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Cache or Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3525,7 +3525,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.ConfirmTwoFactorSetupInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.ConfirmTwoFactorSetupInput"
                         }
                     }
                 ],
@@ -3536,25 +3536,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Expired Token or Invalid Proof",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Max Attempts Reached or Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3601,7 +3601,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.DisableTwoFactorInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.DisableTwoFactorInput"
                         }
                     }
                 ],
@@ -3612,19 +3612,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Incorrect Password",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3671,7 +3671,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SetupTwoFactorInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SetupTwoFactorInput"
                         }
                     }
                 ],
@@ -3679,31 +3679,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SetupTwoFactorOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SetupTwoFactorOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden / Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3746,19 +3746,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.GetPasskeysOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.GetPasskeysOutput"
                         }
                     },
                     "403": {
                         "description": "Forbidden / Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3803,7 +3803,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.DeletePasskeyInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.DeletePasskeyInput"
                         }
                     }
                 ],
@@ -3814,25 +3814,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden / Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Passkey Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3858,7 +3858,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorEmailInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorEmailInput"
                         }
                     }
                 ],
@@ -3866,31 +3866,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Expired Session or Invalid Code",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden or Max Attempts Reached",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3916,7 +3916,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SendTwoFactorEmailInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SendTwoFactorEmailInput"
                         }
                     }
                 ],
@@ -3927,25 +3927,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Expired PreAuth Session",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden or Email 2FA Not Enabled",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -3971,7 +3971,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorPasskeyInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorPasskeyInput"
                         }
                     }
                 ],
@@ -3979,31 +3979,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Expired Session or Invalid WebAuthn Proof",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Passkey Clone Alert or Max Attempts Reached",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4029,7 +4029,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorTOTPInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorTOTPInput"
                         }
                     }
                 ],
@@ -4037,31 +4037,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Expired Session or Invalid TOTP Code",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden, Max Attempts or Replay Detected",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4134,7 +4134,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -4149,13 +4149,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4202,7 +4202,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetBlockedInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetBlockedInput"
                         }
                     }
                 ],
@@ -4210,19 +4210,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetBlockedOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetBlockedOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4269,7 +4269,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -4284,13 +4284,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4338,7 +4338,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.AddCertificationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.AddCertificationInput"
                         }
                     }
                 ],
@@ -4346,37 +4346,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.AddCertificationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.AddCertificationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Federation validation failed",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Badge already exists",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4402,7 +4402,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.CheckUsernameInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.CheckUsernameInput"
                         }
                     }
                 ],
@@ -4417,7 +4417,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload: Trigger: JSON invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeInvalidPayload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
@@ -4471,7 +4471,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.DeleteCommentInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.DeleteCommentInput"
                         }
                     }
                 ],
@@ -4488,31 +4488,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Format JSON invalide ou champ manquant",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Session expirée ou utilisateur non identifié",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Violation des droits d'auteur",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Commentaire introuvable",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Erreur interne du serveur",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4559,7 +4559,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.GetCommentsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.GetCommentsInput"
                         }
                     }
                 ],
@@ -4569,38 +4569,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.GetCommentOutput"
+                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.GetCommentOutput"
                             }
                         }
                     },
                     "400": {
                         "description": "Paramètre manquant ou format invalide",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Session expirée ou utilisateur non identifié",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Accès refusé par la matrice de visibilité",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Post parent introuvable",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Erreur interne lors de la récupération des données",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4647,7 +4647,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.CreateCommentInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.CreateCommentInput"
                         }
                     }
                 ],
@@ -4664,13 +4664,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Format JSON invalide, post_id manquant ou contenu vide",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Session expirée ou utilisateur non identifié",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4717,7 +4717,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.UpdateCommentInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.UpdateCommentInput"
                         }
                     }
                 ],
@@ -4734,31 +4734,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Données invalides ou abus de caractères",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Session expirée ou utilisateur non identifié",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Violation des droits d'auteur",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Commentaire introuvable",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Erreur interne du serveur",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4804,7 +4804,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsInput"
                         }
                     }
                 ],
@@ -4812,25 +4812,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON malformé, limit/offset hors bornes ou langue non supportée)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou utilisateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Cache Error (Redis L1 indisponible lors de la lecture du classement)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4877,7 +4877,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.AcceptCommunityRequestInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.AcceptCommunityRequestInput"
                         }
                     }
                 ],
@@ -4885,37 +4885,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.AcceptCommunityRequestOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.AcceptCommunityRequestOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -4962,7 +4962,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetCommunityRequestsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetCommunityRequestsInput"
                         }
                     }
                 ],
@@ -4970,37 +4970,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetCommunityRequestsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetCommunityRequestsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5047,7 +5047,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.RefuseCommunityRequestInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.RefuseCommunityRequestInput"
                         }
                     }
                 ],
@@ -5055,37 +5055,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.RefuseCommunityRequestOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.RefuseCommunityRequestOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5132,7 +5132,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateCommunityInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateCommunityInput"
                         }
                     }
                 ],
@@ -5140,31 +5140,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateCommunityOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateCommunityOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON invalide, title/lang/settings/external_link invalides ou owner_id inexistant)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou utilisateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Grade insuffisant, quota atteint ou délégation refusée)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Profil demandeur introuvable)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5211,7 +5211,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateConversationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateConversationInput"
                         }
                     }
                 ],
@@ -5219,37 +5219,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateConversationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateConversationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5296,7 +5296,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.LeaveConversationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.LeaveConversationInput"
                         }
                     }
                 ],
@@ -5304,37 +5304,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.LeaveConversationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.LeaveConversationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5381,7 +5381,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetConversationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetConversationsInput"
                         }
                     }
                 ],
@@ -5389,25 +5389,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetInboxOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetInboxOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5454,7 +5454,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetConversationMembersInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetConversationMembersInput"
                         }
                     }
                 ],
@@ -5469,31 +5469,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5540,7 +5540,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.PinConversationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.PinConversationInput"
                         }
                     }
                 ],
@@ -5548,25 +5548,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.PinConversationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.PinConversationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5613,7 +5613,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UpdateMemberSettingsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UpdateMemberSettingsInput"
                         }
                     }
                 ],
@@ -5621,37 +5621,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UpdateMemberSettingsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UpdateMemberSettingsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5698,7 +5698,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.SuggestInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.SuggestInput"
                         }
                     }
                 ],
@@ -5706,25 +5706,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.SuggestOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.SuggestOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5771,7 +5771,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UnpinConversationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UnpinConversationInput"
                         }
                     }
                 ],
@@ -5779,25 +5779,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UnpinConversationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UnpinConversationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5844,7 +5844,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UpdateConversationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UpdateConversationInput"
                         }
                     }
                 ],
@@ -5852,37 +5852,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UpdateConversationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UpdateConversationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (JSON invalide, champs hors bornes ou langue non supportée)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized (JWT/HMAC invalide ou utilisateur non identifié)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Rôle insuffisant, MP non modifiable ou champs communauté sur groupe privé)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found (Conversation introuvable ou archivée)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Database / Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -5929,7 +5929,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetUserConversationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetUserConversationsInput"
                         }
                     }
                 ],
@@ -5937,25 +5937,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetUserInboxOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetUserInboxOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6002,7 +6002,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetWatermarksInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetWatermarksInput"
                         }
                     }
                 ],
@@ -6010,31 +6010,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetWatermarksOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetWatermarksOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6081,7 +6081,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MuteMemberInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MuteMemberInput"
                         }
                     }
                 ],
@@ -6098,31 +6098,31 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6169,7 +6169,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetMutedMembersInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetMutedMembersInput"
                         }
                     }
                 ],
@@ -6177,37 +6177,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetMutedMembersOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetMutedMembersOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6254,7 +6254,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_feed_models.GetFeedInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.GetFeedInput"
                         }
                     }
                 ],
@@ -6262,31 +6262,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_feed_models.GetFeedOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.GetFeedOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6333,7 +6333,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -6348,19 +6348,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Action impossible",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6407,7 +6407,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFollowersInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFollowersInput"
                         }
                     }
                 ],
@@ -6415,19 +6415,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFollowersOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFollowersOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6474,7 +6474,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -6489,19 +6489,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Action impossible",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6547,7 +6547,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -6562,19 +6562,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Action impossible",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6621,7 +6621,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFriendsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFriendsInput"
                         }
                     }
                 ],
@@ -6629,19 +6629,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFriendsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFriendsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6687,7 +6687,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput"
                         }
                     }
                 ],
@@ -6702,19 +6702,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Action impossible",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6761,7 +6761,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.JoinGroupInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.JoinGroupInput"
                         }
                     }
                 ],
@@ -6769,43 +6769,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.JoinGroupOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.JoinGroupOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6852,7 +6852,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.DemoteMemberInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.DemoteMemberInput"
                         }
                     }
                 ],
@@ -6860,37 +6860,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.DemoteMemberOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.DemoteMemberOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -6937,7 +6937,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.PromoteMemberInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.PromoteMemberInput"
                         }
                     }
                 ],
@@ -6945,37 +6945,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.PromoteMemberOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.PromoteMemberOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7022,7 +7022,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UnbanMembersInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UnbanMembersInput"
                         }
                     }
                 ],
@@ -7030,37 +7030,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UnbanMembersOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UnbanMembersOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7107,7 +7107,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetBannedMembersInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetBannedMembersInput"
                         }
                     }
                 ],
@@ -7115,37 +7115,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetBannedMembersOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetBannedMembersOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7192,7 +7192,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BanMemberInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BanMemberInput"
                         }
                     }
                 ],
@@ -7200,37 +7200,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BanMemberOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BanMemberOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7277,7 +7277,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.AddMemberInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.AddMemberInput"
                         }
                     }
                 ],
@@ -7285,31 +7285,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.AddMemberOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.AddMemberOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7329,13 +7329,13 @@ const docTemplate = `{
                     "200": {
                         "description": "Processus Go vivant et opérationnel",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_health_models.LivenessOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_health_models.LivenessOutput"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7538,7 +7538,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.LikeCommentInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.LikeCommentInput"
                         }
                     }
                 ],
@@ -7555,25 +7555,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7620,7 +7620,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.GetPostLikesInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.GetPostLikesInput"
                         }
                     }
                 ],
@@ -7628,37 +7628,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.GetPostLikesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.GetPostLikesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7705,7 +7705,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.LikePostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.LikePostInput"
                         }
                     }
                 ],
@@ -7722,13 +7722,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7754,7 +7754,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.LoginInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.LoginInput"
                         }
                     }
                 ],
@@ -7762,31 +7762,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.LoginResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.LoginResponse"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Incorrect credentials",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Account banned or deactivated",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7882,7 +7882,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPoisInBBoxInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPoisInBBoxInput"
                         }
                     }
                 ],
@@ -7890,25 +7890,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPoisInBBoxOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPoisInBBoxOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload or Coordinates",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -7955,7 +7955,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIReviewInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIReviewInput"
                         }
                     }
                 ],
@@ -7963,31 +7963,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIReviewOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIReviewOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "POI or Review Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8034,7 +8034,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPOIReviewsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPOIReviewsInput"
                         }
                     }
                 ],
@@ -8042,31 +8042,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPOIReviewsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPOIReviewsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "POI Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8113,7 +8113,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIReviewInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIReviewInput"
                         }
                     }
                 ],
@@ -8121,31 +8121,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIReviewOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIReviewOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "POI Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8153,7 +8153,7 @@ const docTemplate = `{
         },
         "/media/sign": {
             "post": {
-                "description": "Génère une URL signée (Sceau Cryptographique HMAC) pour autoriser un client mobile/web à accéder à un média privé sur le CDN. Évalue un accès Zero-Trust en fonction du contexte fourni.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Route sécurisée (Token JWT requis). L'accès public (avatars) est techniquement validé via ` + "`" + `context_id=0` + "`" + `.\n- Required permissions or roles: Pour une image dans un Post, vérifie l'accès au post (Blocages, Visibilité). Pour un message, vérifie la participation à la Conversation (Rôle \u003e 0).\n\n**Request Contract:**\n- Required fields: ` + "`" + `media_id` + "`" + ` (int64).\n- Optional fields: Soit ` + "`" + `post_id` + "`" + ` (int64) soit ` + "`" + `conversation_id` + "`" + ` (int64) selon le contexte de l'image.\n\n**Execution Workflow:**\n1. **Validation** : Vérifie qu'il n'y a pas d'ambiguïté (On ne peut pas fournir à la fois un ` + "`" + `post_id` + "`" + ` ET un ` + "`" + `conversation_id` + "`" + `).\n2. **Hydratation du média** : Le média ciblé est cherché en base L1/L2/L3. S'il n'existe pas ou n'est plus visible, rejet 404.\n3. **Matrice de Sécurité** :\n- Si ` + "`" + `post_id` + "`" + ` fourni : Appelle ` + "`" + `security_service.LeftPost` + "`" + ` pour vérifier l'accès au post, puis confirme fermement que le ` + "`" + `media_id` + "`" + ` appartient bien à ce post (Anti-Usurpation).\n- Si ` + "`" + `conversation_id` + "`" + ` fourni : Appelle ` + "`" + `security_service.LeftMember` + "`" + ` pour s'assurer que l'utilisateur est bien membre de cette conversation.\n- Si rien de fourni : Accepte l'accès, considéré comme un Avatar public (Contexte 0).\n4. **Signature HMAC** : Crée un sceau d'intégrité associant le chemin du média, l'id du propriétaire, le contexte et l'id du requérant (sans durée limite stricte dans ce fragment de code de la signature).\n5. **Réponse** : L'URL signée prête à être utilisée est renvoyée.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response body: ` + "`" + `media_models.SignMediaOutput` + "`" + ` (avec ` + "`" + `MediaID` + "`" + ` et la ` + "`" + `URL` + "`" + ` signée).\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request — Payload invalide ou ambigu**\n- **Trigger:** Le payload est invalide ou bien le client spécifie à la fois ` + "`" + `post_id` + "`" + ` et ` + "`" + `conversation_id` + "`" + ` (Contextes mutuellement exclusifs).\n- **Execution stage:** Binding GIN ou Bouclier anti-ambiguïté (Étape 3 du handler).\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeInvalidPayload` + "`" + ` (si binding) ou ` + "`" + `AMBIGUOUS_CONTEXT` + "`" + ` (Littéral exact) renvoyé dans le champ JSON ` + "`" + `code` + "`" + `.\n\n🟠 **401 Unauthorized — Authentification échouée**\n- **Trigger:** Le token JWT est absent, invalide ou expiré.\n- **Execution stage:** Middleware d'authentification ou extraction de profil.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeUnauthorized` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n🔴 **403 Forbidden — Accès non autorisé au média ou usurpation**\n- **Trigger:** L'utilisateur n'a pas accès au post (` + "`" + `security_service.LeftPost` + "`" + `), n'est pas membre du groupe, ou tente d'usurper l'accès en demandant un média qui n'est pas rattaché au ` + "`" + `post_id` + "`" + ` fourni.\n- **Execution stage:** Validation au sein de la Matrice de Sécurité Contextuelle dans le service ` + "`" + `GetSignedURLForClient` + "`" + `.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeForbidden` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n⚫ **404 Not Found — Média ou Contexte introuvable**\n- **Trigger:** Le Média n'existe pas ou sa visibilité est fausse, ou le post/conversation contextuel est inexistant ou introuvable.\n- **Execution stage:** Chargement cascade du média (L1/L2/L3) ou validation d'accès sécurisé (` + "`" + `security_service` + "`" + `).\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeNotFound` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n⚫ **500 Internal Server Error — Erreur inattendue**\n- **Trigger:** Panne base de données survenue au cours de la vérification de l'existence du Média.\n- **Execution stage:** Chargement Postgres ou MongoDB interne.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeInternalError` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).",
+                "description": "Génère une URL de capacité opaque (` + "`" + `GET /process?cap=\u003copaque\u003e` + "`" + `) signée cryptographiquement (Ed25519 par défaut, clé privée côté API uniquement) pour autoriser un client mobile/web à récupérer un média filigrané. Évalue un accès Zero-Trust anti-IDOR en fonction du contexte fourni.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Route sécurisée (Token JWT requis).\n- Required permissions or roles: Pour un Post, vérifie l'accès au post et l'appartenance du média au post. Pour une Conversation, vérifie la participation (` + "`" + `Role \u003e= 0` + "`" + `) et l'appartenance du média à la conversation (avatar ou message visible dans la limite ` + "`" + `frozen_message_id` + "`" + `). Pour un Avatar (` + "`" + `post_id=0, conversation_id=0` + "`" + `), vérifie que le média est bien le ` + "`" + `profile_picture_id` + "`" + ` actif de son propriétaire.\n\n**Request Contract:**\n- Required fields: ` + "`" + `media_id` + "`" + ` (int64).\n- Optional fields: ` + "`" + `post_id` + "`" + ` (int64), ou ` + "`" + `conversation_id` + "`" + ` (int64) avec ` + "`" + `message_id` + "`" + ` (int64 optionnel).\n\n**Execution Workflow:**\n1. **Validation** : Vérifie qu'il n'y a pas d'ambiguïté (` + "`" + `post_id` + "`" + ` et ` + "`" + `conversation_id` + "`" + ` mutuellement exclusifs ; ` + "`" + `message_id` + "`" + ` requiert ` + "`" + `conversation_id` + "`" + `).\n2. **Hydratation du média** : Le média ciblé est cherché en base L1/L2/L3. S'il est en quarantaine/rejeté, rejet 403 ; s'il n'existe pas, rejet 404.\n3. **Matrice de Sécurité Anti-IDOR** :\n- Si ` + "`" + `post_id` + "`" + ` fourni : ` + "`" + `security_service.LeftPost` + "`" + ` + vérification d'appartenance du ` + "`" + `media_id` + "`" + ` au post.\n- Si ` + "`" + `conversation_id` + "`" + ` fourni : ` + "`" + `security_service.LeftMember` + "`" + ` + vérification d'appartenance du ` + "`" + `media_id` + "`" + ` à la conversation (avatar ou message visible).\n- Si rien de fourni : vérifie que ` + "`" + `media_id` + "`" + ` correspond au ` + "`" + `profile_picture_id` + "`" + ` actif du propriétaire.\n4. **Émission de Capacité** : Émet un jeton de capacité court-vécu (` + "`" + `exp` + "`" + `, ` + "`" + `jti` + "`" + `, ` + "`" + `aud=\"numan-watermark\"` + "`" + `, ` + "`" + `m=\"GET\"` + "`" + `, ` + "`" + `oe` + "`" + `, ` + "`" + `kid` + "`" + `) signé par Ed25519 (ou HMAC dédié).\n5. **Réponse** : L'URL ` + "`" + `/process?cap=\u003copaque\u003e` + "`" + ` est renvoyée.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response body: ` + "`" + `media_models.SignMediaOutput` + "`" + ` (avec ` + "`" + `MediaID` + "`" + ` et la ` + "`" + `URL` + "`" + ` signée).\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request — Payload invalide ou ambigu**\n- **Trigger:** Le payload est invalide ou bien le client spécifie à la fois ` + "`" + `post_id` + "`" + ` et ` + "`" + `conversation_id` + "`" + ` (Contextes mutuellement exclusifs).\n- **Execution stage:** Binding GIN ou Bouclier anti-ambiguïté (Étape 3 du handler).\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeInvalidPayload` + "`" + ` (si binding) ou ` + "`" + `AMBIGUOUS_CONTEXT` + "`" + ` (Littéral exact) renvoyé dans le champ JSON ` + "`" + `code` + "`" + `.\n\n🟠 **401 Unauthorized — Authentification échouée**\n- **Trigger:** Le token JWT est absent, invalide ou expiré.\n- **Execution stage:** Middleware d'authentification ou extraction de profil.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeUnauthorized` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n🔴 **403 Forbidden — Accès non autorisé au média ou usurpation**\n- **Trigger:** L'utilisateur n'a pas accès au post (` + "`" + `security_service.LeftPost` + "`" + `), n'est pas membre du groupe, ou tente d'usurper l'accès en demandant un média qui n'est pas rattaché au ` + "`" + `post_id` + "`" + ` fourni.\n- **Execution stage:** Validation au sein de la Matrice de Sécurité Contextuelle dans le service ` + "`" + `GetSignedURLForClient` + "`" + `.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeForbidden` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n⚫ **404 Not Found — Média ou Contexte introuvable**\n- **Trigger:** Le Média n'existe pas ou sa visibilité est fausse, ou le post/conversation contextuel est inexistant ou introuvable.\n- **Execution stage:** Chargement cascade du média (L1/L2/L3) ou validation d'accès sécurisé (` + "`" + `security_service` + "`" + `).\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeNotFound` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).\n\n⚫ **500 Internal Server Error — Erreur inattendue**\n- **Trigger:** Panne base de données survenue au cours de la vérification de l'existence du Média.\n- **Execution stage:** Chargement Postgres ou MongoDB interne.\n- **Response:** Structure JSON ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- **Error code:** ` + "`" + `numan_error.CodeInternalError` + "`" + ` (renvoyé dans le champ JSON ` + "`" + `code` + "`" + `).",
                 "consumes": [
                     "application/json"
                 ],
@@ -8163,7 +8163,7 @@ const docTemplate = `{
                 "tags": [
                     "media"
                 ],
-                "summary": "Générer une URL sécurisée (Signée)",
+                "summary": "Générer une URL sécurisée (Capacité Watermark opaque)",
                 "parameters": [
                     {
                         "type": "string",
@@ -8192,7 +8192,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.SignMediaInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.SignMediaInput"
                         }
                     }
                 ],
@@ -8200,37 +8200,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.SignMediaOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.SignMediaOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload ou Ambiguous Context",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8276,25 +8276,25 @@ const docTemplate = `{
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.UploadMediaOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadMediaOutput"
                         }
                     },
                     "400": {
                         "description": "Fichier manquant, Invalide ou Trop lourd",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Erreur Interne (Encodage, Minio, Redis)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8341,7 +8341,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessagesInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessagesInput"
                         }
                     }
                 ],
@@ -8349,37 +8349,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessagesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessagesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8426,7 +8426,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessageReactionsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessageReactionsInput"
                         }
                     }
                 ],
@@ -8434,37 +8434,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessageReactionsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessageReactionsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8511,7 +8511,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.TakedownContentInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.TakedownContentInput"
                         }
                     }
                 ],
@@ -8519,31 +8519,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.TakedownContentOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.TakedownContentOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8590,7 +8590,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReplyTicketInfoInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReplyTicketInfoInput"
                         }
                     }
                 ],
@@ -8598,43 +8598,43 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Ticket Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Ticket not waiting for info)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8681,7 +8681,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.GetNotificationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.GetNotificationsInput"
                         }
                     }
                 ],
@@ -8689,25 +8689,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.GetNotificationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.GetNotificationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8754,7 +8754,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.ReadNotificationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.ReadNotificationsInput"
                         }
                     }
                 ],
@@ -8762,25 +8762,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.ReadNotificationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.ReadNotificationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8827,7 +8827,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.DeletePostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.DeletePostInput"
                         }
                     }
                 ],
@@ -8844,25 +8844,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8909,7 +8909,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostInput"
                         }
                     }
                 ],
@@ -8924,19 +8924,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -8983,7 +8983,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.CreatePostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.CreatePostInput"
                         }
                     }
                 ],
@@ -8991,19 +8991,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.CreatePostResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.CreatePostResponse"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9050,7 +9050,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.UpdatePostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.UpdatePostInput"
                         }
                     }
                 ],
@@ -9067,25 +9067,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9132,7 +9132,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetUserPostsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetUserPostsInput"
                         }
                     }
                 ],
@@ -9147,13 +9147,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9200,7 +9200,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_profile_models.GetProfileInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_profile_models.GetProfileInput"
                         }
                     }
                 ],
@@ -9208,37 +9208,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_profile_models.GetProfileOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_profile_models.GetProfileOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9258,19 +9258,19 @@ const docTemplate = `{
                     "200": {
                         "description": "Pod prêt à recevoir du trafic (toutes les dépendances critiques sont saines)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_health_models.ReadinessOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_health_models.ReadinessOutput"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable (Pod en drainage SIGTERM ou dépendance critique indisponible)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_health_models.ReadinessOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_health_models.ReadinessOutput"
                         }
                     }
                 }
@@ -9323,25 +9323,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Successfully renewed JWT",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshJWTResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshJWTResponse"
                         }
                     },
                     "400": {
                         "description": "Invalid Request",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Invalid HMAC Signature",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9387,7 +9387,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshMasterInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshMasterInput"
                         }
                     }
                 ],
@@ -9395,25 +9395,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Newly generated credentials",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshMasterResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshMasterResponse"
                         }
                     },
                     "400": {
                         "description": "Invalid payload or Missing Headers",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "MasterToken not found or Invalid HMAC",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9484,7 +9484,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_report_models.CreateReportInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_report_models.CreateReportInput"
                         }
                     }
                 ],
@@ -9501,13 +9501,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9633,7 +9633,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_saved_models.SaveActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.SaveActionInput"
                         }
                     }
                 ],
@@ -9650,19 +9650,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9709,7 +9709,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_saved_models.GetSavedInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.GetSavedInput"
                         }
                     }
                 ],
@@ -9719,20 +9719,20 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostOutput"
+                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput"
                             }
                         }
                     },
                     "400": {
                         "description": "Invalid Query Parameters",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9778,7 +9778,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_saved_models.SaveActionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.SaveActionInput"
                         }
                     }
                 ],
@@ -9795,19 +9795,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9853,7 +9853,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTagInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTagInput"
                         }
                     }
                 ],
@@ -9861,19 +9861,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTagOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTagOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9920,7 +9920,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTextInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTextInput"
                         }
                     }
                 ],
@@ -9928,19 +9928,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTextOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTextOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -9987,7 +9987,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.SearchPostInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.SearchPostInput"
                         }
                     }
                 ],
@@ -9995,19 +9995,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.SearchPostOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.SearchPostOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10054,7 +10054,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.DeleteSessionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.DeleteSessionInput"
                         }
                     }
                 ],
@@ -10071,25 +10071,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Not owner)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Session Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10137,14 +10137,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SessionView"
+                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SessionView"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10191,7 +10191,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateDisplayInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateDisplayInput"
                         }
                     }
                 ],
@@ -10199,31 +10199,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Mise à jour d'affichage enregistrée",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateDisplayOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateDisplayOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload: Trigger: JSON invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeInvalidPayload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized: Trigger: Jeton invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeUnauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found: Trigger: Paramètres inexistants | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeNotFound",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error: Trigger: Échec Write-Behind | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeInternalError",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10270,7 +10270,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateNotificationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateNotificationsInput"
                         }
                     }
                 ],
@@ -10278,31 +10278,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Mise à jour des notifications enregistrée",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateNotificationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateNotificationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload: Trigger: JSON invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeInvalidPayload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized: Trigger: Jeton invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeUnauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found: Trigger: Paramètres introuvables | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeNotFound",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error: Trigger: Échec Write-Behind | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeInternalError",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10349,7 +10349,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdatePrivacyInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdatePrivacyInput"
                         }
                     }
                 ],
@@ -10357,31 +10357,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Mise à jour de confidentialité appliquée",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdatePrivacyOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdatePrivacyOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload: Trigger: JSON invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeInvalidPayload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized: Trigger: Jeton invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeUnauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found: Trigger: Settings non trouvés | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeNotFound",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error: Trigger: Échec Write-Behind | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeInternalError",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10428,7 +10428,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateProfileInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateProfileInput"
                         }
                     }
                 ],
@@ -10436,31 +10436,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateProfileOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateProfileOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload or Media Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Email/Phone/Username taken)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10486,7 +10486,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SignUpInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SignUpInput"
                         }
                     }
                 ],
@@ -10494,25 +10494,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SignUpResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SignUpResponse"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload or Age Restriction",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict (Username, Email, Phone taken)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10559,7 +10559,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncActivityInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncActivityInput"
                         }
                     }
                 ],
@@ -10567,19 +10567,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncActivityOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncActivityOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10626,7 +10626,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.GetDeltasInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.GetDeltasInput"
                         }
                     }
                 ],
@@ -10634,19 +10634,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.GetDeltasOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.GetDeltasOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10693,7 +10693,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncIdentityInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncIdentityInput"
                         }
                     }
                 ],
@@ -10701,25 +10701,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncIdentityOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncIdentityOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10766,7 +10766,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncInboxInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncInboxInput"
                         }
                     }
                 ],
@@ -10774,19 +10774,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncInboxOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncInboxOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10833,7 +10833,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncMessagesInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncMessagesInput"
                         }
                     }
                 ],
@@ -10841,25 +10841,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncMessagesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncMessagesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10906,7 +10906,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.SyncTelemetryPayload"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.SyncTelemetryPayload"
                         }
                     }
                 ],
@@ -10914,31 +10914,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Synchronisation réussie avec directives de mise à jour",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.SyncTelemetryOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.SyncTelemetryOutput"
                         }
                     },
                     "202": {
                         "description": "Données télémétriques acceptées pour traitement asynchrone",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.SyncTelemetryOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.SyncTelemetryOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload: Trigger: JSON invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeInvalidPayload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized: Trigger: Jeton absent/invalide | Execution stage: Handler | Response: PublicErrorResponse | Error code: numan_error.CodeUnauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Error: Trigger: Échec Write-Behind | Execution stage: Service | Response: PublicErrorResponse | Error code: numan_error.CodeInternalError",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -10984,7 +10984,7 @@ const docTemplate = `{
                         "name": "input",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.CancelDeletionInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.CancelDeletionInput"
                         }
                     }
                 ],
@@ -10992,31 +10992,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.CancelDeletionOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.CancelDeletionOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Erasure Not Cancelable",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11063,7 +11063,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeleteAccountRequestInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestInput"
                         }
                     }
                 ],
@@ -11071,37 +11071,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeleteAccountRequestOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Erasure Already Pending",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11144,19 +11144,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeletionStatusOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeletionStatusOutput"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11202,7 +11202,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput"
                         }
                     }
                 ],
@@ -11210,25 +11210,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid JSON Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11274,7 +11274,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput"
                         }
                     }
                 ],
@@ -11282,25 +11282,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid JSON Payload",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11347,7 +11347,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.SkipUserRecommendationInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.SkipUserRecommendationInput"
                         }
                     }
                 ],
@@ -11355,25 +11355,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.SkipUserRecommendationOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.SkipUserRecommendationOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload or Self-Skip",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11416,37 +11416,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.GetVariablesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.GetVariablesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid User ID",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin grade required)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Admin User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11493,7 +11493,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.UpdateVariablesInput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.UpdateVariablesInput"
                         }
                     }
                 ],
@@ -11501,37 +11501,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.UpdateVariablesOutput"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.UpdateVariablesOutput"
                         }
                     },
                     "400": {
                         "description": "Invalid Payload (Unknown variable, type mismatch, or constraint error)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden (Admin grade required)",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Admin User Not Found",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11583,7 +11583,7 @@ const docTemplate = `{
                     "401": {
                         "description": "Token invalide ou Device ID manquant",
                         "schema": {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -11591,7 +11591,7 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models.ExternalLinks": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models.ExternalLinks": {
             "type": "object",
             "properties": {
                 "title": {
@@ -11602,7 +11602,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminDelegationSwitchInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminDelegationSwitchInput": {
             "type": "object",
             "properties": {
                 "enabled": {
@@ -11610,7 +11610,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminDelegationSwitchOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminDelegationSwitchOutput": {
             "type": "object",
             "properties": {
                 "enabled": {
@@ -11621,7 +11621,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminHardBanInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminHardBanInput": {
             "type": "object",
             "required": [
                 "reason",
@@ -11646,7 +11646,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.AdminHardBanOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.AdminHardBanOutput": {
             "type": "object",
             "properties": {
                 "banned": {
@@ -11666,7 +11666,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetSchedulerJobsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetSchedulerJobsInput": {
             "type": "object",
             "properties": {
                 "datacenter": {
@@ -11675,7 +11675,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetSchedulerJobsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetSchedulerJobsOutput": {
             "type": "object",
             "properties": {
                 "active_job": {
@@ -11690,7 +11690,7 @@ const docTemplate = `{
                 "jobs": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobStatus"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobStatus"
                     }
                 },
                 "last_deep_idle_at_ms": {
@@ -11709,14 +11709,14 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "regime": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.Regime"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.Regime"
                 },
                 "starvation_48h_warning": {
                     "type": "boolean"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetTelemetryOverviewInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetTelemetryOverviewInput": {
             "type": "object",
             "properties": {
                 "datacenter": {
@@ -11725,11 +11725,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.GetTelemetryOverviewOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.GetTelemetryOverviewOutput": {
             "type": "object",
             "properties": {
                 "databases": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.DatabasesSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.DatabasesSnapshot"
                 },
                 "datacenter": {
                     "type": "string"
@@ -11741,12 +11741,12 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "geoip_24h": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.GeoIP24hSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.GeoIP24hSnapshot"
                 },
                 "history_1m": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.HistorySample1m"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.HistorySample1m"
                     }
                 },
                 "hourly_baseline_24h": {
@@ -11759,18 +11759,18 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "redis_tiers": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.Redis3TierSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.Redis3TierSnapshot"
                 },
                 "scheduler": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.SchedulerSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.SchedulerSnapshot"
                 },
                 "scheduler_regime": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.Regime"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.Regime"
                 },
                 "servers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.ServerStressSnapshot"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.ServerStressSnapshot"
                     }
                 },
                 "starvation_48h_warning": {
@@ -11781,7 +11781,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.PauseSchedulerInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.PauseSchedulerInput": {
             "type": "object",
             "properties": {
                 "reason": {
@@ -11795,7 +11795,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.ResolveAdminAuditInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.ResolveAdminAuditInput": {
             "type": "object",
             "required": [
                 "decision",
@@ -11827,7 +11827,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.ResolveAdminAuditOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.ResolveAdminAuditOutput": {
             "type": "object",
             "properties": {
                 "demoted_mod_ids": {
@@ -11852,15 +11852,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "ticket": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.SchedulerActionOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.SchedulerActionOutput": {
             "type": "object",
             "properties": {
                 "job": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobStatus"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobStatus"
                 },
                 "queued": {
                     "type": "boolean"
@@ -11876,7 +11876,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_admin_models.TriggerSchedulerJobInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.TriggerSchedulerJobInput": {
             "type": "object",
             "required": [
                 "job_name"
@@ -11892,7 +11892,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleAssetView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleAssetView": {
             "type": "object",
             "properties": {
                 "media_id": {
@@ -11906,13 +11906,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleDetailView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleDetailView": {
             "type": "object",
             "properties": {
                 "attachments": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleAssetView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleAssetView"
                     }
                 },
                 "cover_media_id": {
@@ -11953,7 +11953,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleListItemView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleListItemView": {
             "type": "object",
             "properties": {
                 "cover_url": {
@@ -11985,7 +11985,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.CreateArticleInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.CreateArticleInput": {
             "type": "object",
             "properties": {
                 "attachment_media_ids": {
@@ -12020,15 +12020,15 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.CreateArticleOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.CreateArticleOutput": {
             "type": "object",
             "properties": {
                 "article": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleDetailView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleDetailView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.DeleteArticleInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.DeleteArticleInput": {
             "type": "object",
             "properties": {
                 "article_id": {
@@ -12048,7 +12048,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.DeleteArticleOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.DeleteArticleOutput": {
             "type": "object",
             "properties": {
                 "article_ids": {
@@ -12068,7 +12068,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticleInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticleInput": {
             "type": "object",
             "properties": {
                 "article_id": {
@@ -12079,15 +12079,15 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticleOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticleOutput": {
             "type": "object",
             "properties": {
                 "article": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleDetailView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleDetailView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticlesInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticlesInput": {
             "type": "object",
             "properties": {
                 "include_drafts": {
@@ -12104,13 +12104,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.GetArticlesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.GetArticlesOutput": {
             "type": "object",
             "properties": {
                 "articles": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleListItemView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleListItemView"
                     }
                 },
                 "limit": {
@@ -12124,7 +12124,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.UpdateArticleInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.UpdateArticleInput": {
             "type": "object",
             "properties": {
                 "article_id": {
@@ -12168,11 +12168,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.UpdateArticleOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.UpdateArticleOutput": {
             "type": "object",
             "properties": {
                 "article": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_article_models.ArticleDetailView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_article_models.ArticleDetailView"
                 },
                 "deactivated_media_ids": {
                     "type": "array",
@@ -12182,7 +12182,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.AddCertificationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.AddCertificationInput": {
             "type": "object",
             "required": [
                 "certification_id",
@@ -12201,14 +12201,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.AddCertificationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.AddCertificationOutput": {
             "type": "object",
             "properties": {
                 "badges": {
                     "description": "On renvoie la nouvelle map de badges pour mettre à jour l'UI locale",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserBadges"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserBadges"
                         }
                     ]
                 },
@@ -12217,7 +12217,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.DeleteSessionInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.DeleteSessionInput": {
             "type": "object",
             "required": [
                 "session_id"
@@ -12228,7 +12228,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.LoginInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.LoginInput": {
             "type": "object",
             "required": [
                 "email",
@@ -12253,7 +12253,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.LoginResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.LoginResponse": {
             "type": "object",
             "properties": {
                 "available_methods": {
@@ -12293,7 +12293,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SessionView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SessionView": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -12316,7 +12316,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SignUpInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SignUpInput": {
             "type": "object",
             "required": [
                 "birthdate",
@@ -12340,7 +12340,7 @@ const docTemplate = `{
                     "type": "object"
                 },
                 "display_and_content": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.DisplayAndContentSettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.DisplayAndContentSettings"
                 },
                 "email": {
                     "type": "string",
@@ -12376,7 +12376,7 @@ const docTemplate = `{
                     "example": "Paris"
                 },
                 "notifications": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.NotificationSettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.NotificationSettings"
                 },
                 "password_hash": {
                     "type": "string",
@@ -12388,7 +12388,7 @@ const docTemplate = `{
                     "example": "+33612345678"
                 },
                 "privacy": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.PrivacySettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings"
                 },
                 "profile_picture_id": {
                     "type": "integer"
@@ -12421,11 +12421,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.SignUpResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SignUpResponse": {
             "type": "object",
             "properties": {
                 "avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "expires_at": {
                     "type": "integer"
@@ -12480,20 +12480,20 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserBadges": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserBadges": {
             "type": "object",
             "additionalProperties": {
-                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_badge_models.BadgeMetadata"
+                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_badge_models.BadgeMetadata"
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView": {
             "type": "object",
             "properties": {
                 "avatar": {
                     "description": "Composition stricte par valeur",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -12502,15 +12502,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserLiteRequest"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserLiteRequest"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserProfileView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserProfileView": {
             "type": "object",
             "properties": {
                 "badges": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserBadges"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserBadges"
                 },
                 "bio": {
                     "type": "string"
@@ -12569,7 +12569,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_badge_models.BadgeMetadata": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_badge_models.BadgeMetadata": {
             "type": "object",
             "properties": {
                 "expires_at": {
@@ -12580,7 +12580,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.CommentPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.CommentPayload": {
             "type": "object",
             "properties": {
                 "content": {
@@ -12613,7 +12613,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.CreateCommentInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.CreateCommentInput": {
             "type": "object",
             "required": [
                 "content",
@@ -12629,7 +12629,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.DeleteCommentInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.DeleteCommentInput": {
             "type": "object",
             "required": [
                 "comment_id"
@@ -12640,14 +12640,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.GetCommentOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.GetCommentOutput": {
             "type": "object",
             "properties": {
                 "author_avatar": {
                     "description": "\u003c-- NOUVEAU (Par valeur)",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -12659,14 +12659,14 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "data": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.CommentPayload"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.CommentPayload"
                 },
                 "numan_error": {
                     "type": "string"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.GetCommentsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.GetCommentsInput": {
             "type": "object",
             "required": [
                 "post_id"
@@ -12692,7 +12692,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.UpdateCommentInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.UpdateCommentInput": {
             "type": "object",
             "required": [
                 "comment_id",
@@ -12708,7 +12708,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.CommunityRecommendationItem": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.CommunityRecommendationItem": {
             "type": "object",
             "properties": {
                 "avatar_media_id": {
@@ -12746,7 +12746,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsInput": {
             "type": "object",
             "properties": {
                 "lang": {
@@ -12760,13 +12760,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.GetCommunityRecommendationsOutput": {
             "type": "object",
             "properties": {
                 "communities": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.CommunityRecommendationItem"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.CommunityRecommendationItem"
                     }
                 },
                 "has_more": {
@@ -12780,7 +12780,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.PinCommunityInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.PinCommunityInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -12798,7 +12798,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.PinCommunityOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.PinCommunityOutput": {
             "type": "object",
             "properties": {
                 "conversation_id": {
@@ -12815,7 +12815,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.SetPartnerInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.SetPartnerInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -12829,7 +12829,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.SetPartnerOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.SetPartnerOutput": {
             "type": "object",
             "properties": {
                 "conversation_id": {
@@ -12840,7 +12840,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.UnpinCommunityInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.UnpinCommunityInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -12851,7 +12851,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_community_recommendation_models.UnpinCommunityOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_community_recommendation_models.UnpinCommunityOutput": {
             "type": "object",
             "properties": {
                 "conversation_id": {
@@ -12862,7 +12862,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.AccountMetaVaultPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.AccountMetaVaultPayload": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -12888,7 +12888,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.CivilIdentityVaultPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.CivilIdentityVaultPayload": {
             "type": "object",
             "properties": {
                 "birthdate": {
@@ -12911,7 +12911,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LCENActivityLogPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LCENActivityLogPayload": {
             "type": "object",
             "properties": {
                 "action_type": {
@@ -12946,7 +12946,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LCENIdentityVaultRecord": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LCENIdentityVaultRecord": {
             "type": "object",
             "properties": {
                 "account_expires_at": {
@@ -12972,7 +12972,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LegalHoldRecord": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LegalHoldRecord": {
             "type": "object",
             "properties": {
                 "case_ref": {
@@ -13019,7 +13019,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.AddMemberInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.AddMemberInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -13039,7 +13039,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.AddMemberOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.AddMemberOutput": {
             "type": "object",
             "properties": {
                 "added_user_ids": {
@@ -13082,11 +13082,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CommunityLiteView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CommunityLiteView": {
             "type": "object",
             "properties": {
                 "avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "description": {
                     "type": "string"
@@ -13102,7 +13102,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.ConversationSettings": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.ConversationSettings": {
             "type": "object",
             "properties": {
                 "add_member_permission": {
@@ -13128,7 +13128,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateCommunityInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateCommunityInput": {
             "type": "object",
             "required": [
                 "lang",
@@ -13139,7 +13139,7 @@ const docTemplate = `{
                     "description": "✅ NOUVEAU",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models.ExternalLinks"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models.ExternalLinks"
                         }
                     ]
                 },
@@ -13150,7 +13150,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "settings": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.ConversationSettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.ConversationSettings"
                 },
                 "title": {
                     "type": "string",
@@ -13159,7 +13159,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateCommunityOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateCommunityOutput": {
             "type": "object",
             "properties": {
                 "conversation_id": {
@@ -13170,7 +13170,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateConversationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateConversationInput": {
             "type": "object",
             "required": [
                 "participant_ids"
@@ -13188,7 +13188,7 @@ const docTemplate = `{
                     "description": "Remplacement de Laws",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.ConversationSettings"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.ConversationSettings"
                         }
                     ]
                 },
@@ -13207,7 +13207,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CreateConversationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CreateConversationOutput": {
             "type": "object",
             "properties": {
                 "added_user_ids": {
@@ -13253,7 +13253,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetConversationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetConversationsInput": {
             "type": "object",
             "required": [
                 "conversation_ids"
@@ -13269,18 +13269,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetInboxOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetInboxOutput": {
             "type": "object",
             "properties": {
                 "conversations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.InboxConversationView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.InboxConversationView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetUserConversationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetUserConversationsInput": {
             "type": "object",
             "properties": {
                 "force": {
@@ -13294,18 +13294,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetUserInboxOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetUserInboxOutput": {
             "type": "object",
             "properties": {
                 "conversations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.InboxConversationView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.InboxConversationView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetWatermarksInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetWatermarksInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13316,7 +13316,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.GetWatermarksOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.GetWatermarksOutput": {
             "type": "object",
             "properties": {
                 "watermarks": {
@@ -13328,7 +13328,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.InboxConversationView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.InboxConversationView": {
             "type": "object",
             "properties": {
                 "avatar_id": {
@@ -13339,7 +13339,7 @@ const docTemplate = `{
                     "description": "NOUVEAU: Les 1 ou 2 avatars calculés par notre tri !",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                     }
                 },
                 "conversation_id": {
@@ -13349,7 +13349,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "external_link": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models.ExternalLinks"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models.ExternalLinks"
                 },
                 "is_online": {
                     "description": "NOUVEAU : Présence pour les MP",
@@ -13366,7 +13366,7 @@ const docTemplate = `{
                     "description": "Paramètres de notification (0=Tout, 1=Silencieux, 2=Muet)",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MemberSettings"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MemberSettings"
                         }
                     ]
                 },
@@ -13384,7 +13384,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.JoinGroupInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.JoinGroupInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13405,7 +13405,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.JoinGroupOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.JoinGroupOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -13413,7 +13413,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.LeaveConversationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.LeaveConversationInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13427,7 +13427,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.LeaveConversationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.LeaveConversationOutput": {
             "type": "object",
             "required": [
                 "conversation_update_at"
@@ -13438,7 +13438,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.PinConversationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.PinConversationInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13449,7 +13449,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.PinConversationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.PinConversationOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -13457,7 +13457,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.SuggestInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.SuggestInput": {
             "type": "object",
             "properties": {
                 "conversation_id": {
@@ -13489,18 +13489,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.SuggestOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.SuggestOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UnpinConversationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UnpinConversationInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13511,7 +13511,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UnpinConversationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UnpinConversationOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -13519,7 +13519,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UpdateConversationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UpdateConversationInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -13538,7 +13538,7 @@ const docTemplate = `{
                     "description": "✅ NOUVEAU",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models.ExternalLinks"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models.ExternalLinks"
                         }
                     ]
                 },
@@ -13546,7 +13546,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "settings": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.ConversationSettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.ConversationSettings"
                 },
                 "title": {
                     "type": "string",
@@ -13554,7 +13554,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.UpdateConversationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.UpdateConversationOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -13562,7 +13562,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_feed_models.GetFeedInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.GetFeedInput": {
             "type": "object",
             "properties": {
                 "force": {
@@ -13574,7 +13574,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_feed_models.GetFeedOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.GetFeedOutput": {
             "type": "object",
             "properties": {
                 "active_feed": {
@@ -13589,7 +13589,7 @@ const docTemplate = `{
                     "description": "La donnée riche (Hydratée, signée, filtrée)",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostOutput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput"
                     }
                 },
                 "status": {
@@ -13598,7 +13598,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminForceErasureInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminForceErasureInput": {
             "type": "object",
             "required": [
                 "legal_basis_ref",
@@ -13616,7 +13616,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminForceErasureOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminForceErasureOutput": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -13636,7 +13636,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRedactMessageInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRedactMessageInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -13662,7 +13662,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRedactMessageOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRedactMessageOutput": {
             "type": "object",
             "properties": {
                 "attachments_purged": {
@@ -13682,7 +13682,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminReplayErasuresInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminReplayErasuresInput": {
             "type": "object",
             "required": [
                 "legal_basis_ref",
@@ -13700,7 +13700,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminReplayErasuresOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminReplayErasuresOutput": {
             "type": "object",
             "properties": {
                 "already_purged_count": {
@@ -13726,7 +13726,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRequisitionExportInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRequisitionExportInput": {
             "type": "object",
             "required": [
                 "legal_basis_ref"
@@ -13752,20 +13752,20 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.AdminRequisitionExportOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.AdminRequisitionExportOutput": {
             "type": "object",
             "properties": {
                 "account_meta": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.AccountMetaVaultPayload"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.AccountMetaVaultPayload"
                 },
                 "active_legal_holds": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LegalHoldRecord"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LegalHoldRecord"
                     }
                 },
                 "civil_identity": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.CivilIdentityVaultPayload"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.CivilIdentityVaultPayload"
                 },
                 "export_id": {
                     "type": "integer"
@@ -13776,7 +13776,7 @@ const docTemplate = `{
                 "lcen_activity_logs": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LCENActivityLogPayload"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LCENActivityLogPayload"
                     }
                 },
                 "legal_basis_ref": {
@@ -13786,11 +13786,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "vault_metadata": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LCENIdentityVaultRecord"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LCENIdentityVaultRecord"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.CancelDeletionInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.CancelDeletionInput": {
             "type": "object",
             "properties": {
                 "reason": {
@@ -13798,7 +13798,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.CancelDeletionOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.CancelDeletionOutput": {
             "type": "object",
             "properties": {
                 "canceled_at": {
@@ -13812,7 +13812,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeleteAccountRequestInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestInput": {
             "type": "object",
             "properties": {
                 "acknowledge_dm_retention": {
@@ -13829,7 +13829,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeleteAccountRequestOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestOutput": {
             "type": "object",
             "properties": {
                 "grace_until_ms": {
@@ -13852,7 +13852,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_gdpr_models.DeletionStatusOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeletionStatusOutput": {
             "type": "object",
             "properties": {
                 "can_cancel": {
@@ -13881,7 +13881,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_health_models.LivenessOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_health_models.LivenessOutput": {
             "type": "object",
             "properties": {
                 "datacenter": {
@@ -13898,7 +13898,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_health_models.ReadinessOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_health_models.ReadinessOutput": {
             "type": "object",
             "properties": {
                 "checks": {
@@ -13921,18 +13921,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.DatabasesSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.DatabasesSnapshot": {
             "type": "object",
             "properties": {
                 "mongo": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.MongoTopologySnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.MongoTopologySnapshot"
                 },
                 "postgres": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.PostgresTopologySnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.PostgresTopologySnapshot"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.GeoIP24hSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.GeoIP24hSnapshot": {
             "type": "object",
             "properties": {
                 "expansion_suggestion": {
@@ -13941,12 +13941,12 @@ const docTemplate = `{
                 "top_countries": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.GeoIPCountryStat"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.GeoIPCountryStat"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.GeoIPCountryStat": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.GeoIPCountryStat": {
             "type": "object",
             "properties": {
                 "avg_p95_ms": {
@@ -13960,7 +13960,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.HistorySample1m": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.HistorySample1m": {
             "type": "object",
             "properties": {
                 "activity": {
@@ -13980,7 +13980,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.MongoTopologySnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.MongoTopologySnapshot": {
             "type": "object",
             "properties": {
                 "lag_sec": {
@@ -13997,7 +13997,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.PostgresTopologySnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.PostgresTopologySnapshot": {
             "type": "object",
             "properties": {
                 "pool_read_util": {
@@ -14017,21 +14017,21 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.Redis3TierSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.Redis3TierSnapshot": {
             "type": "object",
             "properties": {
                 "core": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
                 },
                 "object_pool": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
                 },
                 "pubsub": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisTierSnapshot"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisShardSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisShardSnapshot": {
             "type": "object",
             "properties": {
                 "connected_clients": {
@@ -14060,7 +14060,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisTierSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisTierSnapshot": {
             "type": "object",
             "properties": {
                 "channels": {
@@ -14096,7 +14096,7 @@ const docTemplate = `{
                 "shard_details": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.RedisShardSnapshot"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.RedisShardSnapshot"
                     }
                 },
                 "sharded_pubsub": {
@@ -14113,7 +14113,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.SchedulerSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.SchedulerSnapshot": {
             "type": "object",
             "properties": {
                 "active_job": {
@@ -14125,7 +14125,7 @@ const docTemplate = `{
                 "jobs_summary": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobStatus"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobStatus"
                     }
                 },
                 "pause_reason": {
@@ -14139,7 +14139,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_infra_telemetry_models.ServerStressSnapshot": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_infra_telemetry_models.ServerStressSnapshot": {
             "type": "object",
             "properties": {
                 "bottleneck_hint": {
@@ -14189,7 +14189,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.GetPostLikesInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.GetPostLikesInput": {
             "type": "object",
             "required": [
                 "post_id"
@@ -14213,7 +14213,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.GetPostLikesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.GetPostLikesOutput": {
             "type": "object",
             "properties": {
                 "post_id": {
@@ -14223,12 +14223,12 @@ const docTemplate = `{
                     "description": "✅ Remplacé : on renvoie les données prêtes à afficher",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.LikeCommentInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.LikeCommentInput": {
             "type": "object",
             "required": [
                 "action",
@@ -14247,7 +14247,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_like_models.LikePostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_like_models.LikePostInput": {
             "type": "object",
             "required": [
                 "action",
@@ -14266,13 +14266,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserBadges": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserBadges": {
             "type": "object",
             "additionalProperties": {
-                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_badge_models.BadgeMetadata"
+                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_badge_models.BadgeMetadata"
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserLiteRequest": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserLiteRequest": {
             "type": "object",
             "properties": {
                 "add_group_permission": {
@@ -14285,7 +14285,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "badges": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserBadges"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserBadges"
                 },
                 "bio": {
                     "type": "string"
@@ -14331,7 +14331,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIItemInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIItemInput": {
             "type": "object",
             "required": [
                 "title"
@@ -14384,7 +14384,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIReviewInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIReviewInput": {
             "type": "object",
             "required": [
                 "poi_id",
@@ -14404,7 +14404,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIReviewOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIReviewOutput": {
             "type": "object",
             "properties": {
                 "is_update": {
@@ -14417,11 +14417,11 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "review": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIReviewView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIReviewView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIInput": {
             "type": "object",
             "required": [
                 "poi_ids"
@@ -14436,7 +14436,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIOutput": {
             "type": "object",
             "properties": {
                 "deleted_count": {
@@ -14450,7 +14450,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIReviewInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIReviewInput": {
             "type": "object",
             "required": [
                 "poi_id"
@@ -14461,7 +14461,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.DeletePOIReviewOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.DeletePOIReviewOutput": {
             "type": "object",
             "properties": {
                 "deleted": {
@@ -14478,7 +14478,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPOIReviewsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPOIReviewsInput": {
             "type": "object",
             "required": [
                 "poi_id"
@@ -14495,18 +14495,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPOIReviewsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPOIReviewsOutput": {
             "type": "object",
             "properties": {
                 "reviews": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIReviewView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIReviewView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPoisInBBoxInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPoisInBBoxInput": {
             "type": "object",
             "properties": {
                 "ne_lat": {
@@ -14523,18 +14523,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.GetPoisInBBoxOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPoisInBBoxOutput": {
             "type": "object",
             "properties": {
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.ImportPOIsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.ImportPOIsInput": {
             "type": "object",
             "required": [
                 "pois"
@@ -14544,12 +14544,12 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIItemInput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIItemInput"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.ImportPOIsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.ImportPOIsOutput": {
             "type": "object",
             "properties": {
                 "imported_count": {
@@ -14564,16 +14564,16 @@ const docTemplate = `{
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIReviewView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIReviewView": {
             "type": "object",
             "properties": {
                 "author_avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "author_username": {
                     "type": "string"
@@ -14601,7 +14601,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIView": {
             "type": "object",
             "properties": {
                 "address": {
@@ -14631,7 +14631,7 @@ const docTemplate = `{
                 "media": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                     }
                 },
                 "media_ids": {
@@ -14657,7 +14657,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.SetPOIInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.SetPOIInput": {
             "type": "object",
             "properties": {
                 "address": {
@@ -14696,7 +14696,7 @@ const docTemplate = `{
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.CreatePOIItemInput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.CreatePOIItemInput"
                     }
                 },
                 "rating": {
@@ -14713,7 +14713,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.SetPOIOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.SetPOIOutput": {
             "type": "object",
             "properties": {
                 "created_count": {
@@ -14728,12 +14728,12 @@ const docTemplate = `{
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIInput": {
             "type": "object",
             "properties": {
                 "address": {
@@ -14772,7 +14772,7 @@ const docTemplate = `{
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIItemInput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIItemInput"
                     }
                 },
                 "rating": {
@@ -14789,7 +14789,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIItemInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIItemInput": {
             "type": "object",
             "required": [
                 "id"
@@ -14842,7 +14842,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.UpdatePOIOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.UpdatePOIOutput": {
             "type": "object",
             "properties": {
                 "poi_ids": {
@@ -14854,7 +14854,7 @@ const docTemplate = `{
                 "pois": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_map_models.POIView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.POIView"
                     }
                 },
                 "updated_count": {
@@ -14862,7 +14862,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView": {
             "type": "object",
             "properties": {
                 "media_id": {
@@ -14873,7 +14873,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.SignMediaInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.SignMediaInput": {
             "type": "object",
             "required": [
                 "media_id"
@@ -14886,13 +14886,17 @@ const docTemplate = `{
                 "media_id": {
                     "type": "integer"
                 },
+                "message_id": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "post_id": {
                     "type": "integer",
                     "minimum": 0
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.SignMediaOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.SignMediaOutput": {
             "type": "object",
             "properties": {
                 "media_id": {
@@ -14903,7 +14907,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.UploadAdminArticleAssetOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadAdminArticleAssetOutput": {
             "type": "object",
             "properties": {
                 "content_type": {
@@ -14920,7 +14924,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.UploadMediaOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadMediaOutput": {
             "type": "object",
             "properties": {
                 "ia_score": {
@@ -14944,7 +14948,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.AcceptCommunityRequestInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.AcceptCommunityRequestInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -14959,7 +14963,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.AcceptCommunityRequestOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.AcceptCommunityRequestOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -14967,7 +14971,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BanMemberInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BanMemberInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -14982,7 +14986,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BanMemberOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BanMemberOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -14990,14 +14994,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BannedUserView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BannedUserView": {
             "type": "object",
             "properties": {
                 "avatar": {
                     "description": "Composition stricte par valeur",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -15010,11 +15014,11 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserLiteRequest"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserLiteRequest"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.DemoteMemberInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.DemoteMemberInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -15029,7 +15033,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.DemoteMemberOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.DemoteMemberOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -15037,7 +15041,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetBannedMembersInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetBannedMembersInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15057,18 +15061,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetBannedMembersOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetBannedMembersOutput": {
             "type": "object",
             "properties": {
                 "banned_users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.BannedUserView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.BannedUserView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetCommunityRequestsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetCommunityRequestsInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15088,18 +15092,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetCommunityRequestsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetCommunityRequestsOutput": {
             "type": "object",
             "properties": {
                 "requests": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetConversationMembersInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetConversationMembersInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15119,7 +15123,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetMutedMembersInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetMutedMembersInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15139,18 +15143,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.GetMutedMembersOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.GetMutedMembersOutput": {
             "type": "object",
             "properties": {
                 "muted_users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MutedUserView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MutedUserView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MemberSettings": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MemberSettings": {
             "type": "object",
             "properties": {
                 "is_muted": {
@@ -15170,7 +15174,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MuteMemberInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MuteMemberInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -15190,14 +15194,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.MutedUserView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.MutedUserView": {
             "type": "object",
             "properties": {
                 "avatar": {
                     "description": "Composition stricte par valeur",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -15209,11 +15213,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserLiteRequest"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserLiteRequest"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.PromoteMemberInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.PromoteMemberInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -15228,7 +15232,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.PromoteMemberOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.PromoteMemberOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -15236,7 +15240,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.RefuseCommunityRequestInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.RefuseCommunityRequestInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -15251,7 +15255,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.RefuseCommunityRequestOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.RefuseCommunityRequestOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -15259,7 +15263,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UnbanMembersInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UnbanMembersInput": {
             "type": "object",
             "required": [
                 "conversation_id",
@@ -15279,7 +15283,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UnbanMembersOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UnbanMembersOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -15287,7 +15291,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UpdateMemberSettingsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UpdateMemberSettingsInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15309,7 +15313,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_member_models.UpdateMemberSettingsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.UpdateMemberSettingsOutput": {
             "type": "object",
             "properties": {
                 "inbox_update_at": {
@@ -15317,7 +15321,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessageReactionsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessageReactionsInput": {
             "type": "object",
             "required": [
                 "message_id"
@@ -15343,7 +15347,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessageReactionsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessageReactionsOutput": {
             "type": "object",
             "properties": {
                 "message_id": {
@@ -15352,12 +15356,12 @@ const docTemplate = `{
                 "reactions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.UserReactionView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.UserReactionView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessagesInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessagesInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -15383,19 +15387,19 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.GetMessagesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.GetMessagesOutput": {
             "type": "object",
             "properties": {
                 "messages": {
                     "description": "✅ REMPLACÉ : On utilise la MessageView",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.MessageView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.MessageView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.MessageView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.MessageView": {
             "type": "object",
             "properties": {
                 "allow_new_reactions": {
@@ -15429,7 +15433,7 @@ const docTemplate = `{
                     }
                 },
                 "sender_avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "sender_avatar_community_id": {
                     "type": "integer"
@@ -15455,18 +15459,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.UserReactionView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.UserReactionView": {
             "type": "object",
             "properties": {
                 "reaction": {
                     "type": "string"
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.BlameRecord": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.BlameRecord": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -15495,7 +15499,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ClaimTicketInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ClaimTicketInput": {
             "type": "object",
             "required": [
                 "report_id"
@@ -15506,7 +15510,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CloseTicketInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CloseTicketInput": {
             "type": "object",
             "required": [
                 "rationale",
@@ -15526,7 +15530,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CloseTicketOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CloseTicketOutput": {
             "type": "object",
             "properties": {
                 "archived_at": {
@@ -15543,7 +15547,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CreateLegalHoldInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CreateLegalHoldInput": {
             "type": "object",
             "required": [
                 "case_ref",
@@ -15580,7 +15584,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.CreateLegalHoldOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.CreateLegalHoldOutput": {
             "type": "object",
             "properties": {
                 "case_ref": {
@@ -15609,7 +15613,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.EscalateTicketInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.EscalateTicketInput": {
             "type": "object",
             "required": [
                 "escalation_type",
@@ -15638,7 +15642,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.FinalVoteBlameInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.FinalVoteBlameInput": {
             "type": "object",
             "required": [
                 "decision",
@@ -15663,7 +15667,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.GetModerationQueueInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.GetModerationQueueInput": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -15707,33 +15711,33 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.GetModerationQueueOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.GetModerationQueueOutput": {
             "type": "object",
             "properties": {
                 "pending_reports": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_report_models.ReportPayload"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_report_models.ReportPayload"
                     }
                 },
                 "quarantined_media": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.QuarantinedMediaItem"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.QuarantinedMediaItem"
                     }
                 },
                 "queue_tickets": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView"
                     }
                 },
                 "stats": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationQueueStats"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationQueueStats"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModBatchLikeInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModBatchLikeInput": {
             "type": "object",
             "required": [
                 "author_user_ids"
@@ -15753,7 +15757,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModBatchLikeOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModBatchLikeOutput": {
             "type": "object",
             "properties": {
                 "event_id": {
@@ -15767,7 +15771,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationQueueStats": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationQueueStats": {
             "type": "object",
             "properties": {
                 "auto_ai_reports_count": {
@@ -15790,13 +15794,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ModerationTicketPublicView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ModerationTicketPublicView": {
             "type": "object",
             "properties": {
                 "audit_blame_records": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.BlameRecord"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.BlameRecord"
                     }
                 },
                 "blame_motivation": {
@@ -15873,7 +15877,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.PHAROSPackageInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.PHAROSPackageInput": {
             "type": "object",
             "required": [
                 "legal_basis_ref",
@@ -15897,13 +15901,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.PHAROSPackageOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.PHAROSPackageOutput": {
             "type": "object",
             "properties": {
                 "active_legal_holds": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LegalHoldRecord"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LegalHoldRecord"
                     }
                 },
                 "author_user_id": {
@@ -15921,7 +15925,7 @@ const docTemplate = `{
                 "lcen_activity_logs": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_compliance_models.LCENActivityLogPayload"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_compliance_models.LCENActivityLogPayload"
                     }
                 },
                 "legal_basis_ref": {
@@ -15944,7 +15948,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ProposeBlameInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ProposeBlameInput": {
             "type": "object",
             "required": [
                 "motivation",
@@ -15961,7 +15965,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.QuarantinedMediaItem": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.QuarantinedMediaItem": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -15987,7 +15991,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseLegalHoldInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseLegalHoldInput": {
             "type": "object",
             "required": [
                 "hold_id",
@@ -16005,7 +16009,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseLegalHoldOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseLegalHoldOutput": {
             "type": "object",
             "properties": {
                 "hold_id": {
@@ -16022,7 +16026,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReleaseTicketInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReleaseTicketInput": {
             "type": "object",
             "required": [
                 "report_id"
@@ -16033,7 +16037,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReplyTicketInfoInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReplyTicketInfoInput": {
             "type": "object",
             "required": [
                 "reply",
@@ -16050,7 +16054,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.RequestTicketInfoInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.RequestTicketInfoInput": {
             "type": "object",
             "required": [
                 "question",
@@ -16067,7 +16071,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewBlameInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewBlameInput": {
             "type": "object",
             "required": [
                 "decision",
@@ -16092,7 +16096,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewQuarantineInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewQuarantineInput": {
             "type": "object",
             "required": [
                 "decision",
@@ -16120,7 +16124,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.ReviewQuarantineOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.ReviewQuarantineOutput": {
             "type": "object",
             "properties": {
                 "media_id": {
@@ -16137,7 +16141,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.TakedownContentInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.TakedownContentInput": {
             "type": "object",
             "required": [
                 "reason",
@@ -16167,7 +16171,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_moderation_models.TakedownContentOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_moderation_models.TakedownContentOutput": {
             "type": "object",
             "properties": {
                 "author_blocked": {
@@ -16199,7 +16203,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.GetNotificationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.GetNotificationsInput": {
             "type": "object",
             "properties": {
                 "force": {
@@ -16216,26 +16220,26 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.GetNotificationsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.GetNotificationsOutput": {
             "type": "object",
             "properties": {
                 "notifications": {
                     "description": "✅ Remplacé par NotificationView",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.NotificationView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.NotificationView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.NotificationView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.NotificationView": {
             "type": "object",
             "properties": {
                 "actor_avatar": {
                     "description": "✅ RESTAURÉ : Utilisé pour 90% du trafic (HTTP et MP)",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -16268,7 +16272,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.ReadNotificationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.ReadNotificationsInput": {
             "type": "object",
             "required": [
                 "read_up_to_id"
@@ -16279,7 +16283,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.ReadNotificationsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.ReadNotificationsOutput": {
             "type": "object",
             "properties": {
                 "activity_update_at": {
@@ -16287,7 +16291,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.CreatePostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.CreatePostInput": {
             "type": "object",
             "properties": {
                 "content": {
@@ -16345,7 +16349,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.CreatePostResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.CreatePostResponse": {
             "type": "object",
             "properties": {
                 "message": {
@@ -16364,7 +16368,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.DeletePostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.DeletePostInput": {
             "type": "object",
             "required": [
                 "post_id"
@@ -16375,7 +16379,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostInput": {
             "type": "object",
             "required": [
                 "post_ids"
@@ -16391,14 +16395,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput": {
             "type": "object",
             "properties": {
                 "author_avatar": {
                     "description": "✅ NOUVEAU",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -16409,16 +16413,16 @@ const docTemplate = `{
                 "comments": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_comment_models.GetCommentOutput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.GetCommentOutput"
                     }
                 },
                 "data": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.PostPayload"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.PostPayload"
                 },
                 "media": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                     }
                 },
                 "numan_error": {
@@ -16429,7 +16433,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetUserPostsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetUserPostsInput": {
             "type": "object",
             "required": [
                 "user_id"
@@ -16455,7 +16459,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.PostPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.PostPayload": {
             "type": "object",
             "properties": {
                 "comment_count": {
@@ -16546,7 +16550,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.UpdatePostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.UpdatePostInput": {
             "type": "object",
             "required": [
                 "post_id"
@@ -16594,7 +16598,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_profile_models.GetProfileInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_profile_models.GetProfileInput": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -16612,11 +16616,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_profile_models.GetProfileOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_profile_models.GetProfileOutput": {
             "type": "object",
             "properties": {
                 "avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "direct_conversation_id": {
                     "description": "0 si aucune conversation existante",
@@ -16631,7 +16635,7 @@ const docTemplate = `{
                 "posts": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostOutput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput"
                     }
                 },
                 "relation_target_to_viewer": {
@@ -16649,11 +16653,11 @@ const docTemplate = `{
                     }
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserProfileView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserProfileView"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetBlockedInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetBlockedInput": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -16667,18 +16671,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetBlockedOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetBlockedOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationUserView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationUserView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFollowersInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFollowersInput": {
             "type": "object",
             "required": [
                 "target_id"
@@ -16698,18 +16702,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFollowersOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFollowersOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationUserView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationUserView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFriendsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFriendsInput": {
             "type": "object",
             "required": [
                 "target_id"
@@ -16729,18 +16733,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.GetFriendsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.GetFriendsOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationUserView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationUserView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationActionInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationActionInput": {
             "type": "object",
             "required": [
                 "target_id"
@@ -16754,14 +16758,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_relation_models.RelationUserView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_relation_models.RelationUserView": {
             "type": "object",
             "properties": {
                 "avatar": {
                     "description": "Composition stricte par valeur",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                         }
                     ]
                 },
@@ -16770,7 +16774,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_lite_models.UserLiteRequest"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_lite_models.UserLiteRequest"
                 },
                 "viewer_relation_state": {
                     "description": "0=Rien, 1=Abonné, 2=Ami, -1=Bloqué",
@@ -16778,7 +16782,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_report_models.CreateReportInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_report_models.CreateReportInput": {
             "type": "object",
             "required": [
                 "category",
@@ -16827,7 +16831,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_report_models.ReportPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_report_models.ReportPayload": {
             "type": "object",
             "properties": {
                 "accumulated_report_score": {
@@ -16894,7 +16898,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_saved_models.GetSavedInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.GetSavedInput": {
             "type": "object",
             "properties": {
                 "before_created_at": {
@@ -16914,7 +16918,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_saved_models.SaveActionInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.SaveActionInput": {
             "type": "object",
             "required": [
                 "post_id"
@@ -16925,7 +16929,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobCheckpoint": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobCheckpoint": {
             "type": "object",
             "properties": {
                 "extra": {
@@ -16951,14 +16955,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobStatus": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobStatus": {
             "type": "object",
             "properties": {
                 "category": {
                     "type": "string"
                 },
                 "checkpoint": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.JobCheckpoint"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.JobCheckpoint"
                 },
                 "description": {
                     "type": "string"
@@ -16976,10 +16980,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "lock_scope": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.LockScope"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.LockScope"
                 },
                 "min_regime": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.Regime"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.Regime"
                 },
                 "name": {
                     "type": "string"
@@ -17004,7 +17008,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.LockScope": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.LockScope": {
             "type": "string",
             "enum": [
                 "local_dc",
@@ -17015,7 +17019,7 @@ const docTemplate = `{
                 "LockScopeGlobalSQL"
             ]
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_scheduler_models.Regime": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_scheduler_models.Regime": {
             "type": "string",
             "enum": [
                 "OVERLOAD",
@@ -17032,7 +17036,7 @@ const docTemplate = `{
                 "RegimeDeepIdle"
             ]
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTagInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTagInput": {
             "type": "object",
             "required": [
                 "query"
@@ -17053,7 +17057,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTagOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTagOutput": {
             "type": "object",
             "properties": {
                 "tags": {
@@ -17064,7 +17068,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTextInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTextInput": {
             "type": "object",
             "required": [
                 "query"
@@ -17085,29 +17089,29 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.AutocompleteTextOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.AutocompleteTextOutput": {
             "type": "object",
             "properties": {
                 "communities": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.CommunitySearchOutput"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.CommunitySearchOutput"
                 },
                 "users": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.UserSearchOutput"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.UserSearchOutput"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.CommunitySearchOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.CommunitySearchOutput": {
             "type": "object",
             "properties": {
                 "communities": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.CommunityLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.CommunityLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.SearchPostInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.SearchPostInput": {
             "type": "object",
             "properties": {
                 "filter": {
@@ -17135,7 +17139,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.SearchPostOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.SearchPostOutput": {
             "type": "object",
             "properties": {
                 "has_trend_filter_available": {
@@ -17144,23 +17148,23 @@ const docTemplate = `{
                 "posts": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_post_models.GetPostOutput"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_search_models.UserSearchOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_search_models.UserSearchOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshJWTResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshJWTResponse": {
             "type": "object",
             "properties": {
                 "message": {
@@ -17171,7 +17175,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshMasterInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshMasterInput": {
             "type": "object",
             "required": [
                 "id_user",
@@ -17192,7 +17196,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_security_models.RefreshMasterResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_security_models.RefreshMasterResponse": {
             "type": "object",
             "properties": {
                 "master_token": {
@@ -17207,7 +17211,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.GetDeltasInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.GetDeltasInput": {
             "type": "object",
             "properties": {
                 "since_ms": {
@@ -17216,7 +17220,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.GetDeltasOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.GetDeltasOutput": {
             "type": "object",
             "properties": {
                 "modified_conversation_ids": {
@@ -17227,7 +17231,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncActivityInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncActivityInput": {
             "type": "object",
             "properties": {
                 "client_updated_at": {
@@ -17241,7 +17245,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncActivityOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncActivityOutput": {
             "type": "object",
             "properties": {
                 "need_update": {
@@ -17251,7 +17255,7 @@ const docTemplate = `{
                     "description": "✅ Remplacé par NotificationView",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_notification_models.NotificationView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_notification_models.NotificationView"
                     }
                 },
                 "server_updated": {
@@ -17259,7 +17263,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncIdentityInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncIdentityInput": {
             "type": "object",
             "properties": {
                 "profile_updated_at": {
@@ -17270,17 +17274,17 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncIdentityOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncIdentityOutput": {
             "type": "object",
             "properties": {
                 "avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "profile": {
                     "description": "✅ Remplacé par le DTO sécurisé",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserProfileView"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserProfileView"
                         }
                     ]
                 },
@@ -17288,14 +17292,14 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "settings": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UserSettingsPayload"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UserSettingsPayload"
                 },
                 "settings_updated": {
                     "type": "boolean"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncInboxInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncInboxInput": {
             "type": "object",
             "properties": {
                 "client_updated_at": {
@@ -17304,14 +17308,14 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncInboxOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncInboxOutput": {
             "type": "object",
             "properties": {
                 "conversations": {
                     "description": "Renvoyé uniquement si NeedUpdate = true",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_conversation_models.InboxConversationView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_conversation_models.InboxConversationView"
                     }
                 },
                 "need_update": {
@@ -17322,7 +17326,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncMessagesInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncMessagesInput": {
             "type": "object",
             "required": [
                 "conversation_id"
@@ -17337,18 +17341,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_sync_models.SyncMessagesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_sync_models.SyncMessagesOutput": {
             "type": "object",
             "properties": {
                 "messages": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_message_models.MessageView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_message_models.MessageView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.SyncTelemetryOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.SyncTelemetryOutput": {
             "type": "object",
             "properties": {
                 "need_update": {
@@ -17381,7 +17385,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.SyncTelemetryPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.SyncTelemetryPayload": {
             "type": "object",
             "properties": {
                 "meta": {
@@ -17409,7 +17413,7 @@ const docTemplate = `{
                     "description": "Bloc 4 : Matrice d'Engagement (Batch)",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.TelemetryEvent"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.TelemetryEvent"
                     }
                 },
                 "top_tags": {
@@ -17442,7 +17446,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_telemetry_models.TelemetryEvent": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_telemetry_models.TelemetryEvent": {
             "type": "object",
             "properties": {
                 "deep_scroll": {
@@ -17464,7 +17468,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.ConfirmTwoFactorSetupInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.ConfirmTwoFactorSetupInput": {
             "type": "object",
             "required": [
                 "setup_token"
@@ -17474,14 +17478,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "passkey_registration": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyRegistrationResponse"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyRegistrationResponse"
                 },
                 "setup_token": {
                     "type": "string"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.DeletePasskeyInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.DeletePasskeyInput": {
             "type": "object",
             "required": [
                 "passkey_id"
@@ -17492,7 +17496,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.DisableTwoFactorInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.DisableTwoFactorInput": {
             "type": "object",
             "required": [
                 "password_hash"
@@ -17513,18 +17517,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.GetPasskeysOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.GetPasskeysOutput": {
             "type": "object",
             "properties": {
                 "passkeys": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyAssertionResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyAssertionResponse": {
             "type": "object",
             "required": [
                 "authenticator_data",
@@ -17550,7 +17554,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyRegistrationResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyRegistrationResponse": {
             "type": "object",
             "required": [
                 "authenticator_data",
@@ -17583,7 +17587,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyView": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyView": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -17609,7 +17613,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SendTwoFactorEmailInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SendTwoFactorEmailInput": {
             "type": "object",
             "required": [
                 "pre_auth_token"
@@ -17620,7 +17624,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SetupTwoFactorInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SetupTwoFactorInput": {
             "type": "object",
             "required": [
                 "method"
@@ -17640,7 +17644,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.SetupTwoFactorOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.SetupTwoFactorOutput": {
             "type": "object",
             "properties": {
                 "message": {
@@ -17661,7 +17665,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorEmailInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorEmailInput": {
             "type": "object",
             "required": [
                 "code",
@@ -17676,11 +17680,11 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorOutput": {
             "type": "object",
             "properties": {
                 "avatar": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_media_models.MediaView"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView"
                 },
                 "expires_at": {
                     "type": "integer"
@@ -17703,24 +17707,24 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorPasskeyInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorPasskeyInput": {
             "type": "object",
             "required": [
                 "pre_auth_token"
             ],
             "properties": {
                 "passkey_assertion": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyAssertionResponse"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyAssertionResponse"
                 },
                 "passkey_registration": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.PasskeyRegistrationResponse"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.PasskeyRegistrationResponse"
                 },
                 "pre_auth_token": {
                     "type": "string"
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_two_factor_models.VerifyTwoFactorTOTPInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.VerifyTwoFactorTOTPInput": {
             "type": "object",
             "required": [
                 "code",
@@ -17735,7 +17739,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsInput": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -17756,18 +17760,18 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.GetUserRecommendationsOutput": {
             "type": "object",
             "properties": {
                 "users": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_auth_models.UserLiteView"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.UserLiteView"
                     }
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.SkipUserRecommendationInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.SkipUserRecommendationInput": {
             "type": "object",
             "required": [
                 "skipped_user_id"
@@ -17779,7 +17783,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_recommendation_models.SkipUserRecommendationOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_recommendation_models.SkipUserRecommendationOutput": {
             "type": "object",
             "properties": {
                 "skipped_user_id": {
@@ -17792,7 +17796,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.CheckUsernameInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.CheckUsernameInput": {
             "type": "object",
             "required": [
                 "username"
@@ -17805,7 +17809,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.DisplayAndContentSettings": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.DisplayAndContentSettings": {
             "type": "object",
             "properties": {
                 "language": {
@@ -17822,7 +17826,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.NotificationSettings": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.NotificationSettings": {
             "type": "object",
             "properties": {
                 "master_email_enabled": {
@@ -17855,7 +17859,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.PrivacySettings": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings": {
             "type": "object",
             "properties": {
                 "add_group_permission": {
@@ -17901,7 +17905,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateDisplayInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateDisplayInput": {
             "type": "object",
             "properties": {
                 "language": {
@@ -17922,7 +17926,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateDisplayOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateDisplayOutput": {
             "type": "object",
             "properties": {
                 "user_settings_update_at": {
@@ -17930,7 +17934,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateNotificationsInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateNotificationsInput": {
             "type": "object",
             "properties": {
                 "master_email_enabled": {
@@ -17963,7 +17967,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateNotificationsOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateNotificationsOutput": {
             "type": "object",
             "properties": {
                 "user_settings_update_at": {
@@ -17971,7 +17975,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdatePrivacyInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdatePrivacyInput": {
             "type": "object",
             "properties": {
                 "add_group_permission": {
@@ -18053,7 +18057,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdatePrivacyOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdatePrivacyOutput": {
             "type": "object",
             "properties": {
                 "user_settings_update_at": {
@@ -18061,7 +18065,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateProfileInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateProfileInput": {
             "type": "object",
             "required": [
                 "email",
@@ -18113,7 +18117,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UpdateProfileOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UpdateProfileOutput": {
             "type": "object",
             "properties": {
                 "profile_updated_at": {
@@ -18121,7 +18125,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.UserSettingsPayload": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.UserSettingsPayload": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -18131,7 +18135,7 @@ const docTemplate = `{
                     "description": "REMPLACE Theme et Language",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.DisplayAndContentSettings"
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.DisplayAndContentSettings"
                         }
                     ]
                 },
@@ -18139,10 +18143,10 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "notifications": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.NotificationSettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.NotificationSettings"
                 },
                 "privacy": {
-                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_user_settings_models.PrivacySettings"
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings"
                 },
                 "telemetry_tags": {
                     "type": "array",
@@ -18167,13 +18171,13 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.GetVariablesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.GetVariablesOutput": {
             "type": "object",
             "properties": {
                 "details": {
                     "type": "object",
                     "additionalProperties": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.VariableDetail"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.VariableDetail"
                     }
                 },
                 "variables": {
@@ -18185,7 +18189,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.UpdateVariablesInput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.UpdateVariablesInput": {
             "type": "object",
             "additionalProperties": {
                 "type": "array",
@@ -18194,7 +18198,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.UpdateVariablesOutput": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.UpdateVariablesOutput": {
             "type": "object",
             "properties": {
                 "message": {
@@ -18209,7 +18213,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_models_variables_models.VariableDetail": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_variables_models.VariableDetail": {
             "type": "object",
             "properties": {
                 "category": {
@@ -18225,7 +18229,7 @@ const docTemplate = `{
                 "value": {}
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_domain_numan_error.PublicErrorResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse": {
             "type": "object",
             "properties": {
                 "code": {
@@ -18239,7 +18243,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_service_cluster_service.ClusterNodeInfo": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_service_cluster_service.ClusterNodeInfo": {
             "type": "object",
             "properties": {
                 "datacenter": {
@@ -18274,7 +18278,7 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_QuentinRegnier_numan-backend_internal_service_cluster_service.ClusterTopologyResponse": {
+        "github_com_QuentinRegnier_numan-backend_server_internal_service_cluster_service.ClusterTopologyResponse": {
             "type": "object",
             "properties": {
                 "collected_at_ms": {
@@ -18292,7 +18296,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_internal_service_cluster_service.ClusterNodeInfo"
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_service_cluster_service.ClusterNodeInfo"
                     }
                 },
                 "redis_queue_depth": {

@@ -19,6 +19,7 @@
 # Outils de développement et CI
 qodana.yaml
 .air.toml
+.venv/
 wiki.html
 docs.html
 arborescence.md

@@ -55,7 +55,8 @@ if [ -z "$HOST" ]; then sk "set HOST=your.domain for routing/TLS checks"; else
   c=$(code "https://$HOST/"); case "$c" in 404|000|502|503|504) bad "GET / -> $c (Traefik 404/5xx = routing broken)";; *) ok "GET / reaches the app (HTTP $c)";; esac
   c=$(code -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$HOST/ws")
   case "$c" in 101) ok "WebSocket upgrade accepted (101)";; 404|000|502|503|504) bad "/ws -> $c";; *) ok "/ws reaches the API (HTTP $c; app-level rejection without credentials is normal - confirm with a real WS client)";; esac
-  c=$(code -X POST "https://$HOST/process"); case "$c" in 404|000|502|503|504) bad "/process -> $c";; *) ok "/process reaches watermark (HTTP $c)";; esac
+  c=$(code "https://$HOST/process"); case "$c" in 401|403) ok "GET /process reaches watermark and enforces capability auth (HTTP $c)";; 404|000|502|503|504) bad "GET /process -> $c";; *) ok "GET /process reaches watermark (HTTP $c)";; esac
+  c=$(code -X POST "https://$HOST/process"); [ "$c" = 405 ] && ok "POST /process rejected with 405 Method Not Allowed" || bad "POST /process expected 405, got $c"
   c=$(head -c 21000000 /dev/zero | code -X POST --data-binary @- "https://$HOST/process"); [ "$c" = 413 ] && ok "21 MB body rejected (413) on /process" || bad "21 MB body on /process expected 413, got $c"
   c=$(head -c 21000000 /dev/zero | code -X POST --data-binary @- "https://$HOST/")
   if [ "$c" = 413 ]; then ok "21 MB body on / rejected (413)"; else inf "21 MB body on / -> HTTP $c: no edge limit exists for / any more (no proxy hop); confirm the application enforces its own body limit"; fi

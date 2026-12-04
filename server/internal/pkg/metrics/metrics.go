@@ -42,8 +42,9 @@ type Registry struct {
 	redisEvictedFn func(ctx context.Context) (int64, bool)
 
 	ext        *extendedState
-	orphan     *orphanCleanerMetricsState
-	compliance *complianceMetricsState
+	orphan          *orphanCleanerMetricsState
+	compliance      *complianceMetricsState
+	watermarkIngest *watermarkIngestMetricsState
 }
 
 var defaultRegistry = NewRegistry()
@@ -51,11 +52,12 @@ var defaultRegistry = NewRegistry()
 // NewRegistry crée un registre de métriques isolé (utile pour les tests unitaires).
 func NewRegistry() *Registry {
 	return &Registry{
-		startTime:    time.Now(),
-		httpCounters: make(map[httpMetricKey]*atomic.Uint64),
-		ext:          newExtendedState(),
-		orphan:       newOrphanCleanerMetricsState(),
-		compliance:   newComplianceMetricsState(),
+		startTime:       time.Now(),
+		httpCounters:    make(map[httpMetricKey]*atomic.Uint64),
+		ext:             newExtendedState(),
+		orphan:          newOrphanCleanerMetricsState(),
+		compliance:      newComplianceMetricsState(),
+		watermarkIngest: newWatermarkIngestMetricsState(),
 	}
 }
 
@@ -329,6 +331,7 @@ func (r *Registry) Render(ctx context.Context) string {
 	r.renderExtendedMetrics(ctx, &b)
 	r.renderOrphanCleanerMetrics(&b)
 	r.renderComplianceMetrics(&b)
+	r.renderWatermarkIngestMetrics(&b)
 
 	return b.String()
 }

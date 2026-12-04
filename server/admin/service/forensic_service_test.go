@@ -18,7 +18,12 @@ func TestExtractAndResolveForensicData_V2BCH5WithDBEnrichment(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for y := 0; y < 128; y++ {
 		for x := 0; x < 128; x++ {
-			src.SetRGBA(x, y, color.RGBA{R: 60, G: 130, B: 200, A: 255})
+			src.SetRGBA(x, y, color.RGBA{
+				R: uint8(60 + (x % 20)),
+				G: uint8(130 + (y % 20)),
+				B: uint8(200 - ((x + y) % 15)),
+				A: 255,
+			})
 		}
 	}
 

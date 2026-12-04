@@ -3898,7 +3898,7 @@ $$;
 
 CREATE TABLE content.watermark_id_allocator (
     allocator_key  smallint PRIMARY KEY CHECK (allocator_key = 1),
-    next_id        bigint   NOT NULL DEFAULT 1 CHECK (next_id >= 1 AND next_id <= 2305843009213693951),
+    next_id        bigint   NOT NULL DEFAULT 1 CHECK (next_id >= 1 AND next_id <= 2305843009213693952),
     updated_at     bigint   NOT NULL DEFAULT util.now_ms()
 );
 
@@ -4165,6 +4165,37 @@ BEGIN
         updated_at = GREATEST(wd.updated_at, v_now_ms)
     WHERE wd.watermark_id = p_watermark_id;
 END;
+$$;
+
+-- Verifies whether a media_id belongs to a given active conversation (either as the
+-- conversation avatar or referenced by a visible message within the member's frozen ceiling).
+-- Used by media_service.GetSignedURLForClient to prevent conversation media IDOR.
+CREATE OR REPLACE FUNCTION messaging.func_conversation_contains_media(
+    p_conversation_id   bigint,
+    p_media_id          bigint,
+    p_frozen_message_id bigint DEFAULT 0
+) RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM messaging.conversations c
+        WHERE c.id = p_conversation_id
+          AND c.state <> 2
+          AND c.avatar_id = p_media_id
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM messaging.messages m
+        WHERE m.conversation_id = p_conversation_id
+          AND m.visibility = true
+          AND (p_frozen_message_id IS NULL OR p_frozen_message_id <= 0 OR m.id <= p_frozen_message_id)
+          AND (
+              m.attachments->>'media_id' = p_media_id::text
+              OR m.attachments->'visuals'->>'cover_media_id' = p_media_id::text
+          )
+    );
 $$;
 
 /* =============================================================================

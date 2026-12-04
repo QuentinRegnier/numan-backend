@@ -9,6 +9,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/watermark_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/google/uuid"
@@ -134,6 +135,7 @@ func (s *Service) AllocateLease(ctx context.Context, in watermark_models.Allocat
 	}
 
 	if cached, found, errCache := s.repo.GetCachedLease(ctx, s.localDatacenter, in.RequestID); errCache == nil && found && cached != nil {
+		metrics.Default().RecordWatermarkLeaseAllocated(true)
 		return *cached, nil
 	}
 
@@ -159,6 +161,7 @@ func (s *Service) AllocateLease(ctx context.Context, in watermark_models.Allocat
 		Int64("end_id", lease.EndID).
 		Msg("Bail HiLo watermark 61 bits alloué durablement")
 
+	metrics.Default().RecordWatermarkLeaseAllocated(false)
 	return lease, nil
 }
 
@@ -179,6 +182,7 @@ func (s *Service) ResolveDelivery(ctx context.Context, in watermark_models.Resol
 	if err != nil {
 		return watermark_models.ResolveDeliveryOutput{}, err
 	}
+	metrics.Default().RecordWatermarkResolve(out.CreatedNew)
 	return out, nil
 }
 
@@ -198,6 +202,7 @@ func (s *Service) IngestRenderEvent(ctx context.Context, in watermark_models.Ren
 		firstSeen = true
 	}
 	if !firstSeen {
+		metrics.Default().RecordWatermarkRenderEvent(true)
 		return watermark_models.RenderEventOutput{Accepted: true, Duplicate: true, Queued: false}, nil
 	}
 
@@ -222,6 +227,7 @@ func (s *Service) IngestRenderEvent(ctx context.Context, in watermark_models.Ren
 		return watermark_models.RenderEventOutput{}, err
 	}
 
+	metrics.Default().RecordWatermarkRenderEvent(false)
 	return watermark_models.RenderEventOutput{
 		Accepted: true,
 		Queued:   true,
