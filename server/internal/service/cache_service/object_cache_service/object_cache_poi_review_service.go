@@ -67,7 +67,7 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 		}
 		var review map_models.POIReviewPayload
 		if errUnmarshal := msgpack.Unmarshal(rawBytes, &review); errUnmarshal != nil {
-			numan_log.Warn(ctx).Err(errUnmarshal).Entity("poi_review", id).Msg("Échec du décodage MessagePack d'un avis POI en L1")
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi_review", id).Msg("poi_review_l1_unmarshal_failed")
 			missingIDs = append(missingIDs, id)
 			continue
 		}
@@ -180,7 +180,7 @@ func AddTextReviewToZSET(ctx context.Context, poiID, reviewID, createdAt int64) 
 		)
 	}
 	if errTTL := redis.POIReviewsByPOI.RefreshTTL(ctx, poiID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int64("poi_id", poiID).Msg("Impossible de rafraîchir le TTL du ZSET des avis POI")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Entity("poi", poiID).Msg("poi_reviews_zset_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -224,24 +224,24 @@ func PurgePOIReviewsFromL1(ctx context.Context, poiID int64) {
 	}
 	idStrings, errRedis := redis.POIReviewsByPOI.ZRevRange(ctx, poiID, 0, -1)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Int64("poi_id", poiID).Msg("Impossible de lister les avis du ZSET POI pour purge L1")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_reviews_zset_list_for_purge_failed")
 	} else if len(idStrings) > 0 {
 		reviewIDs := pkg.ParseInt64List(idStrings)
 		if foundMap, _, errBatch := GetPOIReviewsBatchFromObjectCache(ctx, reviewIDs); errBatch != nil {
-			numan_log.Warn(ctx).Err(errBatch).Int64("poi_id", poiID).Action(numan_log.ActionEvict).Msg("Impossible de lire le lot d'avis POI pour purger les index utilisateurs L1")
+			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_reviews_batch_read_for_purge_failed")
 		} else {
 			for _, r := range foundMap {
 				if errDelIdx := DeleteUserPOIReviewID(ctx, poiID, r.UserID); errDelIdx != nil {
-					numan_log.Warn(ctx).Err(errDelIdx).Int64("poi_id", poiID).Int64("user_id", r.UserID).Action(numan_log.ActionEvict).Msg("Impossible de supprimer l'index utilisateur/avis POI en L1")
+					numan_log.Warn(ctx).Err(errDelIdx).Dep(numan_log.DepRedis).Entity("poi", poiID).TargetUserID(r.UserID).Action(numan_log.ActionEvict).Msg("poi_review_user_index_delete_failed")
 				}
 			}
 		}
 		if errDelBatch := redis.POIReviews.DeleteMany(ctx, reviewIDs); errDelBatch != nil {
-			numan_log.Warn(ctx).Err(errDelBatch).Int64("poi_id", poiID).Msg("Impossible de purger les avis POI de l'Object Cache L1")
+			numan_log.Warn(ctx).Err(errDelBatch).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_reviews_objects_purge_failed")
 		}
 	}
 
 	if errDelZ := redis.POIReviewsByPOI.DeleteObject(ctx, poiID); errDelZ != nil {
-		numan_log.Warn(ctx).Err(errDelZ).Int64("poi_id", poiID).Msg("Impossible de supprimer le ZSET des avis POI en L1")
+		numan_log.Warn(ctx).Err(errDelZ).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_reviews_zset_delete_failed")
 	}
 }

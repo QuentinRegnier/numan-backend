@@ -64,7 +64,7 @@ func GetPOIsBatchFromObjectCache(ctx context.Context, poiIDs []int64) (map[int64
 		}
 		var poi map_models.POIPayload
 		if errUnmarshal := msgpack.Unmarshal(rawBytes, &poi); errUnmarshal != nil {
-			numan_log.Warn(ctx).Err(errUnmarshal).Entity("poi", id).Msg("Échec du décodage MessagePack d'un POI en L1")
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi", id).Msg("poi_l1_unmarshal_failed")
 			missingIDs = append(missingIDs, id)
 			continue
 		}

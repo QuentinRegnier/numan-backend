@@ -33,8 +33,8 @@ func DispatchEmail(ctx context.Context, userID int64, targetEmail string, templa
 		if errSettings != nil {
 			numan_log.Warn(ctx).
 				Err(errSettings).
-				Int64("user_id", userID).
-				Msg("DispatchEmail : impossible de vérifier les paramètres utilisateur, abandon sécurisé")
+				TargetUserID(userID).
+				Msg("email_dispatch_settings_check_failed")
 			return nil
 		}
 
@@ -48,9 +48,8 @@ func DispatchEmail(ctx context.Context, userID int64, targetEmail string, templa
 	if errMarshal != nil {
 		numan_log.Error(ctx).
 			Err(errMarshal).
-			Str("recipient", targetEmail).
 			Str("template", templateName).
-			Msg("DispatchEmail : échec de la sérialisation du payload")
+			Msg("email_payload_marshal_failed")
 		return numan_error.NewInternal(errMarshal)
 	}
 
@@ -58,9 +57,9 @@ func DispatchEmail(ctx context.Context, userID int64, targetEmail string, templa
 	if errQueue := redis.WorkerQueue.LPush(ctx, variables.EmailWorkerQueueName, payloadBytes); errQueue != nil {
 		numan_log.Error(ctx).
 			Err(errQueue).
-			Str("recipient", targetEmail).
+			Dep(numan_log.DepRedis).
 			Str("template", templateName).
-			Msg("DispatchEmail : échec critique de l'empilement Redis")
+			Msg("email_queue_enqueue_failed")
 		return numan_error.NewInternal(errQueue)
 	}
 
@@ -81,11 +80,11 @@ func DispatchSecurityEmail(ctx context.Context, targetEmail string, templateName
 	}
 	payloadBytes, errMarshal := json.Marshal(payload)
 	if errMarshal != nil {
-		numan_log.Error(ctx).Err(errMarshal).Str("recipient", targetEmail).Msg("DispatchSecurityEmail : échec de sérialisation")
+		numan_log.Error(ctx).Err(errMarshal).Str("template", templateName).Msg("security_email_payload_marshal_failed")
 		return numan_error.NewInternal(errMarshal)
 	}
 	if errQueue := redis.LPushOnCore(ctx, variables.EmailWorkerQueueName, payloadBytes); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Str("recipient", targetEmail).Msg("DispatchSecurityEmail : échec critique LPush Redis")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Str("template", templateName).Msg("security_email_queue_enqueue_failed")
 		return numan_error.NewInternal(errQueue)
 	}
 	return nil

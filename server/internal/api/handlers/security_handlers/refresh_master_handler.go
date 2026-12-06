@@ -181,7 +181,7 @@ func RefreshMaster(c *gin.Context) {
 			sessionFound = true
 			err = redis.EnqueueDB(c, s.ID, 0, redis.EntitySession, redis.ActionCreate, s, redis.TargetMongo)
 			if err != nil {
-				numan_log.Warn(c).Err(err).Int64("session_id", sessionRaw.ID).Msg("Warning: Echec update Session Redis")
+				numan_log.Warn(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l2_promote_enqueue_failed")
 			}
 			if err := cache_service.SetSessionInCache(c, s); err != nil {
 				numan_error.RespondWithError(c, err)
@@ -242,12 +242,12 @@ func RefreshMaster(c *gin.Context) {
 
 	// Persistance L1
 	if errAdd := cache_service.SetSessionInCache(c, sessionRaw); errAdd != nil {
-		numan_log.Warn(c).Err(errAdd).Msg("Warning: Echec update Session Cache L1")
+		numan_log.Warn(c.Request.Context()).Err(errAdd).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l1_update_failed")
 	}
 
 	// Persistance Asynchrone (Write-Behind)
 	if err := redis.EnqueueDB(c, sessionRaw.ID, 0, redis.EntitySession, redis.ActionUpdate, sessionRaw, redis.TargetAll); err != nil {
-		numan_log.Error(c).Err(err).Msg("Error enqueuing to DB")
+		numan_log.Error(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(c.Request.Context(), sessionRaw.UserID, sessionRaw.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionRaw.ID)
 

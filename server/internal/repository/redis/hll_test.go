@@ -57,7 +57,7 @@ func (s *redisPre7Stub) acceptLoop() {
 func (s *redisPre7Stub) serveConn(conn net.Conn) {
 	defer func() {
 		if errClose := conn.Close(); errClose != nil && !numan_error.Is(errClose, net.ErrClosed) {
-			numan_log.Warn(context.Background()).Err(errClose).Msg("Échec fermeture connexion stub Redis")
+			numan_log.Warn(context.Background()).Dep(numan_log.DepRedis).Operation("stub_conn_close").Err(errClose).Msg("redis_stub_conn_close_failed")
 		}
 	}()
 	r := bufio.NewReader(conn)

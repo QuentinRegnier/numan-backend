@@ -102,7 +102,7 @@ func CheckReadiness(parentCtx context.Context, checker ReadinessChecker) (health
 		go func() {
 			defer wg.Done()
 			if err := fn(ctx); err != nil {
-				numan_log.Warn(ctx).Err(err).Str("dependency", name).Bool("critical", critical).Msg("Readiness check failed")
+				numan_log.Warn(ctx).Err(err).Dep(name).Bool("critical", critical).Msg("readiness_check_failed")
 				mu.Lock()
 				if critical {
 					checks[name] = "error"

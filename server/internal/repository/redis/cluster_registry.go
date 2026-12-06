@@ -94,7 +94,7 @@ func ListClusterNodePayloads(ctx context.Context, datacenter string) ([][]byte, 
 
 	if len(stale) > 0 {
 		if errRem := client.SRem(ctx, indexKey, stale...).Err(); errRem != nil {
-			numan_log.Warn(ctx).Err(errRem).Str("index_key", indexKey).Int("stale_count", len(stale)).Msg("Échec purge best-effort des nœuds cluster expirés")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("srem").Str("index_key", indexKey).Count(len(stale)).Err(errRem).Msg("redis_cluster_stale_nodes_purge_failed")
 		}
 	}
 

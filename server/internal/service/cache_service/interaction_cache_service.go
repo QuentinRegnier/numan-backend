@@ -75,9 +75,9 @@ func rehydrateLikesSetFromStorage(ctx context.Context, col *redis.Collection, ta
 	}
 
 	if err := col.SAdd(ctx, targetID, members...); err != nil {
-		numan_log.Warn(ctx).Err(err).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec de la réhydratation L1 du set d'idempotence des likes")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_rehydration_failed")
 	} else if errTTL := col.RefreshTTL(ctx, targetID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après réhydratation du set d'idempotence des likes")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 	}
 
 	return int64(len(userIDs)) >= likesRehydrationCap
@@ -90,7 +90,7 @@ func rehydrateLikesSetFromStorage(ctx context.Context, col *redis.Collection, ta
 func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID int64, userID int64) bool {
 	redisCollection := getIdempotencyCollection(targetEntityType)
 	if redisCollection == nil {
-		numan_log.Warn(ctx).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Type d'entité cible inconnu pour l'idempotence des likes")
+		numan_log.Warn(ctx).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_unknown_target_type")
 		return false
 	}
 
@@ -100,10 +100,10 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 		truncated = rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
 		if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
 			if errSAdd := redisCollection.SAdd(ctx, targetID, userID); errSAdd != nil {
-				numan_log.Warn(ctx).Err(errSAdd).Int("target_type", targetEntityType).Int64("target_id", targetID).Int64("user_id", userID).Msg("Échec de la mise en cache L1 d'un like existant après troncature")
+				numan_log.Warn(ctx).Err(errSAdd).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_cache_write_failed")
 			}
 			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-				numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL du set d'idempotence des likes")
+				numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 			}
 			return false
 		}
@@ -111,12 +111,12 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 
 	elementsAddedCount, errRedis := redisCollection.SAddCount(ctx, targetID, userID)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Int64("user_id", userID).Msg("Échec Redis lors de la vérification d'idempotence d'ajout de like")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_add_failed")
 		return false
 	}
 
 	if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après ajout de like")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 	}
 
 	if elementsAddedCount == 0 {
@@ -143,19 +143,19 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 func TryRemoveLikeIdempotency(ctx context.Context, targetEntityType int, targetID int64, userID int64) bool {
 	redisCollection := getIdempotencyCollection(targetEntityType)
 	if redisCollection == nil {
-		numan_log.Warn(ctx).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Type d'entité cible inconnu pour l'idempotence de retrait de like")
+		numan_log.Warn(ctx).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_unknown_target_type")
 		return false
 	}
 
 	elementsRemovedCount, errRedis := redisCollection.SRemCount(ctx, targetID, userID)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Int64("user_id", userID).Msg("Échec Redis lors de la vérification d'idempotence de retrait de like")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_remove_failed")
 		return false
 	}
 
 	if elementsRemovedCount > 0 {
 		if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-			numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après retrait de like")
+			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 		}
 		return true
 	}
@@ -171,7 +171,7 @@ func TryRemoveLikeIdempotency(ctx context.Context, targetEntityType int, targetI
 		retriedRemoved, errRetry := redisCollection.SRemCount(ctx, targetID, userID)
 		if errRetry == nil && retriedRemoved > 0 {
 			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-				numan_log.Warn(ctx).Err(errTTL).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("Échec du rafraîchissement TTL après réhydratation et retrait de like")
+				numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 			}
 			return true
 		}

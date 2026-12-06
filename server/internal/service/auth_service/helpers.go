@@ -100,7 +100,6 @@ func initiateLoginTwoFactorChallenge(
 	if pkg.Exists(availableMethods, variables.TwoFactorMethodPasskey) {
 		challenge, errChal := security.GenerateWebAuthnChallenge()
 		if errChal != nil {
-			numan_log.Error(ctx).Err(errChal).Int64("user_id", userPayload.ID).Msg("Échec génération challenge WebAuthn au Login")
 			return auth_models.LoginResponse{}, numan_error.NewInternal(errChal)
 		}
 		preAuthSession.WebAuthnChallenge = challenge
@@ -126,7 +125,6 @@ func initiateLoginTwoFactorChallenge(
 	if pkg.Exists(availableMethods, variables.TwoFactorMethodEmail) {
 		rawCode, codeHash, errOTP := security.GenerateEmailOTP()
 		if errOTP != nil {
-			numan_log.Error(ctx).Err(errOTP).Int64("user_id", userPayload.ID).Msg("Échec génération OTP Email au Login")
 			return auth_models.LoginResponse{}, numan_error.NewInternal(errOTP)
 		}
 		preAuthSession.CodeHash = codeHash
@@ -147,7 +145,7 @@ func initiateLoginTwoFactorChallenge(
 					},
 				)
 				if errEmail != nil {
-					numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "two_factor_code").Msg("Write-Behind : Échec de la mise en file d'attente de l'email 2FA")
+					numan_log.Error(bgCtx).Err(errEmail).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, targetID).Str("template", "two_factor_code").Msg("login_2fa_email_dispatch_failed")
 				}
 			}(userPayload.ID, userPayload.Email, userPayload.Username, rawCode)
 			response.Message = "Un code de vérification a été envoyé par email."
@@ -211,7 +209,6 @@ func initiateSignupTwoFactorChallenge(
 	case variables.TwoFactorMethodEmail:
 		rawCode, codeHash, errOTP := security.GenerateEmailOTP()
 		if errOTP != nil {
-			numan_log.Error(ctx).Err(errOTP).Int64("user_id", pendingUserID).Msg("Échec génération OTP Email au SignUp")
 			return auth_models.SignUpResponse{}, numan_error.NewInternal(errOTP)
 		}
 		preAuthSession.CodeHash = codeHash
@@ -235,7 +232,7 @@ func initiateSignupTwoFactorChallenge(
 				},
 			)
 			if errEmail != nil {
-				numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "two_factor_code").Msg("Write-Behind : Échec de la mise en file d'attente de l'email 2FA")
+				numan_log.Error(bgCtx).Err(errEmail).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, targetID).Str("template", "two_factor_code").Msg("signup_2fa_email_dispatch_failed")
 			}
 		}(pendingUserID, input.Email, input.Username, rawCode)
 
@@ -245,7 +242,6 @@ func initiateSignupTwoFactorChallenge(
 	case variables.TwoFactorMethodTOTP:
 		totpSecret, errSecret := security.GenerateTOTPSecret()
 		if errSecret != nil {
-			numan_log.Error(ctx).Err(errSecret).Int64("user_id", pendingUserID).Msg("Échec génération secret TOTP au SignUp")
 			return auth_models.SignUpResponse{}, numan_error.NewInternal(errSecret)
 		}
 		qrURI := security.BuildTOTPURI("Numan", input.Username, totpSecret)
@@ -264,7 +260,6 @@ func initiateSignupTwoFactorChallenge(
 	case variables.TwoFactorMethodPasskey:
 		challenge, errChal := security.GenerateWebAuthnChallenge()
 		if errChal != nil {
-			numan_log.Error(ctx).Err(errChal).Int64("user_id", pendingUserID).Msg("Échec génération challenge WebAuthn au SignUp")
 			return auth_models.SignUpResponse{}, numan_error.NewInternal(errChal)
 		}
 		preAuthSession.WebAuthnChallenge = challenge

@@ -40,7 +40,7 @@ func SyncInbox(ctx context.Context, callerID int64, input sync_models.SyncInboxI
 		// On force la génération d'un timestamp actuel valide.
 		serverLatestActivityTimestamp = domain.NowMillis()
 		if errSet := redis.InboxActivity.SetPrimitive(ctx, callerID, serverLatestActivityTimestamp); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("user_id", callerID).Msg("Échec d'initialisation du marqueur L1 InboxActivity lors du SyncInbox")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Msg("sync_inbox_activity_marker_init_failed")
 		}
 	}
 
@@ -66,7 +66,6 @@ func SyncInbox(ctx context.Context, callerID int64, input sync_models.SyncInboxI
 
 	inboxPaginatedData, errInbox := conversation_service.GetUserConversationsPaginated(ctx, callerID, inboxRequestInput)
 	if errInbox != nil {
-		numan_log.Error(ctx).Err(errInbox).Int64("user_id", callerID).Msg("Erreur critique lors de la synchronisation de l'inbox.")
 		// Error already wrapped by conversation_service.GetUserConversationsPaginated; propagate it without wrapping again.
 		return syncOutput, errInbox
 	}

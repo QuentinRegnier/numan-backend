@@ -60,7 +60,7 @@ func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwo
 	}
 
 	go func(targetID int64, email, username, code string) {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		if errEmail := email_service.DispatchEmail(
 			bgCtx,
 			targetID,
@@ -72,7 +72,7 @@ func SendTwoFactorEmailCode(ctx context.Context, input two_factor_models.SendTwo
 				"Code":     code,
 			},
 		); errEmail != nil {
-			numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "two_factor_code").Msg("Write-Behind : Échec de la mise en file d'attente de l'email OTP 2FA")
+			numan_log.Error(bgCtx).Err(errEmail).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, targetID).Str("template", "two_factor_code").Msg("two_factor_email_otp_dispatch_failed")
 		}
 	}(preAuth.UserID, targetEmail, targetUsername, rawCode)
 

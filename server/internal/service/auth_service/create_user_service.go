@@ -77,7 +77,7 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	newUserID := pkg.GenerateID()
 	newSessionID := pkg.GenerateID()
 
-	numan_log.Info(ctx).Int64("user_id", newUserID).Msg("Initialisation d'un nouvel utilisateur...")
+	numan_log.Info(ctx).Int64(numan_log.LogKeyUserID, newUserID).Msg("user_signup_started")
 
 	// ACTIVATION DU MÉDIA (Processus Out-of-Band)
 	if input.ProfilePictureID > 0 {
@@ -189,33 +189,33 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	// ── ÉTAPE 3 : MISE EN CACHE IMMÉDIATE (L1 RAM - Évite les latences) ────
 
 	if errCache := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("user_id", userPayload.ID).Msg("Échec initialisation Timeline ZSET")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_timeline_init_failed")
 	}
 
 	if errCache := cache_service.SetSessionInCache(ctx, sessionPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("session_id", sessionPayload.ID).Msg("Échec mise en cache L1 de la Session")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("signup_session_cache_set_failed")
 	}
 
 	if errCache := cache_service.AddUserToSpeedCache(ctx, userPayload, userSettingsPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("user_id", userPayload.ID).Msg("Échec mise en Speed Cache L1 de l'Utilisateur")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_speed_cache_add_failed")
 	}
 
 	if errCache := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("user_id", userPayload.ID).Msg("Échec mise en cache L1 des UserSettings")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_settings_cache_set_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (Write-Behind vers L2/L3) ─────────
 
 	if errQueue := redis.EnqueueDB(ctx, newUserID, 0, redis.EntityUser, redis.ActionCreate, userPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", newUserID).Msg("CRITICAL: Impossible d'enqueue le User vers la BDD")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("signup_user_enqueue_failed")
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, newSessionID, newUserID, redis.EntitySession, redis.ActionCreate, sessionPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("session_id", newSessionID).Msg("CRITICAL: Impossible d'enqueue la Session vers la BDD")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(newSessionID).Action(numan_log.ActionCreate).Msg("signup_session_enqueue_failed")
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, settingsID, newUserID, redis.EntityUserSettings, redis.ActionCreate, userSettingsPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("settings_id", settingsID).Msg("CRITICAL: Impossible d'enqueue les UserSettings vers la BDD")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity("user_settings", settingsID).Action(numan_log.ActionCreate).Msg("signup_user_settings_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
 
@@ -240,14 +240,14 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		if view, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, newUserID, 0, newUserID); errMedia == nil {
 			avatarView = view
 		} else {
-			numan_log.Warn(ctx).Err(errMedia).Int64("user_id", newUserID).Int64("media_id", userPayload.ProfilePictureID).Msg("Impossible de générer la vue média pour l'avatar lors de l'inscription")
+			numan_log.Warn(ctx).Err(errMedia).Int64(numan_log.LogKeyUserID, newUserID).MediaID(userPayload.ProfilePictureID).Msg("signup_avatar_view_generate_failed")
 		}
 	}
 
 	// EXPÉDITION ASYNCHRONE DE L'EMAIL DE BIENVENUE
 	// Exécuté dans une goroutine dédiée avec context.Background() pour ne pas impacter le temps de réponse HTTP (< 5ms)
 	go func(targetID int64, email, username string) {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		errEmail := email_service.DispatchEmail(
 			bgCtx,
 			targetID,
@@ -259,7 +259,7 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 			},
 		)
 		if errEmail != nil {
-			numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "welcome").Msg("Write-Behind : Échec de la mise en file d'attente de l'email de bienvenue")
+			numan_log.Warn(bgCtx).Err(errEmail).Dep(numan_log.DepSMTP).Int64(numan_log.LogKeyUserID, targetID).Str("template", "welcome").Msg("signup_welcome_email_dispatch_failed")
 		}
 	}(userPayload.ID, userPayload.Email, userPayload.Username)
 

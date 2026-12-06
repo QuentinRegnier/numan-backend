@@ -61,7 +61,7 @@ func DeletePostFromObjectCache(ctx context.Context, postID int64) error {
 func IsPostInObjectCache(ctx context.Context, postID int64) bool {
 	isExists, errRedis := redis.Posts.Exists(ctx, postID)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Entity("post", postID).Msg("Erreur Redis EXISTS lors de la vérification du post en L1")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).PostID(postID).Msg("post_l1_exists_check_failed")
 		return false
 	}
 	return isExists

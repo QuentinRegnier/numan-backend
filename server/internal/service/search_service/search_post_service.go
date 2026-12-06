@@ -82,7 +82,6 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 		if targetRankType != "" {
 			rankedPayloadsFromCache, errRedis := cache_service.GetRankedPosts(ctx, targetRankType, input.Offset, input.Limit, callerLang)
 			if errRedis != nil {
-				numan_log.Error(ctx).Err(errRedis).Str("rank_type", targetRankType).Msg("Erreur L1 lors de la récupération des tops posts")
 				// Error already wrapped by cache_service.GetRankedPosts; propagate it without wrapping again.
 				return search_models.SearchPostOutput{}, errRedis
 			}
@@ -117,7 +116,7 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 					resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
 					hasQueryBeenIntercepted = true
 				} else {
-					numan_log.Warn(ctx).Err(errPg).Msg("Échec L3 de la recherche de Post par Tag trié")
+					numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Str("tag", cleanHashtagSlug).Msg("search_posts_by_tag_l3_failed")
 				}
 			}
 		}
@@ -137,7 +136,7 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 				resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
 				hasQueryBeenIntercepted = true
 			} else {
-				numan_log.Warn(ctx).Err(errPg).Msg("Échec L3 de la recherche de Post par Auteur Exact")
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(usersList[0].ID).Msg("search_posts_by_author_l3_failed")
 			}
 		}
 	}
@@ -147,7 +146,6 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 	if !hasQueryBeenIntercepted && input.Query != "" {
 		pgIDs, errPg := postgres.FuncSearchPostIDsByText(ctx, input.Query, targetOrderMode, input.Offset, input.Limit)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Str("query", input.Query).Msg("Erreur critique L3 lors de la Full-Text Search des posts")
 			// Error already wrapped by postgres.FuncSearchPostIDsByText; propagate it without wrapping again.
 			return search_models.SearchPostOutput{}, errPg
 		}
@@ -171,7 +169,6 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 
 	fullyHydratedPostsResults, err := post_service.GetPosts(ctx, callerID, hydrationRequestInput)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Int64("caller_id", callerID).Int("num_posts", len(resolvedPostIDs)).Msg("Échec de l'hydratation finale des posts recherchés")
 		// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
 		return search_models.SearchPostOutput{}, err
 	}

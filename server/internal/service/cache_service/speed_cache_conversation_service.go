@@ -61,7 +61,7 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 	var missingConversationIDs []int64
 
 	if errMetaGet != nil {
-		numan_log.Warn(ctx).Err(errMetaGet).Msg("Échec MGET ConvMeta lors de la lecture de l'Inbox")
+		numan_log.Warn(ctx).Err(errMetaGet).Dep(numan_log.DepRedis).Msg("inbox_conv_meta_mget_failed")
 		missingConversationIDs = extractedConversationIDs // Tout est manquant
 		metaGetResult = &redis.GetManyResult{Found: make(map[int64][]byte)}
 	} else {
@@ -80,7 +80,7 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 	memberValuesList, errMemberGet := redis.ConvMembers.MGet(ctx, memberCompositeKeysList...)
 
 	if errMemberGet != nil {
-		numan_log.Warn(ctx).Err(errMemberGet).Msg("Échec MGET lors de la reconstruction SpeedConversation")
+		numan_log.Warn(ctx).Err(errMemberGet).Dep(numan_log.DepRedis).Msg("inbox_conv_members_mget_failed")
 	}
 
 	foundMetasMap := make(map[int64]lite_models.ConvLiteRequest)
@@ -93,7 +93,7 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 		if errUnmarshal := msgpack.Unmarshal(binaryData, &metaPayload); errUnmarshal == nil {
 			foundMetasMap[conversationID] = metaPayload
 		} else {
-			numan_log.Warn(ctx).Err(errUnmarshal).Int64("conversation_id", conversationID).Msg("Échec de désérialisation MessagePack des métadonnées de conversation")
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conv_meta_unmarshal_failed")
 			missingConversationIDs = append(missingConversationIDs, conversationID)
 		}
 	}
@@ -109,7 +109,7 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 					foundMembersMap[currentConvID] = memberPayload
 					continue
 				} else {
-					numan_log.Warn(ctx).Err(errUnmarshal).Int64("conversation_id", currentConvID).Int64("user_id", userID).Msg("Échec de désérialisation MessagePack d'un membre de conversation")
+					numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).ConversationID(currentConvID).Msg("conv_member_unmarshal_failed")
 				}
 			}
 		}
@@ -131,7 +131,7 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 	}
 
 	if len(aggregatedMissingIDs) > 0 {
-		numan_log.Info(ctx).Int("missing_conversations", len(aggregatedMissingIDs)).Msg("Postgres Fallback déclenché pour l'Inbox (Cache Miss)")
+		numan_log.Debug(ctx).Dep(numan_log.DepPostgres).Count(len(aggregatedMissingIDs)).Msg("inbox_l1_cache_miss_fallback_l3")
 
 		fallbackResultsFromPg, errPgFallback := postgres.FuncLoadConversationFallback(ctx, userID, aggregatedMissingIDs)
 		if errPgFallback == nil {
@@ -158,21 +158,21 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 
 				// AUTO-GUÉRISON SYNCHRONE ET ASYNCHRONE L3 -> L1
 				go func(meta lite_models.ConvLiteRequest, mem lite_models.MemberLiteRequest) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					err := redis.ConvMeta.SetObject(backgroundCtx, meta.ID, meta)
 					if err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(meta.ID).Msg("conv_meta_l1_rehydration_failed")
 					}
 
 					compositeKey := fmt.Sprintf("%d:%d", mem.ConversationID, mem.UserID)
 					err = redis.ConvMembers.SetObject(backgroundCtx, compositeKey, mem)
 					if err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(mem.ConversationID).Msg("conv_member_l1_rehydration_failed")
 					}
 				}(convLiteRequest, memberLiteRequest)
 			}
 		} else {
-			numan_log.Error(ctx).Err(errPgFallback).Msg("Échec critique lors du Fallback Postgres pour l'Inbox")
+			numan_log.Error(ctx).Err(errPgFallback).Dep(numan_log.DepPostgres).Count(len(aggregatedMissingIDs)).Msg("inbox_l3_fallback_failed")
 		}
 	}
 
@@ -231,13 +231,12 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		// Cache Miss : La conversation a été évincée de la RAM, réhydratation via Mongo (L2)
 		mongoConv, errMongo := mongo.MongoGetConversation(ctx, conversationID)
 		if errMongo != nil {
-			numan_log.Warn(ctx).Err(errMongo).Int64("conversation_id", conversationID).Msg("Échec L2 lors de la récupération de la conversation pour ProcessNewMessageInSpeedCache")
+			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).ConversationID(conversationID).Msg("conv_meta_l2_fallback_failed")
 		} else if mongoConv.ID != 0 {
 			convLiteRequest = service.ToConvLiteRequest(mongoConv)
 			convLiteRequest.LastMessageID = messageID
 			err := redis.ConvMeta.SetObject(ctx, conversationID, convLiteRequest)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -250,7 +249,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		convLiteRequest.LastMessageID = messageID
 		err := redis.ConvMeta.SetObject(ctx, conversationID, convLiteRequest)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -266,13 +264,12 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 	if errRedisParts != nil || len(participantStringsList) == 0 {
 		postgresParticipantIDs, errPg := postgres.FuncGetConversationParticipantIDs(ctx, conversationID)
 		if errPg != nil {
-			numan_log.Warn(ctx).Err(errPg).Int64("conversation_id", conversationID).Msg("Échec L3 lors de la récupération des participants de la conversation")
+			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_participants_l3_fallback_failed")
 		} else {
 			for _, participantID := range postgresParticipantIDs {
 				participantStringsList = append(participantStringsList, strconv.FormatInt(participantID, 10))
 				err := redis.ConvParticipants.SAdd(ctx, conversationID, participantID) // Réhydrate le SET L1
 				if err != nil {
-					numan_log.Warn(ctx).Err(err).Msg("Échec SAdd lors de la reconstruction SpeedConversation")
 					return nil, numan_error.NewAppError(
 						http.StatusInternalServerError,
 						numan_error.CodeCacheError,
@@ -291,7 +288,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		// A. Mise à jour de l'Inbox ZSET pour TOUS les participants (remonte la conv en haut)
 		err := redis.UserInbox.ZAddWithCap(ctx, currentParticipantID, float64(messageID), conversationID, variables.MaxZsetInbox)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec ZAddWithCap lors de la reconstruction SpeedConversation")
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -301,7 +297,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		}
 		err = redis.InboxActivity.SetPrimitive(ctx, currentParticipantID, domain.NowMillis())
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SetPrimitive lors de la reconstruction SpeedConversation")
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -320,7 +315,7 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 				// Cache Miss Membre : Réhydratation depuis Postgres (L3)
 				pgMemberRecord, errPgMem := postgres.FuncGetMember(ctx, conversationID, currentParticipantID)
 				if errPgMem != nil {
-					numan_log.Warn(ctx).Err(errPgMem).Int64("conversation_id", conversationID).Int64("user_id", currentParticipantID).Msg("Échec L3 lors de la récupération du membre pour ProcessNewMessageInSpeedCache")
+					numan_log.Warn(ctx).Err(errPgMem).Dep(numan_log.DepPostgres).ConversationID(conversationID).TargetUserID(currentParticipantID).Msg("conv_member_l3_fallback_failed")
 				} else if pgMemberRecord.ID != 0 {
 					memberLiteRequest = lite_models.MemberLiteRequest{
 						ConversationID:    pgMemberRecord.ConversationID,
@@ -334,7 +329,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 					}
 					err := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
 					if err != nil {
-						numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
 						return nil, numan_error.NewAppError(
 							http.StatusInternalServerError,
 							numan_error.CodeCacheError,
@@ -347,7 +341,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 				memberLiteRequest.UnreadCount++
 				err := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
 				if err != nil {
-					numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la reconstruction SpeedConversation")
 					return nil, numan_error.NewAppError(
 						http.StatusInternalServerError,
 						numan_error.CodeCacheError,
@@ -368,7 +361,6 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 func AddMemberToSpeedCache(ctx context.Context, memberPayload lite_models.MemberLiteRequest) error {
 	err := redis.ConvParticipants.SAdd(ctx, memberPayload.ConversationID, memberPayload.UserID)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec SAdd lors de l'ajout du membre dans le Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -384,7 +376,6 @@ func AddMemberToSpeedCache(ctx context.Context, memberPayload lite_models.Member
 
 	errSet := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberPayload)
 	if errSet != nil {
-		numan_log.Error(ctx).Err(errSet).Msg("Impossible d'ajouter le membre dans le Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -407,7 +398,6 @@ func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userI
 
 	errSRem := redis.ConvParticipants.SRem(ctx, conversationID, userID)
 	if errSRem != nil {
-		numan_log.Warn(ctx).Err(errSRem).Msg("Échec SRem lors de la suppression du membre du Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -417,7 +407,6 @@ func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userI
 	}
 	errDelete := redis.ConvMembers.DeleteObject(ctx, compositeMemberKey)
 	if errDelete != nil {
-		numan_log.Warn(ctx).Err(errDelete).Msg("Échec DeleteObject lors de la suppression du membre du Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -428,7 +417,6 @@ func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userI
 
 	errRem := redis.UserInbox.ZRem(ctx, userID, strconv.FormatInt(conversationID, 10))
 	if errRem != nil {
-		numan_log.Warn(ctx).Err(errRem).Msg("Échec ZRem lors de la suppression du membre du Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -438,7 +426,6 @@ func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userI
 	}
 	err := redis.InboxActivity.SetPrimitive(ctx, userID, domain.NowMillis())
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec SetPrimitive lors de la suppression du membre du Speed Cache")
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -457,7 +444,7 @@ func ResetMemberUnreadCountInSpeedCache(ctx context.Context, conversationID int6
 
 	errGet := redis.ConvMembers.GetObject(ctx, compositeMemberKey, &memberLitePayload)
 	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errGet).Int64("conversation_id", conversationID).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture du membre pour remise à zéro des non-lus")
+		numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conv_member_unread_reset_read_failed")
 	}
 	if errGet == nil && memberLitePayload.ConversationID != 0 {
 		memberLitePayload.UnreadCount = 0
@@ -529,27 +516,27 @@ func RehydrateConversationItemInSpeedCache(ctx context.Context, fullConversation
 
 	err := redis.ConvMeta.SetObject(ctx, convLiteRequest.ID, convLiteRequest)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la réhydratation de la conversation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(convLiteRequest.ID).Msg("conv_meta_l1_rehydration_failed")
 		return
 	}
 
 	compositeMemberKey := fmt.Sprintf("%d:%d", memberLiteRequest.ConversationID, memberLiteRequest.UserID)
 	err = redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la réhydratation du membre")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(memberLiteRequest.ConversationID).Msg("conv_member_l1_rehydration_failed")
 		return
 	}
 
 	err = redis.ConvParticipants.SAdd(ctx, memberLiteRequest.ConversationID, memberLiteRequest.UserID)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec SAdd lors de la réhydratation des participants")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(memberLiteRequest.ConversationID).Msg("conv_participants_l1_rehydration_failed")
 		return
 	}
 
 	if convLiteRequest.LastMessageID > 0 {
 		err = redis.UserInbox.ZAddWithCap(ctx, memberLiteRequest.UserID, float64(convLiteRequest.LastMessageID), convLiteRequest.ID, 100)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec ZAddWithCap lors de la réhydratation du message")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(convLiteRequest.ID).Msg("user_inbox_l1_rehydration_failed")
 			return
 		}
 	}
@@ -561,7 +548,7 @@ func RehydrateConversationItemInSpeedCache(ctx context.Context, fullConversation
 
 // seedMessagingSpeedCache reconstruit l'intégralité du cache Inbox et Conversations depuis Postgres.
 func seedMessagingSpeedCache(ctx context.Context) error {
-	numan_log.Info(ctx).Msg("Amorçage SPEED Cache: Chargement de la messagerie (Conversations et Inboxes)...")
+	numan_log.Info(ctx).Msg("speed_cache_messaging_seeding_started")
 
 	activeConversationsList, errPgConv := postgres.FuncLoadActiveConversations(ctx)
 	if errPgConv != nil {
@@ -576,7 +563,6 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 		}
 		err := redis.ConvMeta.SetObject(ctx, convLiteRequest.ID, convLiteRequest)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la réhydratation de la conversation")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -608,7 +594,6 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 
 		err := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SetObject lors de la réhydratation du membre")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -618,7 +603,6 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 		}
 		err = redis.ConvParticipants.SAdd(ctx, activeMemberRecord.Member.ConversationID, activeMemberRecord.Member.UserID)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SAdd lors de la réhydratation des participants")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -630,7 +614,6 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 		if activeMemberRecord.LastMessageID.Valid && activeMemberRecord.LastMessageID.Int64 > 0 {
 			err = redis.UserInbox.ZAddWithCap(ctx, activeMemberRecord.Member.UserID, float64(activeMemberRecord.LastMessageID.Int64), activeMemberRecord.Member.ConversationID, 100)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec ZAddWithCap lors de la réhydratation du message")
 				return numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -641,7 +624,7 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 		}
 	}
 
-	numan_log.Info(ctx).Int("conversations", len(activeConversationsList)).Int("membres", len(activeMembersList)).Msg("SPEED Cache Messaging initialisé avec succès.")
+	numan_log.Info(ctx).Int("conversations", len(activeConversationsList)).Int("members", len(activeMembersList)).Msg("speed_cache_messaging_seeding_completed")
 	return nil
 }
 
@@ -728,7 +711,6 @@ func UpdateMemberSpeedCache(ctx context.Context, memberPayload lite_models.Membe
 	if memberPayload.Role < 0 {
 		err := redis.ConvParticipants.SRem(ctx, memberPayload.ConversationID, memberPayload.UserID)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SRem lors de la réhydratation des participants")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -739,7 +721,6 @@ func UpdateMemberSpeedCache(ctx context.Context, memberPayload lite_models.Membe
 	} else {
 		err := redis.ConvParticipants.SAdd(ctx, memberPayload.ConversationID, memberPayload.UserID)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SAdd lors de la réhydratation des participants")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -749,7 +730,6 @@ func UpdateMemberSpeedCache(ctx context.Context, memberPayload lite_models.Membe
 		}
 		err = redis.InboxActivity.SetPrimitive(ctx, memberPayload.UserID, domain.NowMillis())
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec SetPrimitive lors de la réhydratation de l'activité de la boîte de réception")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -781,7 +761,7 @@ func TouchInboxActivity(ctx context.Context, userID int64) int64 {
 	currentTimestampMs := domain.NowMillis()
 	err := redis.InboxActivity.SetPrimitive(ctx, userID, currentTimestampMs)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Msg("Échec de la mise à jour du Timestamp d'Activité (Inbox)")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("inbox_activity_timestamp_update_failed")
 		return -1
 	}
 

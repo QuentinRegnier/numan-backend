@@ -94,12 +94,12 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 	frozenMessageID := createMessageOutput.MessageID
 	if errCreateMsg != nil || createMessageOutput.MessageID == 0 {
 		if errCreateMsg != nil {
-			numan_log.Warn(ctx).Err(errCreateMsg).Int64("conversation_id", input.ConversationID).Int64("target_user_id", input.TargetUserID).Msg("Échec de création du message système member.banned, fallback sur LastMessageID")
+			numan_log.Warn(ctx).Err(errCreateMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_banned_system_message_failed")
 		}
 		// Fallback de sécurité : Si le message système échoue, on gèle sur le dernier message connu
 		conversationPayload, errConvCache := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
 		if errConvCache != nil {
-			numan_log.Warn(ctx).Err(errConvCache).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 de la conversation pour le fallback FrozenMessageID")
+			numan_log.Warn(ctx).Err(errConvCache).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("member_banned_conversation_cache_read_failed")
 		}
 		frozenMessageID = conversationPayload.LastMessageID
 	}
@@ -116,7 +116,7 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE RAM L1 ──────────────────────────────
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre banni")
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_ban_object_cache_update_failed")
 	}
 
 	// Met à jour l'index Speed Cache (et retire implicitement le membre des listes de Fan-Out)
@@ -131,11 +131,11 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
 	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre banni")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_ban_speed_cache_update_failed")
 	}
 
 	if errIdx := cache_service.RemoveUserPublicCommunity(ctx, targetMemberPayload.UserID, input.ConversationID); errIdx != nil {
-		numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de retrait de user:public_comms lors du bannissement")
+		numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_ban_public_comm_index_remove_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -147,10 +147,10 @@ func BanMember(ctx context.Context, callerID int64, input member_models.BanMembe
 
 	// ── ÉTAPE 6 : DIFFUSION WEBSOCKET (ASYNCHRONE) ──────────────────────────
 	go func() {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.banned", targetMemberPayload)
 		if errBroadcast != nil {
-			numan_log.Warn(bgCtx).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket pour le bannissement")
+			numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_banned_ws_broadcast_failed")
 		}
 	}()
 

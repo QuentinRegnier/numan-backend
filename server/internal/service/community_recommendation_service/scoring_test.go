@@ -293,7 +293,6 @@ func TestScoring_InvalidAndExtremeConfigValuesSafe(t *testing.T) {
 		PartnerMultiplier:  math.NaN(),
 		FreshnessBoost:     -0.5,
 		FreshnessDays:      -3,
-		FriendGamma:        math.NaN(),
 	}
 	s := ComputeGlobalScore(community_recommendation_models.CommunityScoreInput{
 		ConversationID:  1,

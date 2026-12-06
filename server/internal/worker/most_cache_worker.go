@@ -63,7 +63,9 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 			post := post_models.PostPayload{ID: e.ID}
 			if e.Payload != nil {
 				if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
-					_ = json.Unmarshal(jsonBytes, &post)
+					if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal != nil {
+						numan_log.Warn(ctx).Err(errUnmarshal).Worker("most_cache").PostID(e.ID).Msg("most_cache_delete_payload_unmarshal_failed")
+					}
 					if post.ID == 0 {
 						post.ID = e.ID
 					}
@@ -72,7 +74,7 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 			evictPostFromPublicTrends(ctx, post)
 			if e.Action == redis.ActionHardDelete && post.ID > 0 {
 				if errDel := object_cache_service.DeletePostFromObjectCache(ctx, post.ID); errDel != nil {
-					numan_log.Warn(ctx).Err(errDel).Str("worker", "most_cache").Int64("post_id", post.ID).Msg("MostCache Worker : Échec éviction Object Cache (L1) sur ActionHardDelete")
+					numan_log.Warn(ctx).Err(errDel).Worker("most_cache").Dep(numan_log.DepRedis).PostID(post.ID).Msg("most_cache_object_cache_evict_failed")
 				}
 			}
 			continue
@@ -161,7 +163,7 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 
 									// 1. Injection L3 (Source de vérité SQL)
 									if errPg := postgres.FuncAddIndirectTagToPost(ctx, p.ID, canonSlug); errPg != nil {
-										numan_log.Error(ctx).Err(errPg).Str("worker", "most_cache").Int64("post_id", p.ID).Str("tag", canonSlug).Msg("MostCache Worker : Échec injection du tag indirect sur PostgreSQL (L3)")
+										numan_log.Error(ctx).Err(errPg).Worker("most_cache").Dep(numan_log.DepPostgres).PostID(p.ID).Str("tag", canonSlug).Msg("most_cache_indirect_tag_postgres_failed")
 									}
 
 									// 2. Injection L2 (MongoDB $addToSet)
@@ -171,7 +173,7 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 											bson.M{"id": p.ID},
 											bson.M{"$addToSet": bson.M{"indirect_hashtags": canonSlug}},
 										); errMongo != nil {
-											numan_log.Warn(ctx).Err(errMongo).Str("worker", "most_cache").Int64("post_id", p.ID).Str("tag", canonSlug).Msg("MostCache Worker : Échec injection du tag indirect sur MongoDB (L2)")
+											numan_log.Warn(ctx).Err(errMongo).Worker("most_cache").Dep(numan_log.DepMongo).Collection(mongo.Posts.Name).PostID(p.ID).Str("tag", canonSlug).Msg("most_cache_indirect_tag_mongo_failed")
 										}
 									}
 
@@ -183,7 +185,7 @@ func updateMostCache(ctx context.Context, events []redis.AsyncEvent) {
 							}
 							if promotedAny {
 								if errDel := object_cache_service.DeletePostFromObjectCache(ctx, p.ID); errDel != nil {
-									numan_log.Warn(ctx).Err(errDel).Str("worker", "most_cache").Int64("post_id", p.ID).Msg("MostCache Worker : Échec éviction du post de l'Object Cache (L1) après promotion tag indirect")
+									numan_log.Warn(ctx).Err(errDel).Worker("most_cache").Dep(numan_log.DepRedis).PostID(p.ID).Msg("most_cache_object_cache_evict_failed")
 								}
 								if refreshedPost, errRefresh := getPostWithFallback(ctx, p.ID); errRefresh == nil {
 									p = refreshedPost
@@ -225,14 +227,14 @@ func shouldPromoteIndirectTag(ctx context.Context, postID int64, normTag string,
 	}
 	subKey := fmt.Sprintf("%d:%s", postID, normTag)
 	if errAdd := redis.IndirectTagConsensus.SAdd(ctx, subKey, memberID); errAdd != nil {
-		numan_log.Warn(ctx).Err(errAdd).Str("worker", "most_cache").Int64("post_id", postID).Str("tag", normTag).Msg("MostCache Worker : Échec enregistrement vote consensus tag indirect")
+		numan_log.Warn(ctx).Err(errAdd).Worker("most_cache").Dep(numan_log.DepRedis).PostID(postID).Str("tag", normTag).Msg("most_cache_indirect_tag_consensus_add_failed")
 	}
 	if errTTL := redis.IndirectTagConsensus.RefreshTTL(ctx, subKey); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Str("worker", "most_cache").Int64("post_id", postID).Str("tag", normTag).Msg("MostCache Worker : Échec rafraîchissement TTL consensus tag indirect")
+		numan_log.Warn(ctx).Err(errTTL).Worker("most_cache").Dep(numan_log.DepRedis).PostID(postID).Str("tag", normTag).Msg("most_cache_indirect_tag_consensus_ttl_failed")
 	}
 	count, err := redis.IndirectTagConsensus.SCard(ctx, subKey)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("worker", "most_cache").Int64("post_id", postID).Str("tag", normTag).Msg("MostCache Worker : Échec lecture cardinalité consensus tag indirect")
+		numan_log.Warn(ctx).Err(err).Worker("most_cache").Dep(numan_log.DepRedis).PostID(postID).Str("tag", normTag).Msg("most_cache_indirect_tag_consensus_scard_failed")
 		return false
 	}
 	return int(count) >= minUsers
@@ -267,7 +269,7 @@ func getPostWithFallback(ctx context.Context, postID int64) (post_models.PostPay
 		if errStruct := pkg.ToStruct(docs[0], &p); errStruct == nil {
 			// Auto-guérison : Remonte la donnée L2 vers le L1
 			if errSet := object_cache_service.SetPostInObjectCache(ctx, p); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Str("worker", "most_cache").Int64("post_id", p.ID).Msg("MostCache Worker : Échec auto-guérison Object Cache (L2 -> L1)")
+				numan_log.Warn(ctx).Err(errSet).Worker("most_cache").Dep(numan_log.DepRedis).PostID(p.ID).Msg("most_cache_object_cache_heal_l2_failed")
 			}
 			return p, nil
 		}
@@ -279,14 +281,14 @@ func getPostWithFallback(ctx context.Context, postID int64) (post_models.PostPay
 		p = posts[0]
 		// Auto-guérison : Remonte la donnée L3 vers le L1
 		if errSet := object_cache_service.SetPostInObjectCache(ctx, p); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Str("worker", "most_cache").Int64("post_id", p.ID).Msg("MostCache Worker : Échec auto-guérison Object Cache (L3 -> L1)")
+			numan_log.Warn(ctx).Err(errSet).Worker("most_cache").Dep(numan_log.DepRedis).PostID(p.ID).Msg("most_cache_object_cache_heal_l3_failed")
 		}
 
 		// Auto-guérison L3 -> L2 (Asynchrone via Queue Redis)
 		go func(payload post_models.PostPayload) {
 			bgCtx := context.Background()
 			if errEnq := redis.EnqueueDB(bgCtx, payload.ID, payload.UserID, redis.EntityPost, redis.ActionUpdate, payload, redis.TargetMongo); errEnq != nil {
-				numan_log.Warn(bgCtx).Err(errEnq).Str("worker", "most_cache").Int64("post_id", payload.ID).Msg("MostCache Worker : Échec EnqueueDB pour auto-guérison MongoDB (L3 -> L2)")
+				numan_log.Warn(bgCtx).Err(errEnq).Worker("most_cache").Dep(numan_log.DepRedis).PostID(payload.ID).Msg("most_cache_mongo_heal_enqueue_failed")
 			}
 		}(p)
 

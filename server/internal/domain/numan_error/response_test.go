@@ -27,7 +27,7 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-func TestRespondWithError_4xxAppError_LogsWarnAndHidesInternalCause(t *testing.T) {
+func TestRespondWithError_4xxClientAppError_LogsDebugAndHidesInternalCause(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	buf := captureLogs(t)
 
@@ -47,12 +47,39 @@ func TestRespondWithError_4xxAppError_LogsWarnAndHidesInternalCause(t *testing.T
 	assert.Equal(t, "trace-4xx", resp.TraceID)
 	assert.NotContains(t, rec.Body.String(), "secret table")
 
+	rawLog := buf.String()
+	assert.Equal(t, 1, bytes.Count(buf.Bytes(), []byte(`"trace_id"`)), "trace_id must not be duplicated")
+
+	var logEntry map[string]any
+	require.NoError(t, json.Unmarshal([]byte(rawLog), &logEntry))
+	assert.Equal(t, "debug", logEntry["level"])
+	assert.Equal(t, "http_client_error_response", logEntry["message"])
+	assert.Equal(t, "trace-4xx", logEntry[numan_log.LogKeyTraceID])
+	assert.Equal(t, CodeInvalidPayload, logEntry[numan_log.LogKeyErrorCode])
+	assert.Equal(t, float64(http.StatusBadRequest), logEntry[numan_log.LogKeyHTTPStatus])
+	assert.Equal(t, "sql: secret table column_x constraint", logEntry["error"])
+}
+
+func TestRespondWithError_SecurityStatus_LogsWarnEvenWithoutUnderlyingErr(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	buf := captureLogs(t)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Set("trace_id", "trace-401")
+
+	RespondWithError(c, NewUnauthorized(CodeInvalidToken, "Token invalide.", nil))
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
 	var logEntry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &logEntry))
 	assert.Equal(t, "warn", logEntry["level"])
-	assert.Equal(t, "trace-4xx", logEntry["trace_id"])
-	assert.Equal(t, CodeInvalidPayload, logEntry["code"])
-	assert.Equal(t, "sql: secret table column_x constraint", logEntry["error"])
+	assert.Equal(t, "http_security_error_response", logEntry["message"])
+	assert.Equal(t, "trace-401", logEntry[numan_log.LogKeyTraceID])
+	assert.Equal(t, CodeInvalidToken, logEntry[numan_log.LogKeyErrorCode])
+	assert.Equal(t, float64(http.StatusUnauthorized), logEntry[numan_log.LogKeyHTTPStatus])
+	assert.Contains(t, logEntry["error"], CodeInvalidToken)
 }
 
 func TestRespondWithError_5xxAppError_LogsErrorAndUsesUnknownTraceFallback(t *testing.T) {
@@ -77,8 +104,10 @@ func TestRespondWithError_5xxAppError_LogsErrorAndUsesUnknownTraceFallback(t *te
 	var logEntry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &logEntry))
 	assert.Equal(t, "error", logEntry["level"])
-	assert.Equal(t, "unknown", logEntry["trace_id"])
-	assert.Equal(t, CodeInternalError, logEntry["code"])
+	assert.Equal(t, "http_error_response", logEntry["message"])
+	assert.Equal(t, "unknown", logEntry[numan_log.LogKeyTraceID])
+	assert.Equal(t, CodeInternalError, logEntry[numan_log.LogKeyErrorCode])
+	assert.Equal(t, float64(http.StatusInternalServerError), logEntry[numan_log.LogKeyHTTPStatus])
 	assert.Contains(t, logEntry["error"], "connection refused")
 }
 
@@ -104,7 +133,8 @@ func TestRespondWithError_RawError_MasksDetailsFromClient(t *testing.T) {
 	var logEntry map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &logEntry))
 	assert.Equal(t, "error", logEntry["level"])
-	assert.Equal(t, "trace-raw", logEntry["trace_id"])
+	assert.Equal(t, "unhandled_internal_error", logEntry["message"])
+	assert.Equal(t, "trace-raw", logEntry[numan_log.LogKeyTraceID])
 	assert.Contains(t, logEntry["error"], "mongo topology closed")
 }
 

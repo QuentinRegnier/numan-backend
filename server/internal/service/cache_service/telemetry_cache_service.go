@@ -40,7 +40,7 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 	var mongoSettings user_settings_models.UserSettingsPayload
 	mongoDocs, errMongo := mongo.UserSettings.Get(map[string]any{"user_id": userID}, nil)
 	if errMongo != nil {
-		numan_log.Warn(ctx).Err(errMongo).Int64("user_id", userID).Msg("Échec L2 lors de la récupération du profil de télémétrie")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("telemetry_profile_l2_read_failed")
 	} else if len(mongoDocs) > 0 {
 		if errStruct := pkg.ToStruct(mongoDocs[0], &mongoSettings); errStruct == nil {
 			profile = lite_models.TelemetryProfileLite{
@@ -50,21 +50,21 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 				TimestampMs:     mongoSettings.TelemetryTimestamp,
 			}
 			go func(p lite_models.TelemetryProfileLite, uID int64) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				if err := SetTelemetryProfile(bgCtx, uID, p); err != nil {
-					numan_log.Warn(bgCtx).Err(err).Int64("user_id", uID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L2->L1 du profil de télémétrie")
+					numan_log.Warn(bgCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(uID).Action(numan_log.ActionHydrate).Msg("telemetry_profile_l1_rehydration_from_l2_failed")
 				}
 			}(profile, userID)
 			return profile, nil
 		} else {
-			numan_log.Warn(ctx).Err(errStruct).Int64("user_id", userID).Msg("Échec de conversion du profil de télémétrie L2")
+			numan_log.Warn(ctx).Err(errStruct).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("telemetry_profile_l2_decode_failed")
 		}
 	}
 
 	// ── L3 : POSTGRESQL ─────────────────────────────
 	postgresSettings, errPg := postgres.FuncLoadUserSettings(ctx, userID)
 	if errPg != nil {
-		numan_log.Warn(ctx).Err(errPg).Int64("user_id", userID).Msg("Échec L3 lors de la récupération du profil de télémétrie")
+		numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg("telemetry_profile_l3_read_failed")
 	} else if postgresSettings.ID != 0 {
 		profile = lite_models.TelemetryProfileLite{
 			Vector:          postgresSettings.TelemetryVector,
@@ -73,9 +73,9 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 			TimestampMs:     postgresSettings.TelemetryTimestamp,
 		}
 		go func(p lite_models.TelemetryProfileLite, uID int64) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if err := SetTelemetryProfile(bgCtx, uID, p); err != nil {
-				numan_log.Warn(bgCtx).Err(err).Int64("user_id", uID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L3->L1 du profil de télémétrie")
+				numan_log.Warn(bgCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(uID).Action(numan_log.ActionHydrate).Msg("telemetry_profile_l1_rehydration_from_l3_failed")
 			}
 		}(profile, userID)
 		return profile, nil

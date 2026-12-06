@@ -88,7 +88,7 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE DES CACHES RAM L1 ───────────────────
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre accepté")
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_accept_object_cache_update_failed")
 	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
@@ -102,7 +102,7 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
 	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre accepté")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_accept_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -125,17 +125,17 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 	if isPublicCommunity {
 		added, errIdx := cache_service.AddUserPublicCommunity(ctx, targetMemberPayload.UserID, input.ConversationID)
 		if errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec d'indexation user:public_comms lors de AcceptCommunityRequest")
+			numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_accept_public_comm_index_failed")
 		} else if added {
 			if errGrowth := cache_service.RecordCommunityMemberJoin(ctx, input.ConversationID); errGrowth != nil {
-				numan_log.Warn(ctx).Err(errGrowth).Int64("conv_id", input.ConversationID).Msg("Échec d'enregistrement de croissance communauté publique lors de AcceptCommunityRequest")
+				numan_log.Warn(ctx).Err(errGrowth).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("member_accept_community_growth_record_failed")
 			}
 		}
 	}
 
 	// ── ÉTAPE 6 : MESSAGE SYSTÈME ET DIFFUSION WEBSOCKET ────────────────────
 	go func() {
-		backgroundContext := context.Background()
+		backgroundContext := numan_log.DetachContext(ctx)
 
 		if targetUserLite, errLite := cache_service.GetUserLite(backgroundContext, targetMemberPayload.UserID); errLite == nil {
 
@@ -162,13 +162,13 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 				},
 			}
 			if _, errSysMsg := message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-				numan_log.Warn(backgroundContext).Err(errSysMsg).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de création du message système member.joined")
+				numan_log.Warn(backgroundContext).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_joined_system_message_failed")
 			}
 
 			// B. Préparation du DTO pour le WebSocket
 			conversationPayload, errConvCache := object_cache_service.GetConversationFromObjectCache(backgroundContext, input.ConversationID)
 			if errConvCache != nil {
-				numan_log.Warn(backgroundContext).Err(errConvCache).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 de la conversation pour le broadcast member.joined")
+				numan_log.Warn(backgroundContext).Err(errConvCache).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("member_joined_conversation_cache_read_failed")
 			}
 
 			memberViewDto := member_models.MemberView{
@@ -188,10 +188,10 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 
 			// C. Diffusion WebSocket temps réel
 			if errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberViewDto); errBroadcast != nil {
-				numan_log.Warn(backgroundContext).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de diffusion WebSocket pour member.joined")
+				numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_joined_ws_broadcast_failed")
 			}
 		} else {
-			numan_log.Warn(backgroundContext).Err(errLite).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de lecture du profil cible pour la diffusion member.joined")
+			numan_log.Warn(backgroundContext).Err(errLite).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_joined_target_profile_load_failed")
 		}
 	}()
 

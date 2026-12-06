@@ -190,13 +190,13 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 
 	// ── ÉTAPE 7 : CACHE REDIS L1 ET INDEXATION TIMELINE ─────────────────────
 	if errCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("post_id", newPostID).Msg("Échec de la mise en cache de la publication")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).PostID(newPostID).Msg("post_create_cache_set_failed")
 	}
 
 	// Un post en quarantaine (Shadowban) n'apparaît pas dans la timeline publique avant sa validation
 	if effectiveVisibility != variables.PostVisibilityQuarantine {
 		if errProfile := cache_service.AddPostToUserProfile(ctx, callerID, newPostID, float64(domain.TimeToMillis(currentTime))); errProfile != nil {
-			numan_log.Warn(ctx).Err(errProfile).Int64("post_id", newPostID).Int64("user_id", callerID).Msg("Échec de l'indexation du post dans la timeline utilisateur L1")
+			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).PostID(newPostID).Msg("post_create_timeline_index_failed")
 		}
 	}
 
@@ -204,7 +204,7 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 
 	errQueue := redis.EnqueueDB(ctx, newPostID, 0, redis.EntityPost, redis.ActionCreate, postPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("post_id", newPostID).Msg("Échec du Write-Behind lors de la création d'un post")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(newPostID).Action(numan_log.ActionCreate).Msg("post_create_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return -1, errQueue
 	}

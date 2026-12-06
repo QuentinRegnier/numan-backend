@@ -1,6 +1,8 @@
 package observability
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,7 +12,62 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
+
+// Canonical structured log field keys aligned with server/internal/domain/numan_log (zero coupling).
+const (
+	KeyService    = "service"
+	KeyDatacenter = "datacenter"
+	KeyTraceID    = "trace_id"
+	KeyErrorCode  = "error_code"
+	KeyHTTPStatus = "http_status"
+	KeyLatencyMs  = "latency_ms"
+	KeyWorkerName = "worker_name"
+	KeyOperation  = "operation"
+	KeyMethod     = "method"
+	KeyRoute      = "route"
+	KeyDependency = "dependency"
+)
+
+const maxTraceIDLen = 64
+
+// ResolveOrGenerateTraceID extracts a safe X-Trace-ID header from r or generates a random fallback ID.
+func ResolveOrGenerateTraceID(r *http.Request) string {
+	if r != nil {
+		if raw := strings.TrimSpace(r.Header.Get("X-Trace-ID")); isSafeTraceID(raw) {
+			return raw
+		}
+	}
+	var buf [12]byte
+	if _, err := rand.Read(buf[:]); err == nil {
+		return hex.EncodeToString(buf[:])
+	}
+	return fmt.Sprintf("wm-%d", time.Now().UTC().UnixNano())
+}
+
+func isSafeTraceID(s string) bool {
+	if len(s) == 0 || len(s) > maxTraceIDLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// LatencyMs converts a time.Duration to milliseconds with microsecond precision.
+func LatencyMs(d time.Duration) float64 {
+	if d < 0 {
+		return 0
+	}
+	return float64(d.Microseconds()) / 1000.0
+}
 
 // Logger wraps slog.Logger with JSON output to stdout (12-Factor, safe for readOnlyRootFilesystem).
 type Logger struct {
@@ -35,10 +92,23 @@ func NewLogger(w io.Writer, level string, datacenterID string) *Logger {
 		lvl = slog.LevelInfo
 	}
 
-	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: lvl})
+	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level: lvl,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			switch a.Key {
+			case slog.MessageKey:
+				a.Key = "message"
+			case slog.LevelKey:
+				if l, ok := a.Value.Any().(slog.Level); ok {
+					a.Value = slog.StringValue(strings.ToLower(l.String()))
+				}
+			}
+			return a
+		},
+	})
 	base := slog.New(handler).With(
-		slog.String("service", "numan-watermark"),
-		slog.String("datacenter", datacenterID),
+		slog.String(KeyService, "numan-watermark"),
+		slog.String(KeyDatacenter, datacenterID),
 	)
 	return &Logger{Logger: base}
 }

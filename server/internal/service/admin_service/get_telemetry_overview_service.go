@@ -40,10 +40,9 @@ func GetTelemetryOverviewService(ctx context.Context, callerID int64, adminGrade
 	}
 
 	numan_log.Info(ctx).
-		Int64("admin_id", callerID).
-		Str("datacenter", snap.Datacenter).
+		Datacenter(snap.Datacenter).
 		Str("regime", string(snap.SchedulerRegime)).
-		Msg("Consultation administrative de la télémétrie datacenter.")
+		Msg("admin_telemetry_overview_viewed")
 
 	return snap, nil
 }

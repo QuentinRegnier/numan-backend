@@ -89,7 +89,7 @@ func RemovePhysicalMediaBatch(ctx context.Context, storagePaths []string) ([]str
 			continue
 		}
 		if IsProtectedStoragePath(clean) {
-			numan_log.Warn(ctx).Str("path", clean).Msg("Protection statique active : suppression physique bloquée sur préfixe protégé")
+			numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Str("path", clean).Msg("media_delete_blocked_protected_path")
 			continue
 		}
 		originalsByClean[clean] = append(originalsByClean[clean], orig)
@@ -153,7 +153,7 @@ func batchDeleteFromClient(
 				origs = []string{k}
 			}
 			if errObj, hasErr := chunkErrors[k]; hasErr {
-				numan_log.Error(ctx).Err(errObj).Str("bucket", bucket).Str("path", k).Msg("Échec de la suppression physique S3 en lot (RemoveObjects)")
+				numan_log.Error(ctx).Err(errObj).Dep(numan_log.DepMinIO).Bucket(bucket).Str("path", k).Msg("media_s3_batch_delete_failed")
 				wrapped := numan_error.NewInternal(errObj)
 				for _, orig := range origs {
 					failed[orig] = wrapped
@@ -207,7 +207,6 @@ func CopyToLegalVault(ctx context.Context, srcPath string, prefix string, refID 
 	srcBucket := resolveBucketForStoragePath(cleanSrc)
 	obj, err := minio.MinioClient.GetObject(ctx, srcBucket, cleanSrc, miniogo.GetObjectOptions{})
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Str("src_bucket", srcBucket).Str("src_path", cleanSrc).Int64("media_id", mediaID).Msg("Legal Vault : échec ouverture flux source sur MinIO Hot")
 		return "", "", numan_error.NewInternal(err)
 	}
 	defer func() {
@@ -222,7 +221,6 @@ func CopyToLegalVault(ctx context.Context, srcPath string, prefix string, refID 
 		if isS3NoSuchKeyError(errCopy) {
 			return "", "", numan_error.NewNotFound(numan_error.CodeNotFound, "Média source introuvable sur le stockage actif.", errCopy)
 		}
-		numan_log.Error(ctx).Err(errCopy).Str("src_bucket", srcBucket).Str("src_path", cleanSrc).Int64("media_id", mediaID).Msg("Legal Vault : échec lecture flux binaire depuis MinIO Hot")
 		return "", "", numan_error.NewInternal(errCopy)
 	}
 	if written > legalVaultMaxMediaSize {
@@ -248,17 +246,17 @@ func CopyToLegalVault(ctx context.Context, srcPath string, prefix string, refID 
 		},
 	)
 	if errPut != nil {
-		numan_log.Error(ctx).Err(errPut).Str("vault_bucket", vaultBucket).Str("vault_path", vaultPath).Int64("media_id", mediaID).Msg("Legal Vault : échec écriture binaire sur minio-legal-vault")
 		return "", "", numan_error.NewInternal(errPut)
 	}
 
 	numan_log.Info(ctx).
-		Str("vault_bucket", vaultBucket).
+		Dep(numan_log.DepMinIO).
+		Bucket(vaultBucket).
 		Str("vault_path", vaultPath).
 		Int64("ref_id", refID).
-		Int64("media_id", mediaID).
+		MediaID(mediaID).
 		Int64("bytes", written).
-		Msg("Legal Vault : média binaire scellé avec intégrité SHA-256")
+		Msg("legal_vault_media_sealed")
 
 	return vaultPath, sha256Hex, nil
 }
@@ -337,7 +335,6 @@ func PurgeUserMediaPrefix(ctx context.Context, userID int64) (int, error) {
 		Recursive: true,
 	}) {
 		if obj.Err != nil {
-			numan_log.Error(ctx).Err(obj.Err).Int64("user_id", userID).Str("prefix", prefix).Msg("PurgeUserMediaPrefix : échec ListObjects")
 			return 0, numan_error.NewInternal(obj.Err)
 		}
 		if obj.Key != "" && !IsProtectedStoragePath(obj.Key) {

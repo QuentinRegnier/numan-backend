@@ -90,8 +90,8 @@ func StartNodeHeartbeat(
 	if hostname == "" {
 		resolvedHost, errHost := os.Hostname()
 		if errHost != nil {
-			numan_log.Warn(parentCtx).Err(errHost).Str("datacenter", dc).Str("role", role).Int64("node_id", cfg.NodeID).
-				Msg("Impossible de résoudre le hostname système pour le heartbeat cluster")
+			numan_log.Warn(parentCtx).Err(errHost).Datacenter(dc).Str("role", role).Int64("node_id", cfg.NodeID).
+				Msg("cluster_hostname_resolve_failed")
 		} else {
 			hostname = resolvedHost
 		}
@@ -132,8 +132,8 @@ func StartNodeHeartbeat(
 		reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		if err := repoRedis.RegisterClusterNode(reqCtx, dc, memberID, info, ttl); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Str("role", role).Int64("node_id", cfg.NodeID).
-				Msg("Échec de l'enregistrement heartbeat cluster Redis")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(dc).Str("role", role).Int64("node_id", cfg.NodeID).
+				Msg("cluster_heartbeat_register_failed")
 		}
 	}
 
@@ -165,8 +165,8 @@ func StartNodeHeartbeat(
 			unregCtx, unregCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer unregCancel()
 			if err := repoRedis.UnregisterClusterNode(unregCtx, dc, memberID); err != nil {
-				numan_log.Warn(unregCtx).Err(err).Str("datacenter", dc).Str("member", memberID).
-					Msg("Échec du désenregistrement cluster Redis lors du shutdown")
+				numan_log.Warn(unregCtx).Err(err).Dep(numan_log.DepRedis).Datacenter(dc).Str("member", memberID).
+					Msg("cluster_node_unregister_failed")
 			}
 		})
 	}
@@ -183,7 +183,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 
 	knownDCs, err := repoRedis.ListRegisteredDatacenters(ctx)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Msg("Échec de lecture des datacenters enregistrés, repli sur le datacenter courant")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(dc).Msg("cluster_datacenters_read_failed")
 		knownDCs = []string{dc}
 	}
 	sort.Strings(knownDCs)
@@ -195,7 +195,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 	for _, raw := range rawNodes {
 		var node ClusterNodeInfo
 		if err := json.Unmarshal(raw, &node); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Msg("Payload JSON de nœud cluster invalide ignoré")
+			numan_log.Warn(ctx).Err(err).Datacenter(dc).Msg("cluster_node_payload_invalid")
 			continue
 		}
 		nodes = append(nodes, node)
@@ -213,7 +213,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 
 	queueDepth, errQueue := repoRedis.TotalQueueDepth(ctx)
 	if errQueue != nil {
-		numan_log.Warn(ctx).Err(errQueue).Str("datacenter", dc).Msg("Échec de lecture de la profondeur de file Redis pour la topologie cluster")
+		numan_log.Warn(ctx).Err(errQueue).Dep(numan_log.DepRedis).Datacenter(dc).Msg("cluster_queue_depth_read_failed")
 	}
 
 	return &ClusterTopologyResponse{

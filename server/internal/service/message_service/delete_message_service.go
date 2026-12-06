@@ -50,12 +50,12 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 
 	// A. Destruction totale de l'objet JSON (Libération de la RAM pour les autres objets LFU)
 	if errDelObj := object_cache_service.DeleteMessageFromObjectCache(ctx, messagePayload.ID); errDelObj != nil {
-		numan_log.Warn(ctx).Err(errDelObj).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("Échec de la suppression du message dans l'Object Cache")
+		numan_log.Warn(ctx).Err(errDelObj).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).ConversationID(messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("message_object_cache_evict_failed")
 	}
 
 	// B. Retrait de l'ID du ZSET de l'historique de la conversation pour éviter de créer un "trou" (nil) au prochain GET.
 	if errZRem := redis.MessagesIndex.ZRem(ctx, messagePayload.ConversationID, strconv.FormatInt(messagePayload.ID, 10)); errZRem != nil {
-		numan_log.Warn(ctx).Err(errZRem).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("Échec du retrait du message de l'index MessagesIndex")
+		numan_log.Warn(ctx).Err(errZRem).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).ConversationID(messagePayload.ConversationID).Action(numan_log.ActionEvict).Msg("message_index_remove_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -71,22 +71,22 @@ func DeleteMessage(ctx context.Context, callerID int64, input message_models.Del
 	// ── ÉTAPE 5 : SYNCHRONISATION TEMPS RÉEL (ASYNCHRONE) ───────────────────
 
 	go func() {
-		backgroundCtx := context.Background()
+		backgroundCtx := numan_log.DetachContext(ctx)
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.deleted", messagePayload)
 		if errBroadcast != nil {
-			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.deleted")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Msg("message_deleted_ws_broadcast_failed")
 		}
 
 		// SYNC LEDGER (Trigger granulaire pour muter le SQLite des clients hors ligne)
 		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundCtx, messagePayload.ConversationID)
 		if errMembers != nil {
-			numan_log.Warn(backgroundCtx).Err(errMembers).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de lecture des participants pour le Sync Ledger")
+			numan_log.Warn(backgroundCtx).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Msg("message_delete_participants_cache_read_failed")
 			return
 		}
 		syncTargetIDs := pkg.ParseInt64List(participantsStringList)
 		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, syncTargetIDs); errLedger != nil {
-			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+			numan_log.Warn(backgroundCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Action(numan_log.ActionSync).Msg("message_delete_sync_ledger_record_failed")
 		}
 	}()
 

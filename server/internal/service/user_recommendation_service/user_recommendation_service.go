@@ -78,10 +78,10 @@ func GetUserRecommendations(
 	if input.Force {
 		acquired, errLock := cache_service.AcquireUserRecoComputeLock(ctx, callerID)
 		if errLock != nil {
-			numan_log.Warn(ctx).Err(errLock).Int64("user_id", callerID).Msg("Avertissement lors de la vérification du verrou de calcul de recommandation")
+			numan_log.Warn(ctx).Err(errLock).Dep(numan_log.DepRedis).Msg("user_reco_compute_lock_check_failed")
 		} else if acquired {
 			if errEnq := EnqueueGenerateUserRecommendations(ctx, callerID, true, "http_force"); errEnq != nil {
-				numan_log.Warn(ctx).Err(errEnq).Int64("user_id", callerID).Msg("Échec de la mise en file d'attente du recalcul forcé de recommandations")
+				numan_log.Warn(ctx).Err(errEnq).Dep(numan_log.DepRedis).Msg("user_reco_force_enqueue_failed")
 			} else {
 				jobEnqueued = true
 			}
@@ -91,7 +91,6 @@ func GetUserRecommendations(
 	// ── ÉTAPE 2 : LECTURE ULTRA-RAPIDE EN CACHE L1 (ZSET) ───────────────────
 	recommendedIDs, cacheHit, errCache := cache_service.GetUserRecommendationIDs(ctx, callerID, input.Sort, input.Limit)
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("user_id", callerID).Str("sort", input.Sort).Msg("Erreur L1 lors de la lecture des recommandations d'utilisateurs")
 		// Error already wrapped by cache_service.GetUserRecommendationIDs; propagate it without wrapping again.
 		return user_recommendation_models.GetUserRecommendationsOutput{}, errCache
 	}
@@ -100,7 +99,7 @@ func GetUserRecommendations(
 	if !cacheHit {
 		if !jobEnqueued {
 			if errEnq := EnqueueGenerateUserRecommendations(ctx, callerID, false, "cache_miss"); errEnq != nil {
-				numan_log.Warn(ctx).Err(errEnq).Int64("user_id", callerID).Msg("Échec de la mise en file d'attente du calcul initial de recommandations")
+				numan_log.Warn(ctx).Err(errEnq).Dep(numan_log.DepRedis).Msg("user_reco_initial_enqueue_failed")
 			}
 		}
 
@@ -219,7 +218,6 @@ func SkipUserRecommendation(
 
 	// 1. Écriture synchrone dans le Cuckoo Filter L1 Redis (succès obligatoire pour valider la requête)
 	if errL1 := cache_service.AddUserRecoSkipToCuckoo(ctx, callerID, input.SkippedUserID); errL1 != nil {
-		numan_log.Error(ctx).Err(errL1).Int64("user_id", callerID).Int64("skipped_user_id", input.SkippedUserID).Msg("Échec L1 lors de l'ajout du skip dans le Cuckoo Filter")
 		// Error already wrapped by cache_service.AddUserRecoSkipToCuckoo; propagate it without wrapping again.
 		return user_recommendation_models.SkipUserRecommendationOutput{}, errL1
 	}
@@ -239,7 +237,7 @@ func SkipUserRecommendation(
 		skipPayload,
 		redis.TargetMongo,
 	); errQueue != nil {
-		numan_log.Warn(ctx).Err(errQueue).Int64("user_id", callerID).Int64("skipped_user_id", input.SkippedUserID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L2 du skip de recommandation")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(input.SkippedUserID).Action(numan_log.ActionSync).Msg("user_reco_skip_enqueue_failed")
 	}
 
 	return user_recommendation_models.SkipUserRecommendationOutput{
@@ -434,14 +432,15 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 	}
 
 	numan_log.Info(ctx).
-		Int64("user_id", targetUserID).
+		Dep(numan_log.DepRedis).
+		TargetUserID(targetUserID).
 		Int("candidates_viable", len(viableCandidates)).
 		Int("geo_count", len(geoTop)).
 		Int("aff_count", len(affTop)).
 		Int("taste_count", len(tasteTop)).
 		Int("global_count", len(globalTop)).
-		Int64("duration_ms", time.Since(startTime).Milliseconds()).
-		Msg("Recommandations d'utilisateurs calculées et publiées avec succès en L1")
+		Latency(time.Since(startTime)).
+		Msg("user_recommendations_published")
 
 	return nil
 }
@@ -731,7 +730,7 @@ func loadSharedCommunitySizesBatch(ctx context.Context, targetUserID int64, viab
 	// Chargement groupé des participants de chaque communauté via SMembersBatch (Cluster-safe)
 	membersByConv, errMembers := redis.ConvParticipants.SMembersBatch(ctx, convIDs)
 	if errMembers != nil {
-		numan_log.Warn(ctx).Err(errMembers).Int64("user_id", targetUserID).Msg("Avertissement L1 lors de la lecture groupée des participants communautaires")
+		numan_log.Warn(ctx).Err(errMembers).Dep(numan_log.DepRedis).TargetUserID(targetUserID).Msg("user_reco_community_members_batch_read_failed")
 	}
 
 	candidateSet := make(map[int64]struct{}, len(viableCandidates))

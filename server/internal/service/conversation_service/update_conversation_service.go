@@ -128,7 +128,6 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	// ── ÉTAPE 2B : SYNCHRONISATION L3 ATOMIQUE EN CAS DE CHANGEMENT DE LANGUE ─
 	if hasLangChanged && infraPostgres.PostgresDB != nil {
 		if _, errPgLang := pgRepo.FuncUpdateCommunityLang(ctx, conversationPayload.ID, conversationPayload.Lang); errPgLang != nil {
-			numan_log.Error(ctx).Err(errPgLang).Int64("conv_id", conversationPayload.ID).Str("old_lang", oldLang).Str("new_lang", conversationPayload.Lang).Msg("Échec L3 de mise à jour atomique de la langue de communauté")
 			// Error already wrapped by pgRepo.FuncUpdateCommunityLang; propagate it without wrapping again.
 			return conversation_models.UpdateConversationOutput{}, errPgLang
 		}
@@ -137,13 +136,13 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	// ── ÉTAPE 3 : MISE À JOUR IMMÉDIATE L1 (RAM OBJECT & SPEED CACHE) ───────
 
 	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", conversationPayload.ID).Msg("Échec de mise en cache L1 lors de la modification de la conversation")
+		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_object_cache_set_failed")
 	}
 
 	if hasTitleChanged || hasDescriptionChanged || hasAvatarChanged || hasSettingsChanged || hasLinkChanged || hasLangChanged {
 		liteConversationRequest := service.ToConvLiteRequest(conversationPayload)
 		if errSetMeta := redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest); errSetMeta != nil {
-			numan_log.Warn(ctx).Err(errSetMeta).Int64("conv_id", conversationPayload.ID).Msg("Échec de mise à jour ConvMeta lors de la modification de la conversation")
+			numan_log.Warn(ctx).Err(errSetMeta).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_meta_cache_set_failed")
 		}
 	}
 
@@ -152,11 +151,11 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		if oldLang != "" {
 			if oldPinSlot > 0 {
 				if errDelPin := cache_service.DeleteCommunityPinInCache(ctx, oldLang, oldPinSlot); errDelPin != nil {
-					numan_log.Warn(ctx).Err(errDelPin).Int64("conv_id", conversationPayload.ID).Str("old_lang", oldLang).Int("old_pin_slot", oldPinSlot).Msg("Échec de suppression du pin Redis dans l'ancienne langue")
+					numan_log.Warn(ctx).Err(errDelPin).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Str("old_lang", oldLang).Int("old_pin_slot", oldPinSlot).Msg("community_lang_change_old_pin_delete_failed")
 				}
 			}
 			if errRemPin := cache_service.RemoveCommunityPinByConversationID(ctx, oldLang, conversationPayload.ID); errRemPin != nil {
-				numan_log.Warn(ctx).Err(errRemPin).Int64("conv_id", conversationPayload.ID).Str("old_lang", oldLang).Msg("Échec de nettoyage résiduel du pin Redis dans l'ancienne langue")
+				numan_log.Warn(ctx).Err(errRemPin).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Str("old_lang", oldLang).Msg("community_lang_change_old_pin_cleanup_failed")
 			}
 		}
 
@@ -168,7 +167,7 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 				hadScore = true
 			}
 			if errRemRank := cache_service.RemoveRankedCommunity(ctx, oldLang, conversationPayload.ID); errRemRank != nil {
-				numan_log.Warn(ctx).Err(errRemRank).Int64("conv_id", conversationPayload.ID).Str("old_lang", oldLang).Msg("Échec de retrait de la communauté de l'ancien ZSET de recommandation")
+				numan_log.Warn(ctx).Err(errRemRank).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Str("old_lang", oldLang).Msg("community_lang_change_old_recommendation_remove_failed")
 			}
 		}
 
@@ -189,7 +188,7 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		}
 
 		if errUpsert := cache_service.UpsertRankedCommunityScore(ctx, conversationPayload.Lang, conversationPayload.ID, scoreToMove); errUpsert != nil {
-			numan_log.Warn(ctx).Err(errUpsert).Int64("conv_id", conversationPayload.ID).Str("new_lang", conversationPayload.Lang).Msg("Échec de migration de la communauté vers le nouveau ZSET de recommandation")
+			numan_log.Warn(ctx).Err(errUpsert).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Lang(conversationPayload.Lang).Msg("community_lang_change_new_recommendation_upsert_failed")
 		}
 	}
 
@@ -197,7 +196,6 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 
 	errQueue := redis.EnqueueDB(ctx, conversationPayload.ID, conversationPayload.ID, redis.EntityConversation, redis.ActionUpdate, conversationPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("conv_id", conversationPayload.ID).Msg("Échec du Write-Behind lors de la modification de la conversation")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return conversation_models.UpdateConversationOutput{}, errQueue
 	}
@@ -205,22 +203,22 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	// ── ÉTAPE 5 : DÉLÉGATION WEBSOCKETS ET ROUTINES DE FOND ─────────────────
 
 	go func(payload conversation_models.ConversationPayload, convID int64, adminID int64, dropApproval bool) {
-		backgroundContext := context.Background()
+		backgroundContext := numan_log.DetachContext(ctx)
 
 		// A. Émission Temps Réel (WebSockets)
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, convID, "conversation.updated", payload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Erreur d'émission WebSocket pour conversation.updated")
+			numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).Msg("conversation_updated_ws_broadcast_failed")
 		}
 
 		// B. SYNC LEDGER (Trigger d'Invalition Mutuelle Global)
 		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, convID)
 		if errMembers != nil {
-			numan_log.Warn(backgroundContext).Err(errMembers).Int64("conv_id", convID).Msg("Échec de lecture des participants pour le registre de synchronisation après mise à jour")
+			numan_log.Warn(backgroundContext).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(convID).Msg("conversation_update_participants_read_failed")
 		} else {
 			syncTargetIDs := pkg.ParseInt64List(participantsStringList)
 			if errSync := cache_service.RecordConversationMutation(backgroundContext, convID, syncTargetIDs); errSync != nil {
-				numan_log.Warn(backgroundContext).Err(errSync).Int64("conv_id", convID).Msg("Échec d'enregistrement de mutation de conversation dans le registre de synchronisation")
+				numan_log.Warn(backgroundContext).Err(errSync).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionSync).Msg("conversation_update_sync_ledger_record_failed")
 			}
 		}
 

@@ -21,6 +21,10 @@ var (
 	loggerMu       sync.Mutex
 	asyncWriter    diode.Writer
 	hasAsyncWriter bool
+	currentOutput  io.Writer = os.Stdout
+	currentLevel             = zerolog.InfoLevel
+	serviceRole    string
+	datacenterID   string
 )
 
 // shouldLogToFile détermine si la rotation de logs sur disque (Lumberjack) doit être activée.
@@ -42,6 +46,73 @@ func writeStderrDiagnostic(format string, args ...any) {
 	}
 }
 
+// parseLogLevel parses LOG_LEVEL (debug, info, warn, error) and defaults to info.
+func parseLogLevel(raw string) zerolog.Level {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debug":
+		return zerolog.DebugLevel
+	case "warn", "warning":
+		return zerolog.WarnLevel
+	case "error":
+		return zerolog.ErrorLevel
+	case "info", "":
+		return zerolog.InfoLevel
+	default:
+		return zerolog.InfoLevel
+	}
+}
+
+// buildLogger constructs the configured zerolog.Logger with level sampling
+// (never sampling Error/Fatal), global service metadata tags, and caller frame skip
+// accounting for numan_log.LogBuilder.
+func buildLogger(output io.Writer, level zerolog.Level, role, dc string) zerolog.Logger {
+	burstSampler := &zerolog.BurstSampler{
+		Burst:       50,
+		Period:      1 * time.Second,
+		NextSampler: &zerolog.BasicSampler{N: 100},
+	}
+	levelSampler := zerolog.LevelSampler{
+		DebugSampler: burstSampler,
+		InfoSampler:  burstSampler,
+		WarnSampler:  burstSampler,
+		ErrorSampler: nil, // 100% of ERROR and FATAL logs are always emitted.
+	}
+
+	zerolog.TimeFieldFormat = time.RFC3339Nano
+
+	ctxBuilder := zerolog.New(output).
+		Level(level).
+		Sample(levelSampler).
+		With().
+		Timestamp().
+		Str("service", "numan-backend")
+
+	if role != "" {
+		ctxBuilder = ctxBuilder.Str("server_role", role)
+	}
+	if dc != "" {
+		ctxBuilder = ctxBuilder.Str("datacenter", dc)
+	}
+
+	return ctxBuilder.
+		CallerWithSkipFrameCount(zerolog.CallerSkipFrameCount + 1).
+		Logger()
+}
+
+// SetServiceMeta attaches immutable service identity tags (server_role, datacenter)
+// to the global logger at startup without duplicating fields.
+func SetServiceMeta(role, dc string) {
+	loggerMu.Lock()
+	defer loggerMu.Unlock()
+
+	serviceRole = strings.TrimSpace(role)
+	datacenterID = strings.TrimSpace(dc)
+	if currentOutput == nil {
+		currentOutput = os.Stdout
+	}
+	Log = buildLogger(currentOutput, currentLevel, serviceRole, datacenterID)
+}
+
 func InitLogger() {
 	loggerMu.Lock()
 	defer loggerMu.Unlock()
@@ -55,7 +126,7 @@ func InitLogger() {
 			logPath = "logs/numan.log"
 		}
 
-		// 1. ROTATION DES LOGS (Lumberjack — mode dev / opt-in uniquement)
+		// 1. Log rotation (Lumberjack — dev / opt-in only)
 		fileLogger := &lumberjack.Logger{
 			Filename:   logPath,
 			MaxSize:    50,
@@ -64,35 +135,20 @@ func InitLogger() {
 			Compress:   true,
 		}
 
-		// 2. ÉCRITURE ASYNCHRONE / BUFFERISÉE (Diode)
+		// 2. Buffered asynchronous file writer (Diode)
 		asyncWriter = diode.NewWriter(fileLogger, 10000, 10*time.Millisecond, func(missed int) {
-			writeStderrDiagnostic("⚠️ LOGGER WARNING: Buffer plein, %d messages abandonnés\n", missed)
+			writeStderrDiagnostic("logger_diode_dropped missed=%d\n", missed)
 		})
 		hasAsyncWriter = true
 		output = zerolog.MultiLevelWriter(os.Stdout, asyncWriter)
 	}
 
-	// 3. ÉCHANTILLONNAGE ANTI-DDOS (BurstSampler)
-	sampler := &zerolog.BurstSampler{
-		Burst:       50,
-		Period:      1 * time.Second,
-		NextSampler: &zerolog.BasicSampler{N: 100},
-	}
-
-	// 4. CONFIGURATION DU FORMAT JSON NOUVELLE GÉNÉRATION
-	zerolog.TimeFieldFormat = time.RFC3339Nano
-
-	// Initialisation de l'instance globale
-	Log = zerolog.New(output).
-		Sample(sampler).
-		With().
-		Timestamp().
-		Caller().
-		Logger()
+	currentOutput = output
+	currentLevel = parseLogLevel(os.Getenv("LOG_LEVEL"))
+	Log = buildLogger(currentOutput, currentLevel, serviceRole, datacenterID)
 }
 
-// CloseLogger vide proprement le buffer asynchrone sur le disque et ferme la goroutine
-// uniquement lorsque la sortie fichier a été activée.
+// CloseLogger flushes the asynchronous file buffer and stops its goroutine when file output is enabled.
 func CloseLogger() {
 	loggerMu.Lock()
 	defer loggerMu.Unlock()
@@ -103,6 +159,6 @@ func CloseLogger() {
 	hasAsyncWriter = false
 
 	if err := asyncWriter.Close(); err != nil {
-		writeStderrDiagnostic("Erreur lors de la fermeture du writer asynchrone: %v\n", err)
+		writeStderrDiagnostic("logger_async_writer_close_failed err=%v\n", err)
 	}
 }

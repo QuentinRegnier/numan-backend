@@ -64,7 +64,7 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 	// ── ÉTAPE 4 : MISE À JOUR IMMÉDIATE L1 (OBJECT CACHE) ───────────────────
 
 	if errSetMsg := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSetMsg != nil {
-		numan_log.Warn(ctx).Err(errSetMsg).Int64("message_id", messagePayload.ID).Int64("conversation_id", messagePayload.ConversationID).Action(numan_log.ActionUpdate).Msg("Échec de la mise à jour L1 du message dans l'Object Cache")
+		numan_log.Warn(ctx).Err(errSetMsg).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).ConversationID(messagePayload.ConversationID).Action(numan_log.ActionUpdate).Msg("message_object_cache_update_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -80,17 +80,17 @@ func UpdateMessage(ctx context.Context, callerID int64, input message_models.Upd
 	// ── ÉTAPE 6 : DIFFUSION TEMPS RÉEL (ASYNCHRONE) ─────────────────────────
 
 	go func() {
-		backgroundCtx := context.Background()
+		backgroundCtx := numan_log.DetachContext(ctx)
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.updated", messagePayload)
 		if errBroadcast != nil {
-			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.updated")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Msg("message_updated_ws_broadcast_failed")
 		}
 
 		// SYNC LEDGER (Trigger granulaire)
 		participantIDs := getParticipantIDsForLedgerSync(backgroundCtx, messagePayload.ConversationID)
 		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs); errLedger != nil {
-			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+			numan_log.Warn(backgroundCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Action(numan_log.ActionSync).Msg("message_updated_sync_ledger_record_failed")
 		}
 	}()
 

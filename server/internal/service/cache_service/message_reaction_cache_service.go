@@ -77,7 +77,7 @@ func IncrementReactionCount(ctx context.Context, messageID int64, emojiString st
 	if newCounterValue <= 0 {
 		errDel := redis.MessageReactionCounts.HDel(ctx, messageID, emojiString)
 		if errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Msg("Échec du nettoyage HDel après décrémentation à zéro")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(messageID).Str("emoji", emojiString).Msg("message_reaction_count_cleanup_failed")
 		}
 	}
 
@@ -101,7 +101,7 @@ func GetMessageReactionCounts(ctx context.Context, messageID int64) (map[string]
 	for emojiKey, countStr := range rawReactionMap {
 		parsedCount, errParse := strconv.Atoi(countStr)
 		if errParse != nil {
-			numan_log.Warn(ctx).Err(errParse).Int64("message_id", messageID).Str("emoji", emojiKey).Msg("Valeur de compteur de réaction invalide dans Redis")
+			numan_log.Warn(ctx).Err(errParse).Dep(numan_log.DepRedis).MessageID(messageID).Str("emoji", emojiKey).Msg("message_reaction_count_parse_failed")
 			continue
 		}
 		if parsedCount > 0 {

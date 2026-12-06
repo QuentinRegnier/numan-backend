@@ -36,10 +36,10 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 	// ── ÉTAPE 2 : PURGE DU CACHE L1 ET PRÉPARATION DU SOFT DELETE ───────────
 
 	if errDel := object_cache_service.DeleteCommentFromObjectCache(ctx, commentPayload.ID); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Int64("comment_id", commentPayload.ID).Msg("Échec de la purge L1 du commentaire supprimé")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Msg("comment_cache_delete_failed")
 	}
 	if errRem := object_cache_service.RemoveCommentFromZSET(ctx, commentPayload.PostID, commentPayload.ID); errRem != nil {
-		numan_log.Warn(ctx).Err(errRem).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec du retrait L1 du commentaire du ZSET")
+		numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).PostID(commentPayload.PostID).CommentID(commentPayload.ID).Msg("comment_zset_remove_failed")
 	}
 
 	// Décrémentation en Temps Réel du Post Parent
@@ -50,7 +50,7 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 		}
 
 		if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
-			numan_log.Warn(ctx).Err(errPostCache).Int64("post_id", postPayload.ID).Msg("Échec de la mise à jour L1 du compteur de commentaires du post parent")
+			numan_log.Warn(ctx).Err(errPostCache).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("comment_delete_parent_post_counter_update_failed")
 		}
 		cache_service.UpdatePostRecommendationScore(ctx, postPayload)
 	}
@@ -64,7 +64,7 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 	// de répercuter le -1 sur le CommentCount du post parent en BDD.
 	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, commentPayload.PostID, redis.EntityComment, redis.ActionDelete, commentPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", commentPayload.ID).Msg("Échec critique : Impossible d'enqueue la suppression du commentaire")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionDelete).Msg("comment_delete_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}

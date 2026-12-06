@@ -74,7 +74,6 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	// Remise à zéro du curseur de lecture après l'analyse
 	if _, errSeek := fileStream.Seek(0, io.SeekStart); errSeek != nil {
-		numan_log.Error(context.Background()).Err(errSeek).Msg("Erreur lors du reset du curseur de lecture du fichier uploadé")
 		return numan_error.NewInternal(errSeek)
 	}
 
@@ -97,7 +96,6 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	}
 
 	if errEncode := avif.Encode(&avifBuffer, decodedImage, encodingOptions); errEncode != nil {
-		numan_log.Error(context.Background()).Err(errEncode).Msg("Erreur interne lors de l'encodage AVIF de l'image")
 		return numan_error.NewInternal(errEncode)
 	}
 
@@ -127,7 +125,6 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	)
 
 	if errUpload != nil {
-		numan_log.Error(context.Background()).Err(errUpload).Str("path", storagePath).Msg("Échec de l'upload du fichier vers l'Object Storage (MinIO/S3)")
 		return numan_error.NewInternal(errUpload)
 	}
 
@@ -144,17 +141,17 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 		UpdatedAt:   domain.TimeToMillis(currentTime),
 	}
 
-	ctx := context.Background()
+	ctx := numan_log.WithUserID(context.Background(), ownerID)
 	if err := mediaPayload.Validate(); err != nil {
 		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après validation invalide du média")
+			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("media_upload_s3_rollback_failed")
 		}
 		// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 		return err
 	}
 
 	if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise en cache L1 du Média")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).MediaID(mediaID).Msg("media_upload_cache_set_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ET ROLLBACK ─────────
@@ -162,10 +159,9 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll)
 
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Impossible d'enqueue le Média, lancement du Rollback S3...")
 		// ROLLBACK : On supprime le fichier orphelin sur le S3 si la BDD n'a pas pu être notifiée
 		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec d'EnqueueDB du média")
+			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("media_upload_s3_rollback_failed")
 		}
 
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
@@ -174,10 +170,9 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 	compliance_service.RecordLCENEvent(ctx, ownerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityMedia, mediaID)
 
 	numan_log.Info(ctx).
-		Int64("media_id", mediaID).
+		MediaID(mediaID).
 		Int("visibility", initialVisibility).
-		Int64("owner_id", ownerID).
-		Msg("Nouveau média traité et uploadé avec succès")
+		Msg("media_uploaded")
 
 	return nil
 }
@@ -278,7 +273,6 @@ func UploadAdminArticleAsset(
 		},
 	)
 	if errUpload != nil {
-		numan_log.Error(ctx).Err(errUpload).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec de l'upload de l'asset d'article vers MinIO")
 		return media_models.UploadAdminArticleAssetOutput{}, numan_error.NewInternal(errUpload)
 	}
 
@@ -295,28 +289,26 @@ func UploadAdminArticleAsset(
 
 	if errVal := mediaPayload.Validate(); errVal != nil {
 		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après validation invalide de l'asset d'article")
+			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("article_asset_s3_rollback_failed")
 		}
 		// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 		return media_models.UploadAdminArticleAssetOutput{}, errVal
 	}
 
 	if errCache := object_cache_service.SetMediaInObjectCache(ctx, mediaPayload); errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("media_id", mediaID).Msg("Échec de la mise en cache L1 de l'asset d'article, rollback S3...")
 		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec L1 de l'asset d'article")
+			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("article_asset_s3_rollback_failed")
 		}
 		// Error already wrapped by object_cache_service.SetMediaInObjectCache; propagate it without wrapping again.
 		return media_models.UploadAdminArticleAssetOutput{}, errCache
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, mediaID, adminID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("media_id", mediaID).Msg("Échec d'EnqueueDB pour l'asset d'article, rollback L1 + S3...")
 		if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mediaID); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("media_id", mediaID).Msg("Échec du rollback L1 après échec d'EnqueueDB de l'asset d'article")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mediaID).Msg("article_asset_cache_rollback_failed")
 		}
 		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Str("bucket", bucketName).Str("path", storagePath).Msg("Échec du rollback S3 après échec d'EnqueueDB de l'asset d'article")
+			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("article_asset_s3_rollback_failed")
 		}
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return media_models.UploadAdminArticleAssetOutput{}, errQueue
@@ -325,11 +317,11 @@ func UploadAdminArticleAsset(
 	publicURL := GeneratePublicMediaURL(storagePath)
 
 	numan_log.Info(ctx).
-		Int64("media_id", mediaID).
-		Int64("user_id", adminID).
+		MediaID(mediaID).
+		Bucket(bucketName).
 		Str("path", storagePath).
 		Str("content_type", contentType).
-		Msg("Asset d'article uploadé avec succès dans le bucket public")
+		Msg("article_asset_uploaded")
 
 	return media_models.UploadAdminArticleAssetOutput{
 		MediaID:     mediaID,
@@ -763,7 +755,6 @@ func transcodeStaticImageToAVIF(data []byte, maxDim int) ([]byte, error) {
 		Speed:   variables.MediaAvifSpeed,
 	}
 	if errEnc := avif.Encode(&avifBuf, decodedImg, opts); errEnc != nil {
-		numan_log.Error(context.Background()).Err(errEnc).Msg("Erreur interne lors de l'encodage AVIF de l'asset d'article")
 		return nil, numan_error.NewInternal(errEnc)
 	}
 

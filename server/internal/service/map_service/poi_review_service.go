@@ -124,11 +124,11 @@ func CreatePOIReviewService(
 
 	if review.Content != "" {
 		if errZ := object_cache_service.AddTextReviewToZSET(ctx, input.POIID, review.ID, review.CreatedAt); errZ != nil {
-			numan_log.Warn(ctx).Err(errZ).Int64("poi_id", input.POIID).Int64("review_id", review.ID).Msg("Échec indexation avis textuel dans ZSET L1")
+			numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Msg("poi_review_zset_add_failed")
 		}
 	} else if isUpdate && oldHadText {
 		if errZ := object_cache_service.RemoveTextReviewFromZSET(ctx, input.POIID, review.ID); errZ != nil {
-			numan_log.Warn(ctx).Err(errZ).Int64("poi_id", input.POIID).Int64("review_id", review.ID).Msg("Échec suppression avis devenu note pure du ZSET L1")
+			numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Msg("poi_review_zset_remove_failed")
 		}
 	}
 
@@ -141,7 +141,7 @@ func CreatePOIReviewService(
 
 	// 5. Persistance asynchrone Write-Behind de l'avis via ActionCreate (routé vers func_upsert_poi_review en L3)
 	if errQ := redis.EnqueueDB(ctx, review.ID, input.POIID, redis.EntityPOIReview, redis.ActionCreate, review, redis.TargetPostgres); errQ != nil {
-		numan_log.Error(ctx).Err(errQ).Int64("poi_id", input.POIID).Int64("review_id", review.ID).Msg("Échec EnqueueDB lors de la création/mise à jour d'un avis POI")
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionCreate).Msg("poi_review_upsert_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return map_models.CreatePOIReviewOutput{}, errQ
 	}
@@ -157,11 +157,10 @@ func CreatePOIReviewService(
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, callerID).
+		Entity("poi_review", review.ID).
 		Int64("poi_id", input.POIID).
-		Int64("review_id", review.ID).
 		Bool("is_update", isUpdate).
-		Msg("Avis/note POI enregistré avec succès")
+		Msg("poi_review_saved")
 
 	return map_models.CreatePOIReviewOutput{
 		Review:          hydratePOIReviewView(ctx, callerID, review),
@@ -205,7 +204,7 @@ func GetPOIReviewsService(
 		if errZ == nil && len(zsetIDs) > 0 {
 			foundMap, missingIDs, errBatch := object_cache_service.GetPOIReviewsBatchFromObjectCache(ctx, zsetIDs)
 			if errBatch != nil {
-				numan_log.Warn(ctx).Err(errBatch).Int64("poi_id", input.POIID).Msg("Échec MGET Object Cache avis POI L1, repli vers PostgreSQL L3")
+				numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Msg("poi_reviews_object_cache_mget_failed")
 				foundMap = make(map[int64]map_models.POIReviewPayload)
 				missingIDs = zsetIDs
 			}
@@ -213,10 +212,10 @@ func GetPOIReviewsService(
 			if len(missingIDs) > 0 && infradb.PostgresDB != nil {
 				l3Missing, errL3 := postgres.FuncGetPOIReviewsByIDs(ctx, missingIDs)
 				if errL3 != nil {
-					numan_log.Warn(ctx).Err(errL3).Int64("poi_id", input.POIID).Msg("Impossible de réhydrater les avis POI manquants depuis PostgreSQL L3")
+					numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Int64("poi_id", input.POIID).Msg("poi_reviews_l3_missing_fetch_failed")
 				} else if len(l3Missing) > 0 {
 					if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, l3Missing); errRehydrate != nil {
-						numan_log.Warn(ctx).Err(errRehydrate).Int64("poi_id", input.POIID).Msg("Échec de la réhydratation L1 des avis POI manquants")
+						numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_l1_missing_rehydrate_failed")
 					}
 					for _, r := range l3Missing {
 						foundMap[r.ID] = r
@@ -255,7 +254,7 @@ func GetPOIReviewsService(
 				if strings.TrimSpace(r.Content) != "" {
 					if input.Offset < variables.MaxZsetPOIReview {
 						if errZAdd := object_cache_service.AddTextReviewToZSET(ctx, input.POIID, r.ID, r.CreatedAt); errZAdd != nil {
-							numan_log.Warn(ctx).Err(errZAdd).Int64("poi_id", input.POIID).Int64("review_id", r.ID).Msg("Échec réhydratation ZSET L1 d'un avis textuel POI")
+							numan_log.Warn(ctx).Err(errZAdd).Dep(numan_log.DepRedis).Entity("poi_review", r.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_review_zset_l1_rehydrate_failed")
 						}
 					}
 					reviews = append(reviews, r)
@@ -263,7 +262,7 @@ func GetPOIReviewsService(
 			}
 			if len(liveReviews) > 0 {
 				if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, liveReviews); errRehydrate != nil {
-					numan_log.Warn(ctx).Err(errRehydrate).Int64("poi_id", input.POIID).Msg("Échec réhydratation Object Cache L1 des avis POI")
+					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_object_cache_l1_rehydrate_failed")
 				}
 			}
 		}
@@ -331,7 +330,7 @@ func DeletePOIReviewService(
 		return map_models.DeletePOIReviewOutput{}, errIdx
 	}
 	if errZ := object_cache_service.RemoveTextReviewFromZSET(ctx, input.POIID, existing.ID); errZ != nil {
-		numan_log.Warn(ctx).Err(errZ).Int64("poi_id", input.POIID).Int64("review_id", existing.ID).Msg("Échec suppression avis du ZSET L1")
+		numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", existing.ID).Int64("poi_id", input.POIID).Msg("poi_review_delete_zset_remove_failed")
 	}
 
 	// 2. Recalcul instantané en RAM du POIPayload
@@ -349,7 +348,7 @@ func DeletePOIReviewService(
 		"updated_at": now,
 	}
 	if errQ := redis.EnqueueDB(ctx, existing.ID, input.POIID, redis.EntityPOIReview, redis.ActionDelete, delPayload, redis.TargetPostgres); errQ != nil {
-		numan_log.Error(ctx).Err(errQ).Int64("poi_id", input.POIID).Int64("review_id", existing.ID).Msg("Échec EnqueueDB lors du Soft Delete de l'avis POI")
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi_review", existing.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionSoftDelete).Msg("poi_review_delete_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return map_models.DeletePOIReviewOutput{}, errQ
 	}
@@ -358,11 +357,10 @@ func DeletePOIReviewService(
 	worker.RegisterPOIReview(input.POIID, ratingDelta, countDelta)
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, callerID).
+		Entity("poi_review", existing.ID).
 		Int64("poi_id", input.POIID).
-		Int64("review_id", existing.ID).
 		Action(numan_log.ActionSoftDelete).
-		Msg("Avis/note POI supprimé (Soft Delete) avec succès")
+		Msg("poi_review_soft_deleted")
 
 	return map_models.DeletePOIReviewOutput{
 		POIID:           input.POIID,
@@ -386,7 +384,7 @@ func getPOIWithFallback(ctx context.Context, poiID int64) (map_models.POIPayload
 	if errL1 == nil {
 		if poi.Visibility < variables.POIVisibilityPublic {
 			if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{poiID}); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Int64("poi_id", poiID).Msg("Échec éviction L1 d'un POI soft-deleted")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
 			}
 			return map_models.POIPayload{}, numan_error.NewNotFound(
 				numan_error.CodeNotFound,
@@ -424,7 +422,7 @@ func getPOIWithFallback(ctx context.Context, poiID int64) (map_models.POIPayload
 
 	poi = l3POIs[0]
 	if errSet := object_cache_service.SetPOIInObjectCache(ctx, poi); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("poi_id", poiID).Msg("Échec réhydratation L1 du POI depuis PostgreSQL")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionHydrate).Msg("poi_l1_rehydrate_from_l3_failed")
 	}
 	return poi, nil
 }
@@ -436,10 +434,10 @@ func findUserPOIReview(ctx context.Context, poiID, userID int64) (map_models.POI
 		if errObj == nil {
 			if review.Visibility < variables.POIReviewVisibilityPublic {
 				if errDel := object_cache_service.DeletePOIReviewFromObjectCache(ctx, review.ID); errDel != nil {
-					numan_log.Warn(ctx).Err(errDel).Int64("poi_id", poiID).Int64("review_id", review.ID).Msg("Échec éviction L1 d'un avis POI soft-deleted")
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", poiID).Action(numan_log.ActionEvict).Msg("poi_review_soft_deleted_l1_evict_failed")
 				}
 				if errDelIdx := object_cache_service.DeleteUserPOIReviewID(ctx, poiID, userID); errDelIdx != nil {
-					numan_log.Warn(ctx).Err(errDelIdx).Int64("poi_id", poiID).Int64("user_id", userID).Msg("Échec éviction L1 de l'index avis utilisateur POI")
+					numan_log.Warn(ctx).Err(errDelIdx).Dep(numan_log.DepRedis).Int64("poi_id", poiID).Action(numan_log.ActionEvict).Msg("poi_review_user_index_evict_failed")
 				}
 			} else {
 				return review, true, nil
@@ -467,10 +465,10 @@ func findUserPOIReview(ctx context.Context, poiID, userID int64) (map_models.POI
 	}
 
 	if errSet := object_cache_service.SetPOIReviewInObjectCache(ctx, existing); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("poi_id", poiID).Int64("review_id", existing.ID).Msg("Échec réhydratation L1 de l'avis POI depuis PostgreSQL")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("poi_review", existing.ID).Int64("poi_id", poiID).Action(numan_log.ActionHydrate).Msg("poi_review_l1_rehydrate_from_l3_failed")
 	}
 	if errSetIdx := object_cache_service.SetUserPOIReviewID(ctx, poiID, userID, existing.ID); errSetIdx != nil {
-		numan_log.Warn(ctx).Err(errSetIdx).Int64("poi_id", poiID).Int64("user_id", userID).Msg("Échec réhydratation L1 de l'index avis utilisateur POI")
+		numan_log.Warn(ctx).Err(errSetIdx).Dep(numan_log.DepRedis).Int64("poi_id", poiID).Action(numan_log.ActionHydrate).Msg("poi_review_user_index_rehydrate_failed")
 	}
 	return existing, true, nil
 }

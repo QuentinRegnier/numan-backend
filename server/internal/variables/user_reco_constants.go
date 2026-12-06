@@ -25,9 +25,8 @@ const (
 	// MongoDB Collection Name (L2 Warm Storage)
 	MongoCollUserRecoSkips = "user_reco_skips"
 
-	// Cuckoo Filter Invariants (N = 3000, ε = 0.01, ~6.3 KB per user)
+	// Cuckoo Filter Invariants (N = 3000, ~6.3 KB per user)
 	UserRecoCuckooCapacity        = 3000
-	UserRecoCuckooFalsePositive   = 0.01
 	UserRecoCuckooBucketSize      = 4
 	UserRecoCuckooMaxIterations   = 500
 	UserRecoCuckooExpansionFactor = 1
@@ -71,9 +70,6 @@ var (
 
 	// Attente maximale bornée lors d'un appel synchrone en cas de cache miss initial
 	UserRecoSyncWaitTimeout = 150 * time.Millisecond
-
-	// Intervalle d'exécution du Cron de rafraîchissement automatique (24–48 heures)
-	UserRecoCronInterval = 24 * time.Hour
 
 	// Fenêtre d'activité (en jours) pour considérer un utilisateur actif lors du Cron
 	UserRecoActiveWindowDays = 30

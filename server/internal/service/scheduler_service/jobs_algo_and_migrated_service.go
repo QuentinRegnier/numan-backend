@@ -267,7 +267,7 @@ func runMostCacheSurgicalPurify(ctx context.Context, cp scheduler_models.JobChec
 
 func runObjectPoolMorningPrewarm(ctx context.Context, cp scheduler_models.JobCheckpoint, _ bool) (scheduler_models.JobCheckpoint, bool, error) {
 	if fill := cache_service.ObjectPoolMaxFillRatio(ctx); fill >= 0.70 {
-		numan_log.Info(ctx).Float64("fill_ratio", fill).Msg("Scheduler: Object Pool >= 70%, pre-warm matinal ignoré")
+		numan_log.Debug(ctx).Job("object_pool_morning_prewarm").Float64("fill_ratio", fill).Msg("scheduler_object_pool_prewarm_skipped")
 		return cp, true, nil
 	}
 	ids, err := cache_service.GetTopRecentRankedPostIDs(ctx, 200)
@@ -277,7 +277,7 @@ func runObjectPoolMorningPrewarm(ctx context.Context, cp scheduler_models.JobChe
 	cp.ItemsTotal = int64(len(ids))
 	if ctx.Err() == nil {
 		if _, errPrewarm := object_cache_service.GetPostsView(ctx, ids); errPrewarm != nil {
-			numan_log.Warn(ctx).Err(errPrewarm).Int("post_count", len(ids)).Msg("Scheduler: avertissement lors du pre-warm matinal Object Pool")
+			numan_log.Warn(ctx).Err(errPrewarm).Dep(numan_log.DepRedis).Job("object_pool_morning_prewarm").Count(len(ids)).Msg("scheduler_object_pool_prewarm_failed")
 		}
 		cp.ItemsDone = int64(len(ids))
 	}

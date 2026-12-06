@@ -30,7 +30,7 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 	if forceRefresh {
 		errDel := redis.Del(ctx, zsetTargetKey)
 		if errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("user_id", callerID).Msg("Impossible de purger le ZSET AddableUsers")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Msg("speed_addable_purge_failed")
 		}
 	}
 
@@ -64,7 +64,7 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			// Récupération des données compressées L1 (MGET natif du manager)
 			multiGetResult, errMGet := redis.UsersLite.GetMany(ctx, extractedTargetIDs)
 			if errMGet != nil {
-				numan_log.Warn(ctx).Err(errMGet).Msg("Échec MGET lors de la reconstruction SpeedAddable")
+				numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("speed_addable_users_mget_failed")
 			} else {
 				for _, targetID := range extractedTargetIDs {
 					binaryData, isFound := multiGetResult.Found[targetID]
@@ -83,7 +83,6 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 
 						err := redis.ZAdd(ctx, zsetTargetKey, 0, lexicographicMemberString)
 						if err != nil {
-							numan_log.Warn(ctx).Err(err).Msg("Échec ZADD lors de la reconstruction SpeedAddable")
 							return nil, numan_error.NewAppError(
 								http.StatusInternalServerError,
 								numan_error.CodeCacheError,
@@ -92,7 +91,7 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 							)
 						}
 					} else {
-						numan_log.Warn(ctx).Err(errUnmarshal).Msg("Échec de désérialisation MessagePack d'un utilisateur ajoutable")
+						numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(targetID).Msg("speed_addable_user_unmarshal_failed")
 					}
 				}
 			}
@@ -100,7 +99,6 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			// TTL Glissant de 5 minutes
 			err := redis.Expire(ctx, zsetTargetKey, 5*time.Minute)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec Expire lors de la reconstruction SpeedAddable")
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -113,7 +111,6 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			// Injection du Marqueur de vide pour éviter le Cache-Hole
 			err := redis.ZAdd(ctx, zsetTargetKey, 0, variables.SpeedCacheEmptyMarker)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec ZADD du marqueur vide lors de la reconstruction SpeedAddable")
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -123,7 +120,6 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			}
 			err = redis.Expire(ctx, zsetTargetKey, 5*time.Minute)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec Expire lors de la reconstruction SpeedAddable")
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -181,7 +177,7 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			if errUnmarshal := msgpack.Unmarshal(binaryData, &userLitePayload); errUnmarshal == nil {
 				hydratedUsersList = append(hydratedUsersList, userLitePayload)
 			} else {
-				numan_log.Warn(ctx).Err(errUnmarshal).Msg("Échec de désérialisation MessagePack d'un utilisateur ajoutable")
+				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(finalID).Msg("speed_addable_user_unmarshal_failed")
 			}
 		}
 	}

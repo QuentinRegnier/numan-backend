@@ -38,9 +38,16 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	}
 
 	uidStr := strconv.FormatInt(userID, 10)
+	var failedOps int
+	recordErr := func(op string, err error) {
+		if err != nil {
+			failedOps++
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Operation(op).Msg("gdpr_l1_purge_step_failed")
+		}
+	}
 	delObj := func(c *repoRedis.Collection, id any) {
 		if c != nil && c.IsReady() {
-			_ = c.DeleteObject(ctx, id)
+			recordErr("delete_object", c.DeleteObject(ctx, id))
 		}
 	}
 
@@ -53,7 +60,7 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	if cleanUser := strings.ToLower(strings.TrimSpace(username)); cleanUser != "" {
 		if repoRedis.UsersLex != nil && repoRedis.UsersLex.IsReady() {
 			member := fmt.Sprintf("%s:%d", cleanUser, userID)
-			_ = repoRedis.UsersLex.ZRem(ctx, variables.LexicographicGlobalKey, member)
+			recordErr("users_lex_zrem", repoRedis.UsersLex.ZRem(ctx, variables.LexicographicGlobalKey, member))
 		}
 	}
 
@@ -94,10 +101,10 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 			continue
 		}
 		if repoRedis.ConvParticipants != nil && repoRedis.ConvParticipants.IsReady() {
-			_ = repoRedis.ConvParticipants.SRem(ctx, cid, uidStr)
+			recordErr("conv_participants_srem", repoRedis.ConvParticipants.SRem(ctx, cid, uidStr))
 		}
 		if repoRedis.ConvMembers != nil && repoRedis.ConvMembers.IsReady() {
-			_ = repoRedis.ConvMembers.HDel(ctx, cid, uidStr)
+			recordErr("conv_members_hdel", repoRedis.ConvMembers.HDel(ctx, cid, uidStr))
 		}
 		delObj(repoRedis.ConvMeta, cid)
 		delObj(repoRedis.Members, fmt.Sprintf("%d:%d", cid, userID))
@@ -124,7 +131,7 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 			langs = []int{0, 1, 2, 3, 4, 5}
 		}
 		for _, lang := range langs {
-			_ = repoRedis.UsersLang.SRem(ctx, lang, uidStr)
+			recordErr("users_lang_srem", repoRedis.UsersLang.SRem(ctx, lang, uidStr))
 		}
 	}
 
@@ -138,9 +145,9 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 		delObj(repoRedis.PostComments, pid)
 		delObj(repoRedis.ContentVectors, pid)
 		if repoRedis.RankedPosts != nil && repoRedis.RankedPosts.IsReady() {
-			_ = repoRedis.RankedPosts.ZRem(ctx, "likes", pidStr)
-			_ = repoRedis.RankedPosts.ZRem(ctx, "views", pidStr)
-			_ = repoRedis.RankedPosts.ZRem(ctx, "recent", pidStr)
+			recordErr("ranked_posts_likes_zrem", repoRedis.RankedPosts.ZRem(ctx, "likes", pidStr))
+			recordErr("ranked_posts_views_zrem", repoRedis.RankedPosts.ZRem(ctx, "views", pidStr))
+			recordErr("ranked_posts_recent_zrem", repoRedis.RankedPosts.ZRem(ctx, "recent", pidStr))
 		}
 	}
 
@@ -150,19 +157,23 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 		if reason == "" {
 			reason = "account_erased"
 		}
-		_ = realtime_service.DistributeToUsers(ctx, "session.revoked", map[string]any{
+		if errWS := realtime_service.DistributeToUsers(ctx, "session.revoked", map[string]any{
 			"user_id": userID,
 			"reason":  reason,
-		}, []int64{userID})
+		}, []int64{userID}); errWS != nil {
+			failedOps++
+			numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).TargetUserID(userID).Msg("gdpr_l1_purge_ws_kick_failed")
+		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, userID).
+		TargetUserID(userID).
 		Int("sessions_purged", len(opt.SessionIDs)).
 		Int("conversations_updated", len(opt.ConversationIDs)).
 		Int("posts_evicted", len(opt.PostIDs)).
+		Int("failed_ops", failedOps).
 		Action(numan_log.ActionEvict).
-		Msg("GDPR L1 Purge : éviction exhaustive des caches Redis utilisateur terminée")
+		Msg("gdpr_l1_user_cache_purged")
 
 	return nil
 }

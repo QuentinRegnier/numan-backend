@@ -43,7 +43,7 @@ func FuncGetArticlesByIDs(ctx context.Context, articleIDs []int64) ([]article_mo
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncGetArticlesByIDs")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_get_articles_by_ids").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

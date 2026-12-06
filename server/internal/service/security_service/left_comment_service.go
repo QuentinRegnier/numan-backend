@@ -39,7 +39,7 @@ func LeftComment(ctx context.Context, commentID int64, userID int64) (comment_mo
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
 			if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionHydrate).Msg("left_comment_l1_heal_from_l2_failed")
 			}
 
 		} else {
@@ -58,15 +58,15 @@ func LeftComment(ctx context.Context, commentID int64, userID int64) (comment_mo
 
 				// AUTO-GUÉRISON L1 (Immédiat en RAM)
 				if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L3")
+					numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionHydrate).Msg("left_comment_l1_heal_from_l3_failed")
 				}
 
 				// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 				go func(c comment_models.CommentPayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					// PartitionKey = PostID pour grouper contextuellement les commentaires
 					if errQueue := redis.EnqueueDB(backgroundCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
-						numan_log.Warn(backgroundCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L3->L2 du commentaire")
+						numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(c.ID).Action(numan_log.ActionHydrate).Msg("left_comment_l2_heal_enqueue_failed")
 					}
 				}(commentPayload)
 			}

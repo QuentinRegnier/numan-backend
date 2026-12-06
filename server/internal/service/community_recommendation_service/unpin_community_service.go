@@ -56,7 +56,7 @@ func UnpinCommunity(
 	unpinned := res.OldPinSlot > 0
 	if unpinned {
 		if errDel := cache_service.DeleteCommunityPinInCache(ctx, res.ConvLang, res.OldPinSlot); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("conversation_id", input.ConversationID).Msg("Échec suppression pin en cache L1")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("community_pin_cache_delete_failed")
 		}
 		syncCommunityCachesAfterAdminMutation(ctx, input.ConversationID, func(c conversation_models.ConversationPayload) conversation_models.ConversationPayload {
 			c.PinSlot = 0
@@ -68,16 +68,16 @@ func UnpinCommunity(
 	} else if res.ConvLang != "" {
 		// Nettoyage défensif en cas de divergence L1/L3
 		if errRem := cache_service.RemoveCommunityPinByConversationID(ctx, res.ConvLang, input.ConversationID); errRem != nil {
-			numan_log.Warn(ctx).Err(errRem).Int64("conversation_id", input.ConversationID).Str("lang", res.ConvLang).Msg("Échec du nettoyage défensif du pin en cache L1")
+			numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Lang(res.ConvLang).Msg("community_pin_defensive_cleanup_failed")
 		}
 	}
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int64("conversation_id", input.ConversationID).
-		Str("lang", res.ConvLang).
+		ConversationID(input.ConversationID).
+		Lang(res.ConvLang).
 		Bool("unpinned", unpinned).
-		Msg("Désépinglage de communauté publique exécuté par un administrateur")
+		Msg("community_unpinned_by_admin")
 
 	return community_recommendation_models.UnpinCommunityOutput{
 		ConversationID: input.ConversationID,

@@ -60,7 +60,7 @@ func MongoGetMember(ctx context.Context, convID int64, userID int64) (member_mod
 		if Messages.DB != nil {
 			realUnread, errCount := Messages.DB.Collection(Messages.Name).CountDocuments(ctx, countFilter)
 			if errCount != nil {
-				numan_log.Warn(ctx).Err(errCount).Int64("conversation_id", convID).Int64("user_id", userID).Msg("Échec du recomptage des messages non lus dans MongoDB")
+				numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Messages.Name).Operation("count_unread_messages").ConversationID(convID).TargetUserID(userID).Err(errCount).Msg("mongo_unread_recount_failed")
 			} else {
 				mem.UnreadCount += int(realUnread)
 			}

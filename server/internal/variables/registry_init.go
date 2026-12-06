@@ -73,10 +73,6 @@ func init() {
 	registerBool("MongoBulkWriteOrdered", "batch", &MongoBulkWriteOrdered)
 
 	// 2. cleaner_constants.go
-	registerDuration("LikeCleanupCronInterval", "cleaner", &LikeCleanupCronInterval, positiveDuration, nil)
-	registerDuration("MediaCleanupCronInterval", "cleaner", &MediaCleanupCronInterval, positiveDuration, nil)
-	registerDuration("ReactionCleanupCronInterval", "cleaner", &ReactionCleanupCronInterval, positiveDuration, nil)
-	registerDuration("SavedCleanupCronInterval", "cleaner", &SavedCleanupCronInterval, positiveDuration, nil)
 	registerBool("RedisOrphanCleanerDryRun", "cleaner", &RedisOrphanCleanerDryRun)
 	registerDuration("RedisOrphanGraceWindow", "cleaner", &RedisOrphanGraceWindow, positiveDuration, nil)
 	registerInt("RedisOrphanScanCount", "cleaner", &RedisOrphanScanCount, positiveInt)
@@ -153,7 +149,6 @@ func init() {
 	// 11. most_cache_constants.go
 	registerInt("MaxStrictElements", "most_cache", &MaxStrictElements, positiveInt)
 	registerInt("MaxTagElements", "most_cache", &MaxTagElements, positiveInt)
-	registerInt("MaxTrendingTagsInRAM", "most_cache", &MaxTrendingTagsInRAM, positiveInt)
 	registerInt("MaxPostsPerTagInRAM", "most_cache", &MaxPostsPerTagInRAM, positiveInt)
 	registerInt("TDDMaxZSET", "most_cache", &TDDMaxZSET, positiveInt)
 	registerInt("TDDCandidates", "most_cache", &TDDCandidates, positiveInt)
@@ -205,8 +200,6 @@ func init() {
 	registerFloat64("TDDLSHConfidenceThreshold", "recommendation", &TDDLSHConfidenceThreshold, unitRatioFloat)
 	registerDuration("TrendCronInterval", "recommendation", &TrendCronInterval, positiveDuration, nil)
 	registerInt64("TrendTopPostsLimit", "recommendation", &TrendTopPostsLimit, positiveInt64)
-	registerInt("TrendTagsRetention", "recommendation", &TrendTagsRetention, negativeInt)
-	registerDuration("HashtagCanonCronInterval", "recommendation", &HashtagCanonCronInterval, positiveDuration, nil)
 	registerInt("HashtagCanonMinLength", "recommendation", &HashtagCanonMinLength, positiveInt)
 	registerFloat64("HashtagCanonMaxDistance", "recommendation", &HashtagCanonMaxDistance, unitRatioFloat)
 
@@ -265,7 +258,6 @@ func init() {
 	registerFloat64("TrustMalusMajorInfraction", "trust_score", &TrustMalusMajorInfraction, unitRatioFloat)
 	registerDuration("TrustScoreFlushInterval", "trust_score", &TrustScoreFlushInterval, positiveDuration, nil)
 	registerDuration("TrustScoreMonthlyCronTick", "trust_score", &TrustScoreMonthlyCronTick, positiveDuration, nil)
-	registerDuration("ModerationAgingCronInterval", "trust_score", &ModerationAgingCronInterval, positiveDuration, nil)
 	registerDuration("ModerationExpirationCronTick", "trust_score", &ModerationExpirationCronTick, positiveDuration, nil)
 	registerFloat64("ModerationWeightIA", "trust_score", &ModerationWeightIA, positiveFloat)
 	registerFloat64("ModerationWeightSignalPost", "trust_score", &ModerationWeightSignalPost, positiveFloat)
@@ -315,11 +307,10 @@ func init() {
 	registerDuration("UserRecoComputeLockTTL", "user_recommendation", &UserRecoComputeLockTTL, positiveDuration, nil)
 	registerDuration("UserRecoListTTL", "user_recommendation", &UserRecoListTTL, positiveDuration, nil)
 	registerDuration("UserRecoSyncWaitTimeout", "user_recommendation", &UserRecoSyncWaitTimeout, positiveDuration, nil)
-	registerDuration("UserRecoCronInterval", "user_recommendation", &UserRecoCronInterval, positiveDuration, nil)
 	registerInt("UserRecoActiveWindowDays", "user_recommendation", &UserRecoActiveWindowDays, positiveInt)
 	registerInt("UserRecoCronBatchSize", "user_recommendation", &UserRecoCronBatchSize, positiveInt)
 
-	// 23. community_reco_constants.go (18 variables hot-reloadables)
+	// 23. community_reco_constants.go (17 variables hot-reloadables)
 	boundedFloat := func(minVal, maxVal float64) func(float64) error {
 		return func(v float64) error {
 			if v < minVal || v > maxVal {
@@ -344,12 +335,6 @@ func init() {
 			return nil
 		}
 	}
-	boundedCronDuration := func(v time.Duration) error {
-		if v < CommunityRecoMinCronInterval || v > CommunityRecoMaxCronInterval {
-			return numan_error.Errorf("doit être compris entre %s et %s", CommunityRecoMinCronInterval, CommunityRecoMaxCronInterval)
-		}
-		return nil
-	}
 
 	registerFloat64("CommunityRecoWeightMembers", "community_recommendation", &CommunityRecoWeightMembers, boundedFloat(0, CommunityRecoMaxMultiplier))
 	registerFloat64("CommunityRecoWeightDynamism", "community_recommendation", &CommunityRecoWeightDynamism, boundedFloat(0, CommunityRecoMaxMultiplier))
@@ -368,7 +353,6 @@ func init() {
 	registerInt("CommunityRecoFreshnessDays", "community_recommendation", &CommunityRecoFreshnessDays, boundedInt(1, CommunityRecoMaxFreshnessDays))
 	registerFloat64("CommunityRecoFriendBoostGamma", "community_recommendation", &CommunityRecoFriendBoostGamma, boundedFloat(0, CommunityRecoMaxMultiplier))
 	registerInt("CommunityRecoFriendEvalCap", "community_recommendation", &CommunityRecoFriendEvalCap, boundedInt(1, CommunityRecoMaxFriendEvalCap))
-	registerDuration("CommunityRecoCronInterval", "community_recommendation", &CommunityRecoCronInterval, boundedCronDuration, nil)
 
 	// 24. retention_constants.go (28 variables hot-reloadables — 0s = suppression immédiate au prochain cron/worker)
 	registerDuration("PostSoftDeleteRetention", "retention", &PostSoftDeleteRetention, nonNegativeDuration, nil)

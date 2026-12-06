@@ -186,7 +186,9 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 
 		if tStats.detected > 0 || tStats.unlinked > 0 || tStats.errors > 0 {
 			numan_log.Info(ctx).
-				Str("collection", target.Name).
+				Worker("redis_orphan_cleanup").
+				Dep(numan_log.DepRedis).
+				Collection(target.Name).
 				Str("tier", target.Tier).
 				Str("entity", target.Entity).
 				Bool("dry_run", cfg.DryRun).
@@ -195,7 +197,7 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 				Int64("detected", tStats.detected).
 				Int64("unlinked", tStats.unlinked).
 				Int64("errors", tStats.errors).
-				Msg("Redis Orphan Cleaner : bilan collection")
+				Msg("redis_orphan_collection_summary")
 		}
 
 		if err != nil {
@@ -208,6 +210,8 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 	}
 
 	numan_log.Info(ctx).
+		Worker("redis_orphan_cleanup").
+		Dep(numan_log.DepRedis).
 		Bool("dry_run", summary.DryRun).
 		Int64("keys_scanned", summary.KeysScanned).
 		Int64("skipped_grace", summary.SkippedGrace).
@@ -216,7 +220,7 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 		Int64("orphans_unlinked", summary.OrphansUnlinked).
 		Int64("errors", summary.Errors).
 		Bool("budget_reached", summary.BudgetReached).
-		Msg("Redis Orphan Cleaner : cycle terminé")
+		Msg("redis_orphan_cleanup_cycle_completed")
 
 	return summary, nil
 }
@@ -273,10 +277,12 @@ func cleanOrphanTarget(
 				cfg.MetricsRegistry.RecordRedisOrphanError("postgres")
 			}
 			numan_log.Error(ctx).Err(errPg).
-				Str("collection", target.Name).
+				Worker("redis_orphan_cleanup").
+				Dep(numan_log.DepPostgres).
+				Collection(target.Name).
 				Str("entity", target.Entity).
-				Int("batch_size", len(uniqueIDs)).
-				Msg("Redis Orphan Cleaner : échec vérification L3 Postgres — lot ignoré sans UNLINK")
+				Count(len(uniqueIDs)).
+				Msg("redis_orphan_postgres_check_failed")
 			return nil
 		}
 
@@ -321,10 +327,12 @@ func cleanOrphanTarget(
 					cfg.MetricsRegistry.RecordRedisOrphanError("unlink")
 				}
 				numan_log.Error(ctx).Err(errUnlink).
-					Str("collection", target.Name).
+					Worker("redis_orphan_cleanup").
+					Dep(numan_log.DepRedis).
+					Collection(target.Name).
 					Str("tier", target.Tier).
-					Int("chunk_size", len(chunk)).
-					Msg("Redis Orphan Cleaner : échec UNLINK Redis sur un lot")
+					Count(len(chunk)).
+					Msg("redis_orphan_unlink_failed")
 				continue
 			}
 
@@ -349,7 +357,7 @@ func cleanOrphanTarget(
 			summary.KeysScanned++
 			stats.scanned++
 
-			id, createdAt, eligible, inGrace := classifyOrphanCandidateKey(fullKey, prefix, now, cfg.GraceWindow)
+			id, _, eligible, inGrace := classifyOrphanCandidateKey(fullKey, prefix, now, cfg.GraceWindow)
 			if !eligible {
 				if inGrace {
 					stats.skippedGrace++
@@ -359,7 +367,6 @@ func cleanOrphanTarget(
 				}
 				continue
 			}
-			_ = createdAt
 
 			pending = append(pending, orphanCandidate{key: fullKey, id: id})
 			if len(pending) >= cfg.PostgresBatchSize {
@@ -387,9 +394,11 @@ func cleanOrphanTarget(
 			cfg.MetricsRegistry.RecordRedisOrphanError("scan")
 		}
 		numan_log.Warn(ctx).Err(errScan).
-			Str("collection", target.Name).
+			Worker("redis_orphan_cleanup").
+			Dep(numan_log.DepRedis).
+			Collection(target.Name).
 			Str("tier", target.Tier).
-			Msg("Redis Orphan Cleaner : erreur SCAN Redis — aucun UNLINK sur cette page")
+			Msg("redis_orphan_scan_failed")
 		return stats, errScan
 	}
 

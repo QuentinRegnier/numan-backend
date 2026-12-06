@@ -74,7 +74,6 @@ func ToggleFriend(ctx context.Context, callerID int64, input relation_models.Rel
 	currentTime := domain.NowTime()
 	errCache := cache_service.UpdateRelationState(ctx, callerID, input.TargetID, newRelationState, domain.TimeToMillis(currentTime))
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Msg("Échec de la mise à jour du Cache L1 lors d'un ToggleFriend")
 		// Error already wrapped by cache_service.UpdateRelationState; propagate it without wrapping again.
 		return errCache
 	}
@@ -96,7 +95,7 @@ func ToggleFriend(ctx context.Context, callerID int64, input relation_models.Rel
 	// PartitionKey = targetID pour assurer l'ordre chronologique des requêtes.
 	errQueue := redis.EnqueueDB(ctx, relationPayload.ID, input.TargetID, redis.EntityRelation, redisActionType, relationPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("target_id", input.TargetID).Msg("Échec du Write-Behind pour ToggleFriend")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(input.TargetID).Msg("friend_toggle_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
@@ -104,10 +103,10 @@ func ToggleFriend(ctx context.Context, callerID int64, input relation_models.Rel
 	// ── ÉTAPE 6 : DISTRIBUTION DES NOTIFICATIONS ────────────────────────────
 	if input.Action == variables.ActionPromoteToFriend {
 		go func() {
-			backgroundCtx := context.Background()
+			backgroundCtx := numan_log.DetachContext(ctx)
 			errNotif := notification_service.DispatchNotification(backgroundCtx, input.TargetID, callerID, variables.EventFriendshipEst, callerID)
 			if errNotif != nil {
-				numan_log.Error(ctx).Err(errNotif).Msg("Échec de l'expédition de la notification d'amitié")
+				numan_log.Warn(backgroundCtx).Err(errNotif).TargetUserID(input.TargetID).Msg("friend_notification_dispatch_failed")
 			}
 		}()
 	}

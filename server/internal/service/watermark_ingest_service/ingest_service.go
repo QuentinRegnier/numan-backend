@@ -151,15 +151,16 @@ func (s *Service) AllocateLease(ctx context.Context, in watermark_models.Allocat
 	}
 
 	if errCache := s.repo.CacheLease(ctx, s.localDatacenter, in.RequestID, lease, leaseIdempotencyTTL); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Str("datacenter", s.localDatacenter).Msg("Échec mise en cache idempotence bail HiLo watermark")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Datacenter(s.localDatacenter).Msg("watermark_lease_idempotency_cache_failed")
 	}
 
 	numan_log.Info(ctx).
-		Str("datacenter", s.localDatacenter).
+		Dep(numan_log.DepPostgres).
+		Datacenter(s.localDatacenter).
 		Str("lease_id", lease.LeaseID).
 		Int64("start_id", lease.StartID).
 		Int64("end_id", lease.EndID).
-		Msg("Bail HiLo watermark 61 bits alloué durablement")
+		Msg("watermark_hilo_lease_allocated")
 
 	metrics.Default().RecordWatermarkLeaseAllocated(false)
 	return lease, nil
@@ -198,7 +199,7 @@ func (s *Service) IngestRenderEvent(ctx context.Context, in watermark_models.Ren
 
 	firstSeen, errClaim := s.repo.ClaimRenderRequest(ctx, s.localDatacenter, in.RequestID, renderIdempotencyTTL)
 	if errClaim != nil {
-		numan_log.Warn(ctx).Err(errClaim).Str("datacenter", s.localDatacenter).Msg("Déduplication Redis render-event indisponible ; poursuite idempotente")
+		numan_log.Warn(ctx).Err(errClaim).Dep(numan_log.DepRedis).Datacenter(s.localDatacenter).Msg("watermark_render_dedup_unavailable")
 		firstSeen = true
 	}
 	if !firstSeen {

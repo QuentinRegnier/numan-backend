@@ -29,7 +29,7 @@ func hydrateNotificationView(ctx context.Context, callerID int64, notificationPa
 	// ── ÉTAPE 1 : LECTURE DE L'EMPREINTE LITE EN RAM L1 (O(1)) ──────────────
 
 	if actorUserLite, errLite := cache_service.GetUserLite(ctx, notificationPayload.ActorID); errLite != nil {
-		numan_log.Warn(ctx).Err(errLite).Entity("notification", notificationPayload.ID).Int64("actor_id", notificationPayload.ActorID).Action(numan_log.ActionHydrate).Msg("Échec de lecture du profil acteur pour l'hydratation de notification")
+		numan_log.Warn(ctx).Err(errLite).Entity("notification", notificationPayload.ID).TargetUserID(notificationPayload.ActorID).Action(numan_log.ActionHydrate).Msg("notification_actor_profile_load_failed")
 	} else {
 		hydratedView.ActorUsername = actorUserLite.Username
 
@@ -38,7 +38,7 @@ func hydrateNotificationView(ctx context.Context, callerID int64, notificationPa
 		if actorUserLite.ProfilePictureID > 0 {
 			// contextID = 0 (L'avatar n'est attaché ni à un Post ni à une Conversation)
 			if generatedAvatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, actorUserLite.ProfilePictureID, actorUserLite.ID, 0, callerID); errMedia != nil {
-				numan_log.Warn(ctx).Err(errMedia).Entity("notification", notificationPayload.ID).Int64("actor_id", actorUserLite.ID).Int64("media_id", actorUserLite.ProfilePictureID).Action(numan_log.ActionHydrate).Msg("Échec de génération de l'avatar acteur pour l'hydratation de notification")
+				numan_log.Warn(ctx).Err(errMedia).Entity("notification", notificationPayload.ID).TargetUserID(actorUserLite.ID).MediaID(actorUserLite.ProfilePictureID).Action(numan_log.ActionHydrate).Msg("notification_actor_avatar_generate_failed")
 			} else {
 				hydratedView.ActorAvatar = generatedAvatarView
 			}

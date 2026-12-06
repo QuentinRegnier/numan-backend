@@ -47,7 +47,7 @@ func RegisterUnread(convID int64, userID int64) {
 		// SÉCURITÉ (Backpressure) : Si le tampon est plein, on perd le compteur
 		// silencieusement plutôt que de crasher le thread HTTP. Le Fast Path L1
 		// et la fonction de guèrison automatique de func_get_member compenseront.
-		numan_log.Warn(context.Background()).Int64("user_id", userID).Msg("Interaction Worker : Tampon RAM plein, perte d'un compteur Non-Lu")
+		numan_log.Warn(context.Background()).Worker("interaction").Int64(numan_log.LogKeyUserID, userID).ConversationID(convID).Msg("interaction_buffer_full_unread_dropped")
 	}
 }
 
@@ -63,7 +63,7 @@ func RegisterMessageReaction(msgID int64, emoji string, delta int) {
 		Timestamp: domain.TimeToMillis(domain.NowTime()),
 	}:
 	default:
-		numan_log.Warn(context.Background()).Int64("msg_id", msgID).Msg("Interaction Worker : Tampon RAM plein, perte d'un delta de réaction")
+		numan_log.Warn(context.Background()).Worker("interaction").MessageID(msgID).Msg("interaction_buffer_full_reaction_dropped")
 	}
 }
 
@@ -82,7 +82,7 @@ func RegisterPOIReview(poiID int64, ratingDelta int64, reviewCountDelta int) {
 		Timestamp:   domain.TimeToMillis(domain.NowTime()),
 	}:
 	default:
-		numan_log.Warn(context.Background()).Int64("poi_id", poiID).Msg("Interaction Worker : Tampon RAM plein, perte d'un delta d'avis POI")
+		numan_log.Warn(context.Background()).Worker("interaction").Int64("poi_id", poiID).Msg("interaction_buffer_full_poi_review_dropped")
 	}
 }
 
@@ -220,10 +220,12 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 		)
 
 		if errEnqueue != nil {
-			numan_log.Error(context.Background()).
+			numan_log.Error(ctx).
 				Err(errEnqueue).
+				Worker("interaction").
+				Dep(numan_log.DepRedis).
 				Interface("event_type", event.Type).
-				Msg("Interaction Worker : Échec critique de l'Enqueue vers les bases de données")
+				Msg("interaction_enqueue_db_failed")
 		}
 	}
 }

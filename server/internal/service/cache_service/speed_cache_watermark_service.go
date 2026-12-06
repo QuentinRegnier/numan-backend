@@ -32,7 +32,7 @@ func SetWatermarkInSpeedCache(ctx context.Context, conversationID int64, userID 
 
 	// On prolonge la durée de vie de cette structure en RAM à chaque activité
 	if errTTL := redis.ConvWatermarks.RefreshTTL(ctx, conversationID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Entity("conversation", conversationID).Msg("Impossible de rafraîchir le TTL des watermarks de conversation")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conv_watermarks_ttl_refresh_failed")
 	}
 
 	return nil
@@ -64,7 +64,7 @@ func GetWatermarksFromSpeedCache(ctx context.Context, conversationID int64) (map
 	// Si des données sont présentes, on maintient le cache en vie (LFU/LRU behavior)
 	if len(parsedWatermarksMap) > 0 {
 		if errTTL := redis.ConvWatermarks.RefreshTTL(ctx, conversationID); errTTL != nil {
-			numan_log.Warn(ctx).Err(errTTL).Entity("conversation", conversationID).Msg("Impossible de rafraîchir le TTL des watermarks de conversation")
+			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conv_watermarks_ttl_refresh_failed")
 		}
 	}
 

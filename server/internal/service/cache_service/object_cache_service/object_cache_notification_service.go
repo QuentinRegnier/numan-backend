@@ -43,7 +43,7 @@ func GetNotificationsView(ctx context.Context, targetNotificationIDs []int64) ([
 	// ── ÉTAPE 1 : TENTATIVE L1 (MGET) ───────────────────────────────────────
 	mgetResult, errMGet := redis.NotificationsObj.GetMany(ctx, targetNotificationIDs)
 	if errMGet != nil {
-		numan_log.Warn(ctx).Err(errMGet).Msg("Erreur Redis MGET lors de la récupération des notifications (fallback L2 déclenché)")
+		numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("notifications_l1_mget_failed")
 		mgetResult = &redis.GetManyResult{MissingIDs: targetNotificationIDs}
 	} else {
 		for notificationID, binaryData := range mgetResult.Found {
@@ -51,7 +51,7 @@ func GetNotificationsView(ctx context.Context, targetNotificationIDs []int64) ([
 			if errDecode := msgpack.Unmarshal(binaryData, &notificationPayload); errDecode == nil {
 				temporaryNotificationsMap[notificationID] = notificationPayload
 			} else {
-				numan_log.Warn(ctx).Err(errDecode).Entity("notification", notificationID).Msg("Échec du décodage MessagePack d'une notification en L1")
+				numan_log.Warn(ctx).Err(errDecode).Dep(numan_log.DepRedis).Entity("notification", notificationID).Msg("notification_l1_unmarshal_failed")
 				mgetResult.MissingIDs = append(mgetResult.MissingIDs, notificationID)
 			}
 		}
@@ -66,14 +66,14 @@ func GetNotificationsView(ctx context.Context, targetNotificationIDs []int64) ([
 
 				// PROMOTION L2 -> L1 (Auto-guérison asynchrone)
 				go func(notifToPromote notification_models.NotificationPayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					if err := SetNotificationInObjectCache(backgroundCtx, notifToPromote); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Entity("notification", notifToPromote.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L2->L1 de la notification")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).Entity("notification", notifToPromote.ID).Action(numan_log.ActionHydrate).Msg("notification_l1_rehydration_from_l2_failed")
 					}
 				}(mongoNotification)
 			}
 		} else {
-			numan_log.Warn(ctx).Err(errMongo).Msg("Échec L2 lors du chargement des notifications par IDs")
+			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Count(len(mgetResult.MissingIDs)).Msg("notifications_l2_fallback_failed")
 		}
 	}
 

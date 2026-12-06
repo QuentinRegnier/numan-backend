@@ -65,7 +65,6 @@ func FuncFilterExistingEntityIDs(ctx context.Context, entity string, ids []int64
 	query := `SELECT id FROM util.func_filter_existing_entity_ids($1, $2)`
 	rows, err := db.QueryContext(ctx, query, entity, pq.Array(ids))
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Str("entity", entity).Int("batch_size", len(ids)).Msg("Erreur SQL util.func_filter_existing_entity_ids")
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
@@ -75,7 +74,7 @@ func FuncFilterExistingEntityIDs(ctx context.Context, entity string, ids []int64
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL util.func_filter_existing_entity_ids")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_filter_existing_entity_ids").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

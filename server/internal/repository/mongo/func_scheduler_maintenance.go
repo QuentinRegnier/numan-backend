@@ -104,7 +104,7 @@ func FuncAuditCollectionStats(ctx context.Context, collections []string) ([]Mong
 			Count       int64 `bson:"count"`
 		}
 		if err := db.RunCommand(ctx, bson.D{{Key: "collStats", Value: collName}}).Decode(&stats); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("collection", collName).Msg("Échec de la lecture collStats MongoDB")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(collName).Operation("coll_stats").Err(err).Msg("mongo_coll_stats_failed")
 			continue
 		}
 		out = append(out, MongoCollectionAuditStat{
@@ -125,7 +125,7 @@ func FuncIsSecondaryNode(ctx context.Context) bool {
 	db := infraMongo.MongoClient.Database(variables.MongoDatabaseName)
 	var helloRes bson.M
 	if err := db.RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&helloRes); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec de la commande hello MongoDB pour vérification du rôle secondaire")
+		numan_log.Warn(ctx).Dep(numan_log.DepMongo).Operation("hello").Err(err).Msg("mongo_secondary_role_check_failed")
 		return false
 	}
 	sec, ok := helloRes["secondary"].(bool)

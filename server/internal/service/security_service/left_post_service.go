@@ -38,9 +38,9 @@ func LeftPost(ctx context.Context, postID int64, userID int64) (post_models.Post
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM dans une goroutine pour libérer le thread)
 			go func(p post_models.PostPayload) {
-				backgroundCtx := context.Background()
+				backgroundCtx := numan_log.DetachContext(ctx)
 				if errSet := object_cache_service.SetPostInObjectCache(backgroundCtx, p); errSet != nil {
-					numan_log.Warn(backgroundCtx).Err(errSet).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L1 du post depuis L2")
+					numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).PostID(p.ID).Action(numan_log.ActionHydrate).Msg("left_post_l1_heal_from_l2_failed")
 				}
 			}(postPayload)
 
@@ -60,15 +60,15 @@ func LeftPost(ctx context.Context, postID int64, userID int64) (post_models.Post
 
 				// AUTO-GUÉRISON L1 (Immédiat en RAM)
 				if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L3")
+					numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("left_post_l1_heal_from_l3_failed")
 				}
 
 				// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 				go func(p post_models.PostPayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					// PartitionKey = UserID pour le sharding des posts
 					if errQueue := redis.EnqueueDB(backgroundCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
-						numan_log.Warn(backgroundCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L3->L2 du post")
+						numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).PostID(p.ID).Action(numan_log.ActionHydrate).Msg("left_post_l2_heal_enqueue_failed")
 					}
 				}(postPayload)
 			}

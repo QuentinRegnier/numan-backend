@@ -92,15 +92,15 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		if errMem := redis.ConvMembers.GetObject(ctx, compositeMemberID, &liteMemberRequest); errMem == nil {
 			liteMemberRequest.Settings.RestrictedUntil = 0
 			if errSet := redis.ConvMembers.SetObject(ctx, compositeMemberID, liteMemberRequest); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conversation_id", conversationID).Int64("user_id", senderID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 du membre lors du démute automatique")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionUpdate).Msg("member_auto_unmute_cache_update_failed")
 			}
 		}
 
 		if errUnmuteQueue := redis.EnqueueDB(ctx, senderMemberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, senderMemberPayload, redis.TargetAll); errUnmuteQueue != nil {
-			numan_log.Warn(ctx).Err(errUnmuteQueue).Int64("conversation_id", conversationID).Int64("user_id", senderID).Action(numan_log.ActionUpdate).Msg("Échec du Write-Behind lors du démute automatique")
+			numan_log.Error(ctx).Err(errUnmuteQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), senderMemberPayload.ID).Action(numan_log.ActionUpdate).ConversationID(conversationID).Msg("member_auto_unmute_enqueue_failed")
 		}
 		if errUnmuteBroadcast := realtime_service.BroadcastToConversation(context.Background(), conversationID, "member.unmuted", senderMemberPayload); errUnmuteBroadcast != nil {
-			numan_log.Warn(ctx).Err(errUnmuteBroadcast).Int64("conversation_id", conversationID).Int64("user_id", senderID).Msg("Échec de diffusion WebSocket pour member.unmuted")
+			numan_log.Warn(ctx).Err(errUnmuteBroadcast).Dep(numan_log.DepWebSocket).ConversationID(conversationID).Msg("member_unmuted_ws_broadcast_failed")
 		}
 	}
 
@@ -125,16 +125,16 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 
 			// PROMOTION L3 -> L2 (Asynchrone via Worker)
 			go func(c conversation_models.ConversationPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				if errSync := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", c.ID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 de la conversation")
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(c.ID).Action(numan_log.ActionSync).Msg("conversation_mongo_rehydrate_enqueue_failed")
 				}
 			}(conversationPayload)
 		}
 
 		// PROMOTION L3/L2 -> L1
 		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-			numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L1 de la conversation")
+			numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("conversation_cache_rehydrate_failed")
 		}
 	}
 
@@ -301,20 +301,20 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	}
 
 	if errSetMsg := object_cache_service.SetMessageInObjectCache(ctx, messagePayload); errSetMsg != nil {
-		numan_log.Warn(ctx).Err(errSetMsg).Int64("message_id", newMessageID).Int64("conversation_id", conversationID).Action(numan_log.ActionCreate).Msg("Échec de la mise en Object Cache L1 du message")
+		numan_log.Warn(ctx).Err(errSetMsg).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionCreate).Msg("message_object_cache_set_failed")
 	}
 
 	// Cette fonction met à jour les non-lus, remonte la conversation dans les Inboxes de tous les participants,
 	// et retourne la liste des destinataires valides pour l'envoi WS et Push.
 	recipientUserIDsList, errSpeed := cache_service.ProcessNewMessageInSpeedCache(ctx, newMessageID, conversationID, senderID)
 	if errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("message_id", newMessageID).Int64("conversation_id", conversationID).Action(numan_log.ActionFanOut).Msg("Échec de la mise à jour Speed Cache lors de la création d'un message")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionFanOut).Msg("message_speed_cache_update_failed")
 	}
 
 	// Rechargement léger de la conversation pour avoir les données fraîches pour le WebSocket.
 	refreshedConv, errReload := object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
 	if errReload != nil {
-		numan_log.Warn(ctx).Err(errReload).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec du rechargement L1 de la conversation après création du message")
+		numan_log.Warn(ctx).Err(errReload).Dep(numan_log.DepRedis).ConversationID(conversationID).MessageID(newMessageID).Msg("message_conversation_cache_reload_failed")
 	} else if refreshedConv.ID != 0 {
 		conversationPayload = refreshedConv
 	}
@@ -339,11 +339,11 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 
 	if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
 		if errDist := realtime_service.DistributeToCommunity(ctx, variables.NotificationMessageCreated, messageViewDto, conversationID); errDist != nil {
-			numan_log.Warn(ctx).Err(errDist).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec de la diffusion WebSocket communautaire du message")
+			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(newMessageID).Msg("message_community_ws_distribute_failed")
 		}
 	} else {
 		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, messageViewDto, recipientUserIDsList); errDist != nil {
-			numan_log.Warn(ctx).Err(errDist).Int64("conversation_id", conversationID).Int64("message_id", newMessageID).Msg("Échec de la diffusion WebSocket utilisateur du message")
+			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(newMessageID).Msg("message_users_ws_distribute_failed")
 		}
 	}
 
@@ -368,7 +368,7 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	// ── ÉTAPE 7B : TÉLÉMÉTRIE RECOMMANDATION COMMUNAUTÉS PUBLIQUES (NON-BLOQUANT)
 	if !isInternalCall && conversationPayload.Type == variables.ConversationTypeCommunityPub {
 		if errTelemetry := cache_service.RecordCommunityMessageActivity(ctx, conversationID, senderID); errTelemetry != nil {
-			numan_log.Warn(ctx).Err(errTelemetry).Int64("conv_id", conversationID).Int64("sender_id", senderID).Msg("Échec d'enregistrement de télémétrie message pour la recommandation de communautés")
+			numan_log.Warn(ctx).Err(errTelemetry).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("community_message_activity_telemetry_failed")
 		}
 	}
 

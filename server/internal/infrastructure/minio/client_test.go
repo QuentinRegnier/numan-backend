@@ -99,8 +99,15 @@ func TestResolveMinioColdAndLegalVaultConfigs(t *testing.T) {
 	// Graceful degradation when endpoints are empty in dev mode
 	t.Setenv("MINIO_COLD_ENDPOINT", "")
 	t.Setenv("MINIO_LEGAL_VAULT_ENDPOINT", "")
-	InitMinioCold()
+	assert.NoError(t, InitMinioCold())
 	assert.Nil(t, MinioColdClient)
-	InitMinioLegalVault()
+	assert.NoError(t, InitMinioLegalVault())
 	assert.Nil(t, MinioLegalVaultClient)
+
+	// Production mode with REQUIRED=true must return an error rather than calling Fatal
+	t.Setenv("GIN_MODE", "release")
+	t.Setenv("MINIO_COLD_REQUIRED", "true")
+	t.Setenv("MINIO_LEGAL_VAULT_REQUIRED", "true")
+	assert.Error(t, InitMinioCold())
+	assert.Error(t, InitMinioLegalVault())
 }

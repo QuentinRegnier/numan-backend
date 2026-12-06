@@ -49,7 +49,7 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 
 	previousEmoji, errPrev := cache_service.GetUserReaction(ctx, messagePayload.ID, callerID)
 	if errPrev != nil {
-		numan_log.Warn(ctx).Err(errPrev).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Msg("Échec de lecture L1 de la réaction utilisateur")
+		numan_log.Warn(ctx).Err(errPrev).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).Msg("message_user_reaction_cache_read_failed")
 	}
 	if previousEmoji == "" {
 		return nil // L'utilisateur n'avait pas réagi, ou la réaction a déjà été retirée
@@ -58,12 +58,12 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 	// ── ÉTAPE 3 : MISE À JOUR DES COMPTEURS (RAM L1 & WORKER BATCH) ─────────
 
 	if errDec := cache_service.IncrementReactionCount(ctx, messagePayload.ID, previousEmoji, -1); errDec != nil {
-		numan_log.Warn(ctx).Err(errDec).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de décrémentation L1 de la réaction")
+		numan_log.Warn(ctx).Err(errDec).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).Action(numan_log.ActionUpdate).Msg("message_reaction_count_decrement_failed")
 	}
 	worker.RegisterMessageReaction(messagePayload.ID, previousEmoji, -1)
 
 	if errDelReact := cache_service.DeleteUserReaction(ctx, messagePayload.ID, callerID); errDelReact != nil {
-		numan_log.Warn(ctx).Err(errDelReact).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Action(numan_log.ActionDelete).Msg("Échec de suppression L1 de la réaction utilisateur")
+		numan_log.Warn(ctx).Err(errDelReact).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).Action(numan_log.ActionDelete).Msg("message_user_reaction_cache_delete_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -83,10 +83,10 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 	// ── ÉTAPE 5 : DIFFUSION TEMPS RÉEL (WEBSOCKETS) ─────────────────────────
 
 	go func() {
-		backgroundCtx := context.Background()
+		backgroundCtx := numan_log.DetachContext(ctx)
 		reactionCountsMap, errCounts := cache_service.GetMessageReactionCounts(backgroundCtx, messagePayload.ID)
 		if errCounts != nil {
-			numan_log.Warn(backgroundCtx).Err(errCounts).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de lecture L1 des compteurs de réactions pour le broadcast")
+			numan_log.Warn(backgroundCtx).Err(errCounts).Dep(numan_log.DepRedis).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Msg("message_reaction_counts_cache_read_failed")
 		}
 
 		messageViewDto := message_models.MessageView{
@@ -96,13 +96,13 @@ func UnreactToMessage(ctx context.Context, callerID int64, input message_models.
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundCtx, messagePayload.ConversationID, "message.unreacted", messageViewDto)
 		if errBroadcast != nil {
-			numan_log.Warn(backgroundCtx).Err(errBroadcast).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Msg("Échec de la diffusion WebSocket pour message.unreacted")
+			numan_log.Warn(backgroundCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Msg("message_unreacted_ws_broadcast_failed")
 		}
 
 		// SYNC LEDGER : Trigger granulaire pour la base SQLite des clients
 		participantIDs := getParticipantIDsForLedgerSync(backgroundCtx, messagePayload.ConversationID)
 		if errLedger := cache_service.RecordMessageMutation(backgroundCtx, messagePayload.ConversationID, messagePayload.ID, participantIDs); errLedger != nil {
-			numan_log.Warn(backgroundCtx).Err(errLedger).Int64("conversation_id", messagePayload.ConversationID).Int64("message_id", messagePayload.ID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation message dans le Sync Ledger")
+			numan_log.Warn(backgroundCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(messagePayload.ConversationID).MessageID(messagePayload.ID).Action(numan_log.ActionSync).Msg("message_unreacted_sync_ledger_record_failed")
 		}
 	}()
 

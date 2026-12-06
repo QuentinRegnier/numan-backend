@@ -25,8 +25,7 @@ func ResumeSchedulerService(ctx context.Context, callerID int64, adminGrade int)
 	}
 
 	numan_log.Info(ctx).
-		Int64("admin_id", callerID).
-		Msg("Reprise globale du scheduler par un administrateur.")
+		Msg("admin_scheduler_resumed")
 
 	return admin_models.SchedulerActionOutput{
 		Status: "resumed",

@@ -58,23 +58,23 @@ func GetConversations(ctx context.Context, callerID int64, input conversation_mo
 				conversationPayload, errPostgres = postgres.FuncGetConversation(ctx, targetConversationID)
 				if errPostgres != nil || conversationPayload.ID == 0 {
 					if errPostgres != nil {
-						numan_log.Warn(ctx).Err(errPostgres).Int64("conv_id", targetConversationID).Msg("Échec fallback Postgres pour GetConversations")
+						numan_log.Warn(ctx).Err(errPostgres).Dep(numan_log.DepPostgres).ConversationID(targetConversationID).Msg("conversation_postgres_fallback_failed")
 					}
 					continue // Échec total de la cascade, on passe à la conversation suivante
 				}
 
 				// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 				go func(c conversation_models.ConversationPayload) {
-					bgCtx := context.Background()
+					bgCtx := numan_log.DetachContext(ctx)
 					if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
-						numan_log.Warn(bgCtx).Err(errQueue).Int64("conv_id", c.ID).Msg("Échec d'auto-guérison L3->L2 de la conversation lors de GetConversations")
+						numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).ConversationID(c.ID).Action(numan_log.ActionSync).Msg("conversation_mongo_rehydrate_enqueue_failed")
 					}
 				}(conversationPayload)
 			}
 
 			// AUTO-GUÉRISON L3/L2 -> L1 (Immédiate en RAM)
 			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec d'auto-guérison L1 de la conversation lors de GetConversations")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("conversation_cache_rehydrate_failed")
 			}
 		}
 

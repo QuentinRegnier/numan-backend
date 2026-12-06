@@ -1,8 +1,6 @@
 package middleware
 
 import (
-	"context"
-
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -23,7 +21,7 @@ func RateLimiter() gin.HandlerFunc {
 		// On identifie l'utilisateur par son IP
 		clientIP := c.ClientIP()
 
-		ctx := context.Background()
+		ctx := requestLogContext(c)
 
 		// Utilisation propre de la Collection RateLimits (DDD)
 		count, err := redis.RateLimits.Incr(ctx, clientIP)
@@ -37,7 +35,7 @@ func RateLimiter() gin.HandlerFunc {
 		if count == 1 {
 			err = redis.RateLimits.RefreshTTL(ctx, clientIP)
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Str("client_ip", clientIP).Msg("Impossible de rafraîchir le TTL du rate limit")
+				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).IP(clientIP).Msg("rate_limit_ttl_refresh_failed")
 				c.Next()
 				return
 			}
@@ -54,7 +52,7 @@ func RateLimiter() gin.HandlerFunc {
 					callerID,
 					"Blocage automatique anti-flood / spam applicatif",
 				); errPublish != nil {
-					numan_log.Warn(ctx).Err(errPublish).Int64("user_id", callerID).Msg("Impossible de publier l'événement Trust Score anti-flood")
+					numan_log.Warn(ctx).Err(errPublish).Dep(numan_log.DepRedis).TargetUserID(callerID).Msg("rate_limit_trust_score_publish_failed")
 				}
 			}
 

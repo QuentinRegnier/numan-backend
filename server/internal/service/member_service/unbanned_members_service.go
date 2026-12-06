@@ -76,14 +76,14 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 				JoinedAt:          targetMemberPayload.JoinedAt,
 			}
 			if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
-				numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", targetMemberPayload.ConversationID).Int64("user_id", targetUserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache lors du débannissement")
+				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Action(numan_log.ActionUpdate).Msg("member_unban_speed_cache_update_failed")
 			}
 
 			// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE ────────────────────────────
 
 			errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, targetMemberPayload.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 			if errQueue != nil {
-				numan_log.Error(ctx).Err(errQueue).Int64("conversation_id", targetMemberPayload.ConversationID).Int64("user_id", targetUserID).Msg("Échec du Write-Behind lors du débannissement")
+				numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), targetMemberPayload.ID).Action(numan_log.ActionUpdate).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Msg("member_unban_enqueue_failed")
 			}
 		}
 	}

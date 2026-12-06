@@ -73,8 +73,8 @@ func assignWorkerShards(workerIdx, totalWorkers, totalShards int) []int {
 // Les jobs périodiques lourds (canonicalisation, reco utilisateurs/communautés, warm-up inactifs,
 // 4 GC orphelins, trust mensuel, moderation aging, time-decay deep pass) sont orchestrés par
 // l'Activity-Aware Job Scheduler (`scheduler_node` en distribué/HA, embarqué en `monolith`).
-func StartWriteBehindWorkers(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du moteur Write-Behind temps réel (sans crons périodiques lourds)...")
+func StartWriteBehindWorkers(ctx context.Context) error {
+	numan_log.Info(ctx).Worker("write_behind_manager").Msg("write_behind_workers_starting")
 
 	// ── ÉTAPE 1 : CHEMINS TEMPS RÉEL À SLA STRICT ───────────────────────────
 	// Time-Decay fenêtre chaude (0..24h) uniquement (le deep pass 24h..30j tourne en DEEP_IDLE)
@@ -90,7 +90,9 @@ func StartWriteBehindWorkers(ctx context.Context) {
 	StartModerationExpirationWorker(ctx)
 
 	// ── ÉTAPE 2 : CANAUX EXTERNES TEMPS RÉEL ────────────────────────────────
-	startPushNotificationWorker(ctx)
+	if err := startPushNotificationWorker(ctx); err != nil {
+		return err
+	}
 	go startEmailWorker(ctx)
 
 	// ── ÉTAPE 3 : POOL WRITE-BEHIND PLASTIQUE (1..1024 WORKERS / 64 SHARDS) ─
@@ -110,14 +112,16 @@ func StartWriteBehindWorkers(ctx context.Context) {
 	workerWGMux.Unlock()
 
 	numan_log.Info(ctx).
+		Worker("write_behind_manager").
 		Int("worker_concurrency", concurrency).
 		Int("queue_shards", redis.QueueShards).
-		Msg("Moteur de persistance asynchrone opérationnel (pool Write-Behind plastique à l'écoute).")
+		Msg("write_behind_workers_started")
+	return nil
 }
 
 // StartBackgroundWorkers est conservé comme alias rétrocompatible de StartWriteBehindWorkers.
-func StartBackgroundWorkers(ctx context.Context) {
-	StartWriteBehindWorkers(ctx)
+func StartBackgroundWorkers(ctx context.Context) error {
+	return StartWriteBehindWorkers(ctx)
 }
 
 // WaitForShutdown attend la fin propre de tous les workers Write-Behind actifs jusqu'à expiration du contexte.

@@ -42,7 +42,6 @@ func FuncPurgeExpiredSessions(ctx context.Context, cutoffMs int64, limit int) (i
 	var deleted int64
 	err := db.QueryRowContext(ctx, "SELECT auth.func_purge_expired_sessions($1, $2)", cutoffMs, limit).Scan(&deleted)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Int64("cutoff_ms", cutoffMs).Msg("Erreur SQL func_purge_expired_sessions")
 		return 0, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur purge sessions expirées", err)
 	}
 	return deleted, nil
@@ -56,12 +55,11 @@ func FuncReconcileExpiredTempBans(ctx context.Context, nowMs int64, limit int) (
 	}
 	rows, err := db.QueryContext(ctx, "SELECT user_id FROM auth.func_reconcile_expired_temp_bans($1, $2)", nowMs, limit)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Int64("now_ms", nowMs).Msg("Erreur SQL func_reconcile_expired_temp_bans")
 		return nil, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur réconciliation bannissements temporaires", err)
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Warn(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncReconcileExpiredTempBans")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_reconcile_expired_temp_bans").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 
@@ -102,7 +100,6 @@ func FuncPurgeOldSoftDeletesByEntity(ctx context.Context, defaultCutoffMs int64,
 		err = db.QueryRowContext(ctx, "SELECT util.func_purge_old_soft_deletes($1, $2, $3::jsonb)", defaultCutoffMs, limit, string(rawJSON)).Scan(&deleted)
 	}
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Int64("cutoff_ms", defaultCutoffMs).Msg("Erreur SQL func_purge_old_soft_deletes")
 		return 0, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur purge soft-deletes anciens", err)
 	}
 	return deleted, nil
@@ -117,7 +114,6 @@ func FuncReconcileDerivedCounters(ctx context.Context, limit int) (int64, error)
 	var fixed int64
 	err := db.QueryRowContext(ctx, "SELECT util.func_reconcile_derived_counters($1)", limit).Scan(&fixed)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Erreur SQL func_reconcile_derived_counters")
 		return 0, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur auto-guérison compteurs dérivés", err)
 	}
 	return fixed, nil
@@ -143,10 +139,10 @@ func FuncVacuumAnalyzeTable(ctx context.Context, tableName string, statementTime
 	}
 	defer func() {
 		if _, errReset := conn.ExecContext(context.Background(), "RESET statement_timeout"); errReset != nil {
-			numan_log.Warn(ctx).Err(errReset).Str("table", tableName).Msg("Impossible de réinitialiser statement_timeout après VACUUM ANALYZE")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("reset_statement_timeout").Str("table", tableName).Err(errReset).Msg("postgres_vacuum_timeout_reset_failed")
 		}
 		if errClose := conn.Close(); errClose != nil {
-			numan_log.Warn(ctx).Err(errClose).Str("table", tableName).Msg("Impossible de fermer la connexion dédiée VACUUM ANALYZE")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("vacuum_conn_close").Str("table", tableName).Err(errClose).Msg("postgres_conn_close_failed")
 		}
 	}()
 
@@ -176,13 +172,13 @@ func FuncAcquireSchedulerAdvisoryLock(ctx context.Context, lockID int64) (releas
 	var locked bool
 	if err := conn.QueryRowContext(ctx, "SELECT util.func_try_scheduler_advisory_lock($1)", lockID).Scan(&locked); err != nil {
 		if errClose := conn.Close(); errClose != nil {
-			numan_log.Warn(ctx).Err(errClose).Int64("lock_id", lockID).Msg("Impossible de fermer la connexion dédiée après échec du verrou scheduler")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("advisory_lock_conn_close").Int64("lock_id", lockID).Err(errClose).Msg("postgres_conn_close_failed")
 		}
 		return nil, false, true, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Erreur acquisition verrou consultatif scheduler", err)
 	}
 	if !locked {
 		if errClose := conn.Close(); errClose != nil {
-			numan_log.Warn(ctx).Err(errClose).Int64("lock_id", lockID).Msg("Impossible de fermer la connexion dédiée (verrou scheduler déjà détenu)")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("advisory_lock_conn_close").Int64("lock_id", lockID).Err(errClose).Msg("postgres_conn_close_failed")
 		}
 		return nil, false, true, nil
 	}
@@ -192,10 +188,10 @@ func FuncAcquireSchedulerAdvisoryLock(ctx context.Context, lockID int64) (releas
 		defer cancel()
 		var unlocked bool
 		if err := conn.QueryRowContext(unlockCtx, "SELECT util.func_release_scheduler_advisory_lock($1)", lockID).Scan(&unlocked); err != nil {
-			numan_log.Warn(relCtx).Err(err).Int64("lock_id", lockID).Msg("Échec libération verrou consultatif scheduler PostgreSQL")
+			numan_log.Warn(relCtx).Dep(numan_log.DepPostgres).Operation("release_advisory_lock").Int64("lock_id", lockID).Err(err).Msg("postgres_advisory_lock_release_failed")
 		}
 		if errClose := conn.Close(); errClose != nil {
-			numan_log.Warn(relCtx).Err(errClose).Int64("lock_id", lockID).Msg("Impossible de fermer la connexion dédiée après libération du verrou scheduler")
+			numan_log.Warn(relCtx).Dep(numan_log.DepPostgres).Operation("advisory_lock_conn_close").Int64("lock_id", lockID).Err(errClose).Msg("postgres_conn_close_failed")
 		}
 	}, true, true, nil
 }

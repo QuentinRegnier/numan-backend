@@ -29,14 +29,14 @@ func RecordVaultAccessAudit(ctx context.Context, actorUserID int64, action strin
 		CreatedAt:     domain.TimeToMillis(time.Now().UTC()),
 	}
 	if err := postgres.FuncInsertVaultAccessAudit(ctx, audit); err != nil {
-		numan_log.Error(ctx).Err(err).Int64("actor_user_id", actorUserID).Str("action", action).Msg("Échec d'enregistrement de l'audit d'accès au coffre-fort")
+		numan_log.Error(ctx).Err(err).Dep(numan_log.DepPostgres).Int64("actor_user_id", actorUserID).Action(action).Msg("vault_access_audit_insert_failed")
 		return err
 	}
 	numan_log.Info(ctx).
 		Int64("actor_user_id", actorUserID).
-		Str("audit_action", action).
+		Action(action).
 		Int("target_type", int(targetType)).
 		Int64("target_id", targetID).
-		Msg("Audit d'accès privilégié coffre-fort enregistré")
+		Msg("vault_access_audit_recorded")
 	return nil
 }

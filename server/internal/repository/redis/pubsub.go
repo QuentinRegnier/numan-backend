@@ -153,7 +153,7 @@ func (c *Collection) SubscribeFlux(ctx context.Context) (<-chan []byte, context.
 	go func() {
 		defer func() {
 			if err := pubsub.Close(); err != nil {
-				numan_log.Error(ctx).Err(err).Msg("Erreur fermeture pubsub")
+				numan_log.Warn(ctx).Dep(numan_log.DepRedis).Collection(c.Prefix).Operation("pubsub_close").Err(err).Msg("redis_pubsub_close_failed")
 			}
 		}()
 		defer close(ch)

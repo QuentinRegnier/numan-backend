@@ -27,7 +27,6 @@ type DeliveryScope struct {
 }
 
 type leaseRange struct {
-	leaseID   string
 	nextID    int64
 	endID     int64
 	expiresAt time.Time
@@ -280,7 +279,11 @@ func (c *Coordinator) prefetchLease() {
 	lease, err := c.fetchLease(ctx)
 	if err != nil {
 		if c.logger != nil {
-			c.logger.Warn("background HiLo lease prefetch failed", "error", err.Error())
+			c.logger.Warn("hilo_lease_prefetch_failed",
+				observability.KeyWorkerName, "hilo_coordinator",
+				observability.KeyOperation, "prefetch_lease",
+				"error", err.Error(),
+			)
 		}
 		return
 	}
@@ -310,7 +313,6 @@ func (c *Coordinator) fetchLease(ctx context.Context) (*leaseRange, error) {
 	}
 	c.metrics.IncLeaseAllocated()
 	return &leaseRange{
-		leaseID:   resp.LeaseID,
 		nextID:    resp.StartID,
 		endID:     resp.EndID,
 		expiresAt: exp,
@@ -426,7 +428,11 @@ func (c *Coordinator) runAsyncRenderDispatcher() {
 			}
 			c.metrics.IncWorkerError("render_events")
 			if c.logger != nil {
-				c.logger.Warn("async render event delivery failed", "error", err.Error())
+				c.logger.Warn("render_event_async_delivery_failed",
+					observability.KeyWorkerName, "hilo_coordinator",
+					observability.KeyOperation, "send_render_event",
+					"error", err.Error(),
+				)
 			}
 		}
 	}

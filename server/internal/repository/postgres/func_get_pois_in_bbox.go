@@ -45,7 +45,7 @@ func FuncGetPOIsInBBox(ctx context.Context, swLat, swLng, neLat, neLng float64, 
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncGetPOIsInBBox")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_get_pois_in_bbox").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

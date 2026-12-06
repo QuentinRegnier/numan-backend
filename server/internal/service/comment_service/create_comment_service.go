@@ -78,10 +78,10 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 
 		// Indexation et Sauvegarde du commentaire
 		if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
-			numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de l'indexation L1 du commentaire dans le ZSET")
+			numan_log.Warn(ctx).Err(errZSet).Dep(numan_log.DepRedis).PostID(commentPayload.PostID).CommentID(commentPayload.ID).Msg("comment_zset_index_failed")
 		}
 		if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
-			numan_log.Warn(ctx).Err(errCache).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise en cache L1 du commentaire")
+			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Msg("comment_cache_set_failed")
 		}
 
 		// Mise à jour en Temps Réel du Post Parent
@@ -90,7 +90,7 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 			postPayload.CommentCount += 1
 
 			if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
-				numan_log.Warn(ctx).Err(errPostCache).Int64("post_id", postPayload.ID).Msg("Échec de la mise à jour L1 du compteur de commentaires du post parent")
+				numan_log.Warn(ctx).Err(errPostCache).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("comment_parent_post_counter_update_failed")
 			}
 			cache_service.UpdatePostRecommendationScore(ctx, postPayload)
 		}
@@ -100,7 +100,7 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 
 	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, 0, redis.EntityComment, redis.ActionCreate, commentPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", commentPayload.ID).Msg("Échec critique : Impossible d'enqueue la création du commentaire")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionCreate).Msg("comment_create_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
@@ -110,10 +110,10 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 
 	if postAuthorID != 0 && postAuthorID != callerID {
 		go func(authorID int64) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			errNotif := notification_service.DispatchNotification(bgCtx, authorID, callerID, variables.EventCommentAdded, commentPayload.ID)
 			if errNotif != nil {
-				numan_log.Error(bgCtx).Err(errNotif).Int64("comment_id", commentPayload.ID).Msg("Échec de l'envoi de la notification de commentaire")
+				numan_log.Warn(bgCtx).Err(errNotif).CommentID(commentPayload.ID).Msg("comment_notification_dispatch_failed")
 			}
 		}(postAuthorID)
 	}

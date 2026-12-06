@@ -54,13 +54,13 @@ func DeleteModerationTicket(ctx context.Context, reportID int64) error {
 		return nil
 	}
 	if err := RemoveTicketFromAllModerationQueues(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("report_id", reportID).Msg("Échec du nettoyage des files de modération lors de la suppression du ticket")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_queues_cleanup_failed")
 	}
 	if err := ReleaseTicketLock(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("report_id", reportID).Msg("Échec de la libération du verrou lors de la suppression du ticket")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_lock_release_failed")
 	}
 	if err := ClearTicketWaitingInfoExpiration(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("report_id", reportID).Msg("Échec du nettoyage de l'expiration WaitingForInfo lors de la suppression du ticket")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_waiting_info_cleanup_failed")
 	}
 	return redis.ModerationTickets.DeleteObject(ctx, reportID)
 }
@@ -101,7 +101,7 @@ func RemoveTicketFromAllModerationQueues(ctx context.Context, reportID int64) er
 	}
 	for _, q := range queues {
 		if err := redis.ModerationQueues.ZRem(ctx, q, member); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("report_id", reportID).Str("queue", q).Msg("Échec du retrait du ticket de la file ZSET de modération")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Str("queue", q).Msg("moderation_ticket_queue_remove_failed")
 		}
 	}
 	return nil
@@ -173,7 +173,7 @@ func AcquireTicketLock(ctx context.Context, reportID int64, modID int64, expires
 	}
 	member := strconv.FormatInt(reportID, 10)
 	if errZAdd := redis.ModerationExpirations.ZAdd(ctx, variables.ModerationExpirationLocks, float64(expiresAtMs), member); errZAdd != nil {
-		numan_log.Warn(ctx).Err(errZAdd).Int64("report_id", reportID).Msg("Échec d'enregistrement de l'échéance du verrou de ticket dans le ZSET d'expiration")
+		numan_log.Warn(ctx).Err(errZAdd).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_lock_expiration_index_failed")
 	}
 	return true, nil
 }
@@ -182,12 +182,12 @@ func AcquireTicketLock(ctx context.Context, reportID int64, modID int64, expires
 func ReleaseTicketLock(ctx context.Context, reportID int64) error {
 	if redis.ModerationTickets != nil {
 		if errDel := redis.ModerationTickets.DeletePrimitive(ctx, ticketLockKey(reportID)); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("report_id", reportID).Msg("Échec de suppression du verrou exclusif du ticket")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_lock_delete_failed")
 		}
 	}
 	if redis.ModerationExpirations != nil {
 		if errRem := redis.ModerationExpirations.ZRem(ctx, variables.ModerationExpirationLocks, strconv.FormatInt(reportID, 10)); errRem != nil {
-			numan_log.Warn(ctx).Err(errRem).Int64("report_id", reportID).Msg("Échec de retrait de l'échéance du verrou de ticket")
+			numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_lock_expiration_remove_failed")
 		}
 	}
 	return nil
@@ -274,7 +274,7 @@ func GetOrInitModeratorStats(ctx context.Context, userID int64, defaultGrade int
 		UpdatedAt:           domain.NowMillis(),
 	}
 	if errSave := SaveModeratorStats(ctx, &stats); errSave != nil {
-		numan_log.Warn(ctx).Err(errSave).Int64("user_id", userID).Msg("Échec d'initialisation en cache L1 des statistiques de gouvernance")
+		numan_log.Warn(ctx).Err(errSave).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("moderator_stats_cache_init_failed")
 	}
 	return &stats, nil
 }

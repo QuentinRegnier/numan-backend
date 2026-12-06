@@ -38,7 +38,6 @@ func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas
 	// ─────────────────────────────────────────────────────────────────────────────
 	_, err := baskets.loadSocialMailbox(ctx, userID, socialQuota)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("collectCandidates: Échec du chargement de la boîte aux lettres")
 		return nil, err
 	}
 
@@ -73,7 +72,6 @@ func collectSingleBasket(ctx context.Context, userID int64, activeSeed int64, qu
 	singleBasket := newCandidateBasket(quotas.MaxCandidates, activeSeed)
 	socialQuota, _, _ := quotas.getQuotaSizes()
 	if _, err := loadSocialMailboxIntoBaskets(ctx, userID, socialQuota, singleBasket); err != nil {
-		numan_log.Error(ctx).Err(err).Msg("collectSingleBasket: Échec du chargement de la boîte aux lettres")
 		return nil, err
 	}
 
@@ -161,7 +159,7 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 	// 2. Lecture du Leaderboard de la langue pour le calcul des Multiplicateurs de Viralité
 	leaderboardData, err := readHashtagLeaderboard(ctx, resolvedLang, 49)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Int("lang", resolvedLang).Msg("buildTagCloud: Échec de la lecture du leaderboard")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int(numan_log.LogKeyLang, resolvedLang).Msg("hashtag_leaderboard_read_failed")
 	}
 	leaderboardBoostsMap := make(map[string]float64)
 
@@ -449,9 +447,5 @@ func fetchRecentFallbackForLang(ctx context.Context, userID int64, basket *candi
 		return 0
 	}
 	recentKey := redis.RankedPosts.Key(variables.StrictRankSubKey(variables.StrictTypeRecent, lang))
-	added := basket.fetchDeterministicallyFromZSET(ctx, userID, recentKey, target, originGlobal)
-	if added < target && lang == variables.DefaultContentLanguage {
-		added += basket.fetchDeterministicallyFromZSET(ctx, userID, variables.RedisKeyStrictRecent, target-added, originGlobal)
-	}
-	return added
+	return basket.fetchDeterministicallyFromZSET(ctx, userID, recentKey, target, originGlobal)
 }

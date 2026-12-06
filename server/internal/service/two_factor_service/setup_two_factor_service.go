@@ -77,7 +77,7 @@ func SetupTwoFactor(ctx context.Context, userID int64, input two_factor_models.S
 		}
 
 		go func(targetID int64, email, username, code string) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if errEmail := email_service.DispatchEmail(
 				bgCtx,
 				targetID,
@@ -89,7 +89,7 @@ func SetupTwoFactor(ctx context.Context, userID int64, input two_factor_models.S
 					"Code":     code,
 				},
 			); errEmail != nil {
-				numan_log.Error(bgCtx).Err(errEmail).Int64("user_id", targetID).Str("template", "two_factor_code").Msg("Write-Behind : Échec de la mise en file d'attente de l'email d'activation 2FA")
+				numan_log.Error(bgCtx).Err(errEmail).Dep(numan_log.DepRedis).Str("template", "two_factor_code").Msg("two_factor_setup_email_dispatch_failed")
 			}
 		}(userPayload.ID, userPayload.Email, userPayload.Username, rawCode)
 

@@ -35,11 +35,10 @@ func GetSchedulerJobsService(ctx context.Context, callerID int64, adminGrade int
 	ov := scheduler_service.GetJobsOverview(ctx, dc)
 
 	numan_log.Info(ctx).
-		Int64("admin_id", callerID).
-		Str("datacenter", ov.Datacenter).
+		Datacenter(ov.Datacenter).
 		Str("regime", string(ov.Regime)).
-		Int("jobs_count", len(ov.Jobs)).
-		Msg("Consultation administrative des jobs du scheduler.")
+		Count(len(ov.Jobs)).
+		Msg("admin_scheduler_jobs_viewed")
 
 	return ov, nil
 }

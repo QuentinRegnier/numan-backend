@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 func processHashtagCanonicalization(ctx context.Context) {
 	token, acquired, errLock := redis.AcquireCronLock(ctx, "hashtag_canon", 10*time.Minute)
 	if errLock != nil {
-		numan_log.Warn(ctx).Err(errLock).Str("worker", "hashtag_canon").Str("lock", "hashtag_canon").Msg("Hashtag Canon Worker : Échec acquisition du verrou distribué Redis")
+		numan_log.Warn(ctx).Err(errLock).Worker("hashtag_canon").Dep(numan_log.DepRedis).Str("lock", "hashtag_canon").Msg("cron_lock_acquire_failed")
 	}
 	if errLock == nil && !acquired && token == "" && redis.CronLocks.IsReady() {
 		return
@@ -32,7 +33,7 @@ func processHashtagCanonicalization(ctx context.Context) {
 	if token != "" {
 		defer func() {
 			if errRel := redis.ReleaseCronLock(ctx, "hashtag_canon", token); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("worker", "hashtag_canon").Str("lock", "hashtag_canon").Msg("Hashtag Canon Worker : Échec libération du verrou distribué Redis")
+				numan_log.Warn(ctx).Err(errRel).Worker("hashtag_canon").Dep(numan_log.DepRedis).Str("lock", "hashtag_canon").Msg("cron_lock_release_failed")
 			}
 		}()
 	}
@@ -70,7 +71,7 @@ func processHashtagCanonForLang(ctx context.Context, lang int) []string {
 	}
 	tags, err := redis.Tags.SMembers(ctx, variables.ActiveTagsSubKey(lang))
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("worker", "hashtag_canon").Int("lang", lang).Msg("Hashtag Canon Worker : Échec lecture des tags actifs Redis")
+		numan_log.Warn(ctx).Err(err).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Msg("hashtag_active_tags_read_failed")
 		return nil
 	}
 	if len(tags) < 2 {
@@ -90,11 +91,11 @@ func selectCanonicalAndTypo(ctx context.Context, t1, t2 string, lang int) (canon
 		var errCard1, errCard2 error
 		pop1, errCard1 = redis.TagPosts.ZCard(ctx, variables.TagIndexSubKey(lang, t1))
 		if errCard1 != nil {
-			numan_log.Warn(ctx).Err(errCard1).Str("worker", "hashtag_canon").Int("lang", lang).Str("tag", t1).Msg("Hashtag Canon Worker : Échec lecture popularité ZCard")
+			numan_log.Warn(ctx).Err(errCard1).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("tag", t1).Msg("hashtag_popularity_zcard_failed")
 		}
 		pop2, errCard2 = redis.TagPosts.ZCard(ctx, variables.TagIndexSubKey(lang, t2))
 		if errCard2 != nil {
-			numan_log.Warn(ctx).Err(errCard2).Str("worker", "hashtag_canon").Int("lang", lang).Str("tag", t2).Msg("Hashtag Canon Worker : Échec lecture popularité ZCard")
+			numan_log.Warn(ctx).Err(errCard2).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("tag", t2).Msg("hashtag_popularity_zcard_failed")
 		}
 	}
 	if pop1 != pop2 {
@@ -196,7 +197,7 @@ func processTagListForCanon(ctx context.Context, tags []string, lang int) {
 				entries["map"] = langFields
 			}
 			if errExec := redis.HashtagCanon.HSetMapBatch(ctx, entries); errExec != nil {
-				numan_log.Error(ctx).Err(errExec).Int("lang", lang).Msg("Échec critique lors de l'enregistrement des alias dans Redis (L1)")
+				numan_log.Error(ctx).Err(errExec).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Msg("hashtag_alias_store_failed")
 				return
 			}
 		}
@@ -221,35 +222,35 @@ func mergeAliasTagZSETs(ctx context.Context, lang int, typo, canon, dateStr, wee
 		canonIdx := variables.TagIndexSubKey(lang, canon)
 		typoIdx := variables.TagIndexSubKey(lang, typo)
 		if errUnion := redis.TagPosts.ZUnionStore(ctx, canonIdx, []any{canonIdx, typoIdx}, "MAX"); errUnion != nil {
-			numan_log.Warn(ctx).Err(errUnion).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Str("canon", canon).Msg("Hashtag Canon Worker : Échec fusion ZUnionStore TagPosts")
+			numan_log.Warn(ctx).Err(errUnion).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Str("canon", canon).Msg("hashtag_tag_posts_merge_failed")
 		}
 		if errDel := redis.TagPosts.DeleteObject(ctx, typoIdx); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Msg("Hashtag Canon Worker : Échec suppression clé typo TagPosts")
+			numan_log.Warn(ctx).Err(errDel).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Msg("hashtag_tag_posts_delete_failed")
 		}
 	}
 	if redis.TrendTagDaily.IsReady() {
 		canonDaily := variables.TrendTagDailySubKey(lang, canon, dateStr)
 		typoDaily := variables.TrendTagDailySubKey(lang, typo, dateStr)
 		if errUnion := redis.TrendTagDaily.ZUnionStore(ctx, canonDaily, []any{canonDaily, typoDaily}, "MAX"); errUnion != nil {
-			numan_log.Warn(ctx).Err(errUnion).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Str("canon", canon).Msg("Hashtag Canon Worker : Échec fusion ZUnionStore TrendTagDaily")
+			numan_log.Warn(ctx).Err(errUnion).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Str("canon", canon).Msg("hashtag_trend_daily_merge_failed")
 		}
 		if errDel := redis.TrendTagDaily.DeleteObject(ctx, typoDaily); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Msg("Hashtag Canon Worker : Échec suppression clé typo TrendTagDaily")
+			numan_log.Warn(ctx).Err(errDel).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Msg("hashtag_trend_daily_delete_failed")
 		}
 	}
 	if redis.TrendTagWeekly.IsReady() {
 		canonWeekly := variables.TrendTagWeeklySubKey(lang, canon, weekStr)
 		typoWeekly := variables.TrendTagWeeklySubKey(lang, typo, weekStr)
 		if errUnion := redis.TrendTagWeekly.ZUnionStore(ctx, canonWeekly, []any{canonWeekly, typoWeekly}, "MAX"); errUnion != nil {
-			numan_log.Warn(ctx).Err(errUnion).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Str("canon", canon).Msg("Hashtag Canon Worker : Échec fusion ZUnionStore TrendTagWeekly")
+			numan_log.Warn(ctx).Err(errUnion).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Str("canon", canon).Msg("hashtag_trend_weekly_merge_failed")
 		}
 		if errDel := redis.TrendTagWeekly.DeleteObject(ctx, typoWeekly); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Msg("Hashtag Canon Worker : Échec suppression clé typo TrendTagWeekly")
+			numan_log.Warn(ctx).Err(errDel).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Msg("hashtag_trend_weekly_delete_failed")
 		}
 	}
 	if redis.Tags.IsReady() {
 		if errRem := redis.Tags.SRem(ctx, variables.ActiveTagsSubKey(lang), typo); errRem != nil {
-			numan_log.Warn(ctx).Err(errRem).Str("worker", "hashtag_canon").Int("lang", lang).Str("typo", typo).Msg("Hashtag Canon Worker : Échec retrait du tag typo des tags actifs")
+			numan_log.Warn(ctx).Err(errRem).Worker("hashtag_canon").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Str("typo", typo).Msg("hashtag_active_tag_remove_failed")
 		}
 	}
 }
@@ -338,8 +339,8 @@ func persistCommunityTags(ctx context.Context, tags []string) {
 	var inserted int
 	err := postgres.WriteDB().QueryRowContext(ctx, query, pq.Array(tags)).Scan(&inserted)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Échec lors de la persistance SQL des tags communautaires (L3)")
+		numan_log.Error(ctx).Err(err).Worker("hashtag_canon").Dep(numan_log.DepPostgres).Count(len(tags)).Msg("hashtag_community_tags_persist_failed")
 	} else {
-		numan_log.Info(ctx).Int("count", len(tags)).Msg("Persistance SQL des tags communautaires terminée avec succès.")
+		numan_log.Info(ctx).Worker("hashtag_canon").Dep(numan_log.DepPostgres).Count(len(tags)).Msg("hashtag_community_tags_persisted")
 	}
 }

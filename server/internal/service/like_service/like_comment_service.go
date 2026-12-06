@@ -76,13 +76,13 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 	}
 	commentPayload.Score += int(deltaValue)
 	if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise à jour L1 du compteur de likes du commentaire")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Msg("comment_like_counter_cache_update_failed")
 	}
 
 	// Vérification opportuniste du Post Parent pour mettre à jour son classement (Tri à bulle)
 	if object_cache_service.IsPostInObjectCache(ctx, commentPayload.PostID) {
 		if errZSet := object_cache_service.IncrementCommentScoreInZSET(ctx, commentPayload.PostID, commentPayload.ID, deltaValue); errZSet != nil {
-			numan_log.Warn(ctx).Err(errZSet).Int64("post_id", commentPayload.PostID).Int64("comment_id", commentPayload.ID).Msg("Échec de la mise à jour du score du commentaire dans le ZSET L1")
+			numan_log.Warn(ctx).Err(errZSet).Dep(numan_log.DepRedis).PostID(commentPayload.PostID).CommentID(commentPayload.ID).Msg("comment_like_zset_score_update_failed")
 		}
 	}
 
@@ -103,17 +103,18 @@ func ToggleCommentLike(ctx context.Context, callerID int64, input like_models.Li
 
 	errQueue := redis.EnqueueDB(ctx, likeRecordPayload.ID, commentPayload.PostID, redis.EntityLike, redisActionType, likeRecordPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("comment_id", input.CommentID).Msg("Échec du Write-Behind pour ToggleCommentLike")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(input.CommentID).Msg("comment_like_enqueue_failed")
 		return nil // On ne fait pas crasher l'UX pour une perte de like
 	}
 
 	// ── ÉTAPE 5 : NOTIFICATION TEMPS RÉEL ───────────────────────────────────
 
 	if input.Action == "like" && commentPayload.UserID != callerID {
+		bgCtx := numan_log.DetachContext(ctx)
 		go func() {
-			errNotif := notification_service.DispatchNotification(context.Background(), commentPayload.UserID, callerID, variables.EventCommentLiked, commentPayload.ID)
+			errNotif := notification_service.DispatchNotification(bgCtx, commentPayload.UserID, callerID, variables.EventCommentLiked, commentPayload.ID)
 			if errNotif != nil {
-				numan_log.Error(ctx).Err(errNotif).Int64("comment_id", commentPayload.ID).Msg("Échec de l'envoi de la notification pour un like de commentaire")
+				numan_log.Warn(bgCtx).Err(errNotif).CommentID(commentPayload.ID).Msg("comment_like_notification_dispatch_failed")
 			}
 		}()
 	}

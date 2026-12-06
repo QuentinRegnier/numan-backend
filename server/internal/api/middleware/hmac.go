@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -79,14 +80,14 @@ func HMACMiddleware() gin.HandlerFunc {
 		case string:
 			p, err := pkg.ParseInt64Strict(v)
 			if err != nil {
-				numan_log.Warn(c).Err(err).Msg("Format userID invalide dans le contexte HMAC")
+				numan_log.Warn(requestLogContext(c)).Err(err).Msg("hmac_context_user_id_invalid_format")
 			} else {
 				userID = p
 			}
 		case int64:
 			userID = v
 		default:
-			numan_log.Error(c).Msgf("Type userID inconnu: %T", v)
+			numan_log.Error(requestLogContext(c)).Str("user_id_type", fmt.Sprintf("%T", v)).Msg("hmac_context_user_id_invalid_type")
 		}
 
 		firebaseInstallationID := fmt.Sprintf("%v", firebaseInstallationIDRaw)
@@ -99,22 +100,21 @@ func HMACMiddleware() gin.HandlerFunc {
 		if err == nil && session.ID != 0 {
 			sessionFound = true
 		} else {
-			// Optionnel : On peut logger en mode debug pour ne pas spammer la prod
-			numan_log.Debug(c).Err(err).Int64("user_id", userID).Msg("Cache L1 Miss (Session)")
+			numan_log.Debug(requestLogContext(c)).Err(err).Dep(numan_log.DepRedis).Msg("session_cache_l1_miss")
 		}
 
 		if !sessionFound {
 			// B. Essai Mongo L2
 			session, errMongo := mongo.MongoLoadSession(c, userID, firebaseInstallationID, "", "")
 			if errMongo == nil && session.ID != 0 {
-				numan_log.Debug(c).Msg("Session trouvée dans Mongo L2, réhydratation L1...")
+				numan_log.Debug(requestLogContext(c)).Dep(numan_log.DepMongo).SessionID(session.ID).Msg("session_found_l2_rehydrating_l1")
 				sessionFound = true
 				err = cache_service.SetSessionInCache(c, session)
 				if err != nil {
-					numan_log.Warn(c).Err(err).Int64("session_id", session.ID).Msg("Warning: Echec update Session Cache L1")
+					numan_log.Warn(requestLogContext(c)).Err(err).Dep(numan_log.DepRedis).SessionID(session.ID).Msg("session_l1_rehydrate_failed")
 				}
 			} else if errMongo != nil {
-				numan_log.Debug(c).Err(errMongo).Int64("user_id", userID).Msg("Cache L2 Miss ou erreur (Session)")
+				numan_log.Debug(requestLogContext(c)).Err(errMongo).Dep(numan_log.DepMongo).Msg("session_cache_l2_miss")
 			}
 		}
 
@@ -122,18 +122,18 @@ func HMACMiddleware() gin.HandlerFunc {
 			// C. Essai Postgres L3
 			session, errPg := postgres.FuncLoadSession(c, -1, userID, firebaseInstallationID, "")
 			if errPg == nil && session.ID != 0 {
-				numan_log.Debug(c).Msg("Session trouvée dans Postgres L3, réhydratation massive...")
+				numan_log.Debug(requestLogContext(c)).Dep(numan_log.DepPostgres).SessionID(session.ID).Msg("session_found_l3_rehydrating")
 				sessionFound = true
 				err = cache_service.SetSessionInCache(c, session)
 				if err != nil {
-					numan_log.Warn(c).Err(err).Int64("session_id", session.ID).Msg("Warning: Echec update Session Cache L1")
+					numan_log.Warn(requestLogContext(c)).Err(err).Dep(numan_log.DepRedis).SessionID(session.ID).Msg("session_l1_rehydrate_failed")
 				}
 				err = redis.EnqueueDB(c, session.ID, 0, redis.EntitySession, redis.ActionCreate, session, redis.TargetMongo)
 				if err != nil {
-					numan_log.Warn(c).Err(err).Int64("session_id", session.ID).Msg("Warning: Echec update Session Redis")
+					numan_log.Warn(requestLogContext(c)).Err(err).Dep(numan_log.DepRedis).SessionID(session.ID).Msg("session_l2_promote_enqueue_failed")
 				}
 			} else if errPg != nil {
-				numan_log.Warn(c).Err(errPg).Int64("user_id", userID).Msg("Échec récupération Session Postgres L3")
+				numan_log.Warn(requestLogContext(c)).Err(errPg).Dep(numan_log.DepPostgres).Msg("session_l3_load_failed")
 			}
 		}
 
@@ -141,6 +141,12 @@ func HMACMiddleware() gin.HandlerFunc {
 			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session invalide ou expirée.", nil))
 			c.Abort()
 			return
+		}
+
+		sessionIDStr := strconv.FormatInt(session.ID, 10)
+		c.Set(numan_log.LogKeySessionID, sessionIDStr)
+		if c.Request != nil {
+			c.Request = c.Request.WithContext(numan_log.WithSessionID(c.Request.Context(), sessionIDStr))
 		}
 
 		// 4. Anti-Rejeu (Timestamp)
@@ -211,7 +217,7 @@ func HMACMiddleware() gin.HandlerFunc {
 
 		h := hmac.New(sha256.New, []byte(usedSecret))
 		if _, err = h.Write([]byte(stringToSignResp)); err != nil {
-			numan_log.Error(c).Err(err).Msg("Erreur lors du calcul de la signature HMAC sortante")
+			numan_log.Error(requestLogContext(c)).Err(err).Msg("hmac_response_sign_failed")
 			return
 		}
 		respSig := hex.EncodeToString(h.Sum(nil))
@@ -221,7 +227,7 @@ func HMACMiddleware() gin.HandlerFunc {
 
 		_, err = w.ResponseWriter.Write(responseBody)
 		if err != nil {
-			numan_log.Error(c).Err(err).Msg("Erreur en écrivant la réponse signée HMAC")
+			numan_log.Error(requestLogContext(c)).Err(err).Msg("hmac_response_write_failed")
 			return
 		}
 	}

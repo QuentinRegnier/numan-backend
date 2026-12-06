@@ -87,11 +87,11 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		// 1. L1 Hit via fetchAndHydrateFromCollection (language-partitioned and legacy fallback)
 		post1 := post_models.PostPayload{ID: 501, Content: "Top Post", Visibility: variables.PostVisibilityAll, Lang: variables.LangFR}
 		require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post1))
-		strictLikesKey := variables.StrictRankSubKey(variables.RedisKeyStrictLikes, variables.LangFR)
+		strictLikesKey := variables.StrictRankSubKey(variables.StrictTypeLikes, variables.LangFR)
 		require.NoError(t, redis.RankedPosts.ZAdd(ctx, strictLikesKey, 100, "501"))
 		require.NoError(t, redis.RankedPosts.ZAdd(ctx, strictLikesKey, 50, "invalid-id"))
 
-		posts, err := GetRankedPosts(ctx, variables.RedisKeyStrictLikes, 0, 10, variables.LangFR)
+		posts, err := GetRankedPosts(ctx, variables.StrictTypeLikes, 0, 10, variables.LangFR)
 		require.NoError(t, err)
 		require.Len(t, posts, 1)
 		assert.Equal(t, int64(501), posts[0].ID)
@@ -100,19 +100,19 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		privateCached := post_models.PostPayload{ID: 502, Content: "Friends Only", Visibility: variables.PostVisibilityFriend, Lang: variables.LangFR}
 		require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, privateCached))
 		require.NoError(t, redis.RankedPosts.ZAdd(ctx, strictLikesKey, 90, "502"))
-		postsFiltered, err := GetRankedPosts(ctx, variables.RedisKeyStrictLikes, 0, 10, variables.LangFR)
+		postsFiltered, err := GetRankedPosts(ctx, variables.StrictTypeLikes, 0, 10, variables.LangFR)
 		require.NoError(t, err)
 		require.Len(t, postsFiltered, 1)
 		assert.Equal(t, int64(501), postsFiltered[0].ID)
 
 		// Empty ZSET returns empty slice
-		emptyPosts, err := GetRankedPosts(ctx, variables.RedisKeyStrictViews, 0, 10, variables.LangEN)
+		emptyPosts, err := GetRankedPosts(ctx, variables.StrictTypeViews, 0, 10, variables.LangEN)
 		require.NoError(t, err)
 		assert.Empty(t, emptyPosts)
 
 		// L1 ZRevRange error
 		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))
-		_, err = GetRankedPosts(ctx, variables.RedisKeyStrictLikes, 0, 10)
+		_, err = GetRankedPosts(ctx, variables.StrictTypeLikes, 0, 10)
 		var appErr *numan_error.AppError
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
@@ -129,14 +129,14 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 			}))
 
 			deepOffset := int64(variables.MaxStrictElements)
-			res, err := GetRankedPosts(ctx, variables.RedisKeyStrictLikes, deepOffset, 5, variables.LangFR)
+			res, err := GetRankedPosts(ctx, variables.StrictTypeLikes, deepOffset, 5, variables.LangFR)
 			require.NoError(t, err)
 			require.Len(t, res, 1)
 			assert.Equal(t, int64(601), res[0].ID)
 		})
 
 		// 3. Offset >= MaxStrictElements -> L2 Miss/Error -> L3 Postgres Fallback via stored function
-		for _, rankType := range []string{variables.RedisKeyStrictLikes, variables.RedisKeyStrictViews, variables.RedisKeyStrictRecent, "unknown"} {
+		for _, rankType := range []string{variables.StrictTypeLikes, variables.StrictTypeViews, variables.StrictTypeRecent, "unknown"} {
 			mt.Run("L3 Postgres Fallback for "+rankType, func(mt *mtest.T) {
 				repoMongo.Posts = test.NewMockCollection(mt, "content.posts", nil)
 				mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 1, Message: "mongo err"}))
@@ -159,7 +159,7 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		// 4. getPostsFromPostgresPaginated error paths (nil DB and query error)
 		prevDB := infraPg.PostgresDB
 		infraPg.PostgresDB = nil
-		_, err = getPostsFromPostgresPaginated(ctx, variables.RedisKeyStrictLikes, 0, 5, variables.LangFR)
+		_, err = getPostsFromPostgresPaginated(ctx, variables.StrictTypeLikes, 0, 5, variables.LangFR)
 		infraPg.PostgresDB = prevDB
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
@@ -167,7 +167,7 @@ func TestMostCacheAndPostHydrator(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return nil, numan_error.New("pg query err")
 		}, nil)
-		_, err = getPostsFromPostgresPaginated(ctx, variables.RedisKeyStrictLikes, 0, 5, variables.LangFR)
+		_, err = getPostsFromPostgresPaginated(ctx, variables.StrictTypeLikes, 0, 5, variables.LangFR)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeDatabaseError, appErr.Code)
 	})

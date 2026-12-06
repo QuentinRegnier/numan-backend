@@ -53,7 +53,7 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 	// ── ÉTAPE 3 : MISE À JOUR SYNCHRONE DU CACHE RAM L1 ─────────────────────
 
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache des paramètres du membre")
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Action(numan_log.ActionUpdate).Msg("member_settings_object_cache_update_failed")
 	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
@@ -67,7 +67,7 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 		JoinedAt:          memberPayload.JoinedAt,
 	}
 	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", callerID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache des paramètres du membre")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Action(numan_log.ActionUpdate).Msg("member_settings_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE ────────────────────────────────────
@@ -81,11 +81,11 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 	// ── ÉTAPE 5 : SYNC LEDGER (TRIGGER D'INVALIDATION LOCAL) ────────────────
 
 	go func(cID int64, uID int64) {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		// Le changement de paramètre (ex: Mute) n'affecte QUE l'utilisateur appelant,
 		// on ne déclenche donc le signal de mutation que pour lui.
 		if errLedger := cache_service.RecordConversationMutation(bgCtx, cID, []int64{uID}); errLedger != nil {
-			numan_log.Warn(bgCtx).Err(errLedger).Int64("conversation_id", cID).Int64("user_id", uID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation conversation dans le Sync Ledger")
+			numan_log.Warn(bgCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(cID).Action(numan_log.ActionSync).Msg("member_settings_sync_ledger_record_failed")
 		}
 	}(input.ConversationID, callerID)
 

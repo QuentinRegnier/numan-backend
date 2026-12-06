@@ -34,7 +34,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		// Error already wrapped by LoginInput.Validate; propagate it without wrapping again.
 		return auth_models.LoginResponse{}, err
 	}
-	numan_log.Info(ctx).Msg("Tentative de connexion entrante...")
+	numan_log.Debug(ctx).Msg("login_attempt_received")
 
 	var userPayload auth_models.UserPayload
 	var sessionPayload auth_models.SessionsPayload
@@ -46,7 +46,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	if errMongo != nil || userPayload.ID == 0 {
 		if errMongo != nil {
 			if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
-				numan_log.Warn(ctx).Err(errMongo).Msg("Mongo L2 : Utilisateur absent ou erreur de connexion.")
+				numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Msg("login_user_l2_read_failed")
 			}
 		}
 
@@ -65,7 +65,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 
 		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 		if errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionCreate, &userPayload, redis.TargetMongo); errQueue != nil {
-			numan_log.Warn(ctx).Err(errQueue).Int64("user_id", userPayload.ID).Msg("Échec de la guérison L2 pour l'utilisateur")
+			numan_log.Warn(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Action(numan_log.ActionHydrate).Msg("login_user_l2_heal_enqueue_failed")
 		}
 	}
 
@@ -104,7 +104,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	sessionPayload, errL1 := cache_service.LoadSessionFromCache(ctx, userPayload.ID, deviceFirebaseID, "")
 	if errL1 != nil {
 		if appErr, ok := numan_error.AsAppError(errL1); !ok || appErr.Code != numan_error.CodeNotFound {
-			numan_log.Warn(ctx).Err(errL1).Int64("user_id", userPayload.ID).Msg("Échec de la récupération de la session depuis le cache L1")
+			numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("login_session_l1_read_failed")
 		}
 	}
 
@@ -114,7 +114,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		sessionPayload, errL2 = mongo.MongoLoadSession(ctx, userPayload.ID, deviceFirebaseID, "", "")
 		if errL2 != nil {
 			if appErr, ok := numan_error.AsAppError(errL2); !ok || appErr.Code != numan_error.CodeNotFound {
-				numan_log.Warn(ctx).Err(errL2).Int64("user_id", userPayload.ID).Msg("Échec de la récupération de la session depuis Mongo L2")
+				numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("login_session_l2_read_failed")
 			}
 		}
 
@@ -130,9 +130,9 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 			if sessionPayload.ID != 0 {
 				// AUTO-GUÉRISON L3 -> L2
 				go func(s auth_models.SessionsPayload) {
-					bgCtx := context.Background()
+					bgCtx := numan_log.DetachContext(ctx)
 					if errQueue := redis.EnqueueDB(bgCtx, s.ID, s.UserID, redis.EntitySession, redis.ActionUpdate, s, redis.TargetMongo); errQueue != nil {
-						numan_log.Warn(bgCtx).Err(errQueue).Int64("session_id", s.ID).Msg("Échec de la guérison L2 pour la session")
+						numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(s.ID).Action(numan_log.ActionHydrate).Msg("login_session_l2_heal_enqueue_failed")
 					}
 				}(sessionPayload)
 			}
@@ -141,7 +141,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		if sessionPayload.ID != 0 {
 			// AUTO-GUÉRISON L3/L2 -> L1
 			if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("session_id", sessionPayload.ID).Msg("Échec de la guérison L1 pour la session")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Action(numan_log.ActionHydrate).Msg("login_session_l1_heal_failed")
 			}
 		}
 	}
@@ -204,7 +204,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	// ── ÉTAPE 4 : SYNCHRONISATION L1 & SPEED CACHE (Cold Start User) ────────
 
 	if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("session_id", sessionPayload.ID).Msg("Échec mise en cache L1 de la Session lors du Login")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("login_session_cache_set_failed")
 	}
 
 	// Vérification de la Timeline Utilisateur
@@ -212,7 +212,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	timelineExists, errTimeline := redis.Exists(ctx, timelineKey)
 	if errTimeline != nil || !timelineExists {
 		if errMark := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errMark != nil {
-			numan_log.Warn(ctx).Err(errMark).Int64("user_id", userPayload.ID).Msg("Échec initialisation Timeline ZSET lors du Login")
+			numan_log.Warn(ctx).Err(errMark).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("login_timeline_init_failed")
 		}
 	}
 
@@ -221,9 +221,9 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	if errSpeed := redis.UsersLite.GetObject(ctx, userPayload.ID, &liteUser); errSpeed != nil {
 		settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userPayload.ID)
 		if errSettings != nil {
-			numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userPayload.ID).Msg("Échec récupération Settings pour Speed Cache lors du Login")
+			numan_log.Warn(ctx).Err(errSettings).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("login_settings_speed_cache_read_failed")
 		} else if errAdd := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userPayload.ID).Msg("Échec ajout User au Speed Cache lors du Login")
+			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("login_user_speed_cache_add_failed")
 		}
 	}
 
@@ -237,7 +237,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, userPayload.ID, redis.EntitySession, dbAction, sessionPayload, redis.TargetAll)
 	if errQueue != nil {
 		// Loggué en Error car la persistance est brisée, mais on ne bloque pas le retour du token au client
-		numan_log.Error(ctx).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Rupture du Write-Behind pour la session lors du Login")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("login_session_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(ctx, userPayload.ID, sessionPayload.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionPayload.ID)
 

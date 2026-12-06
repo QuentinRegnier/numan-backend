@@ -51,7 +51,7 @@ func (c *Collection) CFReserve(ctx context.Context, id any, capacity int) error 
 	}
 	if c.DefaultTTL > 0 {
 		if errExp := c.client.Expire(ctx, key, c.DefaultTTL).Err(); errExp != nil {
-			numan_log.Warn(ctx).Err(errExp).Str("key", key).Msg("Échec application TTL best-effort après CF.RESERVE")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Collection(c.Prefix).Operation("expire").Str("key", key).Err(errExp).Msg("redis_cf_reserve_ttl_failed")
 		}
 	}
 	return nil

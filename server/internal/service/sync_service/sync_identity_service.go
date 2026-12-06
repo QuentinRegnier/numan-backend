@@ -40,7 +40,7 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 
 	userPayload, errMongo := mongo.MongoLoadUser(ctx, callerID, "", "", "")
 	if errMongo != nil && errMongo.Error() != "mongo: no documents in result" {
-		numan_log.Warn(ctx).Err(errMongo).Msg("Avertissement L2 Mongo lors du SyncIdentity")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Msg("sync_identity_user_l2_read_failed")
 	}
 
 	if userPayload.ID == 0 {
@@ -48,7 +48,6 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		var errPg error
 		userPayload, errPg = postgres.FuncLoadUser(ctx, callerID, "", "", "")
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("user_id", callerID).Msg("Erreur critique L3 lors du SyncIdentity")
 			// Error already wrapped by postgres.FuncLoadUser; propagate it without wrapping again.
 			return output, errPg
 		}
@@ -61,9 +60,9 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Worker)
 		// L'hydratation L1 du SpeedCache se fera automatiquement si l'utilisateur met à jour son profil plus tard.
 		go func(u auth_models.UserPayload) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if errEnq := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errEnq != nil {
-				numan_log.Warn(bgCtx).Err(errEnq).Int64("user_id", u.ID).Action(numan_log.ActionSync).Msg("Échec d'auto-guérison L2 (EnqueueDB) lors du SyncIdentity")
+				numan_log.Warn(bgCtx).Err(errEnq).Dep(numan_log.DepRedis).Action(numan_log.ActionSync).Msg("sync_identity_user_l2_heal_enqueue_failed")
 			}
 		}(userPayload)
 	}
@@ -113,7 +112,7 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 	settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID)
 	if errSettings != nil {
 		// On loggue, mais on ne fait pas crasher l'identité entière pour un échec de settings.
-		numan_log.Warn(ctx).Err(errSettings).Msg("Impossible de récupérer les UserSettings lors du SyncIdentity")
+		numan_log.Warn(ctx).Err(errSettings).Msg("sync_identity_settings_load_failed")
 	} else if settingsPayload.ID != 0 {
 		if settingsPayload.UpdatedAt > input.SettingsUpdatedAt {
 			output.SettingsUpdated = true

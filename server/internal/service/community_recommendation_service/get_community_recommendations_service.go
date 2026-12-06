@@ -46,11 +46,11 @@ func GetCommunityRecommendations(
 	var friendCounts map[int64]int
 	friendIDs, errFriends := cache_service.GetDirectFriendIDsCapped(ctx, callerID, variables.CommunityRecoFriendEvalCap)
 	if errFriends != nil {
-		numan_log.Warn(ctx).Err(errFriends).Int64("user_id", callerID).Msg("Échec lecture amis directs pour recommandation communautés (dégradation gracieuse)")
+		numan_log.Warn(ctx).Err(errFriends).Dep(numan_log.DepRedis).Msg("community_reco_friends_read_failed")
 	} else if len(friendIDs) > 0 {
 		fc, errComms := cache_service.GetFriendsPublicCommunities(ctx, friendIDs)
 		if errComms != nil {
-			numan_log.Warn(ctx).Err(errComms).Int64("user_id", callerID).Msg("Échec lecture user:public_comms amis (dégradation gracieuse)")
+			numan_log.Warn(ctx).Err(errComms).Dep(numan_log.DepRedis).Msg("community_reco_friends_comms_read_failed")
 		} else {
 			friendCounts = fc
 		}
@@ -72,7 +72,7 @@ func GetCommunityRecommendations(
 	// 5. Lecture des épinglages administratifs de la langue et injection aux slots exacts
 	pins, errPins := cache_service.GetCommunityPinsByLang(ctx, resolvedLang)
 	if errPins != nil {
-		numan_log.Warn(ctx).Err(errPins).Str("lang", resolvedLang).Msg("Échec lecture des pins communautaires (dégradation gracieuse)")
+		numan_log.Warn(ctx).Err(errPins).Dep(numan_log.DepRedis).Lang(resolvedLang).Msg("community_reco_pins_read_failed")
 		pins = nil
 	}
 
@@ -133,7 +133,7 @@ func GetCommunityRecommendations(
 	metas := loadConvMetasWithFallback(ctx, pageIDs)
 	memberCounts, errCounts := cache_service.GetCommunityMemberCountsBatch(ctx, pageIDs)
 	if errCounts != nil {
-		numan_log.Warn(ctx).Err(errCounts).Msg("Échec lecture batch des compteurs de membres communautaires")
+		numan_log.Warn(ctx).Err(errCounts).Dep(numan_log.DepRedis).Msg("community_reco_member_counts_read_failed")
 		memberCounts = make(map[int64]int)
 	}
 

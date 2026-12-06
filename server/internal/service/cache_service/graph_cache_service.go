@@ -86,11 +86,11 @@ func updateEdge(ctx context.Context, sourceKey, targetTag string, currentTimesta
 	if errRedis == nil {
 		err := msgpack.Unmarshal(binaryData, &currentEdge)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Échec de la désérialisation MessagePack pour une arête de graphe")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("graph_edge_unmarshal_failed")
 			return
 		}
 	} else if !numan_error.Is(errRedis, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("Échec de la lecture Redis pour une arête du graphe de Markov")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("graph_edge_read_failed")
 		return
 	}
 
@@ -113,13 +113,13 @@ func updateEdge(ctx context.Context, sourceKey, targetTag string, currentTimesta
 
 	newBinaryData, errMarshal := msgpack.Marshal(&currentEdge)
 	if errMarshal != nil {
-		numan_log.Error(ctx).Err(errMarshal).Msg("Échec de la sérialisation MessagePack pour une arête de graphe")
+		numan_log.Warn(ctx).Err(errMarshal).Dep(numan_log.DepRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("graph_edge_marshal_failed")
 		return
 	}
 
 	errSet := redis.GraphEdges.HSet(ctx, sourceKey, targetTag, newBinaryData)
 	if errSet != nil {
-		numan_log.Error(ctx).Err(errSet).Msg("Échec de l'écriture Redis pour le graphe de Markov")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Str("source_key", sourceKey).Str("target_tag", targetTag).Msg("graph_edge_write_failed")
 	}
 }
 
@@ -143,7 +143,7 @@ func GetRelatedTagsLazy(ctx context.Context, sourceTag string, lang ...int) map[
 
 	edgesMapJSON, errRedis := redis.GraphEdges.HGetAll(ctx, lookupKey)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Str("tag", lookupKey).Msg("Échec de la lecture HGetAll du Graph Cache")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Str("tag", lookupKey).Msg("graph_related_tags_read_failed")
 		return nil
 	}
 	if len(edgesMapJSON) == 0 {
@@ -162,7 +162,7 @@ func evaluateAndPruneEdges(ctx context.Context, lookupKey string, edgesMapJSON m
 	for targetTag, binaryData := range edgesMapJSON {
 		var currentEdge tagEdge
 		if errUnmarshal := msgpack.Unmarshal([]byte(binaryData), &currentEdge); errUnmarshal != nil {
-			numan_log.Warn(ctx).Err(errUnmarshal).Str("target_tag", targetTag).Msg("Échec de désérialisation MessagePack d'une arête dans GetRelatedTagsLazy")
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Str("target_tag", targetTag).Msg("graph_edge_unmarshal_failed")
 			continue
 		}
 
@@ -184,10 +184,10 @@ func evaluateAndPruneEdges(ctx context.Context, lookupKey string, edgesMapJSON m
 	// Élagage Asynchrone (HDel) : Auto-nettoyage de la RAM sans ralentir la requête utilisateur
 	if len(edgesToDeleteList) > 0 {
 		go func(key string, targetsToPrune []string) {
-			backgroundCtx := context.Background()
+			backgroundCtx := numan_log.DetachContext(ctx)
 			errPrune := redis.GraphEdges.HDel(backgroundCtx, key, targetsToPrune...)
 			if errPrune != nil {
-				numan_log.Warn(backgroundCtx).Err(errPrune).Msg("Échec de l'élagage paresseux (Lazy Pruning) dans le Graph Cache")
+				numan_log.Warn(backgroundCtx).Err(errPrune).Dep(numan_log.DepRedis).Str("source_key", key).Msg("graph_edges_prune_failed")
 			}
 		}(lookupKey, edgesToDeleteList)
 	}
@@ -198,7 +198,7 @@ func evaluateAndPruneEdges(ctx context.Context, lookupKey string, edgesMapJSON m
 // SeedGraphCache réalise le Cold Start (Time-Travel Ingestion) de l'écosystème sémantique
 // lors d'un déploiement ou d'une remise à zéro du cache.
 func SeedGraphCache(ctx context.Context) error {
-	numan_log.Info(ctx).Msg("Début de l'initialisation du graphe sémantique (Graph Cache)...")
+	numan_log.Info(ctx).Msg("graph_cache_seeding_started")
 
 	// 1. Récupération de l'historique complet (Filtré : visibility = 0, > 1 tag, trié par date croissante)
 	historicalPosts, errPg := postgres.FuncLoadPostsForGraphSeeding(ctx)
@@ -207,13 +207,13 @@ func SeedGraphCache(ctx context.Context) error {
 		return errPg
 	}
 
-	numan_log.Info(ctx).Int("count", len(historicalPosts)).Msg("Publications trouvées pour le rejeu temporel sémantique.")
+	numan_log.Info(ctx).Count(len(historicalPosts)).Msg("graph_cache_seeding_posts_loaded")
 
 	// 2. Rejeu Temporel par langue pour reconstruire fidèlement l'état d'apprentissage
 	for _, postRecord := range historicalPosts {
 		UpdateTagCooccurrences(ctx, postRecord.Hashtags, domain.TimeToMillis(postRecord.CreatedAt), postRecord.Lang)
 	}
 
-	numan_log.Info(ctx).Msg("Graphe sémantique initialisé avec succès !")
+	numan_log.Info(ctx).Msg("graph_cache_seeding_completed")
 	return nil
 }

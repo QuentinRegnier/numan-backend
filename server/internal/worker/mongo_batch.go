@@ -58,7 +58,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			}
 			if len(skips) > 0 {
 				if err := mongo.BulkUpsertUserRecoSkips(ctx, skips); err != nil {
-					numan_log.Error(ctx).Err(err).Msg("Worker Mongo : Échec de la persistance groupée des skips de recommandation")
+					numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Count(len(skips)).Msg("mongo_user_reco_skips_upsert_failed")
 				}
 			}
 			continue
@@ -103,12 +103,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			// PostgreSQL-authoritative entities (Compliance + WatermarkDeliveries) are never replicated to MongoDB L2.
 			continue
 		default:
-			numan_log.Error(ctx).Interface("entity", entity).Msg("Worker Mongo : Entité non reconnue ou sans collection définie")
+			numan_log.Error(ctx).Worker("mongo_batch").Dep(numan_log.DepMongo).Interface("entity", entity).Msg("mongo_unknown_entity_skipped")
 			continue
 		}
 
 		if c == nil || c.DB == nil {
-			numan_log.Error(ctx).Interface("entity", entity).Msg("Worker Mongo : La collection cible est nil")
+			numan_log.Error(ctx).Worker("mongo_batch").Dep(numan_log.DepMongo).Interface("entity", entity).Msg("mongo_target_collection_nil")
 			continue
 		}
 
@@ -121,7 +121,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			if len(models) > 0 {
 				opts := options.BulkWrite().SetOrdered(variables.MongoBulkWriteOrdered)
 				if _, err := coll.BulkWrite(ctx, models, opts); err != nil {
-					numan_log.Error(ctx).Err(err).Str("collection", c.Name).Msg("Worker Mongo : Échec de l'opération BulkWrite Articles")
+					numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(c.Name).Count(len(models)).Msg("mongo_articles_bulk_write_failed")
 				}
 			}
 			continue
@@ -135,12 +135,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			case redis.ActionCreate:
 				dataBytes, errMarshal := bson.Marshal(e.Payload)
 				if errMarshal != nil {
-					numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON (Create)")
+					numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionCreate).Msg("mongo_bson_marshal_failed")
 					continue
 				}
 				var doc bson.M
 				if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
-					numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON (Create)")
+					numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionCreate).Msg("mongo_bson_unmarshal_failed")
 					continue
 				}
 				if doc == nil {
@@ -169,12 +169,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Relation Sociale (Clé composite)
 					jsonBytes, errMarshal := json.Marshal(e.Payload)
 					if errMarshal != nil {
-						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON relation (Update)")
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionUpdate).Msg("mongo_relation_json_marshal_failed")
 						continue
 					}
 					var rel relation_models.RelationPayload
 					if errUnmarshal := json.Unmarshal(jsonBytes, &rel); errUnmarshal != nil {
-						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON relation (Update)")
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionUpdate).Msg("mongo_relation_json_unmarshal_failed")
 						continue
 					}
 
@@ -189,12 +189,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Entité Standard (Par ID Snowflake)
 					dataBytes, errMarshal := bson.Marshal(e.Payload)
 					if errMarshal != nil {
-						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON (Update)")
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionUpdate).Msg("mongo_bson_marshal_failed")
 						continue
 					}
 					var doc bson.M
 					if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
-						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON (Update)")
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionUpdate).Msg("mongo_bson_unmarshal_failed")
 						continue
 					}
 					if doc == nil {
@@ -214,9 +214,9 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					if e.Payload != nil {
 						jsonBytes, errMarshal := json.Marshal(e.Payload)
 						if errMarshal != nil {
-							numan_log.Warn(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("post_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON post (Delete)")
+							numan_log.Warn(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_post_json_marshal_failed")
 						} else if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal != nil {
-							numan_log.Warn(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("post_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON post (Delete)")
+							numan_log.Warn(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_post_json_unmarshal_failed")
 						}
 					}
 
@@ -229,22 +229,22 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// B. Cascades Asynchrones NoSQL (Hard Deletes des enfants)
 					if mongo.Comments != nil && mongo.Comments.DB != nil {
 						if _, errDel := mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Comments.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany commentaires")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Comments.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_comments_failed")
 						}
 					}
 					if mongo.Likes != nil && mongo.Likes.DB != nil {
 						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany likes")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Likes.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_likes_failed")
 						}
 					}
 					if mongo.Saved != nil && mongo.Saved.DB != nil {
 						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Saved.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany favoris")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Saved.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_saved_failed")
 						}
 					}
 					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
 						if _, errDel := mongo.Media.DB.Collection(mongo.Media.Name).DeleteMany(ctx, bson.M{"id": bson.M{"$in": post.MediaIDs}}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Media.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany médias")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Media.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_media_failed")
 						}
 					}
 
@@ -258,7 +258,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Cascade Asynchrone (Réactions)
 					if mongo.MessageReactions != nil && mongo.MessageReactions.DB != nil {
 						if _, errDel := mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.MessageReactions.Name).Int64("message_id", e.ID).Msg("Worker Mongo : Échec cascade DeleteMany réactions de message")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.MessageReactions.Name).MessageID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_reactions_failed")
 						}
 					}
 
@@ -272,12 +272,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Hard Delete (Relation)
 					jsonBytes, errMarshal := json.Marshal(e.Payload)
 					if errMarshal != nil {
-						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON relation (Delete)")
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_relation_json_marshal_failed")
 						continue
 					}
 					var rel relation_models.RelationPayload
 					if errUnmarshal := json.Unmarshal(jsonBytes, &rel); errUnmarshal != nil {
-						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON relation (Delete)")
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_relation_json_unmarshal_failed")
 						continue
 					}
 
@@ -287,12 +287,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Hard Delete (Réaction)
 					dataBytes, errMarshal := bson.Marshal(e.Payload)
 					if errMarshal != nil {
-						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation BSON réaction (Delete)")
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_reaction_bson_marshal_failed")
 						continue
 					}
 					var doc bson.M
 					if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal != nil {
-						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation BSON réaction (Delete)")
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_reaction_bson_unmarshal_failed")
 						continue
 					}
 
@@ -306,12 +306,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					// Hard Delete (Favoris)
 					jsonBytes, errMarshal := json.Marshal(e.Payload)
 					if errMarshal != nil {
-						numan_log.Error(ctx).Err(errMarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON favori (Delete)")
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_saved_json_marshal_failed")
 						continue
 					}
 					var sav saved_models.SavedPayload
 					if errUnmarshal := json.Unmarshal(jsonBytes, &sav); errUnmarshal != nil {
-						numan_log.Error(ctx).Err(errUnmarshal).Str("worker", "mongo_batch").Interface("entity", entity).Int64("event_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON favori (Delete)")
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_saved_json_unmarshal_failed")
 						continue
 					}
 
@@ -331,29 +331,31 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					var post post_models.PostPayload
 					if e.Payload != nil {
 						if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
-							_ = json.Unmarshal(jsonBytes, &post)
+							if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal != nil {
+								numan_log.Warn(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_post_hard_delete_unmarshal_failed")
+							}
 						}
 					}
 					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
 
 					if mongo.Comments != nil && mongo.Comments.DB != nil {
 						if _, errDel := mongo.Comments.DB.Collection(mongo.Comments.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Comments.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete commentaires")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Comments.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_comments_failed")
 						}
 					}
 					if mongo.Likes != nil && mongo.Likes.DB != nil {
 						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 0}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete likes")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Likes.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_likes_failed")
 						}
 					}
 					if mongo.Saved != nil && mongo.Saved.DB != nil {
 						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Saved.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete favoris")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Saved.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_saved_failed")
 						}
 					}
 					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
 						if _, errDel := mongo.Media.DB.Collection(mongo.Media.Name).DeleteMany(ctx, bson.M{"id": bson.M{"$in": post.MediaIDs}}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Media.Name).Int64("post_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete médias")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Media.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_media_failed")
 						}
 					}
 
@@ -361,7 +363,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
 					if mongo.MessageReactions != nil && mongo.MessageReactions.DB != nil {
 						if _, errDel := mongo.MessageReactions.DB.Collection(mongo.MessageReactions.Name).DeleteMany(ctx, bson.M{"message_id": e.ID}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.MessageReactions.Name).Int64("message_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete réactions")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.MessageReactions.Name).MessageID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_reactions_failed")
 						}
 					}
 
@@ -369,7 +371,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
 					if mongo.Likes != nil && mongo.Likes.DB != nil {
 						if _, errDel := mongo.Likes.DB.Collection(mongo.Likes.Name).DeleteMany(ctx, bson.M{"target_id": e.ID, "target_type": 1}); errDel != nil {
-							numan_log.Error(ctx).Err(errDel).Str("worker", "mongo_batch").Str("collection", mongo.Likes.Name).Int64("comment_id", e.ID).Msg("Worker Mongo : Échec cascade HardDelete likes de commentaire")
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Likes.Name).CommentID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_comment_likes_failed")
 						}
 					}
 
@@ -408,7 +410,7 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			opts := options.BulkWrite().SetOrdered(variables.MongoBulkWriteOrdered)
 			_, err := coll.BulkWrite(ctx, models, opts)
 			if err != nil {
-				numan_log.Error(ctx).Err(err).Str("collection", c.Name).Msg("Worker Mongo : Échec de l'opération BulkWrite")
+				numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(c.Name).Count(len(models)).Msg("mongo_bulk_write_failed")
 				if hardDeleteCount > 0 {
 					metrics.Default().RecordHardDelete(string(entity), "l2", "error", hardDeleteCount)
 				}
@@ -453,7 +455,7 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 		jsonBytes, err := json.Marshal(e.Payload)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Worker Mongo : Erreur de désérialisation du payload des compteurs")
+			numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(e.Type), e.ID).Msg("mongo_counters_payload_marshal_failed")
 			continue
 		}
 
@@ -503,7 +505,7 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 					case variables.ReportTargetMessage, variables.ReportTargetConversation, variables.ReportTargetUser:
 						// Évolution future : Prêt pour incrémenter les métriques sur les autres entités
 					default:
-						numan_log.Warn(ctx).Int("target_type", r.TargetType).Msg("Worker Mongo : Type de signalement non géré pour les compteurs")
+						numan_log.Warn(ctx).Worker("mongo_batch").Dep(numan_log.DepMongo).Int("target_type", r.TargetType).Msg("mongo_counters_unhandled_report_target_type")
 					}
 				}
 			}
@@ -610,17 +612,17 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 	opts := options.BulkWrite().SetOrdered(variables.MongoBulkWriteOrdered)
 	if len(postModels) > 0 && mongo.Posts != nil {
 		if _, err := mongo.Posts.DB.Collection(mongo.Posts.Name).BulkWrite(ctx, postModels, opts); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Worker Mongo : Échec BulkWrite Counters (Posts)")
+			numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Posts.Name).Count(len(postModels)).Msg("mongo_counters_bulk_write_failed")
 		}
 	}
 	if len(commentModels) > 0 && mongo.Comments != nil {
 		if _, err := mongo.Comments.DB.Collection(mongo.Comments.Name).BulkWrite(ctx, commentModels, opts); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Worker Mongo : Échec BulkWrite Counters (Comments)")
+			numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Comments.Name).Count(len(commentModels)).Msg("mongo_counters_bulk_write_failed")
 		}
 	}
 	if len(messageModels) > 0 && mongo.Messages != nil {
 		if _, err := mongo.Messages.DB.Collection(mongo.Messages.Name).BulkWrite(ctx, messageModels, opts); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Worker Mongo : Échec BulkWrite Counters (Messages)")
+			numan_log.Error(ctx).Err(err).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Messages.Name).Count(len(messageModels)).Msg("mongo_counters_bulk_write_failed")
 		}
 	}
 }
@@ -659,12 +661,12 @@ func buildArticleMongoWriteModels(evts []redis.AsyncEvent, now time.Time) []libM
 		if e.Payload != nil {
 			jsonBytes, errMarshal := json.Marshal(e.Payload)
 			if errMarshal != nil {
-				numan_log.Warn(context.Background()).Err(errMarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec sérialisation JSON article")
+				numan_log.Warn(context.Background()).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity("article", e.ID).Msg("mongo_batch_article_marshal_failed")
 				if e.Action != redis.ActionDelete && !isHard {
 					continue
 				}
 			} else if errUnmarshal := json.Unmarshal(jsonBytes, &art); errUnmarshal != nil {
-				numan_log.Warn(context.Background()).Err(errUnmarshal).Str("worker", "mongo_batch").Int64("article_id", e.ID).Msg("Worker Mongo : Échec désérialisation JSON article")
+				numan_log.Warn(context.Background()).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity("article", e.ID).Msg("mongo_batch_article_unmarshal_failed")
 				if e.Action != redis.ActionDelete && !isHard {
 					continue
 				}

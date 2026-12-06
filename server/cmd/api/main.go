@@ -60,11 +60,12 @@ func main() {
 
 	role := ResolveServerRole()
 	datacenter := ResolveDatacenterID()
+	logger.SetServiceMeta(string(role), datacenter)
 
 	numan_log.Info(ctx).
-		Str("server_role", string(role)).
-		Str("datacenter", datacenter).
-		Msg("🚀 Démarrage de l'API numan V12")
+		Str(numan_log.LogKeyServerRole, string(role)).
+		Datacenter(datacenter).
+		Msg("api_server_starting")
 
 	// --- INITIALISATION SNOWFLAKE ---
 
@@ -72,37 +73,43 @@ func main() {
 	nodeIDStr := os.Getenv("NODE_ID")
 	if nodeIDStr == "" {
 		// Par sécurité, si tu oublies de le mettre, on prévient ou on met 0 par défaut
-		numan_log.Warn(ctx).Msg("⚠️ ATTENTION : NODE_ID non défini, utilisation de 0 par défaut")
+		numan_log.Warn(ctx).Msg("snowflake_node_id_defaulting_zero")
 		nodeIDStr = "0"
 	}
 
 	// 2. On convertit le string "1" en int64 1
 	nodeID, err := pkg.ParseInt64Strict(nodeIDStr)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("node_id_raw", nodeIDStr).Msg("Erreur: NODE_ID doit être un nombre entier")
+		numan_log.Fatal(ctx).Err(err).Str("node_id_raw", nodeIDStr).Msg("snowflake_node_id_invalid")
 	}
 
 	// 3. On lance le moteur Snowflake
 	err = pkg.InitSnowflake(nodeID)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Int64("node_id", nodeID).Msg("Impossible d'initialiser Snowflake")
+		numan_log.Fatal(ctx).Err(err).Int64("node_id", nodeID).Msg("snowflake_init_failed")
 	}
 
 	health_service.SetNodeIdentity(datacenter, string(role), nodeID)
 	numan_log.Info(ctx).
 		Int64("node_id", nodeID).
-		Str("datacenter", datacenter).
-		Str("server_role", string(role)).
-		Msg("✅ Snowflake initialisé")
+		Datacenter(datacenter).
+		Str(numan_log.LogKeyServerRole, string(role)).
+		Msg("snowflake_initialized")
 
 	// Initialiser PostgreSQL
-	postgres.InitPostgres()
+	if err := postgres.InitPostgres(); err != nil {
+		numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepPostgres).Msg("postgres_init_failed")
+	}
 
 	// Initialiser MongoDB
-	mongo.InitMongo()
+	if err := mongo.InitMongo(); err != nil {
+		numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepMongo).Msg("mongo_init_failed")
+	}
 
 	// Initialiser Redis
-	redis.InitRedis()
+	if err := redis.InitRedis(); err != nil {
+		numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepRedis).Msg("redis_init_failed")
+	}
 
 	// NOUVEAU : Initialiser les collections du Repository Redis
 	redisgo.InitCacheDatabase()
@@ -110,10 +117,10 @@ func main() {
 	// 🚨 SÉCURITÉ AOF : On ne vide la base au démarrage que si on l'exige explicitement !
 	// Sinon, on détruit toutes les requêtes en attente sauvées par l'AOF de Redis.
 	if os.Getenv("CLEAN_DB_ON_STARTUP") == "true" {
-		numan_log.Warn(ctx).Msg("⚠️ ATTENTION: Nettoyage total des bases de données activé (Mode DEV)")
+		numan_log.Warn(ctx).Msg("startup_db_clean_enabled_dev")
 		service.InitData()
 	} else {
-		numan_log.Info(ctx).Msg("💾 Démarrage classique : Conservation des données existantes (AOF Actif)")
+		numan_log.Info(ctx).Msg("startup_preserving_existing_data")
 	}
 
 	// Initialisation et synchronisation des variables dynamiques depuis Redis (L1)
@@ -125,20 +132,24 @@ func main() {
 	}
 
 	// Initialiser MinIO (requis sur tous les rôles : upload REST, activation média WS, cleanup Worker)
-	minio.InitMinio()
+	if err := minio.InitMinio(); err != nil {
+		numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepMinIO).Msg("minio_init_failed")
+	}
 
 	// Initialiser la structure MongoDB
 	mongogo.InitCacheDatabase()
 
 	// Initialiser le Cuckoo Filter uniquement sur les rôles REST / Worker (inutile sur un ws_node pur)
 	if role.NeedsCuckooFilter() {
-		service.WarmUpCuckooFilter(ctx)
+		if err := service.WarmUpCuckooFilter(ctx); err != nil {
+			numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepCuckoo).Msg("cuckoo_filter_warmup_failed")
+		}
 	}
 
 	// Enregistrement du callback non-bloquant de calcul initial des recommandations de communautés publiques
 	cache_service.RegisterCommunityRecoInitialComputeHook(func(bgCtx context.Context) {
 		if _, errReco := worker.RunCommunityRecommendationCronCycle(bgCtx); errReco != nil {
-			numan_log.Warn(bgCtx).Err(errReco).Msg("Échec du calcul initial des recommandations de communautés publiques")
+			numan_log.Warn(bgCtx).Err(errReco).Job("community_recommendation_initial").Msg("community_reco_initial_compute_failed")
 		}
 	})
 
@@ -147,7 +158,7 @@ func main() {
 		seedCtx := context.Background()
 		lockToken, acquired, errLock := redisgo.AcquireCronLock(seedCtx, "startup_seeding", 2*time.Minute)
 		if errLock != nil {
-			numan_log.Warn(seedCtx).Err(errLock).Msg("Impossible d'acquérir le verrou distribué startup_seeding ; exécution locale de secours")
+			numan_log.Warn(seedCtx).Err(errLock).Dep(numan_log.DepRedis).Job("startup_seeding").Msg("startup_seeding_lock_acquire_failed_fallback_local")
 			acquired = true
 		}
 		if acquired {
@@ -155,45 +166,45 @@ func main() {
 				if lockToken != "" {
 					defer func() {
 						if errRelease := redisgo.ReleaseCronLock(context.Background(), "startup_seeding", lockToken); errRelease != nil {
-							numan_log.Warn(context.Background()).Err(errRelease).Msg("Impossible de libérer le verrou distribué startup_seeding")
+							numan_log.Warn(context.Background()).Err(errRelease).Dep(numan_log.DepRedis).Job("startup_seeding").Msg("startup_seeding_lock_release_failed")
 						}
 					}()
 				}
 
 				count, err := redisgo.RankedPosts.ZCard(seedCtx, variables.StrictRankSubKey(variables.StrictTypeRecent, variables.DefaultContentLanguage))
 				if err != nil {
-					numan_log.Warn(seedCtx).Err(err).Msg("Erreur lors de la lecture ZCard pour le Smart Seeding")
+					numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_ranked_posts_zcard_failed")
 				}
 
 				if count == 0 {
-					numan_log.Warn(seedCtx).Msg("⚠️ Cache Redis vide détecté : Lancement du Seeding massif...")
+					numan_log.Warn(seedCtx).Dep(numan_log.DepRedis).Msg("startup_seeding_empty_redis_started")
 					if err := cache_service.SeedMostCache(seedCtx); err != nil {
-						numan_log.Warn(seedCtx).Err(err).Msg("⚠️ Avertissement lors du seeding MOST")
+						numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_most_cache_failed")
 					}
 					if err := cache_service.SeedGraphCache(seedCtx); err != nil {
-						numan_log.Warn(seedCtx).Err(err).Msg("⚠️ Avertissement lors du seeding du graphe")
+						numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_graph_cache_failed")
 					}
 
 					// ✅ Seeding du profilage allégé et du graphe relationnel restreint
 					if err := cache_service.SeedSpeedCache(seedCtx); err != nil {
-						numan_log.Warn(seedCtx).Err(err).Msg("⚠️ Avertissement lors du seeding du SPEED cache")
+						numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_speed_cache_failed")
 					}
 
 					// ✅ Seeding des chronologies utilisateurs pour le profil
 					if err := cache_service.SeedUserCache(seedCtx); err != nil {
-						numan_log.Warn(seedCtx).Err(err).Msg("⚠️ Avertissement lors du seeding du USER cache")
+						numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_user_cache_failed")
 					}
 				} else {
-					numan_log.Info(seedCtx).Int64("ranked_posts_count", count).Msg("✅ Cache Redis déjà peuplé. Seeding ignoré, démarrage éclair !")
+					numan_log.Info(seedCtx).Dep(numan_log.DepRedis).Int64("ranked_posts_count", count).Msg("startup_seeding_skipped_cache_warm")
 
 					// Amorçage dédié des recommandations de communautés publiques si le ZSET n'existe pas encore
 					commRankedCount, errComm := redisgo.CommunityRecoRanked.ZCard(seedCtx, variables.DefaultContentLanguage)
 					if errComm != nil {
-						numan_log.Warn(seedCtx).Err(errComm).Msg("Erreur lors de la vérification du ZSET des recommandations de communautés")
+						numan_log.Warn(seedCtx).Err(errComm).Dep(numan_log.DepRedis).Msg("startup_seeding_community_reco_zcard_failed")
 					}
 					if errComm != nil || commRankedCount == 0 {
 						if errSeedComm := cache_service.SeedCommunityRecommendations(seedCtx); errSeedComm != nil {
-							numan_log.Warn(seedCtx).Err(errSeedComm).Msg("⚠️ Avertissement lors du seeding des recommandations de communautés")
+							numan_log.Warn(seedCtx).Err(errSeedComm).Dep(numan_log.DepRedis).Msg("startup_seeding_community_reco_failed")
 						}
 					}
 				}
@@ -201,24 +212,24 @@ func main() {
 				// Amorçage dédié de l'index Redis L1 persistant des articles (Tier 2 Object Pool) s'il n'est pas encore initialisé
 				artInit, errInit := redisgo.ExistsOnObjects(seedCtx, variables.RedisKeyArticlesIndexInit)
 				if errInit != nil {
-					numan_log.Warn(seedCtx).Err(errInit).Msg("Erreur lors de la vérification de l'index Redis des articles")
+					numan_log.Warn(seedCtx).Err(errInit).Dep(numan_log.DepRedis).Msg("startup_seeding_articles_index_check_failed")
 				}
 				if errInit != nil || !artInit {
 					if err := cache_service.SeedArticles(seedCtx); err != nil {
-						numan_log.Warn(seedCtx).Err(err).Msg("⚠️ Avertissement lors du seeding des articles")
+						numan_log.Warn(seedCtx).Err(err).Dep(numan_log.DepRedis).Msg("startup_seeding_articles_failed")
 					}
 				}
 
 				// Initialiser les Index Mongo
 				if err := mongo.EnsureIndexes(seedCtx, mongo.MongoClient.Database(variables.MongoDatabaseName)); err != nil {
-					numan_log.Fatal(seedCtx).Err(err).Msg("Erreur lors de la création des index MongoDB")
+					numan_log.Fatal(seedCtx).Err(err).Dep(numan_log.DepMongo).Msg("mongo_ensure_indexes_failed")
 				}
 			}()
 		} else {
-			numan_log.Info(seedCtx).Str("server_role", string(role)).Msg("⏳ Seeding initial déjà pris en charge par un autre pod du datacenter ; démarrage direct.")
+			numan_log.Info(seedCtx).Str(numan_log.LogKeyServerRole, string(role)).Msg("startup_seeding_handled_by_peer_pod")
 		}
 	} else {
-		numan_log.Info(ctx).Str("server_role", string(role)).Msg("⚡ Rôle léger (ws_node / scheduler_node) : Smart Seeding ignoré pour démarrage ultra-rapide.")
+		numan_log.Info(ctx).Str(numan_log.LogKeyServerRole, string(role)).Msg("startup_seeding_skipped_lightweight_role")
 	}
 
 	// Contexte dédié aux workers de fond pour contrôler précisément l'ordre d'arrêt sur SIGTERM
@@ -226,9 +237,11 @@ func main() {
 
 	// 1. Workers temps réel Write-Behind (monolith / worker_node uniquement ; jamais sur scheduler_node/api_node/ws_node)
 	if role.RunsWriteBehind() {
-		worker.StartWriteBehindWorkers(workerCtx)
+		if err := worker.StartWriteBehindWorkers(workerCtx); err != nil {
+			numan_log.Fatal(ctx).Err(err).Worker("write_behind_manager").Msg("write_behind_workers_init_failed")
+		}
 	} else {
-		numan_log.Info(ctx).Str("server_role", string(role)).Msg("Workers Write-Behind désactivés sur cette instance.")
+		numan_log.Info(ctx).Str(numan_log.LogKeyServerRole, string(role)).Msg("write_behind_workers_disabled_for_role")
 	}
 
 	// 2. Activity-Aware Job Scheduler & Agrégateur Télémétrie DC (monolith embarqué OU pod dédié scheduler_node)
@@ -244,7 +257,7 @@ func main() {
 			DatacenterID: datacenter,
 			Scheduler:    schedEngine,
 		})
-		numan_log.Info(ctx).Str("server_role", string(role)).Str("datacenter", datacenter).Msg("🌙 Activity-Aware Job Scheduler & DC Telemetry Aggregator démarrés.")
+		numan_log.Info(ctx).Str(numan_log.LogKeyServerRole, string(role)).Datacenter(datacenter).Msg("scheduler_and_telemetry_started")
 	}
 
 	// Auto-discovery Redis L1 par datacenter (heartbeat périodique + désenregistrement propre sur shutdown)
@@ -272,11 +285,12 @@ func main() {
 
 	// On passe de gin.Default() à gin.New() pour retirer les vieux middlewares
 	r := gin.New()
+	r.ContextWithFallback = true
 
 	// ✅ NOUVEAU : SÉCURITÉ ANTI-USURPATION D'IP
 	errTrust := r.SetTrustedProxies([]string{"127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 	if errTrust != nil {
-		numan_log.Warn(ctx).Err(errTrust).Msg("Impossible de configurer les TrustedProxies")
+		numan_log.Warn(ctx).Err(errTrust).Msg("trusted_proxies_config_failed")
 	}
 
 	// 1. On branche NOTRE générateur de TraceID en premier
@@ -284,6 +298,9 @@ func main() {
 
 	// 2. On branche NOTRE Recovery Anti-Crash en second
 	r.Use(middleware.CustomRecoveryMiddleware())
+
+	// 3. Structured HTTP access log middleware
+	r.Use(middleware.AccessLogMiddleware())
 
 	// 3. Métriques Prometheus (compteurs HTTP normalisés par route Gin + GeoIP privacy-safe, sans explosion de cardinalité)
 	metrics.Default().SetDatacenter(datacenter)
@@ -359,7 +376,7 @@ func main() {
 		docs.InitDocsRoutes(r)
 	}
 	if !role.RunsAPI() {
-		numan_log.Info(ctx).Str("server_role", string(role)).Msg("Mode Worker/Scheduler : Routes API publiques et WebSocket désactivées.")
+		numan_log.Info(ctx).Str(numan_log.LogKeyServerRole, string(role)).Msg("public_api_routes_disabled_for_role")
 	}
 
 	port := os.Getenv("PORT")
@@ -373,10 +390,10 @@ func main() {
 
 	numan_log.Info(ctx).
 		Str("port", port).
-		Str("datacenter", datacenter).
-		Str("server_role", string(role)).
+		Datacenter(datacenter).
+		Str(numan_log.LogKeyServerRole, string(role)).
 		Str("metrics_port", metricsPort).
-		Msg("Server listening — v12 API ready")
+		Msg("http_server_listening")
 
 	// SÉCURITÉ : ReadHeaderTimeout court (5s) contre Slowloris, mais Read/Write (60s) adaptés aux uploads mobiles
 	httpTimeouts := ResolveHTTPTimeouts()
@@ -413,9 +430,9 @@ func main() {
 		ingestPort := worker_ingest.ResolveIngestPort()
 		if len(ingestKeys) == 0 {
 			numan_log.Warn(ctx).
-				Str("datacenter", datacenter).
+				Datacenter(datacenter).
 				Str("worker_ingest_port", ingestPort).
-				Msg("⚠️ WATERMARK_WORKER_INGEST_KEYS/SECRET non configuré : le serveur interne worker-ingest répondra 503 tant qu'une clé n'est pas injectée.")
+				Msg("worker_ingest_keys_unconfigured")
 		}
 		ingestSvc := watermark_ingest_service.NewService(datacenter, os.Getenv("POD_NAME"), nil)
 		ingestHandler := worker_ingest.NewServer(ingestSvc, ingestKeys)
@@ -423,11 +440,11 @@ func main() {
 		go func() {
 			numan_log.Info(ctx).
 				Str("worker_ingest_port", ingestPort).
-				Str("datacenter", datacenter).
-				Str("server_role", string(role)).
-				Msg("🔐 Serveur interne worker-ingest Watermark démarré (ClusterIP uniquement)")
+				Datacenter(datacenter).
+				Str(numan_log.LogKeyServerRole, string(role)).
+				Msg("worker_ingest_server_started")
 			if err := workerIngestSrv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
-				numan_log.Error(ctx).Err(err).Str("worker_ingest_port", ingestPort).Msg("Serveur interne worker-ingest arrêté avec erreur critique")
+				numan_log.Error(ctx).Err(err).Str("worker_ingest_port", ingestPort).Msg("worker_ingest_server_stopped_with_error")
 				srvErrCh <- err
 			}
 		}()
@@ -438,7 +455,7 @@ func main() {
 
 	go func() {
 		if err := metricsSrv.ListenAndServe(); err != nil && !numan_error.Is(err, http.ErrServerClosed) {
-			numan_log.Warn(ctx).Err(err).Str("metrics_port", metricsPort).Msg("Serveur interne /metrics arrêté avec erreur")
+			numan_log.Warn(ctx).Err(err).Str("metrics_port", metricsPort).Msg("metrics_server_stopped_with_error")
 		}
 	}()
 
@@ -461,27 +478,27 @@ func main() {
 				schedEngine.Stop(5 * time.Second)
 			}
 			cancelWorkers()
-			numan_log.Fatal(ctx).Err(err).Msg("❌ Erreur fatale du serveur HTTP")
+			numan_log.Fatal(ctx).Err(err).Msg("http_server_fatal_error")
 		}
 	case <-sigCtx.Done():
 		health_service.SetShuttingDown(true)
 		stopTelemetryHB()
 		stopHeartbeat()
-		numan_log.Info(ctx).Str("server_role", string(role)).Str("datacenter", datacenter).
-			Msg("🛑 Signal d'arrêt (SIGTERM/SIGINT) reçu : démarrage du Graceful Shutdown...")
+		numan_log.Info(ctx).Str(numan_log.LogKeyServerRole, string(role)).Datacenter(datacenter).
+			Msg("graceful_shutdown_started")
 	}
 
 	// 1. Drain des requêtes HTTP en cours (25s max) + arrêt du serveur /metrics interne
 	httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 25*time.Second)
 	if err := srv.Shutdown(httpShutdownCtx); err != nil {
-		numan_log.Warn(httpShutdownCtx).Err(err).Msg("Arrêt forcé du serveur HTTP après expiration du délai")
+		numan_log.Warn(httpShutdownCtx).Err(err).Msg("http_server_forced_shutdown")
 	}
 	if err := metricsSrv.Shutdown(httpShutdownCtx); err != nil {
-		numan_log.Warn(httpShutdownCtx).Err(err).Msg("Arrêt forcé du serveur interne /metrics après expiration du délai")
+		numan_log.Warn(httpShutdownCtx).Err(err).Msg("metrics_server_forced_shutdown")
 	}
 	if workerIngestSrv != nil {
 		if err := workerIngestSrv.Shutdown(httpShutdownCtx); err != nil {
-			numan_log.Warn(httpShutdownCtx).Err(err).Msg("Arrêt forcé du serveur interne worker-ingest après expiration du délai")
+			numan_log.Warn(httpShutdownCtx).Err(err).Msg("worker_ingest_server_forced_shutdown")
 		}
 	}
 	cancelHTTP()
@@ -500,9 +517,9 @@ func main() {
 	if role.RunsWriteBehind() {
 		workerShutdownCtx, cancelWorkerWait := context.WithTimeout(context.Background(), 60*time.Second)
 		if err := worker.WaitForShutdown(workerShutdownCtx); err != nil {
-			numan_log.Warn(workerShutdownCtx).Err(err).Msg("Délai dépassé lors de l'attente des workers Write-Behind")
+			numan_log.Warn(workerShutdownCtx).Err(err).Worker("write_behind_manager").Msg("write_behind_shutdown_timeout")
 		} else {
-			numan_log.Info(workerShutdownCtx).Msg("✅ Tous les workers Write-Behind ont terminé leurs lots en cours.")
+			numan_log.Info(workerShutdownCtx).Worker("write_behind_manager").Msg("write_behind_shutdown_completed")
 		}
 		cancelWorkerWait()
 	}
@@ -513,15 +530,15 @@ func main() {
 	}
 	dbShutdownCtx, cancelDB := context.WithTimeout(context.Background(), 10*time.Second)
 	if err := mongo.CloseMongo(dbShutdownCtx); err != nil {
-		numan_log.Warn(dbShutdownCtx).Err(err).Msg("Erreur lors de la fermeture de MongoDB")
+		numan_log.Warn(dbShutdownCtx).Err(err).Dep(numan_log.DepMongo).Msg("mongo_close_failed")
 	}
 	cancelDB()
 	if err := postgres.ClosePostgres(); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Erreur lors de la fermeture de PostgreSQL")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepPostgres).Msg("postgres_close_failed")
 	}
 	if err := redis.CloseRedis(); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Erreur lors de la fermeture de Redis")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("redis_close_failed")
 	}
 
-	numan_log.Info(ctx).Msg("✅ Graceful Shutdown terminé proprement.")
+	numan_log.Info(ctx).Msg("graceful_shutdown_completed")
 }

@@ -126,7 +126,7 @@ func RecordReporterAndComputePriority(
 	var agg TargetReportAggregation
 	if redis.ReportAggregators != nil {
 		if errGet := redis.ReportAggregators.GetObject(ctx, aggKey, &agg); errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
-			numan_log.Warn(ctx).Err(errGet).Str("agg_key", aggKey).Msg("Échec de lecture de l'agrégateur de signalement L1")
+			numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).Str("agg_key", aggKey).Msg("report_aggregator_cache_read_failed")
 		}
 	}
 
@@ -174,7 +174,7 @@ func RecordReporterAndComputePriority(
 
 	if redis.ReportAggregators != nil {
 		if errSet := redis.ReportAggregators.SetObject(ctx, aggKey, agg); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Str("agg_key", aggKey).Msg("Échec de sauvegarde de l'agrégateur de signalement L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Str("agg_key", aggKey).Msg("report_aggregator_cache_save_failed")
 		}
 	}
 
@@ -260,7 +260,7 @@ func EvaluateAndTriggerAutoReport(
 	}
 	if redis.ReportAggregators != nil {
 		if errSet := redis.ReportAggregators.SetObject(ctx, aggKey, agg); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Str("agg_key", aggKey).Msg("Échec de sauvegarde de l'agrégateur auto-IA L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Str("agg_key", aggKey).Msg("auto_ai_report_aggregator_cache_save_failed")
 		}
 	}
 
@@ -307,41 +307,45 @@ func EvaluateAndTriggerAutoReport(
 		UpdatedAt:        nowMs,
 	}
 	if errVal := autoReportPayload.Validate(); errVal != nil {
-		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("Payload de signalement automatique IA invalide")
+		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("auto_ai_report_payload_invalid")
 		return false, shouldQuarantinePost, priority
 	}
 	if errVal := ticketRec.Validate(); errVal != nil {
-		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("Ticket de modération automatique IA invalide")
+		numan_log.Error(ctx).Err(errVal).Int64("target_id", targetID).Int("target_type", targetType).Msg("auto_ai_moderation_ticket_invalid")
 		return false, shouldQuarantinePost, priority
 	}
 
 	if redis.ModerationTickets != nil {
 		if errSet := redis.ModerationTickets.SetObject(ctx, reportID, ticketRec); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("report_id", reportID).Msg("Échec de sauvegarde L1 du ticket de signalement automatique IA")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ReportID(reportID).Msg("auto_ai_moderation_ticket_cache_save_failed")
 		}
 	}
 	if redis.ModerationQueues != nil {
 		if errZAdd := redis.ModerationQueues.ZAdd(ctx, variables.ModerationQueueActive, priority, fmt.Sprintf("%d", reportID)); errZAdd != nil {
-			numan_log.Warn(ctx).Err(errZAdd).Int64("report_id", reportID).Msg("Échec d'indexation L1 du ticket automatique IA dans la file active")
+			numan_log.Warn(ctx).Err(errZAdd).Dep(numan_log.DepRedis).ReportID(reportID).Msg("auto_ai_moderation_queue_index_failed")
 		}
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, autoReportPayload.ID, 0, redis.EntityReport, redis.ActionCreate, autoReportPayload, redis.TargetPostgres); errQueue != nil {
 		numan_log.Error(ctx).
 			Err(errQueue).
+			Dep(numan_log.DepRedis).
+			Entity(string(redis.EntityReport), autoReportPayload.ID).
+			Action(numan_log.ActionCreate).
+			ReportID(reportID).
 			Int64("target_id", targetID).
 			Int("target_type", targetType).
-			Msg("Échec du Write-Behind lors de l'émission du signalement automatique IA")
+			Msg("auto_ai_report_enqueue_failed")
 		return false, shouldQuarantinePost, priority
 	}
 
 	numan_log.Info(ctx).
-		Entity("report", autoReportPayload.ID).
+		ReportID(autoReportPayload.ID).
 		Action(numan_log.ActionCreate).
 		Int64("target_id", targetID).
 		Int("target_type", targetType).
-		Int64("author_id", authorID).
-		Msg("Signalement automatique IA émis dans la file de modération.")
+		TargetUserID(authorID).
+		Msg("auto_ai_report_created")
 
 	return true, shouldQuarantinePost, priority
 }

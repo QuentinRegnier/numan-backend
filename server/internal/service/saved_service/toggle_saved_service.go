@@ -61,12 +61,12 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 		redisActionType = redis.ActionCreate
 		zsetScore := float64(domain.TimeToMillis(currentTime))
 		if errCache := object_cache_service.AddSavedToZSET(ctx, userID, postID, zsetScore); errCache != nil {
-			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("post_id", postID).Msg("Échec de l'ajout du favori dans le ZSET L1")
+			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).PostID(postID).Msg("saved_zset_add_failed")
 		}
 	} else {
 		redisActionType = redis.ActionDelete
 		if errCache := object_cache_service.RemoveSavedFromZSET(ctx, userID, postID); errCache != nil {
-			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("post_id", postID).Msg("Échec du retrait du favori du ZSET L1")
+			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).PostID(postID).Msg("saved_zset_remove_failed")
 		}
 	}
 
@@ -75,7 +75,7 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 	// PartitionKey = userID pour que le shard gérant cet utilisateur centralise ses favoris
 	errQueue := redis.EnqueueDB(ctx, savedRecordPayload.ID, userID, redis.EntitySaved, redisActionType, savedRecordPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("post_id", postID).Msg("Échec du Write-Behind pour ToggleSaved")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(postID).Msg("saved_toggle_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}

@@ -65,7 +65,7 @@ func FuncClaimMediaForHardDelete(
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_claim_media_for_hard_delete").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

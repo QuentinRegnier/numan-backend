@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/websocket/ws_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -19,13 +20,12 @@ import (
 
 // route intercepte le message brut, l'oriente et gère la réponse avec un bouclier Zero-Trust.
 func (c *client) route(message []byte) {
+	ctx := c.clientCtx()
 	var req wsRequest
 	if err := json.Unmarshal(message, &req); err != nil {
-		numan_log.Error(context.Background()).Err(err).Msg("WS Route Error: Payload illisible")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_route_payload_unmarshal_failed")
 		return
 	}
-
-	ctx := context.Background()
 
 	// =========================================================================
 	// BOUCLIER DE SÉCURITÉ ZERO-TRUST (HMAC & Anti-Rejeu)
@@ -48,11 +48,12 @@ func (c *client) route(message []byte) {
 	session, err := cache_service.LoadSessionFromCache(ctx, c.UserID, c.DeviceID, "")
 	if err != nil || session.ID == 0 {
 		if err != nil {
-			numan_log.Debug(ctx).Err(err).Int64("user_id", c.UserID).Msg("WS Route: Session introuvable en cache L1")
+			numan_log.Debug(ctx).Err(err).Dep(numan_log.DepRedis).Msg("ws_session_cache_l1_miss")
 		}
 		c.sendError(req.RequestID, "Session invalide ou expirée")
 		return
 	}
+	ctx = numan_log.WithSessionID(ctx, strconv.FormatInt(session.ID, 10))
 
 	// 3. Validation de la signature HMAC (Action|Timestamp|Payload)
 	stringToSign := fmt.Sprintf("%s|%s|%s", req.Action, req.Timestamp, string(req.Payload))
@@ -129,10 +130,15 @@ func (c *client) route(message []byte) {
 // uniquement un message public sûr au client WebSocket (jamais AppError.Err ni d'erreur brute).
 func (c *client) respondWithRouteError(ctx context.Context, reqID, action string, err error) {
 	if appErr, ok := numan_error.AsAppError(err); ok {
-		if appErr.HTTPStatus >= http.StatusInternalServerError {
-			numan_log.Error(ctx).Err(appErr.Err).Int64("user_id", c.UserID).Str("action", action).Str("code", appErr.Code).Msg(appErr.Message)
-		} else {
-			numan_log.Warn(ctx).Err(appErr.Err).Int64("user_id", c.UserID).Str("action", action).Str("code", appErr.Code).Msg(appErr.Message)
+		switch {
+		case appErr.HTTPStatus >= http.StatusInternalServerError:
+			numan_log.Error(ctx).Err(appErr).Dep(numan_log.DepWebSocket).Action(action).Msg("ws_route_error")
+		case appErr.HTTPStatus == http.StatusUnauthorized ||
+			appErr.HTTPStatus == http.StatusForbidden ||
+			appErr.HTTPStatus == http.StatusTooManyRequests:
+			numan_log.Warn(ctx).Err(appErr).Dep(numan_log.DepWebSocket).Action(action).Msg("ws_route_security_error")
+		default:
+			numan_log.Debug(ctx).Err(appErr).Dep(numan_log.DepWebSocket).Action(action).Msg("ws_route_client_error")
 		}
 		publicMsg := appErr.Message
 		if publicMsg == "" {
@@ -142,7 +148,7 @@ func (c *client) respondWithRouteError(ctx context.Context, reqID, action string
 		return
 	}
 
-	numan_log.Error(ctx).Err(err).Int64("user_id", c.UserID).Str("action", action).Msg("WS Route Error: Unhandled internal error")
+	numan_log.Error(ctx).Err(err).Dep(numan_log.DepWebSocket).Action(action).Msg("ws_route_unhandled_error")
 	c.sendError(reqID, numan_error.NewInternal(nil).Message)
 }
 
@@ -151,7 +157,7 @@ func (c *client) sendSuccess(reqID string, data any) {
 	resp := wsResponse{EventType: "response", RequestID: reqID, Status: "success", Data: data}
 	b, err := json.Marshal(resp)
 	if err != nil {
-		numan_log.Error(context.Background()).Err(err).Msg("WS Marshal Error: Impossible de sérialiser la réponse")
+		numan_log.Error(c.clientCtx()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_response_marshal_failed")
 		return
 	}
 	c.Send <- b
@@ -161,7 +167,7 @@ func (c *client) sendError(reqID string, errStr string) {
 	resp := wsResponse{EventType: "response", RequestID: reqID, Status: "error", Error: errStr}
 	b, err := json.Marshal(resp)
 	if err != nil {
-		numan_log.Error(context.Background()).Err(err).Msg("WS Marshal Error: Impossible de sérialiser l'erreur")
+		numan_log.Error(c.clientCtx()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_error_response_marshal_failed")
 		return
 	}
 	c.Send <- b

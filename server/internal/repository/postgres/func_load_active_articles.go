@@ -38,7 +38,7 @@ func FuncLoadActiveArticles(ctx context.Context) ([]article_models.ArticlePayloa
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncLoadActiveArticles")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_active_articles").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

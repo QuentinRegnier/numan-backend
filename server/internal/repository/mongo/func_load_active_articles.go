@@ -43,7 +43,7 @@ func MongoLoadActiveArticles(ctx context.Context) ([]article_models.ArticlePaylo
 	}
 	defer func() {
 		if closeErr := cursor.Close(ctx); closeErr != nil {
-			numan_log.Warn(ctx).Err(closeErr).Str("collection", Articles.Name).Msg("Échec de la fermeture du curseur MongoDB (active articles)")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Articles.Name).Operation("load_active_articles").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

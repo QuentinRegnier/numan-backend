@@ -76,7 +76,7 @@ func SetArticleInCache(ctx context.Context, article article_models.ArticlePayloa
 
 	// Marqueur d'initialisation persistant (TTL = 0 -> aucune expiration)
 	if errInit := repoRedis.SetOnObjects(ctx, variables.RedisKeyArticlesIndexInit, "1", 0); errInit != nil {
-		numan_log.Warn(ctx).Err(errInit).Entity("article", article.ID).Msg("Impossible de poser le marqueur d'initialisation de l'index des articles en L1")
+		numan_log.Warn(ctx).Err(errInit).Dep(numan_log.DepRedis).Entity("article", article.ID).Msg("articles_index_init_marker_write_failed")
 	}
 	return nil
 }
@@ -98,7 +98,7 @@ func SetArticlesBatchInCache(ctx context.Context, articles []article_models.Arti
 		}
 		if a.Visibility < 0 {
 			if errDel := DeleteArticleFromCache(ctx, a.ID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("article", a.ID).Action(numan_log.ActionEvict).Msg("Impossible d'évincer l'article soft-deleted du cache L1 lors du batch")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", a.ID).Action(numan_log.ActionEvict).Msg("article_soft_deleted_batch_evict_failed")
 			}
 			continue
 		}
@@ -185,7 +185,7 @@ func GetArticleFromCache(ctx context.Context, articleID int64) (article_models.A
 				article.Normalize()
 				if article.Visibility < 0 {
 					if errDel := DeleteArticleFromCache(ctx, articleID); errDel != nil {
-						numan_log.Warn(ctx).Err(errDel).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("Impossible d'évincer l'article soft-deleted du cache L1")
+						numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("article_soft_deleted_l1_evict_failed")
 					}
 					return article_models.ArticlePayload{}, numan_error.NewNotFound(
 						numan_error.CodeNotFound,
@@ -196,20 +196,20 @@ func GetArticleFromCache(ctx context.Context, articleID int64) (article_models.A
 				return article, nil
 			}
 			// Payload corrompu : on poursuit en cascade L2/L3 pour auto-réparer
-			numan_log.Warn(ctx).Entity("article", articleID).Msg("Article L1 MsgPack corrompu, déclenchement cascade L2/L3")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Entity("article", articleID).Msg("article_l1_msgpack_corrupt")
 		} else if errHGet != nil && !repoRedis.IsNotFound(errHGet) {
-			numan_log.Warn(ctx).Err(errHGet).Entity("article", articleID).Msg("Erreur L1 lors de la lecture de l'article, déclenchement cascade L2/L3")
+			numan_log.Warn(ctx).Err(errHGet).Dep(numan_log.DepRedis).Entity("article", articleID).Msg("article_l1_read_failed")
 		}
 	}
 
 	// 2. Tentative L2 (MongoDB)
 	artL2, foundL2, errL2 := mongo.MongoGetArticleByID(ctx, articleID)
 	if errL2 != nil {
-		numan_log.Warn(ctx).Err(errL2).Entity("article", articleID).Msg("Échec L2 lors de la lecture de l'article, fallback vers L3")
+		numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Entity("article", articleID).Msg("article_l2_read_failed")
 	} else if foundL2 && artL2.ID > 0 {
 		if artL2.Visibility < 0 {
 			if errDel := DeleteArticleFromCache(ctx, articleID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("Impossible d'évincer l'article soft-deleted L2 du cache L1")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("article_soft_deleted_l1_evict_failed")
 			}
 			return article_models.ArticlePayload{}, numan_error.NewNotFound(
 				numan_error.CodeNotFound,
@@ -218,7 +218,7 @@ func GetArticleFromCache(ctx context.Context, articleID int64) (article_models.A
 			)
 		}
 		if errSet := SetArticleInCache(ctx, artL2); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Entity("article", articleID).Action(numan_log.ActionHydrate).Msg("Impossible de promouvoir l'article L2->L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("article", articleID).Action(numan_log.ActionHydrate).Msg("article_l1_rehydration_from_l2_failed")
 		}
 		return artL2, nil
 	}
@@ -226,11 +226,11 @@ func GetArticleFromCache(ctx context.Context, articleID int64) (article_models.A
 	// 3. Tentative L3 (PostgreSQL)
 	artL3, foundL3, errL3 := postgres.FuncGetArticleByID(ctx, articleID)
 	if errL3 != nil {
-		numan_log.Warn(ctx).Err(errL3).Entity("article", articleID).Msg("Échec L3 lors de la lecture de l'article")
+		numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Entity("article", articleID).Msg("article_l3_read_failed")
 	} else if foundL3 && artL3.ID > 0 {
 		if artL3.Visibility < 0 {
 			if errDel := DeleteArticleFromCache(ctx, articleID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("Impossible d'évincer l'article soft-deleted L3 du cache L1")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", articleID).Action(numan_log.ActionEvict).Msg("article_soft_deleted_l1_evict_failed")
 			}
 			return article_models.ArticlePayload{}, numan_error.NewNotFound(
 				numan_error.CodeNotFound,
@@ -239,10 +239,10 @@ func GetArticleFromCache(ctx context.Context, articleID int64) (article_models.A
 			)
 		}
 		if errSet := SetArticleInCache(ctx, artL3); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Entity("article", articleID).Action(numan_log.ActionHydrate).Msg("Impossible de promouvoir l'article L3->L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("article", articleID).Action(numan_log.ActionHydrate).Msg("article_l1_rehydration_from_l3_failed")
 		}
 		if errUpsert := mongo.MongoUpsertArticle(ctx, artL3); errUpsert != nil {
-			numan_log.Warn(ctx).Err(errUpsert).Entity("article", articleID).Action(numan_log.ActionSync).Msg("Impossible de réhydrater l'article L3->L2 Mongo")
+			numan_log.Warn(ctx).Err(errUpsert).Dep(numan_log.DepMongo).Entity("article", articleID).Action(numan_log.ActionSync).Msg("article_l2_rehydration_from_l3_failed")
 		}
 		return artL3, nil
 	}
@@ -305,7 +305,7 @@ func ListArticlesFromCache(ctx context.Context) ([]article_models.ArticlePayload
 		parsedID, errParse := strconv.ParseInt(idStr, 10, 64)
 		if errParse != nil || parsedID <= 0 {
 			if errRem := repoRedis.ZRemOnObjects(ctx, variables.RedisKeyArticlesIndexOrder, idStr); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Str("article_id_raw", idStr).Action(numan_log.ActionEvict).Msg("Impossible de retirer un identifiant d'article corrompu du ZSET L1")
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Str("article_id_raw", idStr).Action(numan_log.ActionEvict).Msg("articles_index_corrupt_id_remove_failed")
 			}
 			continue
 		}
@@ -325,7 +325,7 @@ func ListArticlesFromCache(ctx context.Context) ([]article_models.ArticlePayload
 		var art article_models.ArticlePayload
 		if errUnmarshal := msgpack.Unmarshal([]byte(rawStr), &art); errUnmarshal != nil || art.ID <= 0 {
 			if errUnmarshal != nil {
-				numan_log.Warn(ctx).Err(errUnmarshal).Entity("article", parsedID).Msg("Échec du décodage MessagePack de l'article en L1, auto-réparation déclenchée")
+				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("article", parsedID).Msg("article_l1_unmarshal_failed")
 			}
 			missingIDs = append(missingIDs, parsedID)
 			continue
@@ -334,7 +334,7 @@ func ListArticlesFromCache(ctx context.Context) ([]article_models.ArticlePayload
 
 		if art.Visibility < 0 {
 			if errDel := DeleteArticleFromCache(ctx, art.ID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("article", art.ID).Action(numan_log.ActionEvict).Msg("Impossible d'évincer l'article soft-deleted lors du listing L1")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", art.ID).Action(numan_log.ActionEvict).Msg("article_soft_deleted_l1_evict_failed")
 			}
 			continue
 		}
@@ -354,7 +354,7 @@ func healMissingArticlesByIDs(ctx context.Context, missingIDs []int64) []article
 	recoveredMap := make(map[int64]article_models.ArticlePayload, len(missingIDs))
 
 	if l2List, errL2 := mongo.MongoLoadArticlesByIDs(ctx, missingIDs); errL2 != nil {
-		numan_log.Warn(ctx).Err(errL2).Int("missing_count", len(missingIDs)).Msg("Échec L2 lors de l'auto-réparation des articles manquants")
+		numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Count(len(missingIDs)).Msg("articles_l2_heal_load_failed")
 	} else {
 		for _, a := range l2List {
 			if a.ID > 0 {
@@ -372,13 +372,13 @@ func healMissingArticlesByIDs(ctx context.Context, missingIDs []int64) []article
 
 	if len(stillMissing) > 0 {
 		if l3List, errL3 := postgres.FuncGetArticlesByIDs(ctx, stillMissing); errL3 != nil {
-			numan_log.Warn(ctx).Err(errL3).Int("missing_count", len(stillMissing)).Msg("Échec L3 lors de l'auto-réparation des articles manquants")
+			numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Count(len(stillMissing)).Msg("articles_l3_heal_load_failed")
 		} else {
 			for _, a := range l3List {
 				if a.ID > 0 {
 					recoveredMap[a.ID] = a
 					if errUpsert := mongo.MongoUpsertArticle(ctx, a); errUpsert != nil {
-						numan_log.Warn(ctx).Err(errUpsert).Entity("article", a.ID).Action(numan_log.ActionSync).Msg("Impossible de réhydrater l'article L3->L2 lors de l'auto-réparation")
+						numan_log.Warn(ctx).Err(errUpsert).Dep(numan_log.DepMongo).Entity("article", a.ID).Action(numan_log.ActionSync).Msg("article_l2_rehydration_from_l3_failed")
 					}
 				}
 			}
@@ -390,13 +390,13 @@ func healMissingArticlesByIDs(ctx context.Context, missingIDs []int64) []article
 		art, ok := recoveredMap[id]
 		if !ok || art.Visibility < 0 {
 			if errDel := DeleteArticleFromCache(ctx, id); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("article", id).Action(numan_log.ActionEvict).Msg("Impossible de purger l'article introuvable/soft-deleted de l'index L1")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("article", id).Action(numan_log.ActionEvict).Msg("article_missing_l1_evict_failed")
 			}
 			continue
 		}
 		art.Normalize()
 		if errSet := SetArticleInCache(ctx, art); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Entity("article", art.ID).Action(numan_log.ActionHydrate).Msg("Impossible de promouvoir l'article auto-réparé en L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("article", art.ID).Action(numan_log.ActionHydrate).Msg("article_l1_heal_write_failed")
 		}
 		healed = append(healed, art)
 	}
@@ -454,11 +454,11 @@ func RebuildArticlesIndex(ctx context.Context) ([]article_models.ArticlePayload,
 
 	// Acquisition optionnelle du verrou distribué sur Tier 1 Core (repli Object Pool)
 	if _, errLock := repoRedis.AcquireRawLockOnCore(ctx, variables.RedisKeyArticlesRebuildLck, 10*time.Second); errLock != nil {
-		numan_log.Warn(ctx).Err(errLock).Msg("Impossible d'acquérir le verrou distribué RebuildArticlesIndex (poursuite sous verrou local)")
+		numan_log.Warn(ctx).Err(errLock).Dep(numan_log.DepRedis).Msg("articles_rebuild_lock_acquire_failed")
 	}
 	defer func() {
 		if errRelease := repoRedis.ReleaseRawLockOnCore(ctx, variables.RedisKeyArticlesRebuildLck); errRelease != nil {
-			numan_log.Warn(ctx).Err(errRelease).Msg("Impossible de libérer le verrou distribué RebuildArticlesIndex")
+			numan_log.Warn(ctx).Err(errRelease).Dep(numan_log.DepRedis).Msg("articles_rebuild_lock_release_failed")
 		}
 	}()
 
@@ -471,14 +471,14 @@ func RebuildArticlesIndex(ctx context.Context) ([]article_models.ArticlePayload,
 		if errL2 == nil && len(l2Articles) > 0 {
 			activeArticles = l2Articles
 		} else if errL3 != nil && errL2 != nil {
-			numan_log.Warn(ctx).Err(errL3).Msg("RebuildArticlesIndex : L3 et L2 indisponibles")
+			numan_log.Error(ctx).Err(errL3).Dep(numan_log.DepPostgres).Msg("articles_rebuild_l2_and_l3_unavailable")
 			return []article_models.ArticlePayload{}, nil
 		}
 	}
 
 	// Suppression Cluster-safe (Pipeline de DEL unitaires, zéro CROSSSLOT)
 	if errDel := repoRedis.DeleteKeysOnObjects(ctx, variables.RedisKeyArticlesIndexData, variables.RedisKeyArticlesIndexOrder); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Action(numan_log.ActionEvict).Msg("Impossible de nettoyer les clés d'index articles L1 avant reconstruction")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Action(numan_log.ActionEvict).Msg("articles_index_clear_before_rebuild_failed")
 	}
 
 	validArticles := make([]article_models.ArticlePayload, 0, len(activeArticles))

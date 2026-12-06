@@ -62,7 +62,7 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 
 	// ── ÉTAPE 3 : MISE À JOUR IMMÉDIATE DU CACHE L1 (OBJECT CACHE) ──────────
 	if errSet := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Msg("Impossible de mettre à jour les paramètres de confidentialité dans le cache L1")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Msg("user_privacy_settings_cache_set_failed")
 	}
 
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE DU SPEED CACHE ──────────────────────
@@ -75,13 +75,13 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 		userSettingsPayload.Privacy.AddGroupPermission,
 		userSettingsPayload.Privacy.HideConnections,
 	); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("user_id", userID).Msg("Impossible de mettre à jour la confidentialité dans le Speed Cache L1")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).Msg("user_privacy_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 5 : NOTIFICATION TEMPS RÉEL (WEBSOCKET) ───────────────────────
 	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, []int64{userID})
 	if errBroadcast != nil {
-		numan_log.Warn(ctx).Err(errBroadcast).Msg("Échec de la distribution WebSocket pour la mise à jour de confidentialité")
+		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("user_privacy_settings_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────

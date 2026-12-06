@@ -73,9 +73,9 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 	// 2. Enqueue Write-Behind vers MongoDB L2 et PostgreSQL L3 (avec rollback L1 si la file échoue)
 	if errQ := redis.EnqueueDB(ctx, payload.ID, payload.ID, redis.EntityArticle, redis.ActionCreate, payload, redis.TargetAll); errQ != nil {
 		if errRollback := object_cache_service.DeleteArticleFromCache(ctx, payload.ID); errRollback != nil {
-			numan_log.Warn(ctx).Err(errRollback).Int64("article_id", payload.ID).Msg("Échec du rollback L1 après échec EnqueueDB lors de la création d'article")
+			numan_log.Warn(ctx).Err(errRollback).Dep(numan_log.DepRedis).Entity("article", payload.ID).Msg("article_create_l1_rollback_failed")
 		}
-		numan_log.Error(ctx).Err(errQ).Int64("article_id", payload.ID).Msg("Échec EnqueueDB lors de la création d'article, rollback L1 effectué")
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("article", payload.ID).Action(numan_log.ActionCreate).Msg("article_create_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errQ
 	}
@@ -83,9 +83,9 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int64("article_id", payload.ID).
+		Entity("article", payload.ID).
 		Int("visibility", payload.Visibility).
-		Msg("Article Markdown créé avec succès")
+		Msg("article_created")
 
 	return article_models.CreateArticleOutput{
 		Article: BuildArticleDetailView(ctx, payload),

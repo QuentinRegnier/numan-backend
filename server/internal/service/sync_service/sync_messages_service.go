@@ -44,7 +44,6 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 
 	modifiedMessageIDs, errCache := cache_service.GetModifiedMessageIDs(ctx, input.ConversationID, input.SinceMs)
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("conv_id", input.ConversationID).Msg("Échec L1 lors de la récupération des deltas de messages")
 		// Error already wrapped by cache_service.GetModifiedMessageIDs; propagate it without wrapping again.
 		return sync_models.SyncMessagesOutput{}, errCache
 	}
@@ -60,7 +59,7 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 	// On récupère le type de la conversation pour le formatage des avatars Twitch.
 	conversationPayload, errConv := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
 	if errConv != nil {
-		numan_log.Warn(ctx).Err(errConv).Int64("conv_id", input.ConversationID).Msg("Avertissement L1 lors de la lecture des métadonnées de conversation dans SyncMessages")
+		numan_log.Warn(ctx).Err(errConv).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("sync_messages_conv_meta_read_failed")
 	}
 
 	var hydratedMessageViews []message_models.MessageView
@@ -84,16 +83,16 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 		pgMessagesList, errPg := postgres.FuncLoadMessagesByIDs(ctx, missingMessageIDsFromL1)
 
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Msg("Échec L3 lors de la réhydratation des messages pour le Delta Sync")
+			numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).ConversationID(input.ConversationID).Msg("sync_messages_l3_rehydrate_failed")
 		} else {
 			for _, pgMessage := range pgMessagesList {
 				temporaryMessagesMap[pgMessage.ID] = pgMessage
 
 				// Auto-guérison L1 silencieuse
 				go func(payload message_models.MessagePayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					if errSet := object_cache_service.SetMessageInObjectCache(backgroundCtx, payload); errSet != nil {
-						numan_log.Warn(backgroundCtx).Err(errSet).Int64("message_id", payload.ID).Msg("Échec d'auto-guérison L1 d'un message dans SyncMessages")
+						numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).MessageID(payload.ID).Action(numan_log.ActionHydrate).Msg("sync_messages_l1_heal_failed")
 					}
 				}(pgMessage)
 			}
@@ -168,11 +167,11 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 		// C. Hydratation des réactions (Fast Path L1)
 		reactionCountsMap, errReactions := cache_service.GetMessageReactionCounts(ctx, messagePayload.ID)
 		if errReactions != nil {
-			numan_log.Warn(ctx).Err(errReactions).Int64("message_id", messagePayload.ID).Msg("Avertissement L1 lors de la lecture des compteurs de réactions dans SyncMessages")
+			numan_log.Warn(ctx).Err(errReactions).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).Msg("sync_messages_reaction_counts_read_failed")
 		}
 		userSpecificReaction, errUserReaction := cache_service.GetUserReaction(ctx, messagePayload.ID, callerID)
 		if errUserReaction != nil {
-			numan_log.Warn(ctx).Err(errUserReaction).Int64("message_id", messagePayload.ID).Int64("user_id", callerID).Msg("Avertissement L1 lors de la lecture de la réaction utilisateur dans SyncMessages")
+			numan_log.Warn(ctx).Err(errUserReaction).Dep(numan_log.DepRedis).MessageID(messagePayload.ID).Msg("sync_messages_user_reaction_read_failed")
 		}
 
 		// D. Composition du DTO

@@ -73,7 +73,7 @@ func LoadVaultCryptoFromEnv(ctx context.Context) (*VaultCrypto, error) {
 				numan_error.New("COMPLIANCE_VAULT_ENCRYPTION_KEY et COMPLIANCE_HASH_PEPPER obligatoires en mode release"),
 			)
 		}
-		numan_log.Warn(ctx).Msg("Compliance VaultCrypto: clés d'environnement absentes hors-production, utilisation du fallback dev uniquement")
+		numan_log.Warn(ctx).Msg("vault_crypto_dev_fallback_active")
 		if rawKey == "" {
 			rawKey = devFallbackVaultKeyHex
 		}

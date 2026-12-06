@@ -76,11 +76,11 @@ func fetchCommentsCascade(ctx context.Context, commentIDs []int64) map[int64]com
 		for _, commentPayload := range commentsFromMongo {
 			commentsMap[commentPayload.ID] = commentPayload
 			if errSet := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("comment_id", commentPayload.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionHydrate).Msg("comment_l1_heal_from_l2_failed")
 			}
 		}
 	} else if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
-		numan_log.Warn(ctx).Err(errMongo).Msg("Avertissement L2 Mongo lors du fetchCommentsCascade")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Msg("comments_cascade_l2_read_failed")
 	}
 
 	// Identification des restes
@@ -102,19 +102,19 @@ func fetchCommentsCascade(ctx context.Context, commentIDs []int64) map[int64]com
 
 			// AUTO-GUÉRISON L3 -> L2 & L1
 			go func(c comment_models.CommentPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				// L1 : Hydratation immédiate en RAM
 				if errSet := object_cache_service.SetCommentInObjectCache(bgCtx, c); errSet != nil {
-					numan_log.Warn(bgCtx).Err(errSet).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L1 du commentaire depuis L3")
+					numan_log.Warn(bgCtx).Err(errSet).Dep(numan_log.DepRedis).CommentID(c.ID).Action(numan_log.ActionHydrate).Msg("comment_l1_heal_from_l3_failed")
 				}
 
 				// L2 : Réplication asynchrone vers Mongo
 				if errQueue := redis.EnqueueDB(bgCtx, c.ID, c.PostID, redis.EntityComment, redis.ActionUpdate, c, redis.TargetMongo); errQueue != nil {
-					numan_log.Warn(bgCtx).Err(errQueue).Int64("comment_id", c.ID).Msg("Échec de l'auto-guérison L2 du commentaire depuis L3")
+					numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(c.ID).Action(numan_log.ActionHydrate).Msg("comment_l2_heal_enqueue_failed")
 				}
 			}(commentPayload)
 		} else {
-			numan_log.Error(ctx).Err(errPg).Int64("comment_id", id).Msg("Erreur L3 Postgres lors de la récupération unitaire d'un commentaire")
+			numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).CommentID(id).Msg("comment_l3_fetch_failed")
 		}
 	}
 

@@ -51,7 +51,7 @@ func transliterateToASCII(c context.Context, inputString string) string {
 	)
 	cleanString, _, err := transform.String(transformerChain, inputString)
 	if err != nil {
-		numan_log.Warn(c).Err(err).Str("input", inputString).Msg("transliterateToASCII: Échec de la translittération, retour de l'input brut")
+		numan_log.Warn(c).Err(err).Str("input", inputString).Msg("hashtag_transliteration_failed")
 		return inputString
 	}
 	return cleanString
@@ -139,10 +139,10 @@ func GetTagFromKeywordWithLang(ctx context.Context, userInput string, lang int, 
 	if contributorID > 0 && variables.TagQuarantineMinAuthors > 1 && redis.TagQuarantine.IsReady() {
 		quarantineSubKey := fmt.Sprintf("%d:%s", normLang, cleanInput)
 		if errAdd := redis.TagQuarantine.SAdd(ctx, quarantineSubKey, contributorID); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Str("tag", cleanInput).Int("lang", normLang).Int64("contributor_id", contributorID).Msg("GetTagFromKeywordWithLang: Échec de l'ajout du contributeur en quarantaine")
+			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Str("tag", cleanInput).Int(numan_log.LogKeyLang, normLang).Int64("contributor_id", contributorID).Msg("tag_quarantine_add_failed")
 		}
 		if errTTL := redis.TagQuarantine.RefreshTTL(ctx, quarantineSubKey); errTTL != nil {
-			numan_log.Warn(ctx).Err(errTTL).Str("tag", cleanInput).Int("lang", normLang).Msg("GetTagFromKeywordWithLang: Échec du rafraîchissement du TTL de quarantaine")
+			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Str("tag", cleanInput).Int(numan_log.LogKeyLang, normLang).Msg("tag_quarantine_ttl_refresh_failed")
 		}
 		distinctAuthors, errCard := redis.TagQuarantine.SCard(ctx, quarantineSubKey)
 		if errCard == nil && int(distinctAuthors) < variables.TagQuarantineMinAuthors {
@@ -154,19 +154,19 @@ func GetTagFromKeywordWithLang(ctx context.Context, userInput string, lang int, 
 	// 4. Promotion dans les tags actifs de la langue (et clé legacy "active" pour rétrocompatibilité)
 	if redis.Tags.IsReady() {
 		if err := redis.Tags.SAdd(ctx, activeSubKey, cleanInput); err != nil {
-			numan_log.Error(ctx).Err(err).Str("input", cleanInput).Int("lang", normLang).Msg("GetTagFromKeywordWithLang: Échec de l'ajout du tag actif")
+			numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Str("tag", cleanInput).Int(numan_log.LogKeyLang, normLang).Msg("tag_active_add_failed")
 			return "", false
 		}
 		if errLegacy := redis.Tags.SAdd(ctx, "active", cleanInput); errLegacy != nil {
-			numan_log.Warn(ctx).Err(errLegacy).Str("input", cleanInput).Msg("GetTagFromKeywordWithLang: Échec de l'ajout du tag actif legacy")
+			numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).Str("tag", cleanInput).Msg("tag_active_legacy_add_failed")
 		}
 	}
 	if redis.TagsLex.IsReady() {
 		if errLex := redis.TagsLex.ZAddLex(ctx, variables.ActiveTagsLexSubKey(normLang), cleanInput); errLex != nil {
-			numan_log.Warn(ctx).Err(errLex).Str("input", cleanInput).Int("lang", normLang).Msg("GetTagFromKeywordWithLang: Échec d'indexation lexicographique du tag par langue")
+			numan_log.Warn(ctx).Err(errLex).Dep(numan_log.DepRedis).Str("tag", cleanInput).Int(numan_log.LogKeyLang, normLang).Msg("tag_lex_index_failed")
 		}
 		if errLexLegacy := redis.TagsLex.ZAddLex(ctx, "active", cleanInput); errLexLegacy != nil {
-			numan_log.Warn(ctx).Err(errLexLegacy).Str("input", cleanInput).Msg("GetTagFromKeywordWithLang: Échec d'indexation lexicographique du tag legacy")
+			numan_log.Warn(ctx).Err(errLexLegacy).Dep(numan_log.DepRedis).Str("tag", cleanInput).Msg("tag_lex_legacy_index_failed")
 		}
 	}
 

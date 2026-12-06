@@ -42,7 +42,7 @@ func main() {
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
 		bootstrapLogger := observability.NewLogger(os.Stdout, "error", "unconfigured")
-		bootstrapLogger.Error("invalid watermark service configuration", "error", err.Error())
+		bootstrapLogger.Error("watermark_config_invalid", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -57,7 +57,7 @@ func main() {
 		verifier, err = auth.NewHMACVerifier(cfg.CapabilityHMACKeys, cfg.CapabilityAudience, cfg.MaxCapabilityTTLSec, cfg.MaxClockSkewSec)
 	}
 	if err != nil {
-		logger.Error("failed to initialize capability verifier", "error", err.Error())
+		logger.Error("capability_verifier_init_failed", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -70,7 +70,7 @@ func main() {
 		cfg.MaxSourceImageBytes,
 	)
 	if err != nil {
-		logger.Error("failed to initialize MinIO reader", "error", err.Error())
+		logger.Error("minio_reader_init_failed", observability.KeyDependency, "minio", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -82,7 +82,7 @@ func main() {
 		cfg.WorkerIngestTimeout,
 	)
 	if err != nil {
-		logger.Error("failed to initialize worker-ingest client", "error", err.Error())
+		logger.Error("worker_ingest_client_init_failed", observability.KeyDependency, "worker_ingest", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -97,7 +97,7 @@ func main() {
 		logger,
 	)
 	if err != nil {
-		logger.Error("failed to initialize HiLo coordinator", "error", err.Error())
+		logger.Error("hilo_coordinator_init_failed", observability.KeyWorkerName, "hilo_coordinator", "error", err.Error())
 		os.Exit(1)
 	}
 
@@ -128,13 +128,13 @@ func main() {
 
 	go func() {
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Warn("metrics server stopped with error", "metrics_port", cfg.MetricsPort, "error", err.Error())
+			logger.Warn("metrics_server_stopped_with_error", "metrics_port", cfg.MetricsPort, "error", err.Error())
 		}
 	}()
 
 	srvErrCh := make(chan error, 1)
 	go func() {
-		logger.Info("standalone watermark service listening",
+		logger.Info("watermark_service_started",
 			"port", cfg.Port,
 			"metrics_port", cfg.MetricsPort,
 			"capability_alg", cfg.CapabilityAlg,
@@ -149,22 +149,22 @@ func main() {
 	case err := <-srvErrCh:
 		if err != nil {
 			coordinator.Close()
-			logger.Error("fatal HTTP server error", "error", err.Error())
+			logger.Error("watermark_http_server_fatal_error", "error", err.Error())
 			os.Exit(1)
 		}
 	case <-sigCtx.Done():
 		svc.shuttingDown.Store(true)
-		logger.Info("shutdown signal received; draining in-flight watermark requests")
+		logger.Info("watermark_shutdown_started")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			logger.Warn("HTTP server shutdown forced", "error", err.Error())
+			logger.Warn("http_server_forced_shutdown", "error", err.Error())
 		}
 		if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
-			logger.Warn("metrics server shutdown forced", "error", err.Error())
+			logger.Warn("metrics_server_forced_shutdown", "error", err.Error())
 		}
 		cancel()
 		coordinator.Close()
-		logger.Info("standalone watermark service stopped cleanly")
+		logger.Info("watermark_service_stopped")
 	}
 }
 
@@ -206,11 +206,13 @@ func (s *Service) handleReadyz(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	start := s.nowFn()
+	traceID := observability.ResolveOrGenerateTraceID(r)
 	s.metrics.IncInFlight()
 	defer s.metrics.DecInFlight()
 
 	// Strict security and anti-caching headers on EVERY /process response (success and error).
 	setWatermarkSecurityHeaders(w)
+	w.Header().Set("X-Trace-ID", traceID)
 
 	// 1. Verify opaque capability token (`?cap=...`) and enforce GET only.
 	capToken := r.URL.Query().Get("cap")
@@ -219,9 +221,13 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 		s.metrics.IncAuthFailure(vErr.Reason)
 		s.metrics.IncRequest("/process", vErr.HTTPStatus)
 		// Never log raw capability tokens, signed query strings, object keys, or user IDs.
-		s.logger.Warn("watermark capability rejected",
-			"reason", vErr.Reason,
-			"http_status", vErr.HTTPStatus,
+		s.logger.Warn("watermark_capability_rejected",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyErrorCode, vErr.Reason,
+			observability.KeyHTTPStatus, vErr.HTTPStatus,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
 		)
 		writeErrorJSON(w, vErr.HTTPStatus, vErr.Reason, vErr.Message)
 		return
@@ -247,7 +253,14 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		s.metrics.IncRequest("/process", http.StatusServiceUnavailable)
-		s.logger.Error("failed to resolve canonical watermark ID (fail-closed)",
+		s.logger.Error("canonical_id_resolve_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyDependency, "worker_ingest",
+			observability.KeyErrorCode, "watermark_resolution_unavailable",
+			observability.KeyHTTPStatus, http.StatusServiceUnavailable,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
 			"error", err.Error(),
 		)
 		writeErrorJSON(w, http.StatusServiceUnavailable, "watermark_resolution_unavailable", "watermark service temporarily unavailable")
@@ -272,7 +285,15 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 		}
 		s.metrics.IncRequest("/process", status)
 		s.emitRenderEvent(canonicalID, claims, start, statusFailed, code)
-		s.logger.Warn("source media retrieval failed", "error_code", code, "http_status", status)
+		s.logger.Warn("source_media_fetch_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyDependency, "minio",
+			observability.KeyErrorCode, code,
+			observability.KeyHTTPStatus, status,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
+		)
 		writeErrorJSON(w, status, code, "unable to fetch media")
 		return
 	}
@@ -282,7 +303,15 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.metrics.IncRequest("/process", http.StatusUnprocessableEntity)
 		s.emitRenderEvent(canonicalID, claims, start, statusFailed, "avif_decode_failed")
-		s.logger.Error("source AVIF decode failed", "error", err.Error())
+		s.logger.Error("source_avif_decode_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyErrorCode, "avif_decode_failed",
+			observability.KeyHTTPStatus, http.StatusUnprocessableEntity,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
+			"error", err.Error(),
+		)
 		writeErrorJSON(w, http.StatusUnprocessableEntity, "avif_decode_failed", "invalid source media")
 		return
 	}
@@ -292,7 +321,15 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.metrics.IncRequest("/process", http.StatusUnprocessableEntity)
 		s.emitRenderEvent(canonicalID, claims, start, statusFailed, "dct_embed_failed")
-		s.logger.Error("DCT watermark embed failed", "error", err.Error())
+		s.logger.Error("dct_watermark_embed_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyErrorCode, "dct_embed_failed",
+			observability.KeyHTTPStatus, http.StatusUnprocessableEntity,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
+			"error", err.Error(),
+		)
 		writeErrorJSON(w, http.StatusUnprocessableEntity, "dct_embed_failed", "unable to watermark media")
 		return
 	}
@@ -302,13 +339,21 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.metrics.IncRequest("/process", http.StatusInternalServerError)
 		s.emitRenderEvent(canonicalID, claims, start, statusFailed, "avif_encode_failed")
-		s.logger.Error("AVIF encode failed", "error", err.Error())
+		s.logger.Error("avif_encode_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyErrorCode, "avif_encode_failed",
+			observability.KeyHTTPStatus, http.StatusInternalServerError,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
+			"error", err.Error(),
+		)
 		writeErrorJSON(w, http.StatusInternalServerError, "avif_encode_failed", "unable to encode watermarked media")
 		return
 	}
 
-	durationMs := s.nowFn().Sub(start).Milliseconds()
-	s.metrics.ObserveRenderDurationMs(durationMs)
+	elapsed := s.nowFn().Sub(start)
+	s.metrics.ObserveRenderDurationMs(elapsed.Milliseconds())
 	s.metrics.IncRequest("/process", http.StatusOK)
 
 	// 7. Non-critical post-render telemetry dispatched asynchronously (never blocks image delivery).
@@ -318,8 +363,24 @@ func (s *Service) handleProcess(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(outBytes)))
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(outBytes); err != nil {
-		s.logger.Warn("client disconnected while streaming watermarked AVIF", "error", err.Error())
+		s.logger.Warn("watermark_response_stream_failed",
+			observability.KeyTraceID, traceID,
+			observability.KeyMethod, r.Method,
+			observability.KeyRoute, "/process",
+			observability.KeyHTTPStatus, http.StatusOK,
+			observability.KeyLatencyMs, observability.LatencyMs(s.nowFn().Sub(start)),
+			"error", err.Error(),
+		)
+		return
 	}
+
+	s.logger.Info("watermark_process_completed",
+		observability.KeyTraceID, traceID,
+		observability.KeyMethod, r.Method,
+		observability.KeyRoute, "/process",
+		observability.KeyHTTPStatus, http.StatusOK,
+		observability.KeyLatencyMs, observability.LatencyMs(elapsed),
+	)
 }
 
 func (s *Service) emitRenderEvent(canonicalID int64, claims *auth.CapabilityClaims, start time.Time, status int16, errCode string) {

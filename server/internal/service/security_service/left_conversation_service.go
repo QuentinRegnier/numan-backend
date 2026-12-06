@@ -44,7 +44,7 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 			conversationPayload = mongoConversation
 			isConversationFound = true
 			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec de l'auto-guérison L1 de la conversation depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("left_conversation_l1_heal_from_l2_failed")
 			}
 		}
 	}
@@ -54,7 +54,7 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 			memberPayload = mongoMember
 			isMemberFound = true
 			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("left_conversation_member_l1_heal_from_l2_failed")
 			}
 		}
 	}
@@ -74,14 +74,14 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
 			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationPayload.ID).Msg("Échec de l'auto-guérison L1 de la conversation depuis L3")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("left_conversation_l1_heal_from_l3_failed")
 			}
 
 			// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 			go func(conv conversation_models.ConversationPayload) {
-				backgroundCtx := context.Background()
+				backgroundCtx := numan_log.DetachContext(ctx)
 				if errQueue := redis.EnqueueDB(backgroundCtx, conv.ID, conv.ID, redis.EntityConversation, redis.ActionUpdate, conv, redis.TargetMongo); errQueue != nil {
-					numan_log.Warn(backgroundCtx).Err(errQueue).Int64("conv_id", conv.ID).Msg("Échec de l'auto-guérison L3->L2 de la conversation")
+					numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).ConversationID(conv.ID).Action(numan_log.ActionHydrate).Msg("left_conversation_l2_heal_enqueue_failed")
 				}
 			}(conversationPayload)
 		}
@@ -100,15 +100,15 @@ func LeftConversation(ctx context.Context, conversationID int64, userID int64) (
 
 			// AUTO-GUÉRISON L1 (Immédiat en RAM)
 			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("conv_id", conversationID).Int64("user_id", userID).Msg("Échec de l'auto-guérison L1 du membre depuis L3")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("left_conversation_member_l1_heal_from_l3_failed")
 			}
 
 			// AUTO-GUÉRISON L2 (Asynchrone via Worker Mongo)
 			go func(mem member_models.MemberPayload) {
-				backgroundCtx := context.Background()
+				backgroundCtx := numan_log.DetachContext(ctx)
 				// PartitionKey = ConversationID pour grouper les requêtes membres d'une même conversation
 				if errQueue := redis.EnqueueDB(backgroundCtx, mem.ID, mem.ConversationID, redis.EntityMembers, redis.ActionUpdate, mem, redis.TargetMongo); errQueue != nil {
-					numan_log.Warn(backgroundCtx).Err(errQueue).Int64("conv_id", mem.ConversationID).Int64("user_id", mem.UserID).Msg("Échec de l'auto-guérison L3->L2 du membre")
+					numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).ConversationID(mem.ConversationID).Action(numan_log.ActionHydrate).Msg("left_conversation_member_l2_heal_enqueue_failed")
 				}
 			}(memberPayload)
 		}

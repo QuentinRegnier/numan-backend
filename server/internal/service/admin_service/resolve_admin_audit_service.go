@@ -41,7 +41,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 
 	nowMs := domain.NowMillis()
 	if errRem := cache_service.RemoveTicketFromModerationQueue(ctx, variables.ModerationQueueAdmin, ticket.ReportID); errRem != nil {
-		numan_log.Warn(ctx).Err(errRem).Int64("report_id", ticket.ReportID).Msg("Échec retrait du ticket de la file admin lors de la résolution d'audit")
+		numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("admin_audit_queue_remove_failed")
 	}
 
 	out := admin_models.ResolveAdminAuditOutput{}
@@ -141,7 +141,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 				ticket.TargetID,
 				"Contestation gagnée : révocation de blâme injustifié par l'Administration",
 			); errTrust != nil {
-				numan_log.Warn(ctx).Err(errTrust).Int64("target_user_id", ticket.TargetOwnerID).Int64("report_id", ticket.ReportID).Msg("Échec publication événement TrustScore après révocation de blâme")
+				numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).TargetUserID(ticket.TargetOwnerID).ReportID(ticket.ReportID).Msg("admin_audit_trust_event_publish_failed")
 			}
 		}
 
@@ -159,16 +159,16 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 			if st.ModeratorTrustScore < variables.ModTrustRevocationThreshold {
 				st.Grade = variables.UserGradeUser
 				out.DemotedModIDs = append(out.DemotedModIDs, mID)
-				numan_log.Warn(ctx).
-					Int64("demoted_mod_id", mID).
-					Float64("t_mod", st.ModeratorTrustScore).
-					Msg("Révocation automatique des droits de modérateur suite à blâmes abusifs répétés.")
+				numan_log.Info(ctx).
+					TargetUserID(mID).
+					Float64("moderator_trust_score", st.ModeratorTrustScore).
+					Msg("moderator_privileges_auto_revoked")
 
 				// Mise à jour synchrone du cache SPEED L1
 				if uLite, errU := cache_service.GetUserLite(ctx, mID); errU == nil && uLite.ID > 0 {
 					uLite.Grade = variables.UserGradeUser
 					if errUpd := cache_service.UpdateUserLiteInSpeedCache(ctx, uLite); errUpd != nil {
-						numan_log.Warn(ctx).Err(errUpd).Int64("demoted_mod_id", mID).Msg("Échec mise à jour SPEED L1 lors de la rétrogradation d'un modérateur")
+						numan_log.Warn(ctx).Err(errUpd).Dep(numan_log.DepRedis).TargetUserID(mID).Msg("moderator_demotion_speed_cache_update_failed")
 					}
 				}
 
@@ -179,7 +179,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 					UpdatedAt: nowMs,
 				}
 				if errQ := redis.EnqueueDB(ctx, mID, mID, redis.EntityUser, redis.ActionUpdate, uPayload, redis.TargetAll); errQ != nil {
-					numan_log.Error(ctx).Err(errQ).Int64("demoted_mod_id", mID).Msg("Échec EnqueueDB de la rétrogradation du grade modérateur")
+					numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity(string(redis.EntityUser), mID).Action(numan_log.ActionUpdate).TargetUserID(mID).Msg("moderator_demotion_enqueue_failed")
 				}
 			}
 			if errSave := cache_service.SaveModeratorStats(ctx, st); errSave != nil {
@@ -203,7 +203,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 		return admin_models.ResolveAdminAuditOutput{}, errSave
 	}
 	if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Résolution Audit Administrateur : %s", ticket.ResolutionOutcome)); errArch != nil {
-		numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec archivage PostgreSQL L3 du ticket d'audit résolu")
+		numan_log.Warn(ctx).Err(errArch).Dep(numan_log.DepPostgres).ReportID(ticket.ReportID).Msg("admin_audit_ticket_archive_failed")
 	}
 
 	out.Ticket = ToPublicTicketView(ticket, true)

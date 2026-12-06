@@ -1,7 +1,6 @@
 package websocket
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -106,7 +105,7 @@ func ServeWS(c *gin.Context) {
 
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		numan_log.Warn(c).Err(err).Int64("user_id", userID).Msg("WS ServeWS: Échec de l'upgrade WebSocket")
+		numan_log.Warn(c.Request.Context()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_upgrade_failed")
 		return // L'erreur est gérée par upgrader et renvoyée au client via HTTP
 	}
 
@@ -119,9 +118,10 @@ func ServeWS(c *gin.Context) {
 	}
 
 	client.Hub.Register <- client
-	err = cache_service.MarkUserOnline(context.Background(), userID)
+	onlineCtx := numan_log.DetachContext(c)
+	err = cache_service.MarkUserOnline(onlineCtx, userID)
 	if err != nil {
-		numan_log.Warn(context.Background()).Err(err).Int64("user_id", userID).Msg("Impossible de marquer l'utilisateur comme en ligne")
+		numan_log.Warn(onlineCtx).Err(err).Dep(numan_log.DepRedis).Msg("ws_mark_user_online_failed")
 	}
 
 	go client.writePump()

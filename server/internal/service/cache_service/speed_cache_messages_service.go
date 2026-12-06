@@ -65,7 +65,7 @@ func GetMessageIDsFromSpeedCache(ctx context.Context, conversationID int64, offs
 	if errRedis != nil || len(idStringsList) < int(paginationLimit) {
 
 		if errRedis != nil {
-			numan_log.Warn(ctx).Err(errRedis).Msg("Erreur L1 lors de la lecture de l'index des messages")
+			numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("messages_index_l1_read_failed")
 		}
 
 		// FALLBACK ABSOLU L3 (Cold Storage)
@@ -78,14 +78,14 @@ func GetMessageIDsFromSpeedCache(ctx context.Context, conversationID int64, offs
 		// RÉHYDRATATION DE L'INDEX L1 (Auto-guérison massive et asynchrone)
 		if len(postgresIDsList) > 0 {
 			go func(repairedIDs []int64) {
-				backgroundCtx := context.Background()
+				backgroundCtx := numan_log.DetachContext(ctx)
 				for _, repairedID := range repairedIDs {
 					if err := redis.MessagesIndex.ZAdd(backgroundCtx, conversationID, float64(repairedID), strconv.FormatInt(repairedID, 10)); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Entity("conversation", conversationID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation ZAdd de l'index des messages")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("messages_index_l1_rehydration_failed")
 					}
 				}
 				if err := redis.MessagesIndex.RefreshTTL(backgroundCtx, conversationID); err != nil {
-					numan_log.Warn(backgroundCtx).Err(err).Entity("conversation", conversationID).Msg("Échec du rafraîchissement du TTL de l'index des messages")
+					numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("messages_index_ttl_refresh_failed")
 				}
 			}(postgresIDsList)
 		}

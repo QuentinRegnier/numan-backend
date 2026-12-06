@@ -96,7 +96,7 @@ func AddCommentToZSET(ctx context.Context, postID int64, commentID int64, commen
 	}
 
 	if errTTL := redis.PostComments.RefreshTTL(ctx, postID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Entity("post_comments", postID).Msg("Impossible de rafraîchir le TTL du ZSET des commentaires")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).PostID(postID).Msg("post_comments_zset_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func IncrementCommentScoreInZSET(ctx context.Context, postID int64, commentID in
 	}
 
 	if errTTL := redis.PostComments.RefreshTTL(ctx, postID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Entity("post_comments", postID).Msg("Impossible de rafraîchir le TTL du ZSET des commentaires")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).PostID(postID).Msg("post_comments_zset_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -143,18 +143,18 @@ func IncrementCommentScoreInZSET(ctx context.Context, postID int64, commentID in
 func PurgePostCommentsFromL1(ctx context.Context, postID int64) {
 	idStringsList, errRedis := redis.PostComments.ZRevRange(ctx, postID, 0, -1)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Entity("post_comments", postID).Action(numan_log.ActionEvict).Msg("Impossible de lister les commentaires du ZSET pour purge L1")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).PostID(postID).Action(numan_log.ActionEvict).Msg("post_comments_zset_list_for_purge_failed")
 	} else {
 		parsedCommentIDsList := pkg.ParseInt64List(idStringsList)
 		for _, parsedCommentID := range parsedCommentIDsList {
 			if errDel := DeleteCommentFromObjectCache(ctx, parsedCommentID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Entity("comment", parsedCommentID).Action(numan_log.ActionEvict).Msg("Impossible de purger le commentaire de l'Object Cache L1")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).CommentID(parsedCommentID).Action(numan_log.ActionEvict).Msg("comment_object_cache_purge_failed")
 			}
 		}
 	}
 
 	// Atomisation complète du ZSET de la publication
 	if errDel := redis.PostComments.DeleteObject(ctx, postID); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Entity("post_comments", postID).Action(numan_log.ActionEvict).Msg("Impossible de supprimer le ZSET des commentaires en L1")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).PostID(postID).Action(numan_log.ActionEvict).Msg("post_comments_zset_delete_failed")
 	}
 }

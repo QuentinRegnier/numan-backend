@@ -91,7 +91,7 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 		},
 	}
 	if _, errSysMsg := message_service.CreateMessage(ctx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-		numan_log.Warn(ctx).Err(errSysMsg).Int64("conversation_id", input.ConversationID).Int64("target_user_id", input.TargetUserID).Msg("Échec de création du message système member.promoted")
+		numan_log.Warn(ctx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_promoted_system_message_failed")
 	}
 
 	// ── ÉTAPE 4 : APPLICATION DE LA PROMOTION ───────────────────────────────
@@ -107,7 +107,7 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 	// ── ÉTAPE 5 : MISE À JOUR SYNCHRONE (OBJECT ET SPEED CACHE L1) ──────────
 
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre promu")
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_object_cache_update_failed")
 	}
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
@@ -121,7 +121,7 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
 	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre promu")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
@@ -135,10 +135,10 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 	// ── ÉTAPE 7 : DIFFUSION WEBSOCKET (ASYNCHRONE) ──────────────────────────
 
 	go func() {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.promoted", targetMemberPayload)
 		if errBroadcast != nil {
-			numan_log.Warn(bgCtx).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Msg("Échec de la diffusion WebSocket pour member.promoted")
+			numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_promoted_ws_broadcast_failed")
 		}
 	}()
 

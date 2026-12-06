@@ -7,6 +7,7 @@ import (
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
@@ -28,21 +29,19 @@ type pushJob struct {
 
 // startPushNotificationWorker initialise la connexion à l'API Google Firebase
 // et lance la boucle d'écoute sur la file Redis (Consumer).
-func startPushNotificationWorker(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Worker Firebase Cloud Messaging...")
+func startPushNotificationWorker(ctx context.Context) error {
+	numan_log.Info(ctx).Worker("push_notification").Dep(numan_log.DepFCM).Msg("push_worker_starting")
 
 	// Initialisation de l'application Firebase
 	app, err := firebase.NewApp(ctx, nil)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Msg("Erreur critique : Impossible d'initialiser Firebase")
-		return
+		return numan_error.Errorf("firebase app init failed: %w", err)
 	}
 
 	// Création du client Messaging
 	fcmClient, err = app.Messaging(ctx)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Msg("Erreur critique : Impossible d'initialiser le client FCM")
-		return
+		return numan_error.Errorf("fcm messaging client init failed: %w", err)
 	}
 
 	// Lancement de la Goroutine de consommation (Blocking Pop)
@@ -62,11 +61,12 @@ func startPushNotificationWorker(ctx context.Context) {
 				if errUnmarshal := json.Unmarshal([]byte(rawJob), &job); errUnmarshal == nil {
 					processFirebaseJob(ctx, job)
 				} else {
-					numan_log.Warn(ctx).Err(errUnmarshal).Msg("Push Worker : Impossible de désérialiser le job FCM")
+					numan_log.Error(ctx).Err(errUnmarshal).Worker("push_notification").Dep(numan_log.DepRedis).Msg("push_job_unmarshal_failed")
 				}
 			}
 		}
 	}()
+	return nil
 }
 
 // processFirebaseJob formate et expédie la notification aux serveurs d'Apple/Google.
@@ -75,7 +75,7 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	// Cascade L1 -> L2 -> L3 pour récupérer tous les appareils actifs de l'utilisateur.
 	fids, errCache := cache_service.GetFirebaseInstallationIDsCascade(ctx, job.UserID)
 	if errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Impossible de récupérer les identifiants d'appareils (FIDs)")
+		numan_log.Warn(ctx).Err(errCache).Worker("push_notification").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, job.UserID).Str("event_type", job.EventType).Msg("push_fids_lookup_failed")
 		return
 	}
 	if len(fids) == 0 {
@@ -85,7 +85,7 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	// ── ÉTAPE 2 : FORMATAGE DU PAYLOAD ET DES MÉTADONNÉES ───────────────────
 	payloadBytes, errMarshal := json.Marshal(job.Payload)
 	if errMarshal != nil {
-		numan_log.Warn(ctx).Err(errMarshal).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Échec sérialisation du payload FCM")
+		numan_log.Error(ctx).Err(errMarshal).Worker("push_notification").Dep(numan_log.DepFCM).Int64(numan_log.LogKeyUserID, job.UserID).Str("event_type", job.EventType).Msg("push_payload_marshal_failed")
 		return
 	}
 	payloadStr := string(payloadBytes)
@@ -97,7 +97,7 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 
 	var payloadMap map[string]interface{}
 	if errUnmarshal := json.Unmarshal(payloadBytes, &payloadMap); errUnmarshal != nil {
-		numan_log.Warn(ctx).Err(errUnmarshal).Str("worker", "push_worker").Int64("user_id", job.UserID).Str("event_type", job.EventType).Msg("Push Worker : Impossible de décoder les métadonnées du payload FCM (fallback valeurs par défaut)")
+		numan_log.Warn(ctx).Err(errUnmarshal).Worker("push_notification").Dep(numan_log.DepFCM).Int64(numan_log.LogKeyUserID, job.UserID).Str("event_type", job.EventType).Msg("push_payload_metadata_decode_failed")
 	}
 
 	// Aiguillage selon le type d'événement pour personnaliser l'affichage OS
@@ -165,12 +165,15 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	// ── ÉTAPE 4 : EXPÉDITION PHYSIQUE VIA L'API FIREBASE ────────────────────
 	br, errSend := fcmClient.SendEachForMulticast(ctx, message)
 	if errSend != nil {
-		numan_log.Error(ctx).Err(errSend).Int64("user_id", job.UserID).Msg("Échec critique lors de l'envoi Firebase")
+		numan_log.Error(ctx).Err(errSend).Worker("push_notification").Dep(numan_log.DepFCM).Int64(numan_log.LogKeyUserID, job.UserID).Str("event_type", job.EventType).Msg("push_fcm_send_failed")
 	} else if br.FailureCount > 0 {
 		numan_log.Warn(ctx).
+			Worker("push_notification").
+			Dep(numan_log.DepFCM).
 			Int("failures", br.FailureCount).
 			Int("total", len(fids)).
-			Int64("user_id", job.UserID).
-			Msg("Firebase a rejeté un ou plusieurs tokens (Possiblement expirés)")
+			Int64(numan_log.LogKeyUserID, job.UserID).
+			Str("event_type", job.EventType).
+			Msg("push_fcm_tokens_rejected")
 	}
 }

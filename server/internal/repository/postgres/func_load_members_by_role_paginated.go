@@ -34,7 +34,7 @@ func FuncLoadMembersByRolePaginated(ctx context.Context, convID int64, role int,
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_members_by_role_paginated").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

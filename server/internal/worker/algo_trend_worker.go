@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 // startHashtagTrendCron lance l'évaluation des tendances de hashtags par langue (TDD §3.3).
 // Il tourne à intervalle régulier pour maintenir le Top des tags par langue sans saturer le CPU.
 func startHashtagTrendCron(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Moteur de Tendances Hashtags (Par Langue)...")
+	numan_log.Info(ctx).Worker("hashtag_trends").Msg("hashtag_trends_worker_started")
 
 	go func() {
 		ticker := time.NewTicker(variables.TrendCronInterval)
@@ -44,7 +45,7 @@ func startHashtagTrendCron(ctx context.Context) {
 func processHashtagTrends(ctx context.Context) {
 	token, acquired, errLock := redis.AcquireCronLock(ctx, "hashtag_trends", variables.TrendCronInterval/2)
 	if errLock != nil {
-		numan_log.Warn(ctx).Err(errLock).Str("worker", "hashtag_trends").Str("lock", "hashtag_trends").Msg("Hashtag Trends Worker : Échec acquisition du verrou distribué Redis")
+		numan_log.Warn(ctx).Err(errLock).Worker("hashtag_trends").Dep(numan_log.DepRedis).Str("lock", "hashtag_trends").Msg("cron_lock_acquire_failed")
 	}
 	if errLock == nil && !acquired && token == "" && redis.CronLocks.IsReady() {
 		return
@@ -52,7 +53,7 @@ func processHashtagTrends(ctx context.Context) {
 	if token != "" {
 		defer func() {
 			if errRel := redis.ReleaseCronLock(ctx, "hashtag_trends", token); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("worker", "hashtag_trends").Str("lock", "hashtag_trends").Msg("Hashtag Trends Worker : Échec libération du verrou distribué Redis")
+				numan_log.Warn(ctx).Err(errRel).Worker("hashtag_trends").Dep(numan_log.DepRedis).Str("lock", "hashtag_trends").Msg("cron_lock_release_failed")
 			}
 		}()
 	}
@@ -185,18 +186,18 @@ func processHashtagTrendsForLang(ctx context.Context, lang int, now time.Time, d
 	// 4. Remplacement atomique dans redis.HashtagLeaderboard par langue (+ "global" et Tags "trending" pour la langue par défaut)
 	if redis.HashtagLeaderboard.IsReady() {
 		if err := redis.HashtagLeaderboard.ZSetReplaceAtomic(ctx, variables.HashtagLeaderboardSubKey(lang), members, 0); err != nil {
-			numan_log.Error(ctx).Err(err).Str("worker", "hashtag_trends").Int("lang", lang).Msg("Échec critique lors de l'enregistrement du leaderboard de hashtags par langue")
+			numan_log.Error(ctx).Err(err).Worker("hashtag_trends").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Msg("hashtag_leaderboard_update_failed")
 			return
 		}
 		if lang == variables.DefaultContentLanguage {
 			if errGlobal := redis.HashtagLeaderboard.ZSetReplaceAtomic(ctx, "global", members, 0); errGlobal != nil {
-				numan_log.Warn(ctx).Err(errGlobal).Str("worker", "hashtag_trends").Int("lang", lang).Msg("Hashtag Trends Worker : Échec mise à jour du leaderboard global")
+				numan_log.Warn(ctx).Err(errGlobal).Worker("hashtag_trends").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Msg("hashtag_global_leaderboard_update_failed")
 			}
 		}
 	}
 	if lang == variables.DefaultContentLanguage && redis.Tags.IsReady() {
 		if errTrending := redis.Tags.ZSetReplaceAtomic(ctx, "trending", members, 0); errTrending != nil {
-			numan_log.Warn(ctx).Err(errTrending).Str("worker", "hashtag_trends").Int("lang", lang).Msg("Hashtag Trends Worker : Échec mise à jour de la clé rétrocompatible tags trending")
+			numan_log.Warn(ctx).Err(errTrending).Worker("hashtag_trends").Dep(numan_log.DepRedis).Lang(strconv.Itoa(lang)).Msg("hashtag_legacy_trending_update_failed")
 		}
 	}
 }

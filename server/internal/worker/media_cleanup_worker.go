@@ -52,7 +52,7 @@ func processMediaCleanup(ctx context.Context) {
 		batchSize,
 	)
 	if errClaim != nil {
-		numan_log.Error(ctx).Err(errClaim).Msg("Garbage Collector Médias (2-Phase) : Échec critique du Claim Postgres (L3)")
+		numan_log.Error(ctx).Err(errClaim).Worker("media_cleanup").Dep(numan_log.DepPostgres).Msg("media_cleanup_postgres_claim_failed")
 		return
 	}
 
@@ -60,7 +60,7 @@ func processMediaCleanup(ctx context.Context) {
 		return
 	}
 
-	numan_log.Info(ctx).Int("claimed_count", len(claimed)).Msg("Garbage Collector Médias (2-Phase) : Médias revendiqués sous bail L3.")
+	numan_log.Info(ctx).Worker("media_cleanup").Dep(numan_log.DepPostgres).Count(len(claimed)).Msg("media_cleanup_claimed")
 
 	// ── ÉTAPE 2 : DESTRUCTION PHYSIQUE EN LOT SUR MINIO HOT (RemoveObjects) ──
 	pathsToDelete := make([]string, 0, len(claimed))
@@ -76,9 +76,10 @@ func processMediaCleanup(ctx context.Context) {
 		}
 		if media_service.IsProtectedStoragePath(cleanPath) {
 			numan_log.Warn(ctx).
-				Int64("media_id", item.ID).
+				Worker("media_cleanup").
+				MediaID(item.ID).
 				Str("storage_path", cleanPath).
-				Msg("Garbage Collector Médias (2-Phase) : Chemin protégé ignoré (maps/ ou static/)")
+				Msg("media_cleanup_protected_path_skipped")
 			continue
 		}
 		pathsToDelete = append(pathsToDelete, cleanPath)
@@ -99,16 +100,18 @@ func processMediaCleanup(ctx context.Context) {
 			failedCount++
 			numan_log.Error(ctx).
 				Err(errObj).
-				Int64("media_id", item.ID).
+				Worker("media_cleanup").
+				Dep(numan_log.DepMinIO).
+				MediaID(item.ID).
 				Str("storage_path", item.StoragePath).
-				Msg("Garbage Collector Médias (2-Phase) : Échec S3 — ligne L3 conservée pour reprise après expiration du bail")
+				Msg("media_cleanup_minio_delete_failed")
 			continue
 		}
 		confirmedIDs = append(confirmedIDs, item.ID)
 	}
 
 	if len(confirmedIDs) == 0 {
-		numan_log.Warn(ctx).Int("failed_s3_count", failedCount).Msg("Garbage Collector Médias (2-Phase) : Aucun média confirmé sur S3 ce cycle ; aucune suppression L3 exécutée.")
+		numan_log.Warn(ctx).Worker("media_cleanup").Dep(numan_log.DepMinIO).Int("failed_s3_count", failedCount).Msg("media_cleanup_no_confirmed_deletions")
 		return
 	}
 
@@ -118,8 +121,10 @@ func processMediaCleanup(ctx context.Context) {
 		metrics.Default().RecordHardDelete("media", "l3", "error", uint64(len(confirmedIDs)))
 		numan_log.Error(ctx).
 			Err(errConfirm).
-			Int("confirmed_ids", len(confirmedIDs)).
-			Msg("Garbage Collector Médias (2-Phase) : Échec confirmation DELETE Postgres (L3)")
+			Worker("media_cleanup").
+			Dep(numan_log.DepPostgres).
+			Count(len(confirmedIDs)).
+			Msg("media_cleanup_postgres_confirm_failed")
 		return
 	}
 	if deletedSQL > 0 {
@@ -131,24 +136,26 @@ func processMediaCleanup(ctx context.Context) {
 		if errCache := object_cache_service.DeleteMediaFromObjectCache(ctx, id); errCache != nil {
 			numan_log.Warn(ctx).
 				Err(errCache).
-				Str("worker", "media_cleanup").
-				Int64("media_id", id).
-				Msg("Garbage Collector Médias (2-Phase) : Échec éviction Object Cache (L1)")
+				Worker("media_cleanup").
+				Dep(numan_log.DepRedis).
+				MediaID(id).
+				Msg("media_cleanup_object_cache_evict_failed")
 		}
 	}
 
 	// ── ÉTAPE 5 : PURGE WARM STORAGE L2 (MONGODB) ────────────────────────────
 	if errMongo := mongo.MongoDeleteMediaByIDs(confirmedIDs); errMongo != nil {
 		metrics.Default().RecordHardDelete("media", "l2", "error", uint64(len(confirmedIDs)))
-		numan_log.Error(ctx).Err(errMongo).Msg("Garbage Collector Médias (2-Phase) : Échec purge MongoDB (L2)")
+		numan_log.Error(ctx).Err(errMongo).Worker("media_cleanup").Dep(numan_log.DepMongo).Count(len(confirmedIDs)).Msg("media_cleanup_mongo_purge_failed")
 	} else {
 		metrics.Default().RecordHardDelete("media", "l2", "ok", uint64(len(confirmedIDs)))
 	}
 
 	numan_log.Info(ctx).
+		Worker("media_cleanup").
 		Int("claimed", len(claimed)).
 		Int("confirmed", len(confirmedIDs)).
 		Int64("deleted_sql", deletedSQL).
 		Int("failed_s3", failedCount).
-		Msg("Garbage Collector Médias (2-Phase) : Cycle terminé (Claim L3 -> RemoveObjects S3 -> Confirm L3 -> L1 -> L2).")
+		Msg("media_cleanup_cycle_completed")
 }

@@ -70,7 +70,7 @@ func GetLiveTelemetrySnapshot(ctx context.Context, datacenter string) (*infra_te
 		datacenter = "default"
 	}
 	if snap, err := cache_service.GetLiveTelemetrySnapshot(ctx, datacenter); err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture du snapshot télémétrie live depuis Redis Core, repli mémoire")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("infra_telemetry_snapshot_read_failed")
 	} else if snap != nil {
 		return snap, nil
 	}
@@ -91,7 +91,7 @@ func GetOrComputeTelemetrySnapshot(ctx context.Context, datacenter string) (*inf
 		datacenter = "default"
 	}
 	if snap, err := GetLiveTelemetrySnapshot(ctx, datacenter); err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture du snapshot télémétrie live, recalcul immédiat")
+		numan_log.Warn(ctx).Err(err).Datacenter(datacenter).Msg("infra_telemetry_snapshot_recompute_triggered")
 	} else if snap != nil {
 		return snap, nil
 	}
@@ -122,7 +122,7 @@ func StartDatacenterTelemetryAggregator(parentCtx context.Context, cfg Aggregato
 	go func() {
 		defer close(done)
 		if _, err := RunTelemetryAggregationOnce(ctx, cfg); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", cfg.DatacenterID).Msg("Échec agrégation initiale télémétrie DC")
+			numan_log.Warn(ctx).Err(err).Datacenter(cfg.DatacenterID).Msg("infra_telemetry_initial_aggregation_failed")
 		}
 		ticker := time.NewTicker(cfg.Interval)
 		defer ticker.Stop()
@@ -133,12 +133,12 @@ func StartDatacenterTelemetryAggregator(parentCtx context.Context, cfg Aggregato
 			case <-ticker.C:
 				lockToken, acquired, errLock := cache_service.AcquireTelemetryAggregatorLock(ctx, 15*time.Second)
 				if errLock != nil {
-					numan_log.Warn(ctx).Err(errLock).Str("datacenter", cfg.DatacenterID).Msg("Échec d'acquisition du verrou de l'agrégateur télémétrie DC")
+					numan_log.Warn(ctx).Err(errLock).Dep(numan_log.DepRedis).Datacenter(cfg.DatacenterID).Msg("infra_telemetry_aggregator_lock_failed")
 				} else if !acquired {
 					continue
 				}
 				if _, err := RunTelemetryAggregationOnce(ctx, cfg); err != nil {
-					numan_log.Warn(ctx).Err(err).Str("datacenter", cfg.DatacenterID).Msg("Échec agrégation télémétrie DC")
+					numan_log.Warn(ctx).Err(err).Datacenter(cfg.DatacenterID).Msg("infra_telemetry_aggregation_failed")
 				}
 				if lockToken != "" {
 					cache_service.ReleaseTelemetryAggregatorLock(context.Background(), lockToken)
@@ -178,7 +178,7 @@ func RunTelemetryAggregationOnce(ctx context.Context, cfg AggregatorConfig) (*in
 	// 1. Scanner tous les heartbeats actifs via cache_service
 	pods, errPods := cache_service.ListActivePodHeartbeats(ctx, cfg.DatacenterID)
 	if errPods != nil {
-		numan_log.Warn(ctx).Err(errPods).Str("datacenter", cfg.DatacenterID).Msg("Échec de lecture des heartbeats pods actifs dans Redis Core")
+		numan_log.Warn(ctx).Err(errPods).Dep(numan_log.DepRedis).Datacenter(cfg.DatacenterID).Msg("infra_telemetry_heartbeats_read_failed")
 	}
 
 	// 2. Agréger les métriques par serveur physique et au niveau DC
@@ -420,7 +420,7 @@ func RunTelemetryAggregationOnce(ctx context.Context, cfg AggregatorConfig) (*in
 
 	setLatestCachedSnapshot(snap)
 	if errSave := cache_service.SaveLiveTelemetrySnapshot(ctx, cfg.DatacenterID, snap, liveSnapshotTTL); errSave != nil {
-		numan_log.Warn(ctx).Err(errSave).Str("datacenter", cfg.DatacenterID).Msg("Échec de sauvegarde du snapshot télémétrie live dans Redis Core")
+		numan_log.Warn(ctx).Err(errSave).Dep(numan_log.DepRedis).Datacenter(cfg.DatacenterID).Msg("infra_telemetry_snapshot_save_failed")
 	}
 	return snap, nil
 }

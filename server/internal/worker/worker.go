@@ -60,7 +60,7 @@ func runWorkerOnShards(ctx context.Context, workerID int, shards []int) {
 		// ── ÉTAPE 1 : ÉCOUTE DU SIGNAL D'ARRÊT GRACIEUX ─────────────────────
 		select {
 		case <-ctx.Done():
-			numan_log.Info(ctx).Int("worker_id", workerID).Msg("Worker : Arrêt gracieux de la boucle de consommation.")
+			numan_log.Info(ctx).Worker("write_behind").Int("worker_id", workerID).Msg("write_behind_worker_stopped")
 			return
 		default:
 		}
@@ -71,10 +71,10 @@ func runWorkerOnShards(ctx context.Context, workerID int, shards []int) {
 		events, err := redis.PopSmartBatchBlockingMulti(ctx, shards, maxBatchSize)
 		if err != nil {
 			if ctx.Err() != nil {
-				numan_log.Info(ctx).Int("worker_id", workerID).Msg("Worker : Arrêt gracieux suite à l'annulation du contexte.")
+				numan_log.Info(ctx).Worker("write_behind").Int("worker_id", workerID).Msg("write_behind_worker_stopped_context_canceled")
 				return
 			}
-			numan_log.Error(ctx).Err(err).Int("worker_id", workerID).Msg("Worker Redis : Échec critique lors du dépilement (BLPOP)")
+			numan_log.Error(ctx).Err(err).Worker("write_behind").Dep(numan_log.DepRedis).Int("worker_id", workerID).Msg("write_behind_blpop_failed")
 			select {
 			case <-ctx.Done():
 				return
@@ -99,7 +99,7 @@ func runWorkerOnShards(ctx context.Context, workerID int, shards []int) {
 			// SLEEP : la file était vide (malgré le blocage initial), on s'endort doucement.
 			select {
 			case <-ctx.Done():
-				numan_log.Info(ctx).Int("worker_id", workerID).Msg("Worker : Arrêt gracieux pendant le backoff.")
+				numan_log.Info(ctx).Worker("write_behind").Int("worker_id", workerID).Msg("write_behind_worker_stopped_backoff")
 				return
 			case <-time.After(currentBackoff):
 			}

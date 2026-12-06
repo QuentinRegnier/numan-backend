@@ -42,14 +42,14 @@ func GetPOIsInBBoxService(
 	// ── ÉTAPE 1 : RECHERCHE SPATIALE L1 (REDIS GEO) ─────────────────────────
 	geoIDs, errGeo := object_cache_service.SearchPOIIDsInBBox(ctx, input.SWLat, input.SWLng, input.NELat, input.NELng)
 	if errGeo != nil {
-		numan_log.Warn(ctx).Err(errGeo).Msg("Échec recherche spatiale Redis GEO L1, bascule sur PostgreSQL L3")
+		numan_log.Warn(ctx).Err(errGeo).Dep(numan_log.DepRedis).Msg("poi_geo_search_l1_failed")
 	}
 
 	if len(geoIDs) > 0 {
 		// ── ÉTAPE 2 : HYDRATATION BATCH L1 (MGET) ───────────────────────────
 		foundMap, missingIDs, errBatch := object_cache_service.GetPOIsBatchFromObjectCache(ctx, geoIDs)
 		if errBatch != nil {
-			numan_log.Warn(ctx).Err(errBatch).Msg("Échec MGET Object Cache POI L1, repli vers PostgreSQL L3")
+			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Msg("poi_object_cache_mget_failed")
 			missingIDs = geoIDs
 			foundMap = make(map[int64]map_models.POIPayload)
 		}
@@ -64,12 +64,12 @@ func GetPOIsInBBoxService(
 		if len(missingIDs) > 0 {
 			l3POIs, errL3 := postgres.FuncGetPOIsByIDs(ctx, missingIDs)
 			if errL3 != nil {
-				numan_log.Warn(ctx).Err(errL3).Msg("Impossible de réhydrater les POIs manquants depuis PostgreSQL L3")
+				numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Msg("poi_l3_missing_rehydrate_failed")
 			} else if len(l3POIs) > 0 {
 				liveL3 := filterLivePOIs(l3POIs)
 				if len(liveL3) > 0 {
 					if errRehydrate := object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3); errRehydrate != nil {
-						numan_log.Warn(ctx).Err(errRehydrate).Int("poi_count", len(liveL3)).Msg("Échec de la réhydratation L1 des POIs manquants")
+						numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Count(len(liveL3)).Action(numan_log.ActionHydrate).Msg("poi_l1_missing_rehydrate_failed")
 					}
 					pois = append(pois, liveL3...)
 				}
@@ -86,12 +86,12 @@ func GetPOIsInBBoxService(
 				// Error already wrapped by postgres.FuncGetPOIsInBBox; propagate it without wrapping again.
 				return map_models.GetPoisInBBoxOutput{}, errL3
 			}
-			numan_log.Warn(ctx).Err(errL3).Msg("Fallback PostgreSQL L3 indisponible lors d'un résultat GEO L1 vide")
+			numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Msg("poi_bbox_l3_fallback_failed")
 		} else if len(l3POIs) > 0 {
 			liveL3 := filterLivePOIs(l3POIs)
 			if len(liveL3) > 0 {
 				if errRehydrate := object_cache_service.SetPOIsBatchInObjectCache(ctx, liveL3); errRehydrate != nil {
-					numan_log.Warn(ctx).Err(errRehydrate).Int("poi_count", len(liveL3)).Msg("Échec de la réhydratation L1 des POIs chargés depuis PostgreSQL")
+					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Count(len(liveL3)).Action(numan_log.ActionHydrate).Msg("poi_bbox_l1_rehydrate_failed")
 				}
 				pois = append(pois, liveL3...)
 			}

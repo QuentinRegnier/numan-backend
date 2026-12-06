@@ -74,7 +74,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 	// Récupération en masse des scores ZSET depuis le magasin de la langue cible
 	rawScores, err := redis.TrendGlobalDaily.ZScores(ctx, dailyTrendSubKey, memberStrings)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Str("dailyTrendSubKey", dailyTrendSubKey).Msg("buildPersonalizedFeed: Échec de la récupération des scores de tendance")
+		numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Str("daily_trend_key", dailyTrendSubKey).Msg("feed_trend_scores_fetch_failed")
 		return nil, err
 	}
 
@@ -139,12 +139,12 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 	// 2. AUTO-GUÉRISON : Fallback L2 (Mongo) et L3 (Postgres) pour les vecteurs disparus de la RAM
 	missingIDs := vectorBatchResult.MissingIDs
 	if len(missingIDs) > 0 {
-		numan_log.Info(ctx).Int("missing_count", len(missingIDs)).Msg("Cache Miss sur ContentVectors, déclenchement du Fallback L2/L3...")
+		numan_log.Debug(ctx).Dep(numan_log.DepRedis).Count(len(missingIDs)).Msg("content_vectors_l1_cache_miss")
 
 		// Fallback L2 (Mongo)
 		mongoPosts, err := mongo.MongoLoadPosts(ctx, missingIDs)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("buildPersonalizedFeed: Échec du chargement des posts depuis MongoDB")
+			numan_log.Error(ctx).Err(err).Dep(numan_log.DepMongo).Msg("content_vectors_l2_fetch_failed")
 			return nil, err
 		}
 		foundInMongo := make(map[int64]bool)
@@ -176,7 +176,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 		if len(stillMissingIDs) > 0 {
 			pgPosts, err := postgres.FuncLoadPosts(ctx, stillMissingIDs, 1, 0)
 			if err != nil {
-				numan_log.Error(ctx).Err(err).Msg("buildPersonalizedFeed: Échec du chargement des posts depuis PostgreSQL")
+				numan_log.Error(ctx).Err(err).Dep(numan_log.DepPostgres).Msg("content_vectors_l3_fetch_failed")
 				// Error already wrapped by postgres.FuncLoadPosts; propagate it without wrapping again.
 				return nil, err
 			}
@@ -219,7 +219,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 		lshHash := defaultLSHEngine.computeHash(options.UserVec)
 		lshTargetIDSet, err := getLSHCandidateIDs(ctx, lshHash)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("buildPersonalizedFeed: Échec de la récupération des candidats LSH")
+			numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Msg("lsh_candidates_fetch_failed")
 			return nil, err
 		}
 
@@ -299,7 +299,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 	if options.StartIndex == 0 {
 		err = redis.FeedsPersonalized.SetObject(ctx, options.UserID, finalFeedIDs)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("buildPersonalizedFeed: Échec de la sauvegarde du feed personnalisé")
+			numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Msg("personalized_feed_cache_save_failed")
 			return nil, err
 		}
 	}
@@ -326,7 +326,7 @@ func InvalidatePersonalizedFeedCache(ctx context.Context, userID int64, oldVecto
 		// Invalidation pure et atomique
 		err := redis.FeedsPersonalized.DeleteObject(ctx, userID)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("InvalidatePersonalizedFeedCache: Échec de l'invalidation du cache")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("personalized_feed_cache_invalidate_failed")
 			return false
 		}
 		return true

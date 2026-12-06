@@ -50,10 +50,10 @@ func RecordMessageMutation(ctx context.Context, conversationID int64, messageID 
 	errRedis := redis.ConvMessageLedger.ZAdd(ctx, conversationID, currentTimestampMs, messageIDString)
 	if errRedis == nil {
 		if errTTL := redis.ConvMessageLedger.RefreshTTL(ctx, conversationID); errTTL != nil {
-			numan_log.Warn(ctx).Err(errTTL).Entity("conversation", conversationID).Msg("Impossible de rafraîchir le TTL du ConvMessageLedger")
+			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conv_message_ledger_ttl_refresh_failed")
 		}
 	} else {
-		numan_log.Warn(ctx).Err(errRedis).Int64("message_id", messageID).Msg("Échec de l'insertion dans le ConvMessageLedger")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).ConversationID(conversationID).MessageID(messageID).Msg("conv_message_ledger_write_failed")
 	}
 
 	// 2. On "allume le gyrophare" sur la conversation parente pour tous les participants

@@ -3,7 +3,6 @@ package post_service
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -37,9 +36,6 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ET RÉCUPÉRATION DE L'OBJET ────
 	postPayload, errSecurity := security_service.LeftPost(ctx, input.PostID, callerID)
 	if errSecurity != nil {
-		if appErr, ok := numan_error.AsAppError(errSecurity); !ok || appErr.HTTPStatus >= http.StatusInternalServerError {
-			numan_log.Error(ctx).Err(errSecurity).Int64("post_id", input.PostID).Int64("user_id", callerID).Msg("Échec de la récupération sécurisée du post")
-		}
 		// Error already wrapped by security_service.LeftPost; propagate it without wrapping again.
 		return errSecurity
 	}
@@ -106,13 +102,13 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	// 1. Écrasement LFU immédiat en RAM
 	errCache := object_cache_service.SetPostInObjectCache(ctx, postPayload)
 	if errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("post_id", postPayload.ID).Msg("Échec de la mise à jour du post dans le cache L1")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("post_update_cache_set_failed")
 	}
 
 	// 2. Envoi de l'objet COMPLET dans la file asynchrone pour que les workers BulkUpdate fonctionnent
 	errQueue := redis.EnqueueDB(ctx, postPayload.ID, 0, redis.EntityPost, redis.ActionUpdate, postPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("post_id", postPayload.ID).Msg("Échec du Write-Behind pour la mise à jour du post")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionUpdate).Msg("post_update_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}

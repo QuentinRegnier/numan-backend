@@ -21,7 +21,7 @@ func FuncPurgeUserFromAllL2Collections(ctx context.Context, userID int64) (int64
 		}
 		res, err := coll.DB.Collection(coll.Name).DeleteMany(ctx, filter)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Str("collection", label).Msg("GDPR L2 Purge : échec DeleteMany sur collection MongoDB")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(label).Operation("gdpr_l2_delete_many").TargetUserID(userID).Err(err).Msg("mongo_gdpr_l2_purge_failed")
 			return
 		}
 		totalModified += res.DeletedCount
@@ -52,7 +52,7 @@ func FuncPurgeUserFromAllL2Collections(ctx context.Context, userID int64) (int64
 			bson.M{"$set": bson.M{"sender_id": int64(0)}},
 		)
 		if errUpd != nil {
-			numan_log.Warn(ctx).Err(errUpd).Int64("user_id", userID).Msg("GDPR L2 Purge : échec dissociation sender_id=0 sur messaging.messages")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Messages.Name).Operation("gdpr_l2_dissociate_sender").TargetUserID(userID).Err(errUpd).Msg("mongo_gdpr_l2_sender_dissociation_failed")
 		} else {
 			totalModified += resUpd.ModifiedCount
 		}
@@ -86,7 +86,7 @@ func FuncRedactMessageContentL2(ctx context.Context, messageID int64, redactedTe
 		bson.M{"$set": setDoc},
 	)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("message_id", messageID).Msg("GDPR L2 Redact : échec mise à jour message caviardé dans MongoDB")
+		numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Messages.Name).Operation("gdpr_l2_redact_message").MessageID(messageID).Err(err).Msg("mongo_gdpr_l2_message_redact_failed")
 	}
 	return nil
 }

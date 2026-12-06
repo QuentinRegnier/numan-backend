@@ -3,13 +3,12 @@ package variables
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestCommunityRecoVariables_All18RegisteredWithDefaults(t *testing.T) {
+func TestCommunityRecoVariables_All17RegisteredWithDefaults(t *testing.T) {
 	resetAllVariablesForTest(t)
 	defer resetAllVariablesForTest(t)
 
@@ -33,7 +32,6 @@ func TestCommunityRecoVariables_All18RegisteredWithDefaults(t *testing.T) {
 		"CommunityRecoFreshnessDays",
 		"CommunityRecoFriendBoostGamma",
 		"CommunityRecoFriendEvalCap",
-		"CommunityRecoCronInterval",
 	}
 
 	for _, key := range expectedKeys {
@@ -56,7 +54,6 @@ func TestCommunityRecoVariables_All18RegisteredWithDefaults(t *testing.T) {
 	assert.Equal(t, 14, CommunityRecoFreshnessDays)
 	assert.Equal(t, 0.25, CommunityRecoFriendBoostGamma)
 	assert.Equal(t, 500, CommunityRecoFriendEvalCap)
-	assert.Equal(t, 2*time.Hour, CommunityRecoCronInterval)
 }
 
 func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
@@ -68,7 +65,6 @@ func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
 			"CommunityRecoFriendBoostGamma":     json.RawMessage(`0.4`),
 			"CommunityRecoFriendEvalCap":        json.RawMessage(`300`),
 			"CommunityRecoPartnerMultiplier":    json.RawMessage(`1.5`),
-			"CommunityRecoCronInterval":         json.RawMessage(`"1h30m"`),
 			"CommunityRecoTrustMemberSampleCap": json.RawMessage(`150`),
 		})
 		require.NoError(t, err)
@@ -78,7 +74,6 @@ func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
 		assert.Equal(t, 0.4, CommunityRecoFriendBoostGamma)
 		assert.Equal(t, 300, CommunityRecoFriendEvalCap)
 		assert.Equal(t, 1.5, CommunityRecoPartnerMultiplier)
-		assert.Equal(t, 90*time.Minute, CommunityRecoCronInterval)
 		assert.Equal(t, 150, CommunityRecoTrustMemberSampleCap)
 	})
 
@@ -109,10 +104,6 @@ func TestCommunityRecoVariables_HotReloadValidation(t *testing.T) {
 		{
 			name:  "excessive friend eval cap",
 			patch: map[string]json.RawMessage{"CommunityRecoFriendEvalCap": json.RawMessage(`99999`)},
-		},
-		{
-			name:  "cron interval too short",
-			patch: map[string]json.RawMessage{"CommunityRecoCronInterval": json.RawMessage(`"5s"`)},
 		},
 		{
 			name:  "zero freshness days",

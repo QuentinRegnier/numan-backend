@@ -76,7 +76,7 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 		}
 
 		if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après inscription Passkey")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, preAuth.UserID).Msg("two_factor_passkey_signup_preauth_delete_failed")
 		}
 		// Error already wrapped by finalizeSignupAfterTwoFactor; propagate it without wrapping again.
 		return finalizeSignupAfterTwoFactor(ctx, preAuth, variables.TwoFactorMethodPasskey, &newPasskey)
@@ -91,7 +91,7 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 	if errPk != nil || passkeyPayload.ID == 0 || passkeyPayload.UserID != preAuth.UserID {
 		if errPk != nil {
 			if appErr, ok := numan_error.AsAppError(errPk); !ok || appErr.Code != numan_error.CodeNotFound {
-				numan_log.Warn(ctx).Err(errPk).Int64("user_id", preAuth.UserID).Msg("Erreur lors de la résolution de la Passkey en cascade")
+				numan_log.Warn(ctx).Err(errPk).Int64(numan_log.LogKeyUserID, preAuth.UserID).Msg("two_factor_passkey_lookup_failed")
 			}
 		}
 		if errInc := cache_service.IncrementPreAuthAttempts(ctx, preAuth); errInc != nil {
@@ -111,7 +111,7 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 	)
 	if isCloned {
 		if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après détection de clonage Passkey")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, preAuth.UserID).Msg("two_factor_passkey_clone_preauth_delete_failed")
 		}
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewForbidden(numan_error.CodePasskeyCloneAlert, "Alerte de sécurité : Anomalie de compteur détectée sur votre Passkey (suspicion de clonage).", errAssert)
 	}
@@ -131,14 +131,14 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 	if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, passkeyPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("user_id", passkeyPayload.UserID).Int64("passkey_id", passkeyPayload.ID).Msg("Échec de mise à jour L1 du compteur de signature Passkey")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, passkeyPayload.UserID).Entity("passkey", passkeyPayload.ID).Msg("two_factor_passkey_signcount_cache_set_failed")
 	}
 	if errQueue := redis.EnqueueDB(ctx, passkeyPayload.ID, passkeyPayload.UserID, redis.EntityPasskey, redis.ActionUpdate, passkeyPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", passkeyPayload.UserID).Int64("passkey_id", passkeyPayload.ID).Msg("Échec Write-Behind de mise à jour du compteur de signature Passkey")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, passkeyPayload.UserID).Entity("passkey", passkeyPayload.ID).Action(numan_log.ActionUpdate).Msg("two_factor_passkey_signcount_enqueue_failed")
 	}
 
 	if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après validation Passkey")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, preAuth.UserID).Msg("two_factor_passkey_login_preauth_delete_failed")
 	}
 
 	userPayload, errUser := loadUserByIDCascade(ctx, preAuth.UserID)

@@ -78,7 +78,7 @@ func MarkUserTimelineEmpty(ctx context.Context, userID int64) error {
 	}
 
 	if errTTL := redis.UserTimeline.RefreshTTL(ctx, userID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int64("user_id", userID).Msg("Impossible de rafraîchir le TTL de la timeline utilisateur")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_timeline_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func AddPostToUserProfile(ctx context.Context, userID int64, postID int64, times
 
 	// Nettoyage préventif
 	if errRem := redis.UserTimeline.ZRem(ctx, userID, variables.UserTimelineEmptyMarker); errRem != nil {
-		numan_log.Warn(ctx).Err(errRem).Int64("user_id", userID).Msg("Impossible de retirer le marqueur de timeline vide")
+		numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).TargetUserID(userID).PostID(postID).Msg("user_timeline_empty_marker_remove_failed")
 	}
 
 	postIDString := strconv.FormatInt(postID, 10)

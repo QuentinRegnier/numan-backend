@@ -6,11 +6,13 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/gin-gonic/gin"
 )
 
 // ClientMetaMiddleware extracts the real client IP, source port, and hashed User-Agent into
-// the request context for non-blocking LCEN Décret 2021-1362 activity logging and CNIL vault audits.
+// the request context for non-blocking LCEN Décret 2021-1362 activity logging, CNIL vault audits,
+// and structured log correlation.
 func ClientMetaMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := compliance_models.NormalizeClientIP(c.ClientIP())
@@ -22,6 +24,8 @@ func ClientMetaMiddleware() gin.HandlerFunc {
 			SourcePort:    port,
 			UserAgentHash: uaHash,
 		})
+		ctx = numan_log.WithIPAddress(ctx, ip)
+		c.Set(numan_log.LogKeyIPAddress, ip)
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}

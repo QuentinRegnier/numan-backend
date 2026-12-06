@@ -15,14 +15,13 @@ import (
 )
 
 const (
-	CapabilityVersionV1  = 1
-	DefaultAudience      = "numan-watermark"
-	RequiredHTTPMethod   = http.MethodGet
-	MaxWatermarkID61Bit  = int64((1 << 61) - 1) // 2^61 - 1 = 2305843009213693951
-	MaxCapabilityLen     = 4096
-	ContextTypeAvatar    = int16(0)
-	ContextTypePost      = int16(1)
-	ContextTypeConvo     = int16(2)
+	CapabilityVersionV1 = 1
+	RequiredHTTPMethod  = http.MethodGet
+	MaxWatermarkID61Bit = int64((1 << 61) - 1) // 2^61 - 1 = 2305843009213693951
+	MaxCapabilityLen    = 4096
+	ContextTypeAvatar   = int16(0)
+	ContextTypePost     = int16(1)
+	ContextTypeConvo    = int16(2)
 )
 
 // CapabilityClaims represents the cryptographically bound claims inside `?cap=<opaque>`.

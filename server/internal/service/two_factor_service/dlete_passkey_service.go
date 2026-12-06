@@ -40,7 +40,7 @@ func DeletePasskey(ctx context.Context, userID int64, input two_factor_models.De
 	}
 
 	if errCache := object_cache_service.DeletePasskeyFromObjectCache(ctx, userID, target.ID, target.CredentialID); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("passkey_id", target.ID).Msg("Échec d'éviction L1 de la Passkey supprimée")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Entity("passkey", target.ID).Msg("passkey_cache_evict_failed")
 	}
 	if errQueue := redis.EnqueueDB(ctx, target.ID, userID, redis.EntityPasskey, redis.ActionDelete, *target, redis.TargetAll); errQueue != nil {
 		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
@@ -51,7 +51,7 @@ func DeletePasskey(ctx context.Context, userID int64, input two_factor_models.De
 	if len(passkeys) <= 1 {
 		userPayload, errUser := loadUserByIDCascade(ctx, userID)
 		if errUser != nil {
-			numan_log.Warn(ctx).Err(errUser).Int64("user_id", userID).Msg("Impossible de charger l'utilisateur pour retirer le bit Passkey")
+			numan_log.Warn(ctx).Err(errUser).Msg("passkey_delete_user_load_failed")
 		} else if userPayload.ID != 0 {
 			userPayload.TwoFactorMethod &^= variables.TwoFactorBitPasskey
 			if userPayload.TwoFactorMethod == 0 {
@@ -63,7 +63,7 @@ func DeletePasskey(ctx context.Context, userID int64, input two_factor_models.De
 				return err
 			}
 			if errQueueUser := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueueUser != nil {
-				numan_log.Error(ctx).Err(errQueueUser).Int64("user_id", userPayload.ID).Msg("Échec Write-Behind de mise à jour du bitmask 2FA après suppression de la dernière Passkey")
+				numan_log.Error(ctx).Err(errQueueUser).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("passkey_delete_bitmask_enqueue_failed")
 			}
 		}
 	}

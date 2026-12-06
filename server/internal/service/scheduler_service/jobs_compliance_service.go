@@ -92,10 +92,12 @@ func runComplianceLCENPartitionsMaintenance(ctx context.Context, cp scheduler_mo
 
 	cp.ItemsDone += int64(created) + removed
 	numan_log.Info(ctx).
+		Job("compliance_lcen_partitions_maintenance").
+		Dep(numan_log.DepPostgres).
 		Int("partitions_created", created).
 		Int64("expired_removed", removed).
 		Int64("cutoff_ms", cutoffMs).
-		Msg("Scheduler Compliance : maintenance des partitions LCEN terminée")
+		Msg("compliance_lcen_partitions_maintained")
 	return cp, true, nil
 }
 
@@ -167,7 +169,7 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 				members = append(members, fmt.Sprintf("%d", uid))
 			}
 			if errRem := repoRedis.SteganoBanlist.SRem(ctx, "global", members...); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Int("count", len(members)).Msg("Scheduler Compliance : échec SRem SteganoBanlist expirés")
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Job("compliance_vault_expiration_purge").Count(len(members)).Msg("compliance_stegano_banlist_srem_failed")
 			}
 		}
 	}
@@ -195,12 +197,13 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 		succeeded, failed := media_service.RemoveFromLegalVaultBatch(ctx, vaultMediaPaths)
 		removedVaultFiles = len(succeeded)
 		if len(failed) > 0 {
-			numan_log.Warn(ctx).Int("failed_count", len(failed)).Msg("Scheduler Compliance : échec partiel purge binaire minio-legal-vault")
+			numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Job("compliance_vault_expiration_purge").Int("failed_count", len(failed)).Msg("compliance_legal_vault_binary_purge_partial_failure")
 		}
 	}
 	cp.ItemsDone += int64(len(expiredHolds))
 
 	numan_log.Info(ctx).
+		Job("compliance_vault_expiration_purge").
 		Int64("lcen_vault_scrubbed", scrubbed).
 		Int64("lcen_vault_deleted", deletedCivil).
 		Int64("mod_archived", archivedMod).
@@ -209,7 +212,7 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 		Int("stegano_bans_purged", len(expiredSteganoUsers)).
 		Int("legal_holds_expired", len(expiredHolds)).
 		Int("legal_vault_files_removed", removedVaultFiles).
-		Msg("Scheduler Compliance : purge des coffres-forts expirés terminée")
+		Msg("compliance_vault_expiration_purge_completed")
 
 	return cp, true, nil
 }
@@ -241,7 +244,7 @@ func runComplianceOrphanConversationsPurge(ctx context.Context, cp scheduler_mod
 	// Purge L2 MongoDB (conversations, members, messages, media)
 	if _, errMongo := repoMongo.FuncPurgeConversationsL2(ctx, convIDs, mediaIDs); errMongo != nil {
 		metrics.Default().RecordHardDelete("conversation", "l2", "error", uint64(len(convIDs)))
-		numan_log.Warn(ctx).Err(errMongo).Int("conversations", len(convIDs)).Msg("Scheduler Compliance : échec partiel purge L2 conversations orphelines")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Job("compliance_orphan_conversations_purge").Count(len(convIDs)).Msg("compliance_orphan_conversations_l2_purge_failed")
 	} else {
 		metrics.Default().RecordHardDelete("conversation", "l2", "ok", uint64(len(convIDs)))
 	}
@@ -250,35 +253,50 @@ func runComplianceOrphanConversationsPurge(ctx context.Context, cp scheduler_mod
 	for _, cid := range convIDs {
 		idStr := fmt.Sprintf("%d", cid)
 		if repoRedis.Conversations != nil && repoRedis.Conversations.IsReady() {
-			_ = repoRedis.Conversations.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.Conversations.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_cache_evict_failed")
+			}
 		}
 		if repoRedis.ConvMembers != nil && repoRedis.ConvMembers.IsReady() {
-			_ = repoRedis.ConvMembers.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.ConvMembers.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_members_cache_evict_failed")
+			}
 		}
 		if repoRedis.ConvMeta != nil && repoRedis.ConvMeta.IsReady() {
-			_ = repoRedis.ConvMeta.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.ConvMeta.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_meta_cache_evict_failed")
+			}
 		}
 		if repoRedis.MessagesIndex != nil && repoRedis.MessagesIndex.IsReady() {
-			_ = repoRedis.MessagesIndex.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.MessagesIndex.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_messages_index_evict_failed")
+			}
 		}
 		if repoRedis.ConvMessageLedger != nil && repoRedis.ConvMessageLedger.IsReady() {
-			_ = repoRedis.ConvMessageLedger.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.ConvMessageLedger.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_ledger_evict_failed")
+			}
 		}
 		if repoRedis.ConvWatermarks != nil && repoRedis.ConvWatermarks.IsReady() {
-			_ = repoRedis.ConvWatermarks.DeleteObject(ctx, idStr)
+			if errDel := repoRedis.ConvWatermarks.DeleteObject(ctx, idStr); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(cid).Msg("orphan_conversation_watermarks_evict_failed")
+			}
 		}
 	}
 	for _, mid := range mediaIDs {
 		if repoRedis.Media != nil && repoRedis.Media.IsReady() {
-			_ = repoRedis.Media.DeleteObject(ctx, fmt.Sprintf("%d", mid))
+			if errDel := repoRedis.Media.DeleteObject(ctx, fmt.Sprintf("%d", mid)); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).Msg("orphan_conversation_media_cache_evict_failed")
+			}
 		}
 	}
 
 	cp.ItemsDone += int64(len(convIDs))
 	numan_log.Info(ctx).
+		Job("orphan_conversations_purge").
 		Int("orphan_conversations_purged", len(convIDs)).
 		Int("media_marked_for_2phase_s3", len(mediaIDs)).
-		Msg("Scheduler Compliance : purge des conversations orphelines terminée")
+		Msg("orphan_conversations_purged")
 
 	return cp, true, nil
 }

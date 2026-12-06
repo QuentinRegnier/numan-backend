@@ -80,7 +80,7 @@ func TestService_EndToEndCapabilityWatermarkAndFailClosed(t *testing.T) {
 
 	verifier, err := auth.NewEd25519Verifier(map[string]string{
 		"wm-v1": base64.StdEncoding.EncodeToString(pub),
-	}, auth.DefaultAudience, 3600, 60)
+	}, config.DefaultCapabilityAudience, 3600, 60)
 	require.NoError(t, err)
 
 	// Prepare 128x128 textured colored AVIF in memory.
@@ -123,7 +123,7 @@ func TestService_EndToEndCapabilityWatermarkAndFailClosed(t *testing.T) {
 	now := time.Now().UTC()
 	claims := auth.CapabilityClaims{
 		Version:     auth.CapabilityVersionV1,
-		Audience:    auth.DefaultAudience,
+		Audience:    config.DefaultCapabilityAudience,
 		Method:      http.MethodGet,
 		MediaID:     101,
 		ObjectKey:   "users/42/photo.avif",

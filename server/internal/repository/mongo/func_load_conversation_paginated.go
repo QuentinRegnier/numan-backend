@@ -65,7 +65,7 @@ func MongoLoadConversationPaginated(userID int64, limit int64, offset int64) ([]
 	}
 	defer func() {
 		if closeErr := cursor.Close(ctx); closeErr != nil {
-			numan_log.Warn(ctx).Err(closeErr).Str("collection", Members.Name).Msg("Échec de la fermeture du curseur MongoDB (conversations paginated)")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Members.Name).Operation("load_conversation_paginated").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

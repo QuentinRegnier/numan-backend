@@ -25,7 +25,7 @@ func AdminGuard() gin.HandlerFunc {
 	_, wgNet, err := net.ParseCIDR(wireguardCIDR)
 	if err != nil {
 		// Fail-closed : aucun panic au démarrage, mais toutes les requêtes admin seront rejetées.
-		numan_log.Error(context.Background()).Err(err).Str("wireguard_cidr", wireguardCIDR).Msg("CIDR WireGuard invalide configuré pour le middleware Admin ; bascule fail-closed")
+		numan_log.Error(context.Background()).Err(err).Str("wireguard_cidr", wireguardCIDR).Msg("admin_guard_wireguard_cidr_invalid")
 	}
 
 	return func(c *gin.Context) {

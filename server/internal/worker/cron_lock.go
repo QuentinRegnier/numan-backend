@@ -20,7 +20,7 @@ func runWithDistributedCronLock(ctx context.Context, lockKey string, ttl time.Du
 
 	token, acquired, err := redis.AcquireCronLock(ctx, lockKey, ttl)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("lock_key", lockKey).Msg("Cron distribué : erreur lors de l'acquisition du verrou Redis")
+		numan_log.Warn(ctx).Err(err).Worker("cron_lock").Dep(numan_log.DepRedis).Str("lock_key", lockKey).Msg("cron_lock_acquire_failed")
 		return false
 	}
 	if !acquired {
@@ -30,7 +30,7 @@ func runWithDistributedCronLock(ctx context.Context, lockKey string, ttl time.Du
 	defer func() {
 		if token != "" {
 			if errRel := redis.ReleaseCronLock(context.Background(), lockKey, token); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("lock_key", lockKey).Msg("Cron distribué : erreur lors de la libération du verrou Redis")
+				numan_log.Warn(ctx).Err(errRel).Worker("cron_lock").Dep(numan_log.DepRedis).Str("lock_key", lockKey).Msg("cron_lock_release_failed")
 			}
 		}
 	}()

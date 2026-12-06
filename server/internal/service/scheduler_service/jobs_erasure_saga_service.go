@@ -51,10 +51,11 @@ func runGDPRAccountErasureSaga(ctx context.Context, cp scheduler_models.JobCheck
 			lastErr = errSaga
 			numan_log.Warn(ctx).
 				Err(errSaga).
-				Int64("erasure_request_id", req.ID).
-				Int64("target_user_id", req.UserID).
+				Job("gdpr_account_erasure_saga").
+				Entity("erasure_request", req.ID).
+				TargetUserID(req.UserID).
 				Str("stage", updated.State).
-				Msg("Scheduler GDPR Erasure Saga : étape interrompue (reprise idempotente au prochain tick)")
+				Msg("gdpr_erasure_saga_stage_interrupted")
 		} else if updated.State == compliance_models.ErasureStateCompleted {
 			completedCount++
 			cp.ItemsDone++
@@ -65,10 +66,11 @@ func runGDPRAccountErasureSaga(ctx context.Context, cp scheduler_models.JobCheck
 	}
 
 	numan_log.Info(ctx).
+		Job("gdpr_account_erasure_saga").
 		Int("due_found", len(dueRequests)).
 		Int64("completed", completedCount).
 		Int64("failed_retryable", failedCount).
-		Msg("Scheduler GDPR : cycle Account Erasure Saga terminé")
+		Msg("gdpr_erasure_saga_cycle_completed")
 
 	if failedCount > 0 && completedCount == 0 {
 		return cp, false, lastErr

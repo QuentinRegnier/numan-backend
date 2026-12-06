@@ -33,8 +33,6 @@ const (
 	// Upper safety bounds for dynamic variable validation
 	CommunityRecoMaxFriendEvalCap      = 5000
 	CommunityRecoMaxMemberSampleCap    = 5000
-	CommunityRecoMinCronInterval       = 1 * time.Minute
-	CommunityRecoMaxCronInterval       = 168 * time.Hour
 	CommunityRecoMaxMultiplier         = 10.0
 	CommunityRecoMaxFreshnessDays      = 365
 	CommunityRecoMaxPriorStrength      = 10000.0
@@ -42,7 +40,7 @@ const (
 )
 
 // ============================================================================
-// PARAMÈTRES DYNAMIQUES — PUBLIC COMMUNITY RECOMMENDATION SYSTEM (18 VARS)
+// PARAMÈTRES DYNAMIQUES — PUBLIC COMMUNITY RECOMMENDATION SYSTEM (17 VARS)
 // Hot-reloadable via PATCH /admin/variables/update
 // ============================================================================
 
@@ -77,7 +75,4 @@ var (
 	// Affinité amis 1er degré (utilisés immédiatement à la requête suivante)
 	CommunityRecoFriendBoostGamma = 0.25
 	CommunityRecoFriendEvalCap    = 500
-
-	// Cadence du worker cron (utilisée au prochain redémarrage/cycle du ticker)
-	CommunityRecoCronInterval = 2 * time.Hour
 )

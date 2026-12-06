@@ -38,7 +38,7 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 	relationStateFromMongo, errMongo := mongo.MongoGetRelationState(ctx, callerID, targetID)
 	if errMongo == nil {
 		if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromMongo); errHSet != nil {
-			numan_log.Warn(ctx).Err(errHSet).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec de la réhydratation L1 de la relation depuis L2")
+			numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l2_failed")
 		}
 		return relationStateFromMongo
 	}
@@ -46,17 +46,17 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 	// ── ÉTAPE 3 : SOURCE DE VÉRITÉ L3 (POSTGRESQL) ──────────────────────────
 	relationStateFromPg, errPg := postgres.FuncGetRelationState(ctx, callerID, targetID)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Erreur L3 RelationValue")
+		numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l3_read_failed")
 		return variables.RelationStateNone // Zéro-valeur sécurisée par défaut
 	}
 
 	if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromPg); errHSet != nil {
-		numan_log.Warn(ctx).Err(errHSet).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec de la réhydratation L1 de la relation depuis L3")
+		numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l3_failed")
 	}
 
 	// RÉHYDRATATION L2 ASYNCHRONE
 	go func(currentState int) {
-		backgroundCtx := context.Background()
+		backgroundCtx := numan_log.DetachContext(ctx)
 		relationPayload := relation_models.RelationPayload{
 			PrimaryID:   callerID,
 			SecondaryID: targetID,
@@ -64,7 +64,7 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 			UpdatedAt:   domain.NowMillis(),
 		}
 		if err := redis.EnqueueDB(backgroundCtx, 0, targetID, redis.EntityRelation, redis.ActionUpdate, relationPayload, redis.TargetMongo); err != nil {
-			numan_log.Warn(backgroundCtx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 de la relation")
+			numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Action(numan_log.ActionSync).Msg("relation_l2_enqueue_failed")
 		}
 	}(relationStateFromPg)
 
@@ -93,25 +93,24 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 	// 2. Gestion des ZSETs chronologiques directionnels
 	// On nettoie l'ancien état par précaution pour éviter les doublons
 	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, targetID), callerIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZRem de l'index Follow lors de la mise à jour de relation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_in_index_remove_failed")
 	}
 	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZRem de l'index sortant Follow lors de la mise à jour de relation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_out_index_remove_failed")
 	}
 	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, targetID), callerIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZRem de l'index Friend lors de la mise à jour de relation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_in_index_remove_failed")
 	}
 	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZRem de l'index sortant Friend lors de la mise à jour de relation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_out_index_remove_failed")
 	}
 	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateBlocked, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZRem de l'index Blocked lors de la mise à jour de relation")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_blocked_out_index_remove_failed")
 	}
 
 	// 3. Ajout dans le nouveau ZSET si l'état est actif
 	if newRelationState == variables.RelationStateFollow {
 		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, targetID), timestampScore, callerIDString); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index Follow lors de la mise à jour de relation")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -120,11 +119,10 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 			)
 		}
 		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), timestampScore, targetIDString); errOut != nil {
-			numan_log.Warn(ctx).Err(errOut).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index sortant Follow lors de la mise à jour de relation")
+			numan_log.Warn(ctx).Err(errOut).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_out_index_add_failed")
 		}
 	} else if newRelationState == variables.RelationStateFriend {
 		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, targetID), timestampScore, callerIDString); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index Friend lors de la mise à jour de relation")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -133,11 +131,10 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 			)
 		}
 		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), timestampScore, targetIDString); errOut != nil {
-			numan_log.Warn(ctx).Err(errOut).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index sortant Friend lors de la mise à jour de relation")
+			numan_log.Warn(ctx).Err(errOut).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_out_index_add_failed")
 		}
 	} else if newRelationState == variables.RelationStateBlocked {
 		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateBlocked, callerID), timestampScore, targetIDString); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("target_id", targetID).Int64("caller_id", callerID).Msg("Échec ZAdd de l'index Blocked lors de la mise à jour de relation")
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -181,7 +178,7 @@ func GetSpeedFollowingIndex(ctx context.Context, userID int64) ([]int64, error) 
 	followStrs, errFollow := redis.SpeedRelationsIndex.ZRevRange(ctx, outFollowKey, 0, -1)
 	friendStrs, errFriend := redis.SpeedRelationsIndex.ZRevRange(ctx, outFriendKey, 0, -1)
 	if errFriend != nil {
-		numan_log.Warn(ctx).Err(errFriend).Int64("user_id", userID).Msg("Échec de lecture de l'index sortant des amis dans GetSpeedFollowingIndex")
+		numan_log.Warn(ctx).Err(errFriend).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("speed_following_friends_index_read_failed")
 	}
 
 	combined := append(followStrs, friendStrs...)
@@ -225,7 +222,7 @@ func GetFollowerCount(ctx context.Context, userID int64) int64 {
 	zsetKey := fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, userID)
 	count, err := redis.SpeedRelationsIndex.ZCard(ctx, zsetKey)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Msg("Échec de la lecture du nombre d'abonnés depuis le cache")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("follower_count_l1_read_failed")
 		return 0
 	}
 	return count

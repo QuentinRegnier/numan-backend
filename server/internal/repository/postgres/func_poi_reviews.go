@@ -93,7 +93,7 @@ func FuncGetPOIReviewsPaginated(ctx context.Context, poiID int64, limit, offset 
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncGetPOIReviewsPaginated")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_get_poi_reviews_paginated").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 
@@ -132,7 +132,7 @@ func FuncGetPOIReviewsByIDs(ctx context.Context, reviewIDs []int64) ([]map_model
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncGetPOIReviewsByIDs")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_get_poi_reviews_by_ids").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

@@ -70,16 +70,16 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 
 			// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 			go func(c conversation_models.ConversationPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				if errSync := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", c.ID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 de la conversation")
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(c.ID).Action(numan_log.ActionSync).Msg("conversation_mongo_rehydrate_enqueue_failed")
 				}
 			}(conversationPayload)
 		}
 
 		// AUTO-GUÉRISON L3/L2 -> L1 (Immédiate en RAM)
 		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-			numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L1 de la conversation")
+			numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("conversation_cache_rehydrate_failed")
 		}
 	}
 
@@ -173,11 +173,11 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 		// C. Hydratation des Réactions (Fast Path O(1) depuis RAM)
 		reactionCountsMap, errCounts := cache_service.GetMessageReactionCounts(ctx, messagesPayloadList[i].ID)
 		if errCounts != nil {
-			numan_log.Warn(ctx).Err(errCounts).Int64("message_id", messagesPayloadList[i].ID).Int64("conversation_id", input.ConversationID).Msg("Échec de lecture L1 des compteurs de réactions")
+			numan_log.Warn(ctx).Err(errCounts).Dep(numan_log.DepRedis).MessageID(messagesPayloadList[i].ID).ConversationID(input.ConversationID).Msg("message_reaction_counts_cache_read_failed")
 		}
 		userSpecificReaction, errUserReact := cache_service.GetUserReaction(ctx, messagesPayloadList[i].ID, callerID)
 		if errUserReact != nil {
-			numan_log.Warn(ctx).Err(errUserReact).Int64("message_id", messagesPayloadList[i].ID).Int64("user_id", callerID).Msg("Échec de lecture L1 de la réaction utilisateur")
+			numan_log.Warn(ctx).Err(errUserReact).Dep(numan_log.DepRedis).MessageID(messagesPayloadList[i].ID).Msg("message_user_reaction_cache_read_failed")
 		}
 
 		// D. Assemblage de la vue finale

@@ -50,17 +50,17 @@ func ImportPOIsService(
 	// 2. Ordonnancement Write-Behind vers PostgreSQL L3 (sans MongoDB L2)
 	for _, p := range payloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de l'import du POI")
+			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionCreate).Msg("poi_import_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.ImportPOIsOutput{}, errQ
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
+		Int64("admin_id", adminID).
 		Action(numan_log.ActionCreate).
-		Int("imported_count", len(payloads)).
-		Msg("Importation en masse de POIs effectuée avec succès")
+		Count(len(payloads)).
+		Msg("pois_bulk_imported")
 
 	views := BuildPOIViewsBatch(ctx, payloads, adminID)
 	return map_models.ImportPOIsOutput{
@@ -98,7 +98,7 @@ func SetPOIsService(
 	// 2. Ordonnancement Write-Behind vers PostgreSQL L3
 	for _, p := range payloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de la création du POI")
+			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionCreate).Msg("poi_create_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.SetPOIOutput{}, errQ
 		}
@@ -106,10 +106,10 @@ func SetPOIsService(
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
+		Int64("admin_id", adminID).
 		Action(numan_log.ActionCreate).
-		Int("created_count", len(payloads)).
-		Msg("Création de POI(s) effectuée avec succès")
+		Count(len(payloads)).
+		Msg("pois_created")
 
 	views := BuildPOIViewsBatch(ctx, payloads, adminID)
 	return map_models.SetPOIOutput{
@@ -147,7 +147,7 @@ func UpdatePOIsService(
 	if len(missingIDs) > 0 {
 		l3POIs, errL3 := postgres.FuncGetPOIsByIDs(ctx, missingIDs)
 		if errL3 != nil {
-			numan_log.Warn(ctx).Err(errL3).Int("missing_count", len(missingIDs)).Msg("Impossible de réhydrater les POIs manquants depuis PostgreSQL L3 lors de la mise à jour")
+			numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Count(len(missingIDs)).Msg("poi_update_l3_rehydrate_failed")
 		} else {
 			for _, p := range l3POIs {
 				existingMap[p.ID] = p
@@ -232,17 +232,17 @@ func UpdatePOIsService(
 	// 2. Ordonnancement Write-Behind vers PostgreSQL L3
 	for _, p := range updatedPayloads {
 		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionUpdate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Int64("poi_id", p.ID).Msg("Échec EnqueueDB lors de la mise à jour du POI")
+			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionUpdate).Msg("poi_update_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.UpdatePOIOutput{}, errQ
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
+		Int64("admin_id", adminID).
 		Action(numan_log.ActionUpdate).
-		Int("updated_count", len(updatedPayloads)).
-		Msg("Mise à jour de POI(s) effectuée avec succès")
+		Count(len(updatedPayloads)).
+		Msg("pois_updated")
 
 	views := BuildPOIViewsBatch(ctx, updatedPayloads, adminID)
 	return map_models.UpdatePOIOutput{
@@ -292,7 +292,7 @@ func DeletePOIsService(
 			"updated_at": now,
 		}
 		if errQ := redis.EnqueueDB(ctx, id, id, redis.EntityPOI, redis.ActionDelete, delPayload, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Int64("poi_id", id).Msg("Échec EnqueueDB lors du Soft Delete du POI")
+			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", id).Action(numan_log.ActionSoftDelete).Msg("poi_soft_delete_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return map_models.DeletePOIOutput{}, errQ
 		}
@@ -300,10 +300,10 @@ func DeletePOIsService(
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
+		Int64("admin_id", adminID).
 		Action(numan_log.ActionSoftDelete).
-		Int("deleted_count", len(uniqueIDs)).
-		Msg("Suppression logique (Soft Delete) de POI(s) effectuée avec succès")
+		Count(len(uniqueIDs)).
+		Msg("pois_soft_deleted")
 
 	return map_models.DeletePOIOutput{
 		DeletedCount: len(uniqueIDs),

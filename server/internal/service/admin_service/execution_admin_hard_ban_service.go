@@ -32,25 +32,25 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 	if errLite == nil && userLite.ID > 0 {
 		userLite.TrustScore = variables.TrustScoreHardBan
 		if errSet := redis.UsersLite.SetObject(ctx, input.TargetUserID, userLite); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("target_user_id", input.TargetUserID).Msg("Échec mise à jour TrustScore L1 lors du Hard Ban")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("hard_ban_trust_score_cache_update_failed")
 		}
 	}
 
 	// 2. Révocation immédiate des sessions L1 (Tombstone Blacklist + EnqueueDB Delete)
 	sessions, errSess := postgres.FuncLoadAllUserSessions(ctx, input.TargetUserID)
 	if errSess != nil {
-		numan_log.Warn(ctx).Err(errSess).Int64("target_user_id", input.TargetUserID).Msg("Impossible de charger les sessions utilisateur pour révocation lors du Hard Ban")
+		numan_log.Warn(ctx).Err(errSess).Dep(numan_log.DepPostgres).TargetUserID(input.TargetUserID).Msg("hard_ban_sessions_load_failed")
 	} else {
 		for _, sess := range sessions {
 			idxKey := fmt.Sprintf("%d:%s", input.TargetUserID, sess.FirebaseInstallationID)
 			if errRev := redis.SessionBlacklist.SetPrimitive(ctx, idxKey, "revoked"); errRev != nil {
-				numan_log.Warn(ctx).Err(errRev).Int64("target_user_id", input.TargetUserID).Int64("session_id", sess.ID).Msg("Échec inscription session en blacklist L1 lors du Hard Ban")
+				numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_blacklist_set_failed")
 			}
 			if errExp := redis.Expire(ctx, idxKey, 24*time.Hour); errExp != nil {
-				numan_log.Warn(ctx).Err(errExp).Int64("target_user_id", input.TargetUserID).Int64("session_id", sess.ID).Msg("Échec TTL blacklist session L1 lors du Hard Ban")
+				numan_log.Warn(ctx).Err(errExp).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_blacklist_ttl_failed")
 			}
 			if errQ := redis.EnqueueDB(ctx, sess.ID, input.TargetUserID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll); errQ != nil {
-				numan_log.Error(ctx).Err(errQ).Int64("target_user_id", input.TargetUserID).Int64("session_id", sess.ID).Msg("Échec EnqueueDB révocation session lors du Hard Ban")
+				numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity(string(redis.EntitySession), sess.ID).Action(numan_log.ActionDelete).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_revoke_enqueue_failed")
 			}
 		}
 	}
@@ -59,16 +59,16 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 	steganoMember := fmt.Sprintf("%d", input.TargetUserID)
 	if redis.SteganoBanlist != nil {
 		if errSAdd := redis.SteganoBanlist.SAdd(ctx, "global", steganoMember); errSAdd != nil {
-			numan_log.Warn(ctx).Err(errSAdd).Int64("target_user_id", input.TargetUserID).Msg("Échec inscription stéganographique Redis L1 lors du Hard Ban")
+			numan_log.Warn(ctx).Err(errSAdd).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("hard_ban_stegano_cache_register_failed")
 		}
 	}
 	if errSteganoPG := postgres.FuncRegisterSteganoBan(ctx, input.TargetUserID, steganoMember, input.Reason, input.ReportID); errSteganoPG != nil {
-		numan_log.Warn(ctx).Err(errSteganoPG).Int64("target_user_id", input.TargetUserID).Msg("Échec enregistrement bannissement stéganographique PostgreSQL L3 lors du Hard Ban")
+		numan_log.Warn(ctx).Err(errSteganoPG).Dep(numan_log.DepPostgres).TargetUserID(input.TargetUserID).Msg("hard_ban_stegano_postgres_register_failed")
 	}
 
 	// 4. Publication de l'événement majeur dans le Worker de réputation
 	if errTrust := PublishTrustScoreEvent(ctx, input.TargetUserID, variables.TrustTriggerMajorInfraction, input.TargetUserID, input.Reason); errTrust != nil {
-		numan_log.Warn(ctx).Err(errTrust).Int64("target_user_id", input.TargetUserID).Msg("Échec publication événement TrustScore lors du Hard Ban")
+		numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("hard_ban_trust_event_publish_failed")
 	}
 
 	// 5. Clôture éventuelle du ticket associé avec feedback CGU
@@ -83,21 +83,21 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 				return admin_models.AdminHardBanOutput{}, errTicketVal
 			}
 			if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
-				numan_log.Warn(ctx).Err(errSave).Int64("report_id", ticket.ReportID).Msg("Échec sauvegarde ticket clôturé après Hard Ban")
+				numan_log.Warn(ctx).Err(errSave).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("hard_ban_ticket_cache_save_failed")
 			}
 			if errRem := cache_service.RemoveTicketFromAllModerationQueues(ctx, ticket.ReportID); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Int64("report_id", ticket.ReportID).Msg("Échec retrait du ticket des files de modération après Hard Ban")
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("hard_ban_ticket_queue_remove_failed")
 			}
 			if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, fmt.Sprintf("Hard Ban exécuté par l'Administration : %s", input.Reason)); errArch != nil {
-				numan_log.Warn(ctx).Err(errArch).Int64("report_id", ticket.ReportID).Msg("Échec archivage PostgreSQL L3 du ticket après Hard Ban")
+				numan_log.Warn(ctx).Err(errArch).Dep(numan_log.DepPostgres).ReportID(ticket.ReportID).Msg("hard_ban_ticket_archive_failed")
 			}
 		}
 	}
 
-	numan_log.Warn(ctx).
-		Int64("admin_id", adminID).
-		Int64("banned_user_id", input.TargetUserID).
-		Msg("Bannissement définitif (Hard Ban) exécuté par l'Administration.")
+	numan_log.Info(ctx).
+		TargetUserID(input.TargetUserID).
+		ReportID(input.ReportID).
+		Msg("admin_hard_ban_executed")
 
 	return admin_models.AdminHardBanOutput{
 		TargetUserID:    input.TargetUserID,

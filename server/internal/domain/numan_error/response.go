@@ -1,6 +1,7 @@
 package numan_error
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -15,22 +16,57 @@ type PublicErrorResponse struct {
 	TraceID string `json:"trace_id"`
 }
 
-// RespondWithError analyse l'erreur, loggue la trace interne et renvoie le JSON propre.
+func respondLogContext(c *gin.Context) context.Context {
+	if c == nil {
+		return context.Background()
+	}
+	if c.Request == nil || c.Request.Context() == nil {
+		return c
+	}
+	ctx := c.Request.Context()
+	if numan_log.TraceIDFromContext(ctx) == "" {
+		if tid := numan_log.TraceIDFromContext(c); tid != "" {
+			ctx = numan_log.WithTraceID(ctx, tid)
+		}
+	}
+	if numan_log.UserIDFromContext(ctx) == 0 {
+		if uid := numan_log.UserIDFromContext(c); uid != 0 {
+			ctx = numan_log.WithUserID(ctx, uid)
+		}
+	}
+	if numan_log.SessionIDFromContext(ctx) == "" {
+		if sid := numan_log.SessionIDFromContext(c); sid != "" {
+			ctx = numan_log.WithSessionID(ctx, sid)
+		}
+	}
+	if numan_log.IPAddressFromContext(ctx) == "" {
+		if ip := numan_log.IPAddressFromContext(c); ip != "" {
+			ctx = numan_log.WithIPAddress(ctx, ip)
+		}
+	}
+	return ctx
+}
+
+// RespondWithError analyzes err, emits one structured log at the appropriate severity,
+// and writes the sanitized PublicErrorResponse JSON to the client.
 func RespondWithError(c *gin.Context, err error) {
-	// 1. Récupération du TraceID (généré par le middleware)
-	traceID := c.GetString("trace_id")
+	logCtx := respondLogContext(c)
+	traceID := numan_log.TraceIDFromContext(logCtx)
 	if traceID == "" {
 		traceID = "unknown"
+		logCtx = numan_log.WithTraceID(logCtx, traceID)
 	}
 
-	// 2. Si c'est une AppError (Erreur métier contrôlée)
 	if appErr, ok := AsAppError(err); ok {
-		// Log intelligent : On ne fait sonner l'alarme (Error) que pour les 5xx.
-		// Les erreurs clients (4xx comme un mauvais mot de passe) sont logguées en Warn.
-		if appErr.HTTPStatus >= 500 {
-			numan_log.Error(c).Err(appErr.Err).Str("trace_id", traceID).Str("code", appErr.Code).Msg(appErr.Message)
-		} else {
-			numan_log.Warn(c).Err(appErr.Err).Str("trace_id", traceID).Str("code", appErr.Code).Msg(appErr.Message)
+		switch {
+		case appErr.HTTPStatus >= http.StatusInternalServerError:
+			numan_log.Error(logCtx).Err(appErr).Msg("http_error_response")
+		case appErr.HTTPStatus == http.StatusUnauthorized ||
+			appErr.HTTPStatus == http.StatusForbidden ||
+			appErr.HTTPStatus == http.StatusTooManyRequests:
+			numan_log.Warn(logCtx).Err(appErr).Msg("http_security_error_response")
+		default:
+			numan_log.Debug(logCtx).Err(appErr).Msg("http_client_error_response")
 		}
 
 		c.AbortWithStatusJSON(appErr.HTTPStatus, PublicErrorResponse{
@@ -41,11 +77,8 @@ func RespondWithError(c *gin.Context, err error) {
 		return
 	}
 
-	// 3. Si c'est une erreur non gérée (Fuite bas niveau, ex: erreur SQL brute)
-	// On loggue le vrai problème en interne...
-	numan_log.Error(c).Err(err).Str("trace_id", traceID).Msg("Unhandled internal error (fuite bas niveau détectée)")
+	numan_log.Error(logCtx).Err(err).Msg("unhandled_internal_error")
 
-	// ... mais on masque totalement l'erreur au client.
 	c.AbortWithStatusJSON(http.StatusInternalServerError, PublicErrorResponse{
 		Error:   "Une erreur interne est survenue. Nos équipes ont été alertées.",
 		Code:    CodeInternalError,

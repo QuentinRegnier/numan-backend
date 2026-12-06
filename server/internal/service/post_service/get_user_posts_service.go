@@ -52,7 +52,6 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 	// ── ÉTAPE 2 : FALLBACK ABSOLU L3 (POSTGRESQL) - CONTOURNEMENT MONGO ─────
 	postsFromPostgres, errPg := postgres.FuncLoadUserPostsKeyset(ctx, input.TargetUserID, input.BeforeCreatedAt, input.BeforeID, input.Limit)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Int64("target_user_id", input.TargetUserID).Msg("Échec L3 lors de la récupération de la timeline utilisateur")
 		// Error already wrapped by postgres.FuncLoadUserPostsKeyset; propagate it without wrapping again.
 		return []post_models.GetPostOutput{}, errPg
 	}
@@ -61,7 +60,7 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 	if len(postsFromPostgres) == 0 {
 		// Protection anti-fantôme même en mode force : on certifie le vide à Redis.
 		if errEmpty := cache_service.MarkUserTimelineEmpty(ctx, input.TargetUserID); errEmpty != nil {
-			numan_log.Warn(ctx).Err(errEmpty).Int64("target_user_id", input.TargetUserID).Msg("Échec du marquage L1 de la timeline utilisateur vide")
+			numan_log.Warn(ctx).Err(errEmpty).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_empty_marker_set_failed")
 		}
 		// Remplacement du "nil" : On lève une erreur NotFound explicite
 		return []post_models.GetPostOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
@@ -69,19 +68,19 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 
 	// PURGE AVANT BATCH : On rase le ZSET pour écraser proprement un éventuel "-1" ou une liste corrompue.
 	if errPurge := cache_service.PurgeUserTimeline(ctx, input.TargetUserID); errPurge != nil {
-		numan_log.Warn(ctx).Err(errPurge).Int64("target_user_id", input.TargetUserID).Msg("Échec de la purge L1 de la timeline utilisateur avant reconstruction")
+		numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_purge_before_rebuild_failed")
 	}
 
 	var recoveredPostIDs []int64
 	for _, postPayload := range postsFromPostgres {
 		// A. On reconstruit le ZSET de la timeline utilisateur de façon rectiligne.
 		if errProfile := cache_service.AddPostToUserProfile(ctx, postPayload.UserID, postPayload.ID, float64(postPayload.CreatedAt)); errProfile != nil {
-			numan_log.Warn(ctx).Err(errProfile).Int64("post_id", postPayload.ID).Int64("user_id", postPayload.UserID).Msg("Échec de la reconstruction L1 de la timeline utilisateur")
+			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).PostID(postPayload.ID).TargetUserID(postPayload.UserID).Msg("user_timeline_rebuild_add_post_failed")
 		}
 
 		// B. On blinde la RAM L1 avec les payloads complets.
 		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de la réhydratation L1 du post lors de la reconstruction de timeline")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("user_timeline_post_l1_rehydrate_failed")
 		}
 
 		recoveredPostIDs = append(recoveredPostIDs, postPayload.ID)

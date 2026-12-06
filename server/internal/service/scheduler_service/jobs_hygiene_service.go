@@ -220,12 +220,12 @@ func runArticlesExpiredEvictAndMediaGC(ctx context.Context, cp scheduler_models.
 
 	if len(expiredIDs) > 0 {
 		if errDel := object_cache_service.DeleteArticlesBatchFromCache(ctx, expiredIDs); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int("expired_articles", len(expiredIDs)).Msg("Scheduler: échec d'éviction L1 des articles expirés")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Job("articles_expired_evict_and_media_gc").Count(len(expiredIDs)).Msg("scheduler_expired_articles_evict_failed")
 		}
 	}
 	if len(candidateMediaIDs) > 0 {
 		if unref, errPG := repoPostgres.FuncFilterUnreferencedArticleMedia(ctx, candidateMediaIDs, 0); errPG == nil && len(unref) > 0 {
-			numan_log.Info(ctx).Int("unreferenced_article_media", len(unref)).Msg("Scheduler: médias d'articles expirés détectés sans référence active")
+			numan_log.Info(ctx).Dep(numan_log.DepPostgres).Job("articles_expired_evict_and_media_gc").Count(len(unref)).Msg("scheduler_unreferenced_article_media_detected")
 		}
 	}
 	return cp, true, nil
@@ -269,14 +269,14 @@ func runCuckooFilterHealthAndRebuild(ctx context.Context, cp scheduler_models.Jo
 		return cp, true, nil
 	}
 	if ratio >= 0.80 {
-		numan_log.Warn(ctx).Float64("cuckoo_fill_ratio", ratio).Msg("Scheduler: taux de remplissage Cuckoo Filter >= 80%, reconstruction propre déclenchée")
+		numan_log.Warn(ctx).Dep(numan_log.DepCuckoo).Job("cuckoo_filter_health_and_rebuild").Float64("cuckoo_fill_ratio", ratio).Msg("scheduler_cuckoo_fill_ratio_high")
 	}
 	if ctx.Err() != nil {
 		return cp, false, ctx.Err()
 	}
 	if ratio >= 0.80 || cp.ItemsDone == 0 {
 		if err := service.RebuildCuckooFilterSafe(ctx); err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Scheduler: reconstruction Cuckoo Filter ignorée (PostgreSQL indisponible)")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepPostgres).Job("cuckoo_filter_health_and_rebuild").Msg("scheduler_cuckoo_rebuild_skipped")
 			return cp, true, nil
 		}
 		cp.ItemsDone = 1

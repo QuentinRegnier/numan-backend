@@ -69,7 +69,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 	targetSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, targetID)
 	if errSettings != nil {
 		if appErr, ok := numan_error.AsAppError(errSettings); !ok || appErr.Code != numan_error.CodeNotFound {
-			numan_log.Warn(ctx).Err(errSettings).Int64("target_id", targetID).Msg("Impossible de récupérer les paramètres de confidentialité du profil cible")
+			numan_log.Warn(ctx).Err(errSettings).TargetUserID(targetID).Msg("profile_privacy_settings_load_failed")
 		}
 	}
 
@@ -111,9 +111,9 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 
 		// Promotion L3 -> L2 asynchrone (Auto-Guérison)
 		go func(u auth_models.UserPayload) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if errQueue := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Int64("user_id", u.ID).Msg("Échec de la promotion asynchrone L3->L2 du profil utilisateur")
+				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(u.ID).Action(numan_log.ActionHydrate).Msg("profile_user_l2_promote_enqueue_failed")
 			}
 		}(userPayload)
 	}
@@ -161,7 +161,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
 			profileOutput.Avatar = avatarView
 		} else {
-			numan_log.Warn(ctx).Err(errMedia).Int64("media_id", userPayload.ProfilePictureID).Int64("target_id", targetID).Msg("Impossible de générer la vue média pour l'avatar du profil")
+			numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
 		}
 	}
 
@@ -177,7 +177,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 				profileOutput.DirectConversationID = directConversation.ID
 			} else if errPg != nil {
 				if appErr, ok := numan_error.AsAppError(errPg); !ok || appErr.Code != numan_error.CodeNotFound {
-					numan_log.Warn(ctx).Err(errPg).Int64("caller_id", callerID).Int64("target_id", targetID).Msg("Impossible de résoudre la conversation directe L3 pour le profil")
+					numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(targetID).Msg("profile_direct_conversation_l3_resolve_failed")
 				}
 			}
 		}
@@ -212,7 +212,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		for _, postID := range batchPostIDs {
 			likesRecord, errLikes := postgres.FuncLoadLikes(ctx, 0, postID, callerID, 1, 0)
 			if errLikes != nil {
-				numan_log.Warn(ctx).Err(errLikes).Int64("post_id", postID).Int64("user_id", callerID).Msg("Impossible de charger l'état de like du post sur le profil")
+				numan_log.Warn(ctx).Err(errLikes).Dep(numan_log.DepPostgres).PostID(postID).Msg("profile_post_like_state_load_failed")
 				continue
 			}
 			if len(likesRecord) > 0 {
@@ -223,7 +223,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		// Hydratation des sauvegardes (Saved Posts) du caller
 		recentSavedPosts, errSaved := postgres.FuncLoadSavedPostsKeyset(ctx, callerID, nil, nil, 500)
 		if errSaved != nil {
-			numan_log.Warn(ctx).Err(errSaved).Int64("user_id", callerID).Msg("Impossible de charger les posts sauvegardés du profil")
+			numan_log.Warn(ctx).Err(errSaved).Dep(numan_log.DepPostgres).Msg("profile_saved_posts_load_failed")
 		}
 		savedPostsMap := make(map[int64]bool)
 		for _, savedRecord := range recentSavedPosts {

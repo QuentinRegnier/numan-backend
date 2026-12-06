@@ -43,11 +43,10 @@ func PauseSchedulerService(ctx context.Context, callerID int64, adminGrade int, 
 		return admin_models.SchedulerActionOutput{}, err
 	}
 
-	numan_log.Warn(ctx).
-		Int64("admin_id", callerID).
+	numan_log.Info(ctx).
 		Int("ttl_minutes", ttlMin).
 		Str("reason", reason).
-		Msg("Mise en pause globale du scheduler par un administrateur.")
+		Msg("admin_scheduler_paused")
 
 	return admin_models.SchedulerActionOutput{
 		Status:     "paused",

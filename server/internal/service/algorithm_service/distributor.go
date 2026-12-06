@@ -79,7 +79,7 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 			seedsArray := [3]int64{feedState.Feeds["A"].Seed, feedState.Feeds["B"].Seed, feedState.Feeds["C"].Seed}
 			magasinierBaskets, err := collectCandidates(ctx, opts.UserID, seedsArray, opts.Quotas, opts.PersonalOpts.Lang)
 			if err != nil {
-				numan_log.Error(ctx).Err(err).Msg("distributor: Échec de la collecte des candidats")
+				numan_log.Error(ctx).Err(err).Msg("feed_candidates_collect_failed")
 				return nil, err
 			}
 

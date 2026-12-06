@@ -46,7 +46,7 @@ func MongoLoadMedia(mediaIDs []int64) ([]media_models.MediaPayload, error) {
 	}
 	defer func() {
 		if closeErr := cursor.Close(ctx); closeErr != nil {
-			numan_log.Warn(ctx).Err(closeErr).Str("collection", Media.Name).Msg("Échec de la fermeture du curseur MongoDB (load media)")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Media.Name).Operation("load_media").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

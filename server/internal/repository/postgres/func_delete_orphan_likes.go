@@ -39,7 +39,7 @@ func FuncDeleteOrphanLikes(ctx context.Context) ([]orphanLikeTarget, error) {
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_delete_orphan_likes").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

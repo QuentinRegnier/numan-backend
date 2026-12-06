@@ -5,7 +5,6 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 )
 
@@ -28,7 +27,6 @@ func GetDeltas(ctx context.Context, callerID int64, input sync_models.GetDeltasI
 
 	modifiedConversationIDs, errCache := cache_service.GetModifiedConversationIDs(ctx, callerID, input.SinceMs)
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("user_id", callerID).Msg("Échec L1 lors de la récupération des deltas de conversation")
 		// Error already wrapped by cache_service.GetModifiedConversationIDs; propagate it without wrapping again.
 		return sync_models.GetDeltasOutput{}, errCache
 	}

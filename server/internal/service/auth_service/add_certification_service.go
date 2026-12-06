@@ -99,11 +99,11 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 		userPayload.ID,
 		"Certification officielle validée ("+badgeName+")",
 	); errTrust != nil {
-		numan_log.Warn(ctx).Err(errTrust).Int64("user_id", userPayload.ID).Str("badge", badgeName).Msg("Échec de publication de l'événement TrustScore pour certification")
+		numan_log.Warn(ctx).Err(errTrust).Str("badge", badgeName).Msg("certification_trust_score_publish_failed")
 	}
 
 	// Succès
-	numan_log.Info(ctx).Int64("user_id", userID).Str("badge", badgeName).Msg("Certification validée et attribuée avec succès.")
+	numan_log.Info(ctx).Str("badge", badgeName).Msg("certification_granted")
 
 	return auth_models.AddCertificationOutput{
 		Message: "Félicitations, votre certification a été validée !",
@@ -113,7 +113,7 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 
 // callFederationAPI remplace temporairement le futur appel réseau
 func callFederationAPI(ctx context.Context, prestataire string, certificationID string) (int, error) {
-	numan_log.Info(ctx).Str("prestataire", prestataire).Str("cert_id", certificationID).Msg("Simulation de l'appel HTTP externe vers la fédération...")
+	numan_log.Debug(ctx).Str("provider", prestataire).Msg("federation_api_call_simulated")
 
 	var response int
 

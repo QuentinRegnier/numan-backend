@@ -41,7 +41,7 @@ func FuncFilterUnreferencedArticleMedia(ctx context.Context, candidateMediaIDs [
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Impossible de fermer le curseur SQL pour FuncFilterUnreferencedArticleMedia")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_filter_unreferenced_article_media").Err(errClose).Msg("postgres_rows_close_failed")
 		}
 	}()
 

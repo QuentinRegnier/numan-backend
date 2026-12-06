@@ -107,7 +107,7 @@ func UploadMediaHandler(c *gin.Context) {
 	defer func(file multipart.File) {
 		err := file.Close()
 		if err != nil {
-			numan_log.Error(c).Err(err).Msg("Erreur lors de la fermeture du fichier uploadé")
+			numan_log.Warn(c.Request.Context()).Err(err).Msg("upload_media_file_close_failed")
 		}
 	}(file)
 

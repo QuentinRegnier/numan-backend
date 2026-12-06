@@ -7,26 +7,24 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// enrichFromContext extrait intelligemment les variables de contexte (Gin ou Context standard)
-// pour garantir la traçabilité sans avoir à les répéter à chaque log.
+// enrichFromContext extracts standard observability metadata from ctx (typed keys or legacy Gin keys)
+// so trace_id, user_id, session_id, and ip_address are attached automatically without duplication.
 func enrichFromContext(ctx context.Context, e *zerolog.Event) *zerolog.Event {
-	if ctx == nil {
+	if ctx == nil || e == nil {
 		return e
 	}
 
-	// Extraction du TraceID pour l'observabilité distribuée
-	if traceID, ok := ctx.Value(LogKeyTraceID).(string); ok && traceID != "" {
-		e.Str(LogKeyTraceID, traceID)
-	} else if traceID, ok := ctx.Value("trace_id").(string); ok && traceID != "" {
-		// Fallback pour la compatibilité avec gin.Context.Set("trace_id")
+	if traceID := TraceIDFromContext(ctx); traceID != "" {
 		e.Str(LogKeyTraceID, traceID)
 	}
-
-	// Extraction de l'ID Utilisateur (Sécurité & Audit)
-	if userID, ok := ctx.Value(LogKeyUserID).(int64); ok && userID != 0 {
+	if userID := UserIDFromContext(ctx); userID != 0 {
 		e.Int64(LogKeyUserID, userID)
-	} else if userID, ok := ctx.Value("userID").(int64); ok && userID != 0 {
-		e.Int64(LogKeyUserID, userID)
+	}
+	if sessionID := SessionIDFromContext(ctx); sessionID != "" {
+		e.Str(LogKeySessionID, sessionID)
+	}
+	if ip := IPAddressFromContext(ctx); ip != "" {
+		e.Str(LogKeyIPAddress, ip)
 	}
 
 	return e

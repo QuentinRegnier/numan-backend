@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -130,7 +131,7 @@ func firstNonEmptyEnv(keys ...string) string {
 }
 
 // InitMinio initialise le client MinIO Hot (obligatoire) puis les pools Cold et Legal Vault.
-func InitMinio() {
+func InitMinio() error {
 	ctx := context.Background()
 	cfg := ResolveMinioConfig()
 
@@ -140,34 +141,39 @@ func InitMinio() {
 		Secure: cfg.UseSSL,
 	})
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Msg("Impossible d'initialiser le client MinIO Hot")
+		return numan_error.Errorf("minio hot client init failed: %w", err)
 	}
 
 	exists, err := MinioClient.BucketExists(ctx, cfg.BucketName)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("bucket", cfg.BucketName).Msg("Connexion MinIO Hot établie, mais impossible de vérifier le bucket")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Msg("minio_hot_bucket_check_failed")
 	} else if !exists {
-		numan_log.Warn(ctx).Str("bucket", cfg.BucketName).Msg("Le bucket MinIO Hot n'existe pas encore.")
+		numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Msg("minio_hot_bucket_missing")
 	} else {
-		numan_log.Info(ctx).Str("bucket", cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("Connexion MinIO Hot réussie et bucket vérifié")
+		numan_log.Info(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("minio_hot_connected")
 	}
 
-	InitMinioCold()
-	InitMinioLegalVault()
+	if errCold := InitMinioCold(); errCold != nil {
+		return errCold
+	}
+	if errVault := InitMinioLegalVault(); errVault != nil {
+		return errVault
+	}
+	return nil
 }
 
 // InitMinioCold initialise le pool MinIO Cold si configuré.
 // En développement local, une absence de configuration dégrade gracieusement avec un avertissement.
-func InitMinioCold() {
+func InitMinioCold() error {
 	ctx := context.Background()
 	cfg := ResolveMinioColdConfig()
 	if cfg.Endpoint == "" {
 		if isProductionMode() && strings.EqualFold(os.Getenv("MINIO_COLD_REQUIRED"), "true") {
-			numan_log.Fatal(ctx).Msg("MINIO_COLD_ENDPOINT manquant alors que MINIO_COLD_REQUIRED=true en production")
+			return numan_error.New("MINIO_COLD_ENDPOINT missing while MINIO_COLD_REQUIRED=true in production")
 		}
-		numan_log.Warn(ctx).Msg("MinIO Cold non configuré (MINIO_COLD_ENDPOINT vide) : pool Cold désactivé.")
+		numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Msg("minio_cold_disabled_unconfigured")
 		MinioColdClient = nil
-		return
+		return nil
 	}
 
 	client, err := minio.New(cfg.Endpoint, &minio.Options{
@@ -176,34 +182,35 @@ func InitMinioCold() {
 	})
 	if err != nil {
 		if isProductionMode() {
-			numan_log.Fatal(ctx).Err(err).Msg("Impossible d'initialiser le client MinIO Cold en production")
+			return numan_error.Errorf("minio cold client init failed in production: %w", err)
 		}
-		numan_log.Warn(ctx).Err(err).Msg("Échec d'initialisation du client MinIO Cold (mode dégradé dev)")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepMinIO).Msg("minio_cold_init_failed_dev_degraded")
 		MinioColdClient = nil
-		return
+		return nil
 	}
 	MinioColdClient = client
-	numan_log.Info(ctx).Str("bucket", cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("Client MinIO Cold initialisé")
+	numan_log.Info(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("minio_cold_connected")
+	return nil
 }
 
 // InitMinioLegalVault initialise le pool isolé MinIO Legal Vault (médias binaires sous legal_hold / illicites).
 // En production (si configuré ou MINIO_LEGAL_VAULT_REQUIRED=true), toute erreur est fatale.
 // En mode dev, une absence de configuration dégrade gracieusement (ou bascule explicitement vers Hot si MINIO_LEGAL_VAULT_DEV_FALLBACK_HOT=true).
-func InitMinioLegalVault() {
+func InitMinioLegalVault() error {
 	ctx := context.Background()
 	cfg := ResolveMinioLegalVaultConfig()
 	if cfg.Endpoint == "" {
 		if isProductionMode() && strings.EqualFold(os.Getenv("MINIO_LEGAL_VAULT_REQUIRED"), "true") {
-			numan_log.Fatal(ctx).Msg("MINIO_LEGAL_VAULT_ENDPOINT manquant alors que MINIO_LEGAL_VAULT_REQUIRED=true en production")
+			return numan_error.New("MINIO_LEGAL_VAULT_ENDPOINT missing while MINIO_LEGAL_VAULT_REQUIRED=true in production")
 		}
 		if !isProductionMode() && strings.EqualFold(os.Getenv("MINIO_LEGAL_VAULT_DEV_FALLBACK_HOT"), "true") && MinioClient != nil {
-			numan_log.Warn(ctx).Msg("MinIO Legal Vault non configuré : fallback explicite sur MinIO Hot activé (dev uniquement).")
+			numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Msg("minio_legal_vault_dev_fallback_hot")
 			MinioLegalVaultClient = MinioClient
-			return
+			return nil
 		}
-		numan_log.Warn(ctx).Msg("MinIO Legal Vault non configuré (MINIO_LEGAL_VAULT_ENDPOINT vide) : coffre-fort médias désactivé.")
+		numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Msg("minio_legal_vault_disabled_unconfigured")
 		MinioLegalVaultClient = nil
-		return
+		return nil
 	}
 
 	client, err := minio.New(cfg.Endpoint, &minio.Options{
@@ -212,12 +219,13 @@ func InitMinioLegalVault() {
 	})
 	if err != nil {
 		if isProductionMode() {
-			numan_log.Fatal(ctx).Err(err).Msg("Impossible d'initialiser le client MinIO Legal Vault en production")
+			return numan_error.Errorf("minio legal vault client init failed in production: %w", err)
 		}
-		numan_log.Warn(ctx).Err(err).Msg("Échec d'initialisation du client MinIO Legal Vault (mode dégradé dev)")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepMinIO).Msg("minio_legal_vault_init_failed_dev_degraded")
 		MinioLegalVaultClient = nil
-		return
+		return nil
 	}
 	MinioLegalVaultClient = client
-	numan_log.Info(ctx).Str("bucket", cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("Client MinIO Legal Vault initialisé")
+	numan_log.Info(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("minio_legal_vault_connected")
+	return nil
 }

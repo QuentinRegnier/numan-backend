@@ -42,7 +42,7 @@ func fetchAndHydrateFromCollection(ctx context.Context, redisCollection *redis.C
 		var parsedID int64
 		_, errScan := fmt.Sscanf(idString, "%d", &parsedID)
 		if errScan != nil {
-			numan_log.Warn(ctx).Err(errScan).Str("id_string", idString).Msg("Erreur de parsing d'ID dans ZSET")
+			numan_log.Warn(ctx).Err(errScan).Dep(numan_log.DepRedis).Str("id_string", idString).Msg("zset_post_id_parse_failed")
 			continue
 		}
 		parsedIDsList = append(parsedIDsList, parsedID)
@@ -89,7 +89,7 @@ func getPostsFromMongoPaginated(fieldName string, expectedValue any, offset int6
 				hydratedPosts = append(hydratedPosts, postPayload)
 			}
 		} else {
-			numan_log.Warn(context.Background()).Err(errStruct).Msg("Échec de conversion BSON vers PostPayload dans getPostsFromMongoPaginated")
+			numan_log.Warn(context.Background()).Err(errStruct).Dep(numan_log.DepMongo).Msg("mongo_post_document_decode_failed")
 		}
 	}
 

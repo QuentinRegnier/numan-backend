@@ -22,26 +22,22 @@ func AddNotificationToZSET(ctx context.Context, userID int64, notificationID int
 	errRedis := redis.NotificationsZSet.ZAddWithCap(ctx, userID, float64(timestampMs), notificationIDStr, 100)
 
 	if errRedis != nil {
-		appErr := numan_error.NewAppError(
+		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible d'ajouter la notification au ZSET dans le cache.",
 			errRedis,
 		)
-		numan_log.Error(ctx).Err(appErr).Int64("user_id", userID).Msg("Impossible d'ajouter la notification au ZSET")
-		return appErr
 	}
 
 	err := redis.NotificationsZSet.RefreshTTL(ctx, userID)
 	if err != nil {
-		appErr := numan_error.NewAppError(
+		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de prolonger le TTL du ZSET des notifications.",
 			err,
 		)
-		numan_log.Warn(ctx).Err(appErr).Int64("user_id", userID).Msg("Impossible de prolonger le TTL du ZSET des notifications")
-		return appErr
 	}
 	return nil
 }
@@ -64,7 +60,7 @@ func GetNotificationIDsFromZSET(ctx context.Context, userID int64, offset int64,
 	if len(parsedNotificationIDs) > 0 {
 		err := redis.NotificationsZSet.RefreshTTL(ctx, userID)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Msg("Impossible de prolonger le TTL du ZSET des notifications")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("notifications_zset_ttl_refresh_failed")
 		}
 	}
 
@@ -92,7 +88,7 @@ func TouchActivityTimestamp(ctx context.Context, userID int64) int64 {
 
 	errRedis := redis.NotificationActivity.SetPrimitive(ctx, userID, currentTimestampMs)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Int64("user_id", userID).Msg("Échec de la mise à jour du Timestamp d'Activité (Notification)")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Msg("notification_activity_timestamp_update_failed")
 	}
 
 	return currentTimestampMs

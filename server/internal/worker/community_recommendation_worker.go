@@ -43,13 +43,13 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 	// ── ÉTAPE 1 : VERROU DISTRIBUÉ REDIS (EXCLUSION MUTUELLE MULTI-INSTANCES) ─
 	lockToken, acquired, errLock := redis.AcquireCronLock(ctx, variables.CommunityRecoCronLockKey, variables.CommunityRecoCronLockTTL)
 	if errLock != nil {
-		numan_log.Error(ctx).Err(errLock).Msg("CommunityRecoCron : échec d'acquisition du verrou distribué Redis")
+		numan_log.Error(ctx).Err(errLock).Worker("community_recommendation").Dep(numan_log.DepRedis).Str("lock", variables.CommunityRecoCronLockKey).Msg("cron_lock_acquire_failed")
 		stats.ErrorsCount++
 		stats.DurationMs = time.Since(startTime).Milliseconds()
 		return stats, errLock
 	}
 	if !acquired && lockToken == "" && redis.CronLocks.IsReady() {
-		numan_log.Info(ctx).Msg("CommunityRecoCron : cycle ignoré (verrou déjà détenu par une autre instance)")
+		numan_log.Debug(ctx).Worker("community_recommendation").Dep(numan_log.DepRedis).Str("lock", variables.CommunityRecoCronLockKey).Msg("cron_cycle_skipped_locked")
 		stats.SkippedLocked = true
 		stats.DurationMs = time.Since(startTime).Milliseconds()
 		return stats, nil
@@ -57,17 +57,17 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 	if lockToken != "" {
 		defer func() {
 			if errRel := redis.ReleaseCronLock(context.Background(), variables.CommunityRecoCronLockKey, lockToken); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Msg("CommunityRecoCron : échec de libération du verrou distribué")
+				numan_log.Warn(ctx).Err(errRel).Worker("community_recommendation").Dep(numan_log.DepRedis).Str("lock", variables.CommunityRecoCronLockKey).Msg("cron_lock_release_failed")
 			}
 		}()
 	}
 
-	numan_log.Info(ctx).Msg("CommunityRecoCron : démarrage du cycle de calcul global")
+	numan_log.Info(ctx).Worker("community_recommendation").Msg("community_reco_cycle_started")
 
 	// ── ÉTAPE 2 : CHARGEMENT DES COMMUNAUTÉS PUBLIQUES ACTIVES (L3) ─────────
 	activeCommunities, errLoad := pgRepo.FuncLoadActiveCommunitiesForReco(ctx)
 	if errLoad != nil {
-		numan_log.Error(ctx).Err(errLoad).Msg("CommunityRecoCron : échec de chargement des communautés actives depuis PostgreSQL")
+		numan_log.Error(ctx).Err(errLoad).Worker("community_recommendation").Dep(numan_log.DepPostgres).Msg("community_reco_load_active_failed")
 		stats.ErrorsCount++
 		stats.DurationMs = time.Since(startTime).Milliseconds()
 		// Error already wrapped by pgRepo.FuncLoadActiveCommunitiesForReco; propagate it without wrapping again.
@@ -79,9 +79,10 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 		normLang, ok := variables.NormalizeCommunityLang(comm.Lang)
 		if !ok {
 			numan_log.Warn(ctx).
-				Int64("conv_id", comm.ID).
+				Worker("community_recommendation").
+				ConversationID(comm.ID).
 				Str("raw_lang", comm.Lang).
-				Msg("CommunityRecoCron : communauté ignorée (langue non supportée ou vide)")
+				Msg("community_reco_unsupported_lang_skipped")
 			continue
 		}
 		comm.Lang = normLang
@@ -106,7 +107,7 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 		langComms := byLang[lang]
 		if len(langComms) == 0 {
 			if errClear := cache_service.ReplaceRankedCommunitiesByLang(ctx, lang, nil); errClear != nil {
-				numan_log.Warn(ctx).Err(errClear).Str("lang", lang).Msg("CommunityRecoCron : échec de purge du ZSET vide")
+				numan_log.Warn(ctx).Err(errClear).Worker("community_recommendation").Dep(numan_log.DepRedis).Lang(lang).Msg("community_reco_clear_empty_zset_failed")
 				stats.ErrorsCount++
 				continue
 			}
@@ -118,9 +119,10 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 		if errLang != nil {
 			numan_log.Error(ctx).
 				Err(errLang).
-				Str("lang", lang).
-				Int("communities_count", len(langComms)).
-				Msg("CommunityRecoCron : échec de traitement pour la langue (conservation du dernier classement valide)")
+				Worker("community_recommendation").
+				Lang(lang).
+				Count(len(langComms)).
+				Msg("community_reco_lang_processing_failed")
 			stats.ErrorsCount++
 			continue
 		}
@@ -129,13 +131,15 @@ func RunCommunityRecommendationCronCycle(ctx context.Context) (CommunityRecoCron
 		stats.CommunitiesProcessed += processedCount
 	}
 
-	stats.DurationMs = time.Since(startTime).Milliseconds()
+	elapsed := time.Since(startTime)
+	stats.DurationMs = elapsed.Milliseconds()
 	numan_log.Info(ctx).
+		Worker("community_recommendation").
 		Int("languages_processed", stats.LanguagesProcessed).
 		Int("communities_processed", stats.CommunitiesProcessed).
 		Int("errors_count", stats.ErrorsCount).
-		Int64("duration_ms", stats.DurationMs).
-		Msg("CommunityRecoCron : cycle de calcul global terminé")
+		Latency(elapsed).
+		Msg("community_reco_cycle_completed")
 
 	return stats, nil
 }
@@ -162,19 +166,19 @@ func processCommunityRecoLanguage(
 	// 1. Lecture batch télémétrie 7 jours depuis Redis L1 (dégradation gracieuse à 0 en cas d'erreur)
 	msgCounts, errMsg := cache_service.GetCommunity7DayMessageCounts(ctx, convIDs, dates)
 	if errMsg != nil {
-		numan_log.Warn(ctx).Err(errMsg).Str("lang", lang).Msg("CommunityRecoCron : échec lecture msg_count 7j, dégradation à 0")
+		numan_log.Warn(ctx).Err(errMsg).Worker("community_recommendation").Dep(numan_log.DepRedis).Lang(lang).Msg("community_reco_msg_counts_read_failed")
 		msgCounts = map[int64]int64{}
 	}
 
 	growthCounts, errGrowth := cache_service.GetCommunity7DayGrowthCounts(ctx, convIDs, dates)
 	if errGrowth != nil {
-		numan_log.Warn(ctx).Err(errGrowth).Str("lang", lang).Msg("CommunityRecoCron : échec lecture growth 7j, dégradation à 0")
+		numan_log.Warn(ctx).Err(errGrowth).Worker("community_recommendation").Dep(numan_log.DepRedis).Lang(lang).Msg("community_reco_growth_counts_read_failed")
 		growthCounts = map[int64]int64{}
 	}
 
 	authorCounts, errAuthors := cache_service.GetCommunity7DayUniqueAuthors(ctx, convIDs, dates)
 	if errAuthors != nil {
-		numan_log.Warn(ctx).Err(errAuthors).Str("lang", lang).Msg("CommunityRecoCron : échec lecture authors HLL 7j, dégradation à 0")
+		numan_log.Warn(ctx).Err(errAuthors).Worker("community_recommendation").Dep(numan_log.DepRedis).Lang(lang).Msg("community_reco_authors_hll_read_failed")
 		authorCounts = map[int64]int64{}
 	}
 
@@ -213,7 +217,7 @@ func processCommunityRecoLanguage(
 
 	usersLiteMap, errUsers := cache_service.GetUsersLiteBatch(ctx, uniqueUserIDs)
 	if errUsers != nil {
-		numan_log.Warn(ctx).Err(errUsers).Str("lang", lang).Msg("CommunityRecoCron : échec lecture UsersLite batch, repli sur TrustPriorMean")
+		numan_log.Warn(ctx).Err(errUsers).Worker("community_recommendation").Dep(numan_log.DepRedis).Lang(lang).Msg("community_reco_users_lite_batch_failed")
 		usersLiteMap = nil
 	}
 

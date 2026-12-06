@@ -48,7 +48,7 @@ func VerifyTwoFactorTOTP(ctx context.Context, input two_factor_models.VerifyTwoF
 	}
 
 	if errDel := cache_service.DeletePreAuthSession(ctx, preAuth.Token); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Int64("user_id", preAuth.UserID).Msg("Échec de suppression de la session PreAuth après validation TOTP")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, preAuth.UserID).Msg("two_factor_totp_preauth_delete_failed")
 	}
 
 	if preAuth.Flow == "signup" {

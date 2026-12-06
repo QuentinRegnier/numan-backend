@@ -65,7 +65,7 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 			postPayload.LikeCount = 0
 		}
 		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("post_id", input.PostID).Msg("Échec de la mise à jour L1 du compteur de likes du post")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(input.PostID).Msg("post_like_counter_cache_update_failed")
 		}
 
 		// Routage intelligent vers l'IA de Classement (Most Cache)
@@ -91,7 +91,7 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 
 	errQueue := redis.EnqueueDB(ctx, likeRecordPayload.ID, 0, redis.EntityLike, redisActionType, likeRecordPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("post_id", input.PostID).Msg("Échec du Write-Behind pour TogglePostLike")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(input.PostID).Msg("post_like_enqueue_failed")
 		return nil // Non bloquant pour l'UX
 	}
 
@@ -107,14 +107,15 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 				input.PostID,
 				"Publication aimée par un modérateur ou administrateur",
 			); errTrust != nil {
-				numan_log.Warn(ctx).Err(errTrust).Int64("post_id", input.PostID).Int64("author_id", postAuthorID).Msg("Échec de publication de l'événement TrustScore lors d'un like modérateur/administrateur")
+				numan_log.Warn(ctx).Err(errTrust).PostID(input.PostID).TargetUserID(postAuthorID).Msg("post_like_trust_score_publish_failed")
 			}
 		}
 
+		bgCtx := numan_log.DetachContext(ctx)
 		go func(authorID int64) {
-			errNotif := notification_service.DispatchNotification(context.Background(), authorID, callerID, variables.EventPostLiked, input.PostID)
+			errNotif := notification_service.DispatchNotification(bgCtx, authorID, callerID, variables.EventPostLiked, input.PostID)
 			if errNotif != nil {
-				numan_log.Error(ctx).Err(errNotif).Int64("post_id", input.PostID).Msg("Échec de l'envoi de la notification pour un like de post")
+				numan_log.Warn(bgCtx).Err(errNotif).PostID(input.PostID).TargetUserID(authorID).Msg("post_like_notification_dispatch_failed")
 			}
 		}(postAuthorID)
 	}

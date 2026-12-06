@@ -72,7 +72,7 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 	// ── ÉTAPE 1 : NIVEAU 1 (REDIS MGET ULTRA-RAPIDE) ────────────────────────
 	mgetResult, errMGet := redis.Messages.GetMany(ctx, targetMessageIDs)
 	if errMGet != nil {
-		numan_log.Warn(ctx).Err(errMGet).Msg("Erreur Redis MGET lors de la récupération des messages (fallback L2 déclenché)")
+		numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("messages_l1_mget_failed")
 		mgetResult = &redis.GetManyResult{MissingIDs: targetMessageIDs}
 	} else {
 		for messageID, binaryData := range mgetResult.Found {
@@ -80,7 +80,7 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 			if errDecode := msgpack.Unmarshal(binaryData, &messagePayload); errDecode == nil {
 				temporaryMessagesMap[messageID] = messagePayload
 			} else {
-				numan_log.Warn(ctx).Err(errDecode).Entity("message", messageID).Msg("Échec du décodage MessagePack d'un message en L1")
+				numan_log.Warn(ctx).Err(errDecode).Dep(numan_log.DepRedis).MessageID(messageID).Msg("message_l1_unmarshal_failed")
 				mgetResult.MissingIDs = append(mgetResult.MissingIDs, messageID)
 			}
 		}
@@ -98,9 +98,9 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 
 				// PROMOTION L2 -> L1 (Immédiat en RAM dans une goroutine dédiée)
 				go func(msgToPromote message_models.MessagePayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 					if err := SetMessageInObjectCache(backgroundCtx, msgToPromote); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Entity("message", msgToPromote.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L2->L1 du message")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).MessageID(msgToPromote.ID).Action(numan_log.ActionHydrate).Msg("message_l1_rehydration_from_l2_failed")
 					}
 				}(mongoMessage)
 			}
@@ -111,7 +111,7 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 				}
 			}
 		} else {
-			numan_log.Warn(ctx).Err(errMongo).Msg("Échec L2 lors de la récupération des messages par IDs")
+			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Count(len(mgetResult.MissingIDs)).Msg("messages_l2_fallback_failed")
 			stillMissingMessageIDs = mgetResult.MissingIDs
 		}
 	}
@@ -125,21 +125,21 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 
 				// PROMOTION L3 -> L2 & L1
 				go func(msgToPromote message_models.MessagePayload) {
-					backgroundCtx := context.Background()
+					backgroundCtx := numan_log.DetachContext(ctx)
 
 					// L1 : Hydratation immédiate en RAM
 					if err := SetMessageInObjectCache(backgroundCtx, msgToPromote); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Entity("message", msgToPromote.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L3->L1 du message")
+						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).MessageID(msgToPromote.ID).Action(numan_log.ActionHydrate).Msg("message_l1_rehydration_from_l3_failed")
 					}
 
 					// L2 : Hydratation asynchrone via la queue pour bénéficier du BulkWrite MongoDB des workers
 					if err := redis.EnqueueDB(backgroundCtx, msgToPromote.ID, msgToPromote.ConversationID, redis.EntityMessage, redis.ActionUpdate, msgToPromote, redis.TargetMongo); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Entity("message", msgToPromote.ID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 du message")
+						numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).MessageID(msgToPromote.ID).ConversationID(msgToPromote.ConversationID).Action(numan_log.ActionSync).Msg("message_l2_enqueue_failed")
 					}
 				}(pgMessage)
 			}
 		} else {
-			numan_log.Error(ctx).Err(errPg).Msg("Échec critique L3 lors du chargement des messages manquants")
+			numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Count(len(stillMissingMessageIDs)).Msg("messages_l3_fallback_failed")
 		}
 	}
 

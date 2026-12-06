@@ -41,7 +41,7 @@ func resolveTargetCommunityLang(ctx context.Context, callerID int64, explicitLan
 func loadConvMetasWithFallback(ctx context.Context, ids []int64) map[int64]lite_models.ConvLiteRequest {
 	metas, missing, err := cache_service.GetConvMetaBatch(ctx, ids)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec MGET ConvMeta pour hydratation recommandations communautés")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("community_conv_meta_mget_failed")
 		metas = make(map[int64]lite_models.ConvLiteRequest)
 		missing = ids
 	}
@@ -52,7 +52,7 @@ func loadConvMetasWithFallback(ctx context.Context, ids []int64) map[int64]lite_
 				lite := service.ToConvLiteRequest(convObj)
 				metas[id] = lite
 				if errSet := redis.ConvMeta.SetObject(ctx, id, lite); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Int64("conversation_id", id).Msg("Échec d'auto-guérison ConvMeta L1 depuis Object Cache")
+					numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(id).Msg("community_conv_meta_heal_from_object_failed")
 				}
 			}
 			continue
@@ -63,10 +63,10 @@ func loadConvMetasWithFallback(ctx context.Context, ids []int64) map[int64]lite_
 				lite := service.ToConvLiteRequest(pgConv)
 				metas[id] = lite
 				if errObjSet := object_cache_service.SetConversationInObjectCache(ctx, pgConv); errObjSet != nil {
-					numan_log.Warn(ctx).Err(errObjSet).Int64("conversation_id", id).Msg("Échec d'auto-guérison Object Cache L1 depuis L3 Postgres")
+					numan_log.Warn(ctx).Err(errObjSet).Dep(numan_log.DepRedis).ConversationID(id).Msg("community_object_cache_heal_from_l3_failed")
 				}
 				if errMetaSet := redis.ConvMeta.SetObject(ctx, id, lite); errMetaSet != nil {
-					numan_log.Warn(ctx).Err(errMetaSet).Int64("conversation_id", id).Msg("Échec d'auto-guérison ConvMeta L1 depuis L3 Postgres")
+					numan_log.Warn(ctx).Err(errMetaSet).Dep(numan_log.DepRedis).ConversationID(id).Msg("community_conv_meta_heal_from_l3_failed")
 				}
 			}
 		}
@@ -86,13 +86,13 @@ func syncCommunityCachesAfterAdminMutation(
 		convObj = mutatePayload(convObj)
 		convObj.UpdatedAt = domain.NowMillis()
 		if errObjSet := object_cache_service.SetConversationInObjectCache(ctx, convObj); errObjSet != nil {
-			numan_log.Warn(ctx).Err(errObjSet).Int64("conversation_id", convID).Msg("Échec de mise à jour Object Cache L1 après mutation admin communauté")
+			numan_log.Warn(ctx).Err(errObjSet).Dep(numan_log.DepRedis).ConversationID(convID).Msg("community_admin_object_cache_update_failed")
 		}
 		if errMetaSet := redis.ConvMeta.SetObject(ctx, convID, service.ToConvLiteRequest(convObj)); errMetaSet != nil {
-			numan_log.Warn(ctx).Err(errMetaSet).Int64("conversation_id", convID).Msg("Échec de mise à jour ConvMeta L1 après mutation admin communauté")
+			numan_log.Warn(ctx).Err(errMetaSet).Dep(numan_log.DepRedis).ConversationID(convID).Msg("community_admin_conv_meta_update_failed")
 		}
 		if errEnq := redis.EnqueueDB(ctx, convObj.ID, convObj.ID, redis.EntityConversation, redis.ActionUpdate, convObj, redis.TargetMongo); errEnq != nil {
-			numan_log.Warn(ctx).Err(errEnq).Int64("conversation_id", convID).Msg("Échec EnqueueDB TargetMongo après mutation admin communauté")
+			numan_log.Error(ctx).Err(errEnq).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionUpdate).Msg("community_admin_mongo_enqueue_failed")
 		}
 		return
 	}
@@ -103,7 +103,7 @@ func syncCommunityCachesAfterAdminMutation(
 		if err := redis.ConvMeta.GetObject(ctx, convID, &meta); err == nil && meta.ID != 0 {
 			meta = mutateLite(meta)
 			if errMetaSet := redis.ConvMeta.SetObject(ctx, convID, meta); errMetaSet != nil {
-				numan_log.Warn(ctx).Err(errMetaSet).Int64("conversation_id", convID).Msg("Échec de mise à jour en place ConvMeta L1 après mutation admin communauté")
+				numan_log.Warn(ctx).Err(errMetaSet).Dep(numan_log.DepRedis).ConversationID(convID).Msg("community_admin_conv_meta_inplace_update_failed")
 			}
 		}
 	}
@@ -112,13 +112,13 @@ func syncCommunityCachesAfterAdminMutation(
 	if pgConv, errPg := postgres.FuncGetConversation(ctx, convID); errPg == nil && pgConv.ID != 0 {
 		pgConv = mutatePayload(pgConv)
 		if errObjSet := object_cache_service.SetConversationInObjectCache(ctx, pgConv); errObjSet != nil {
-			numan_log.Warn(ctx).Err(errObjSet).Int64("conversation_id", convID).Msg("Échec de réhydratation Object Cache L1 depuis L3 après mutation admin communauté")
+			numan_log.Warn(ctx).Err(errObjSet).Dep(numan_log.DepRedis).ConversationID(convID).Msg("community_admin_object_cache_rehydrate_failed")
 		}
 		if errMetaSet := redis.ConvMeta.SetObject(ctx, convID, service.ToConvLiteRequest(pgConv)); errMetaSet != nil {
-			numan_log.Warn(ctx).Err(errMetaSet).Int64("conversation_id", convID).Msg("Échec de réhydratation ConvMeta L1 depuis L3 après mutation admin communauté")
+			numan_log.Warn(ctx).Err(errMetaSet).Dep(numan_log.DepRedis).ConversationID(convID).Msg("community_admin_conv_meta_rehydrate_failed")
 		}
 		if errEnq := redis.EnqueueDB(ctx, pgConv.ID, pgConv.ID, redis.EntityConversation, redis.ActionUpdate, pgConv, redis.TargetMongo); errEnq != nil {
-			numan_log.Warn(ctx).Err(errEnq).Int64("conversation_id", convID).Msg("Échec EnqueueDB TargetMongo après réhydratation L3 communauté")
+			numan_log.Error(ctx).Err(errEnq).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionUpdate).Msg("community_admin_rehydrate_mongo_enqueue_failed")
 		}
 	}
 }

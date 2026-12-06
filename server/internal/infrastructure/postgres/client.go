@@ -202,19 +202,14 @@ func ApplyPoolConfig(db *sql.DB, cfg PostgresConfig) {
 	db.SetConnMaxIdleTime(cfg.ConnMaxIdleTime)
 }
 
-func InitPostgres() {
+func InitPostgres() error {
 	ctx := context.Background()
 	cfg := ResolvePostgresConfig()
 
 	var err error
 	PostgresDB, err = sql.Open("postgres", cfg.DSN)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).
-			Str("postgres_role", "primary").
-			Str("postgres_host", cfg.Host).
-			Str("postgres_port", cfg.Port).
-			Str("postgres_db", cfg.DBName).
-			Msg("Erreur connexion PostgreSQL Primary")
+		return numan_error.Errorf("postgres primary open failed (%s:%s/%s): %w", cfg.Host, cfg.Port, cfg.DBName, err)
 	}
 
 	ApplyPoolConfig(PostgresDB, cfg)
@@ -223,15 +218,11 @@ func InitPostgres() {
 	defer cancel()
 
 	if err := PostgresDB.PingContext(pingCtx); err != nil {
-		numan_log.Fatal(ctx).Err(err).
-			Str("postgres_role", "primary").
-			Str("postgres_host", cfg.Host).
-			Str("postgres_port", cfg.Port).
-			Str("postgres_db", cfg.DBName).
-			Msg("Ping PostgreSQL Primary échoué")
+		return numan_error.Errorf("postgres primary ping failed (%s:%s/%s): %w", cfg.Host, cfg.Port, cfg.DBName, err)
 	}
 
 	numan_log.Info(ctx).
+		Dep(numan_log.DepPostgres).
 		Str("postgres_role", "primary").
 		Str("postgres_host", cfg.Host).
 		Str("postgres_port", cfg.Port).
@@ -241,27 +232,29 @@ func InitPostgres() {
 		Int("max_idle_conns", cfg.MaxIdleConns).
 		Str("conn_max_lifetime", cfg.ConnMaxLifetime.String()).
 		Str("conn_max_idle_time", cfg.ConnMaxIdleTime.String()).
-		Msg("Connecté à PostgreSQL Primary avec succès (pool borné)")
+		Msg("postgres_primary_connected")
 
 	// Initialisation du pool Read Replica (optionnel, tolérant aux pannes au démarrage)
 	readCfg, hasReadReplica := ResolvePostgresReadConfig()
 	if !hasReadReplica {
 		PostgresReadDB = PostgresDB
 		numan_log.Info(ctx).
+			Dep(numan_log.DepPostgres).
 			Str("postgres_host", cfg.Host).
-			Msg("PostgreSQL Read Replica non configuré : ReadDB partage le pool Primary (mode standalone)")
-		return
+			Msg("postgres_read_replica_fallback_primary")
+		return nil
 	}
 
 	readDB, errOpen := sql.Open("postgres", readCfg.DSN)
 	if errOpen != nil {
 		numan_log.Warn(ctx).Err(errOpen).
+			Dep(numan_log.DepPostgres).
 			Str("postgres_role", "read_replica").
 			Str("postgres_read_host", readCfg.Host).
 			Str("postgres_read_port", readCfg.Port).
-			Msg("Échec d'ouverture du pool PostgreSQL Read Replica : repli automatique sur le Primary")
+			Msg("postgres_read_replica_open_failed")
 		PostgresReadDB = PostgresDB
-		return
+		return nil
 	}
 
 	ApplyPoolConfig(readDB, readCfg)
@@ -272,22 +265,25 @@ func InitPostgres() {
 	if errPing := readDB.PingContext(readPingCtx); errPing != nil {
 		if errClose := readDB.Close(); errClose != nil {
 			numan_log.Warn(ctx).Err(errClose).
+				Dep(numan_log.DepPostgres).
 				Str("postgres_role", "read_replica").
 				Str("postgres_read_host", readCfg.Host).
 				Str("postgres_read_port", readCfg.Port).
-				Msg("Échec de fermeture du pool PostgreSQL Read Replica après échec de ping")
+				Msg("postgres_read_replica_close_failed")
 		}
 		numan_log.Warn(ctx).Err(errPing).
+			Dep(numan_log.DepPostgres).
 			Str("postgres_role", "read_replica").
 			Str("postgres_read_host", readCfg.Host).
 			Str("postgres_read_port", readCfg.Port).
-			Msg("Ping PostgreSQL Read Replica échoué au démarrage : repli automatique sur le Primary")
+			Msg("postgres_read_replica_ping_failed")
 		PostgresReadDB = PostgresDB
-		return
+		return nil
 	}
 
 	PostgresReadDB = readDB
 	numan_log.Info(ctx).
+		Dep(numan_log.DepPostgres).
 		Str("postgres_role", "read_replica").
 		Str("postgres_read_host", readCfg.Host).
 		Str("postgres_read_port", readCfg.Port).
@@ -295,7 +291,8 @@ func InitPostgres() {
 		Str("postgres_sslmode", readCfg.SSLMode).
 		Int("max_open_conns", readCfg.MaxOpenConns).
 		Int("max_idle_conns", readCfg.MaxIdleConns).
-		Msg("Connecté à PostgreSQL Read Replica avec succès (Read/Write Split actif)")
+		Msg("postgres_read_replica_connected")
+	return nil
 }
 
 // ClosePostgres ferme proprement les pools PostgreSQL (Read Replica + Primary) lors d'un arrêt gracieux.

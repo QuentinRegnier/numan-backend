@@ -3,7 +3,6 @@ package variables
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
 
 func TestUserRecoConstantsAndRegistry(t *testing.T) {
@@ -21,7 +20,7 @@ func TestUserRecoConstantsAndRegistry(t *testing.T) {
 		t.Fatal("invariants de clés Redis/Mongo incorrects")
 	}
 
-	if UserRecoCuckooCapacity != 3000 || UserRecoCuckooFalsePositive != 0.01 || UserRecoSkipTTLSeconds != 604800 {
+	if UserRecoCuckooCapacity != 3000 || UserRecoSkipTTLSeconds != 604800 {
 		t.Fatal("invariants Cuckoo/TTL incorrects")
 	}
 
@@ -35,7 +34,6 @@ func TestUserRecoConstantsAndRegistry(t *testing.T) {
 		"UserRecoMaxCandidates":      json.RawMessage(`3000`),
 		"UserRecoTopK":               json.RawMessage(`150`),
 		"UserRecoComputeLockTTL":     json.RawMessage(`"12h"`),
-		"UserRecoCronInterval":       json.RawMessage(`"36h"`),
 		"UserRecoCronBatchSize":      json.RawMessage(`250`),
 	}
 
@@ -45,7 +43,7 @@ func TestUserRecoConstantsAndRegistry(t *testing.T) {
 	}
 	ApplyPreparedPatchInMemory(prep, 42)
 
-	if UserRecoMutualFriendWeight != 0.5 || UserRecoGeoDecayScaleKm != 75.0 || UserRecoMaxCandidates != 3000 || UserRecoCronInterval != 36*time.Hour || UserRecoCronBatchSize != 250 {
+	if UserRecoMutualFriendWeight != 0.5 || UserRecoGeoDecayScaleKm != 75.0 || UserRecoMaxCandidates != 3000 || UserRecoCronBatchSize != 250 {
 		t.Fatal("les variables dynamiques UserReco n'ont pas été correctement mises à jour")
 	}
 

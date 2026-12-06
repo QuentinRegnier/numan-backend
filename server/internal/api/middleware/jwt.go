@@ -6,9 +6,28 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
+
+func parseJWTSubjectID(raw any) (int64, bool) {
+	switch v := raw.(type) {
+	case int64:
+		return v, v > 0
+	case int:
+		return int64(v), v > 0
+	case float64:
+		id := int64(v)
+		return id, id > 0
+	case string:
+		id, err := pkg.ParseInt64Strict(v)
+		return id, err == nil && id > 0
+	default:
+		return 0, false
+	}
+}
 
 func JWTMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -69,14 +88,24 @@ func JWTMiddleware() gin.HandlerFunc {
 		}
 
 		// EXTRACTION DES DONNÉES CLÉS
-		c.Set("userID", claims["sub"]) // ID de l'utilisateur
+		userID, okSub := parseJWTSubjectID(claims["sub"])
+		if !okSub {
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidClaims, "Claims invalides.", nil))
+			c.Abort()
+			return
+		}
+		c.Set("userID", userID)
 
-		if dev, ok := claims["dev"].(string); ok {
-			c.Set("firebaseInstallationID", dev) // Identifiant unique de la session
-		} else {
+		dev, okDev := claims["dev"].(string)
+		if !okDev || dev == "" {
 			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeObsoleteToken, "Token format obsolete (missing device info).", nil))
 			c.Abort()
 			return
+		}
+		c.Set("firebaseInstallationID", dev)
+
+		if c.Request != nil {
+			c.Request = c.Request.WithContext(numan_log.WithUserID(c.Request.Context(), userID))
 		}
 
 		c.Next()

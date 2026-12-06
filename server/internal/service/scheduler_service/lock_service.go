@@ -15,7 +15,7 @@ import (
 func SQLAdvisoryLockID(jobName string) int64 {
 	h := fnv.New64a()
 	if _, errWrite := h.Write([]byte("numan:scheduler:" + jobName)); errWrite != nil {
-		numan_log.Warn(context.Background()).Err(errWrite).Str("job", jobName).Msg("Erreur inattendue lors du hachage FNV-1a du verrou SQL scheduler")
+		numan_log.Warn(context.Background()).Err(errWrite).Job(jobName).Msg("scheduler_lock_id_hash_failed")
 	}
 	return int64(h.Sum64() & 0x7fffffffffffffff)
 }
@@ -48,7 +48,7 @@ func AcquireJobLock(ctx context.Context, jobName string, scope scheduler_models.
 	}
 	return func(relCtx context.Context) {
 		if relErr := cache_service.ReleaseSchedulerLocalLock(relCtx, jobName, token); relErr != nil {
-			numan_log.Warn(relCtx).Err(relErr).Str("job", jobName).Msg("Échec libération verrou Redis scheduler")
+			numan_log.Warn(relCtx).Err(relErr).Dep(numan_log.DepRedis).Job(jobName).Msg("scheduler_local_lock_release_failed")
 		}
 	}, true, nil
 }

@@ -67,9 +67,9 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 		for _, pendingMember := range pendingMembersPayloads {
 			go func(m member_models.MemberPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				if errSync := redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", m.ConversationID).Int64("user_id", m.UserID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 d'un membre en attente")
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(m.ConversationID).TargetUserID(m.UserID).Action(numan_log.ActionSync).Msg("pending_member_mongo_rehydrate_enqueue_failed")
 				}
 			}(pendingMember)
 		}

@@ -113,12 +113,11 @@ func GeneratePHAROSPackageService(
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
 		Int("target_type", int(input.TargetType)).
 		Int64("target_id", input.TargetID).
 		Int("legal_holds_count", len(holds)).
 		Int("lcen_logs_count", len(lcenLogs)).
-		Msg("Bundle probatoire PHAROS / DSA Art. 18 généré avec audit")
+		Msg("pharos_package_generated")
 
 	return out, nil
 }
@@ -205,12 +204,12 @@ func CreateLegalHoldService(
 	metrics.Default().AddActiveLegalHolds(1)
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
-		Int64("hold_id", holdID).
+		Entity("legal_hold", holdID).
+		Action(numan_log.ActionCreate).
 		Int("target_type", int(input.TargetType)).
 		Int64("target_id", input.TargetID).
-		Int("vault_media_count", len(vaultPaths)).
-		Msg("Gel judiciaire (Legal Hold) posé avec succès")
+		Count(len(vaultPaths)).
+		Msg("legal_hold_created")
 
 	return moderation_models.CreateLegalHoldOutput{
 		HoldID:          holdID,
@@ -266,21 +265,21 @@ func ReleaseLegalHoldService(
 	if input.PurgeVaultMedia && len(vaultPaths) > 0 {
 		unreferenced, errCheck := postgres.FuncFilterUnreferencedVaultPaths(ctx, vaultPaths)
 		if errCheck != nil {
-			numan_log.Warn(ctx).Err(errCheck).Int64("hold_id", input.HoldID).Msg("Legal Hold levé mais échec vérification références Legal Vault")
+			numan_log.Warn(ctx).Err(errCheck).Dep(numan_log.DepPostgres).Entity("legal_hold", input.HoldID).Msg("legal_hold_vault_reference_check_failed")
 		} else if len(unreferenced) > 0 {
 			deleted, failed := media_service.RemoveFromLegalVaultBatch(ctx, unreferenced)
 			purgedPaths = deleted
 			if len(failed) > 0 {
-				numan_log.Warn(ctx).Int64("hold_id", input.HoldID).Int("failed_count", len(failed)).Msg("Purge partielle des binaires minio-legal-vault lors de la levée du gel")
+				numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Entity("legal_hold", input.HoldID).Count(len(failed)).Msg("legal_hold_vault_purge_partial_failure")
 			}
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
-		Int64("hold_id", input.HoldID).
-		Int("purged_vault_paths", len(purgedPaths)).
-		Msg("Gel judiciaire levé avec succès")
+		Entity("legal_hold", input.HoldID).
+		Action(numan_log.ActionDelete).
+		Count(len(purgedPaths)).
+		Msg("legal_hold_released")
 
 	return moderation_models.ReleaseLegalHoldOutput{
 		HoldID:           input.HoldID,

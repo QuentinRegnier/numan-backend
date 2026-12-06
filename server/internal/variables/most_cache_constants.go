@@ -16,11 +16,6 @@ const (
 	RedisKeyTrendTagDaily      = "most_cache:trend:tag:%s:daily:%s"
 	RedisKeyHashtagLeaderboard = "most_cache:trend:hashtag:leaderboard"
 
-	// Classements Stricts (Pour l'interface utilisateur uniquement)
-	RedisKeyStrictLikes  = "most_cache:strict:likes"
-	RedisKeyStrictViews  = "most_cache:strict:views"
-	RedisKeyStrictRecent = "most_cache:strict:recent"
-
 	// Sous-clés normalisées pour redis.RankedPosts ("most_cache:strict")
 	StrictTypeLikes  = "likes"
 	StrictTypeViews  = "views"
@@ -32,8 +27,6 @@ const (
 	TrendTagDailyTTL     = 72 * time.Hour
 	TrendTagWeeklyTTL    = 14 * 24 * time.Hour
 	AuthorPostWindowTTL  = 24 * time.Hour
-	TagQuarantineTTL     = ShortTTL
-	IndirectTagSetTTL    = 7 * 24 * time.Hour
 )
 
 // ############################################################################
@@ -41,10 +34,9 @@ const (
 // ############################################################################
 
 var (
-	MaxStrictElements    = 5000 // Top absolu pour l'UI (Likes, Vues)
-	MaxTagElements       = 5000 // Taille max pour l'historique brut d'un tag
-	MaxTrendingTagsInRAM = 1000 // Top 1000 des tags mondiaux (UI)
-	MaxPostsPerTagInRAM  = 1000 // Limite stricte pour le Speed Cache par tag
+	MaxStrictElements   = 5000 // Top absolu pour l'UI (Likes, Vues)
+	MaxTagElements      = 5000 // Taille max pour l'historique brut d'un tag
+	MaxPostsPerTagInRAM = 1000 // Limite stricte pour le Speed Cache par tag
 
 	TDDMaxZSET    = 500  // MAX_ZSET — taille max par ZSET de tendance
 	TDDCandidates = 1000 // |C| — taille de l'ensemble de candidats pour le feed_service

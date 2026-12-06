@@ -6,7 +6,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -38,7 +37,6 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 	// AJOUT DE L'OFFSET ICI 👇
 	liteUsersResults, errRedis := cache_service.SearchUserByPrefix(ctx, input.Prefix, input.Offset, input.Limit)
 	if errRedis != nil {
-		numan_log.Error(ctx).Err(errRedis).Str("prefix", input.Prefix).Msg("Erreur L1 lors de la recherche des utilisateurs par préfixe")
 		// Error already wrapped by cache_service.SearchUserByPrefix; propagate it without wrapping again.
 		return search_models.UserSearchOutput{}, errRedis
 	}

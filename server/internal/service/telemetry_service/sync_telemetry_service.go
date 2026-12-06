@@ -39,7 +39,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 
 	// Enregistrement dans la file de Warm-up L1 (prochaine vérification dans 20 min)
 	if errSchedule := redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.NowMillis()+1200000), callerID); errSchedule != nil {
-		numan_log.Warn(ctx).Err(errSchedule).Int64("user_id", callerID).Msg("Échec d'enregistrement dans la file de warm-up du feed")
+		numan_log.Warn(ctx).Err(errSchedule).Dep(numan_log.DepRedis).Msg("telemetry_feed_warmup_schedule_failed")
 	}
 
 	syncOutput := telemetry_models.SyncTelemetryOutput{
@@ -59,7 +59,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 	profile, errProfile := cache_service.GetTelemetryProfile(ctx, callerID)
 	if errProfile != nil {
 		if appErr, ok := numan_error.AsAppError(errProfile); !ok || appErr.Code != numan_error.CodeTelemetrySyncRequired {
-			numan_log.Warn(ctx).Err(errProfile).Int64("user_id", callerID).Msg("Échec de lecture du profil de télémétrie serveur existant")
+			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).Msg("telemetry_profile_read_failed")
 		}
 	}
 	serverTelemetryTimestamp := profile.TimestampMs
@@ -85,7 +85,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 				return telemetry_models.SyncTelemetryOutput{}, err
 			}
 			if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, newProfile); errSetProfile != nil {
-				numan_log.Warn(ctx).Err(errSetProfile).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du profil de télémétrie")
+				numan_log.Warn(ctx).Err(errSetProfile).Dep(numan_log.DepRedis).Msg("telemetry_profile_cache_set_failed")
 			}
 		}
 
@@ -107,17 +107,17 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 
 			// 1. Écrasement synchronisé de l'Object Cache LFU (L1)
 			if errSetSettings := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSetSettings != nil {
-				numan_log.Warn(ctx).Err(errSetSettings).Int64("user_id", callerID).Msg("Échec de mise en cache L1 des UserSettings lors de la synchro télémétrie")
+				numan_log.Warn(ctx).Err(errSetSettings).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
 			}
 
 			// 2. Délégation Write-Behind via Workers (PartitionKey = UserID pour le sharding)
 			errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, callerID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll)
 			if errQueue != nil {
-				numan_log.Error(ctx).Err(errQueue).Int64("user_id", callerID).Msg("Échec du Write-Behind pour la sauvegarde du vecteur IA")
+				numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("telemetry_vector_enqueue_failed")
 				// Non bloquant : la donnée est saine en RAM, le Worker tentera de survivre.
 			}
 		} else {
-			numan_log.Warn(ctx).Err(errSettings).Int64("user_id", callerID).Msg("Impossible de charger les UserSettings pour sauvegarder le vecteur")
+			numan_log.Warn(ctx).Err(errSettings).Msg("telemetry_settings_load_failed")
 		}
 
 	} else {
@@ -148,7 +148,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			if targetPostPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, telemetryEvent.PostID); errCache == nil {
 				targetPostPayload.ViewCount += 1
 				if errSetPost := object_cache_service.SetPostInObjectCache(ctx, targetPostPayload); errSetPost != nil {
-					numan_log.Warn(ctx).Err(errSetPost).Int64("post_id", telemetryEvent.PostID).Msg("Échec de mise à jour L1 du compteur de vues du post")
+					numan_log.Warn(ctx).Err(errSetPost).Dep(numan_log.DepRedis).PostID(telemetryEvent.PostID).Msg("telemetry_post_views_cache_update_failed")
 				}
 
 				// L'algorithme réévalue l'attractivité du post pour les autres utilisateurs
@@ -160,7 +160,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		// Les Workers mettront à jour `telemetry_dwell_sum`, `view_count`, etc.
 		errTelemetryQueue := redis.EnqueueDB(ctx, telemetryEvent.PostID, callerID, redis.EntityTelemetry, redis.ActionCreate, telemetryEvent, redis.TargetAll)
 		if errTelemetryQueue != nil {
-			numan_log.Error(ctx).Err(errTelemetryQueue).Int64("post_id", telemetryEvent.PostID).Msg("Échec du Write-Behind pour un événement de télémétrie")
+			numan_log.Error(ctx).Err(errTelemetryQueue).Dep(numan_log.DepRedis).PostID(telemetryEvent.PostID).Action(numan_log.ActionCreate).Msg("telemetry_event_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return syncOutput, errTelemetryQueue
 		}

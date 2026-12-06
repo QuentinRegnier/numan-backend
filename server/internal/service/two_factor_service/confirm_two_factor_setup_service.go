@@ -122,7 +122,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		}
 
 		if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, newPasskey); errCache != nil {
-			numan_log.Warn(ctx).Err(errCache).Int64("user_id", userID).Int64("passkey_id", newPasskey.ID).Msg("Échec de mise en cache L1 de la Passkey lors de la confirmation 2FA")
+			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Entity("passkey", newPasskey.ID).Msg("two_factor_passkey_cache_set_failed")
 		}
 		if errQueuePk := redis.EnqueueDB(ctx, newPasskey.ID, userID, redis.EntityPasskey, redis.ActionCreate, newPasskey, redis.TargetAll); errQueuePk != nil {
 			// Error already wrapped by EnqueueDB; propagate it without wrapping again.
@@ -143,7 +143,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 	}
 
 	if errDel := cache_service.DeletePreAuthSession(ctx, session.Token); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de suppression de la session PreAuth après confirmation 2FA")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Msg("two_factor_preauth_delete_failed")
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueue != nil {

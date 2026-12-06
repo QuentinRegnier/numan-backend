@@ -210,7 +210,7 @@ func (c *Collection) ZUnionStore(ctx context.Context, destID any, sourceIDs []an
 	}
 	if c.DefaultTTL > 0 {
 		if errExp := c.client.Expire(ctx, destKey, c.DefaultTTL).Err(); errExp != nil {
-			numan_log.Warn(ctx).Err(errExp).Str("dest_key", destKey).Msg("Échec application TTL best-effort après ZUnionStore")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Collection(c.Prefix).Operation("expire").Str("dest_key", destKey).Err(errExp).Msg("redis_zunionstore_ttl_failed")
 		}
 	}
 	return nil

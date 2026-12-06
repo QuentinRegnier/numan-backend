@@ -265,7 +265,7 @@ func ApplyPreparedPatchInMemory(prepared *PreparedPatch, newVersion int64) {
 					Err(err).
 					Str("variable", change.CanonicalName).
 					Int64("version", newVersion).
-					Msg("Variables dynamiques : échec de l'application en mémoire d'une variable pré-validée")
+					Msg("dynamic_variable_memory_apply_failed")
 			}
 		}
 	}

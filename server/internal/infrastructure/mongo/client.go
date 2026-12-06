@@ -245,7 +245,7 @@ func RedactMongoURI(rawURI string) string {
 	return fmt.Sprintf("%s://%s%s", parsed.Scheme, parsed.Host, parsed.Path)
 }
 
-func InitMongo() {
+func InitMongo() error {
 	cfg := ResolveMongoConfig()
 	safeTarget := RedactMongoURI(cfg.URI)
 
@@ -254,22 +254,23 @@ func InitMongo() {
 
 	clientOptions, err := BuildMongoClientOptions(cfg)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("mongo_target", safeTarget).Msg("Configuration MongoDB invalide")
+		return numan_error.Errorf("mongo config invalid (%s): %w", safeTarget, err)
 	}
 
 	client, err := mongo.Connect(ctx, clientOptions)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("mongo_target", safeTarget).Msg("Impossible de créer le client Mongo")
+		return numan_error.Errorf("mongo client connect failed (%s): %w", safeTarget, err)
 	}
 
 	// PrimaryPreferred tolère une brève élection Raft (<2s) au démarrage d'un pod sans crash en cascade
 	err = client.Ping(ctx, readpref.PrimaryPreferred())
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("mongo_target", safeTarget).Msg("Impossible de ping Mongo")
+		return numan_error.Errorf("mongo ping failed (%s): %w", safeTarget, err)
 	}
 
 	MongoClient = client
 	numan_log.Info(ctx).
+		Dep(numan_log.DepMongo).
 		Str("mongo_target", safeTarget).
 		Str("replica_set", cfg.ReplicaSet).
 		Str("read_preference", cfg.ReadPreference).
@@ -277,7 +278,8 @@ func InitMongo() {
 		Str("write_concern", cfg.WriteConcern).
 		Int("max_pool_size", int(cfg.MaxPoolSize)).
 		Int("min_pool_size", int(cfg.MinPoolSize)).
-		Msg("Connecté à MongoDB avec succès !")
+		Msg("mongo_connected")
+	return nil
 }
 
 // CloseMongo ferme proprement la connexion MongoDB lors d'un arrêt gracieux.

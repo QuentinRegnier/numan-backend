@@ -44,7 +44,7 @@ func FuncLoadPostsForGraphSeeding(ctx context.Context) ([]graphSeedPayload, erro
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_posts_for_graph_seeding").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

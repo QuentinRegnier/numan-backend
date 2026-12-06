@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"testing"
 	"time"
 
@@ -95,11 +97,131 @@ func TestLogBuilder_RawErrAndNilErrAndNilContext(t *testing.T) {
 
 	buf.Reset()
 	ctx := context.WithValue(context.Background(), "userID", int64(77))
-	Info(ctx).Err(stubRawErr("raw failure")).Msgf("raw %s", "event")
+	Info(ctx).Err(stubRawErr("raw failure")).Msg("raw_event")
 	var second map[string]any
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &second))
 	assert.Equal(t, "info", second["level"])
 	assert.Equal(t, float64(77), second[LogKeyUserID])
 	assert.Equal(t, "raw failure", second["error"])
-	assert.Equal(t, "raw event", second["message"])
+	assert.Equal(t, "raw_event", second["message"])
+}
+
+func TestLogBuilder_CodedErrWithoutUnderlyingCauseStillLogsDetail(t *testing.T) {
+	buf := setupTestLogger(t)
+
+	codedNoCause := &stubCodedErr{
+		code:   "INVALID_TOKEN",
+		status: 401,
+		cause:  nil,
+	}
+	Warn(context.Background()).Err(codedNoCause).Msg("auth_rejected")
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	assert.Equal(t, "INVALID_TOKEN", entry[LogKeyErrorCode])
+	assert.Equal(t, float64(401), entry[LogKeyHTTPStatus])
+	assert.Equal(t, "INVALID_TOKEN", entry["error"])
+}
+
+func TestInitLogger_CallerPointsToActualCallSiteNotBuilder(t *testing.T) {
+	origStdout := os.Stdout
+	origLog := logger.Log
+	t.Cleanup(func() {
+		os.Stdout = origStdout
+		logger.Log = origLog
+	})
+
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+
+	os.Stdout = w
+	t.Setenv("LOG_TO_FILE", "false")
+	t.Setenv("LOG_LEVEL", "info")
+	logger.InitLogger()
+
+	ctx := WithTraceID(context.Background(), "trace-caller")
+	ctx = WithUserID(ctx, 505)
+	ctx = WithSessionID(ctx, "sess-505")
+	ctx = WithIPAddress(ctx, "203.0.113.5")
+	Info(ctx).Msg("caller_verification_event")
+
+	require.NoError(t, w.Close())
+	data, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(bytes.TrimSpace(data), &entry))
+	caller, ok := entry["caller"].(string)
+	require.True(t, ok, "caller field must be present")
+	assert.Contains(t, caller, "builder_test.go")
+	assert.NotContains(t, caller, "builder.go")
+	assert.Equal(t, "numan-backend", entry[LogKeyService])
+	assert.Equal(t, "trace-caller", entry[LogKeyTraceID])
+	assert.Equal(t, float64(505), entry[LogKeyUserID])
+	assert.Equal(t, "sess-505", entry[LogKeySessionID])
+	assert.Equal(t, "203.0.113.5", entry[LogKeyIPAddress])
+}
+
+func TestLogBuilder_CanonicalFluentMethods(t *testing.T) {
+	buf := setupTestLogger(t)
+
+	Info(context.Background()).
+		Worker("postgres_batch").
+		Shard(7).
+		Dep(DepPostgres).
+		Latency(12500*time.Microsecond).
+		Session("sess-abc").
+		IP("198.51.100.8").
+		HTTP("POST", "/posts/set", 201).
+		Datacenter("eu-west-1").
+		ConversationID(11).
+		PostID(22).
+		MessageID(33).
+		CommentID(44).
+		MediaID(55).
+		ReportID(66).
+		TargetUserID(77).
+		Collection("posts").
+		Bucket("media-public").
+		Job("orphan_cleanup").
+		Operation("flush_batch").
+		Count(15).
+		Lang("fr").
+		Msg("canonical_fields_event")
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	assert.Equal(t, "postgres_batch", entry[LogKeyWorkerName])
+	assert.Equal(t, float64(7), entry[LogKeyShardID])
+	assert.Equal(t, DepPostgres, entry[LogKeyDependency])
+	assert.InDelta(t, 12.5, entry[LogKeyLatency], 0.001)
+	assert.Equal(t, "sess-abc", entry[LogKeySessionID])
+	assert.Equal(t, "198.51.100.8", entry[LogKeyIPAddress])
+	assert.Equal(t, "POST", entry[LogKeyMethod])
+	assert.Equal(t, "/posts/set", entry[LogKeyRoute])
+	assert.Equal(t, float64(201), entry[LogKeyHTTPStatus])
+	assert.Equal(t, "eu-west-1", entry[LogKeyDatacenter])
+	assert.Equal(t, float64(11), entry[LogKeyConversationID])
+	assert.Equal(t, float64(22), entry[LogKeyPostID])
+	assert.Equal(t, float64(33), entry[LogKeyMessageID])
+	assert.Equal(t, float64(44), entry[LogKeyCommentID])
+	assert.Equal(t, float64(55), entry[LogKeyMediaID])
+	assert.Equal(t, float64(66), entry[LogKeyReportID])
+	assert.Equal(t, float64(77), entry[LogKeyTargetUserID])
+	assert.Equal(t, "posts", entry[LogKeyCollection])
+	assert.Equal(t, "media-public", entry[LogKeyBucket])
+	assert.Equal(t, "orphan_cleanup", entry[LogKeyJob])
+	assert.Equal(t, "flush_batch", entry[LogKeyOperation])
+	assert.Equal(t, float64(15), entry[LogKeyCount])
+	assert.Equal(t, "fr", entry[LogKeyLang])
+	assert.Equal(t, "canonical_fields_event", entry["message"])
+
+	buf.Reset()
+	Info(context.Background()).SessionID(9001).Method("GET").Route("/healthz").Msg("session_id_format")
+	var second map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &second))
+	assert.Equal(t, "9001", second[LogKeySessionID])
+	assert.Equal(t, "GET", second[LogKeyMethod])
+	assert.Equal(t, "/healthz", second[LogKeyRoute])
 }

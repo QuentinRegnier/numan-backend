@@ -38,7 +38,7 @@ func FuncLoadCommunityMembersForTrust(ctx context.Context, convIDs []int64, memb
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_community_members_for_trust").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

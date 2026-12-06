@@ -67,7 +67,6 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 	currentTime := domain.NowTime()
 	errCache := cache_service.UpdateRelationState(ctx, input.TargetID, callerID, newRelationState, domain.TimeToMillis(currentTime))
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Msg("Échec de la mise à jour du Cache L1 lors d'un ToggleBlock")
 		// Error already wrapped by cache_service.UpdateRelationState; propagate it without wrapping again.
 		return errCache
 	}
@@ -80,10 +79,10 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 		service.ResetCuckooFilter(ctx, input.TargetID)
 
 		if errFeed := redis.FeedsPersonalized.DeleteObject(ctx, callerID); errFeed != nil {
-			numan_log.Warn(ctx).Err(errFeed).Int64("user_id", callerID).Msg("Échec de la purge L1 du feed personnalisé de l'appelant lors d'un ToggleBlock")
+			numan_log.Warn(ctx).Err(errFeed).Dep(numan_log.DepRedis).Msg("block_caller_feed_cache_purge_failed")
 		}
 		if errFeed := redis.FeedsPersonalized.DeleteObject(ctx, input.TargetID); errFeed != nil {
-			numan_log.Warn(ctx).Err(errFeed).Int64("target_id", input.TargetID).Msg("Échec de la purge L1 du feed personnalisé de la cible lors d'un ToggleBlock")
+			numan_log.Warn(ctx).Err(errFeed).Dep(numan_log.DepRedis).TargetUserID(input.TargetID).Msg("block_target_feed_cache_purge_failed")
 		}
 	}
 
@@ -105,7 +104,7 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 	// PartitionKey = targetID pour assurer l'ordre chronologique des requêtes sur le profil cible
 	errQueue := redis.EnqueueDB(ctx, relationPayload.ID, input.TargetID, redis.EntityRelation, redisActionType, relationPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("target_id", input.TargetID).Msg("Échec du Write-Behind pour ToggleBlock")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(input.TargetID).Msg("block_toggle_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}

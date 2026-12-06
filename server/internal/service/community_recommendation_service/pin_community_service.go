@@ -75,11 +75,11 @@ func PinCommunity(
 	// Synchronisation immédiate du HASH Redis pins
 	if res.OldPinSlot > 0 && res.OldPinSlot != input.Slot {
 		if errDel := cache_service.DeleteCommunityPinInCache(ctx, res.ConvLang, res.OldPinSlot); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("conversation_id", input.ConversationID).Int("old_slot", res.OldPinSlot).Msg("Échec suppression ancien slot pin en cache L1")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("old_slot", res.OldPinSlot).Msg("community_pin_old_slot_delete_failed")
 		}
 	}
 	if errSet := cache_service.SetCommunityPinInCache(ctx, res.ConvLang, input.Slot, input.ConversationID); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("conversation_id", input.ConversationID).Int("slot", input.Slot).Msg("Échec écriture slot pin en cache L1")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("slot", input.Slot).Msg("community_pin_slot_cache_set_failed")
 	}
 
 	// Synchronisation L1 Object Cache, ConvMeta & L2 MongoDB (cible + éventuellement déplacée)
@@ -103,14 +103,14 @@ func PinCommunity(
 
 	logEvt := numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int64("conversation_id", input.ConversationID).
-		Str("lang", res.ConvLang).
+		ConversationID(input.ConversationID).
+		Lang(res.ConvLang).
 		Int("slot", input.Slot).
 		Bool("force_replace", input.ForceReplace)
 	if res.DisplacedConversationID > 0 {
 		logEvt = logEvt.Int64("displaced_conversation_id", res.DisplacedConversationID)
 	}
-	logEvt.Msg("Communauté publique épinglée par un administrateur")
+	logEvt.Msg("community_pinned_by_admin")
 
 	return community_recommendation_models.PinCommunityOutput{
 		ConversationID:          input.ConversationID,

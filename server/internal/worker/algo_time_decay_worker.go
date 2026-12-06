@@ -45,7 +45,7 @@ func startScoreUpdaterCron(ctx context.Context) {
 
 	// Détermination de la limite de concurrence matérielle stricte (Ex: 8 cœurs = 8 workers)
 	numWorkers := runtime.GOMAXPROCS(0)
-	numan_log.Info(ctx).Int("workers_cpu", numWorkers).Msg("Démarrage du Time-Decay Engine (Calcul des scores)")
+	numan_log.Info(ctx).Worker("time_decay").Int("workers_cpu", numWorkers).Msg("time_decay_worker_started")
 
 	// ── ÉTAPE 2 : LANCEMENT DU POOL DE WORKERS (CONSOMMATEURS) ──────────────
 	for i := 0; i < numWorkers; i++ {
@@ -102,7 +102,7 @@ func RunTimeDecayDeepPass(ctx context.Context) (processed int64, err error) {
 		}
 		posts, errLoad := postgres.FuncLoadPostsForTimeDecay(ctx, tier[0], tier[1])
 		if errLoad != nil {
-			numan_log.Warn(ctx).Err(errLoad).Str("worker", "time_decay").Str("min_age", tier[0]).Str("max_age", tier[1]).Msg("Time-Decay Deep Pass : échec lecture L3")
+			numan_log.Warn(ctx).Err(errLoad).Worker("time_decay").Dep(numan_log.DepPostgres).Str("min_age", tier[0]).Str("max_age", tier[1]).Msg("time_decay_deep_pass_load_failed")
 			// Error already wrapped by postgres.FuncLoadPostsForTimeDecay; propagate it without wrapping again.
 			return processed, errLoad
 		}
@@ -150,7 +150,7 @@ func runTierCron(ctx context.Context, jobs chan<- scoreJob, interval time.Durati
 		case <-ticker.C:
 			token, acquired, errLock := redis.AcquireCronLock(ctx, lockName, interval/2)
 			if errLock != nil {
-				numan_log.Warn(ctx).Err(errLock).Str("worker", "time_decay").Str("lock", lockName).Msg("Time-Decay Worker : Échec acquisition du verrou distribué Redis")
+				numan_log.Warn(ctx).Err(errLock).Worker("time_decay").Dep(numan_log.DepRedis).Str("lock", lockName).Msg("cron_lock_acquire_failed")
 			}
 			if errLock == nil && !acquired && token == "" && redis.CronLocks.IsReady() {
 				continue // Une autre instance worker_node exécute déjà ce tier
@@ -160,15 +160,17 @@ func runTierCron(ctx context.Context, jobs chan<- scoreJob, interval time.Durati
 			posts, err := postgres.FuncLoadPostsForTimeDecay(ctx, minAge, maxAge)
 			if token != "" {
 				if errRel := redis.ReleaseCronLock(ctx, lockName, token); errRel != nil {
-					numan_log.Warn(ctx).Err(errRel).Str("worker", "time_decay").Str("lock", lockName).Msg("Time-Decay Worker : Échec libération du verrou distribué Redis")
+					numan_log.Warn(ctx).Err(errRel).Worker("time_decay").Dep(numan_log.DepRedis).Str("lock", lockName).Msg("cron_lock_release_failed")
 				}
 			}
 			if err != nil {
 				numan_log.Error(ctx).
 					Err(err).
+					Worker("time_decay").
+					Dep(numan_log.DepPostgres).
 					Str("min_age", minAge).
 					Str("max_age", maxAge).
-					Msg("Échec critique du Tier Time-Decay : Impossible de lire PostgreSQL (L3)")
+					Msg("time_decay_tier_load_failed")
 				continue
 			}
 

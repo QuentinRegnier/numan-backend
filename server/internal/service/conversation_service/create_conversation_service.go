@@ -122,12 +122,11 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 	}
 
 	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", conversationID).Msg("Échec de mise en cache L1 de la nouvelle conversation")
+		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conversation_create_object_cache_set_failed")
 	}
 
 	errEnqueueConv := redis.EnqueueDB(ctx, conversationID, conversationID, redis.EntityConversation, redis.ActionCreate, conversationPayload, redis.TargetAll)
 	if errEnqueueConv != nil {
-		numan_log.Error(ctx).Err(errEnqueueConv).Int64("conv_id", conversationID).Msg("Échec d'enregistrement asynchrone de la conversation")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return conversation_models.CreateConversationOutput{}, errEnqueueConv
 	}
@@ -161,7 +160,7 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 			}
 
 			if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-				numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationID).Int64("user_id", memberID).Msg("Échec de mise en cache L1 du membre de la conversation directe")
+				numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_object_cache_set_failed")
 			}
 			if errSpeed := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
 				ConversationID:    memberPayload.ConversationID,
@@ -173,16 +172,16 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 				UnreadCount:       memberPayload.UnreadCount,
 				JoinedAt:          memberPayload.JoinedAt,
 			}); errSpeed != nil {
-				numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", conversationID).Int64("user_id", memberID).Msg("Échec d'ajout au Speed Cache du membre de la conversation directe")
+				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_speed_cache_add_failed")
 			}
 
 			if errQueueMem := redis.EnqueueDB(ctx, memberPayload.ID, conversationID, redis.EntityMembers, redis.ActionCreate, memberPayload, redis.TargetAll); errQueueMem != nil {
-				numan_log.Error(ctx).Err(errQueueMem).Int64("conv_id", conversationID).Int64("member_id", memberPayload.ID).Int64("user_id", memberID).Msg("Échec du Write-Behind lors de la création du membre de conversation directe")
+				numan_log.Error(ctx).Err(errQueueMem).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), memberPayload.ID).Action(numan_log.ActionCreate).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_enqueue_failed")
 			}
 		}
 
 		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationConversationCreated, conversationPayload, directMembers); errDist != nil {
-			numan_log.Warn(ctx).Err(errDist).Int64("conv_id", conversationID).Msg("Échec de distribution temps réel pour la création de conversation directe")
+			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).Msg("direct_conversation_created_ws_distribute_failed")
 		}
 
 	} else if input.Type == variables.ConversationTypeGroup {
@@ -206,7 +205,7 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 		}
 
 		if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, ownerPayload); errSetOwner != nil {
-			numan_log.Warn(ctx).Err(errSetOwner).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du propriétaire du groupe")
+			numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("group_owner_object_cache_set_failed")
 		}
 		if errSpeedOwner := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
 			ConversationID:    ownerPayload.ConversationID,
@@ -218,11 +217,11 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 			UnreadCount:       ownerPayload.UnreadCount,
 			JoinedAt:          ownerPayload.JoinedAt,
 		}); errSpeedOwner != nil {
-			numan_log.Warn(ctx).Err(errSpeedOwner).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec d'ajout au Speed Cache du propriétaire du groupe")
+			numan_log.Warn(ctx).Err(errSpeedOwner).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("group_owner_speed_cache_add_failed")
 		}
 
 		if errQueueOwner := redis.EnqueueDB(ctx, ownerPayload.ID, conversationID, redis.EntityMembers, redis.ActionCreate, ownerPayload, redis.TargetAll); errQueueOwner != nil {
-			numan_log.Error(ctx).Err(errQueueOwner).Int64("conv_id", conversationID).Int64("member_id", ownerPayload.ID).Msg("Échec du Write-Behind lors de la création du propriétaire du groupe")
+			numan_log.Error(ctx).Err(errQueueOwner).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), ownerPayload.ID).Action(numan_log.ActionCreate).ConversationID(conversationID).Msg("group_owner_enqueue_failed")
 		}
 
 		if len(input.ParticipantIDs) > 0 {
@@ -244,7 +243,7 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 		}
 
 		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationConversationCreated, conversationPayload, []int64{callerID}); errDist != nil {
-			numan_log.Warn(ctx).Err(errDist).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de distribution temps réel pour la création du groupe")
+			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).Msg("group_conversation_created_ws_distribute_failed")
 		}
 	}
 

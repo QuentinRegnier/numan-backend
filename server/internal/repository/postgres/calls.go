@@ -65,7 +65,7 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 		err := rows.Scan(scanDest...)
 
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Ligne de publication corrompue ignorée lors du scan SQL")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("scan_posts").Err(err).Msg("postgres_corrupted_post_row_skipped")
 			continue // On ignore la ligne corrompue et on passe à la suivante
 		}
 

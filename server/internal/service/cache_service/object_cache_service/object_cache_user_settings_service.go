@@ -64,7 +64,7 @@ func GetUserSettingsCascade(ctx context.Context, userID int64) (user_settings_mo
 		normalizeUserSettings(&cachedSettings)
 		return cachedSettings, nil
 	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errL1).Int64("user_id", userID).Msg("Erreur L1 lors de la lecture des paramètres utilisateur")
+		numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_settings_l1_read_failed")
 	}
 
 	// ── ÉTAPE 2 : TENTATIVE L2 (MONGODB WARM STORAGE) ────────────────────────
@@ -72,16 +72,16 @@ func GetUserSettingsCascade(ctx context.Context, userID int64) (user_settings_mo
 	mongoDocumentsList, errMongo := mongo.UserSettings.Get(map[string]any{"user_id": userID}, nil)
 
 	if errMongo != nil {
-		numan_log.Warn(ctx).Err(errMongo).Int64("user_id", userID).Msg("Échec L2 lors de la récupération des paramètres utilisateur")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("user_settings_l2_read_failed")
 	} else if len(mongoDocumentsList) > 0 {
 		if errStruct := pkg.ToStruct(mongoDocumentsList[0], &mongoSettingsPayload); errStruct == nil {
 			normalizeUserSettings(&mongoSettingsPayload)
 			if errSet := SetUserSettings(ctx, mongoSettingsPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation L1 des paramètres utilisateur depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("user_settings_l1_rehydration_from_l2_failed")
 			}
 			return mongoSettingsPayload, nil
 		} else {
-			numan_log.Warn(ctx).Err(errStruct).Int64("user_id", userID).Msg("Échec de conversion des paramètres utilisateur L2")
+			numan_log.Warn(ctx).Err(errStruct).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("user_settings_l2_decode_failed")
 		}
 	}
 
@@ -97,14 +97,14 @@ func GetUserSettingsCascade(ctx context.Context, userID int64) (user_settings_mo
 
 		// A. Réhydratation L1 (Redis - Immédiate en RAM)
 		if errSet := SetUserSettings(ctx, postgresSettings); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation L1 des paramètres utilisateur depuis L3")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("user_settings_l1_rehydration_from_l3_failed")
 		}
 
 		// B. Réhydratation L2 (Mongo - Asynchrone via les workers de la file d'attente)
 		go func(payloadToSync user_settings_models.UserSettingsPayload) {
-			backgroundCtx := context.Background() // Contexte détaché de la requête HTTP
+			backgroundCtx := numan_log.DetachContext(ctx) // Contexte détaché de la requête HTTP
 			if err := redis.EnqueueDB(backgroundCtx, payloadToSync.ID, payloadToSync.UserID, redis.EntityUserSettings, redis.ActionUpdate, payloadToSync, redis.TargetMongo); err != nil {
-				numan_log.Warn(backgroundCtx).Err(err).Entity("user_settings", payloadToSync.ID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 des paramètres utilisateur")
+				numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).Entity("user_settings", payloadToSync.ID).TargetUserID(payloadToSync.UserID).Action(numan_log.ActionSync).Msg("user_settings_l2_enqueue_failed")
 			}
 		}(postgresSettings)
 

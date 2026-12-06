@@ -48,7 +48,7 @@ func SetSessionInCache(ctx context.Context, sessionPayload auth_models.SessionsP
 
 		errRedisIndex := redis.SessionIndexes.SetPrimitive(timeoutCtx, indexCompositeKey, sessionPayload.ID)
 		if errRedisIndex != nil {
-			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Msg("Échec de la création de l'index de recherche de session Firebase")
+			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("session_firebase_index_write_failed")
 		}
 	}
 
@@ -69,7 +69,7 @@ func LoadSessionFromCache(ctx context.Context, userID int64, firebaseInstallatio
 		if errRedisIndex == nil {
 			resolvedSessionID = retrievedID
 		} else if !numan_error.Is(errRedisIndex, redis.ErrNotFound) {
-			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture de l'index de session")
+			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("session_index_read_failed")
 		}
 	}
 
@@ -107,27 +107,23 @@ func DeleteSessionFromCache(ctx context.Context, sessionID int64, userID int64, 
 		// 1. POSE DU TOMBSTONE VIA L'ABSTRACTION DDD (Blocage immédiat)
 		err := redis.SessionBlacklist.SetPrimitive(timeoutCtx, indexCompositeKey, "1")
 		if err != nil {
-			appErr := numan_error.NewAppError(
+			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
 				"Impossible de poser le Tombstone de révocation de session.",
 				err,
 			)
-			numan_log.Warn(ctx).Err(appErr).Int64("session_id", sessionID).Msg("Impossible de poser le Tombstone de révocation de session")
-			return appErr
 		}
 
 		// 2. Suppression de l'index de recherche inversé
 		err = redis.SessionIndexes.DeletePrimitive(timeoutCtx, indexCompositeKey)
 		if err != nil {
-			appErr := numan_error.NewAppError(
+			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
 				"Impossible de supprimer l'index de recherche inversé de session.",
 				err,
 			)
-			numan_log.Warn(ctx).Err(appErr).Int64("session_id", sessionID).Msg("Impossible de supprimer l'index de recherche inversé")
-			return appErr
 		}
 	}
 
@@ -155,7 +151,7 @@ func GetFirebaseInstallationIDsCascade(ctx context.Context, userID int64) ([]str
 
 	firebaseTokensList, errRedis := redis.SessionIndexes.SMembers(timeoutCtx, userID)
 	if errRedis != nil {
-		numan_log.Warn(timeoutCtx).Err(errRedis).Int64("user_id", userID).Msg("Erreur L1 lors de la récupération des tokens Firebase")
+		numan_log.Warn(timeoutCtx).Err(errRedis).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("firebase_tokens_l1_read_failed")
 	} else if len(firebaseTokensList) > 0 {
 		return firebaseTokensList, nil
 	}
@@ -164,7 +160,7 @@ func GetFirebaseInstallationIDsCascade(ctx context.Context, userID int64) ([]str
 
 	firebaseTokensList, errMongo := mongo.MongoGetFirebaseInstallationIDs(ctx, userID)
 	if errMongo != nil {
-		numan_log.Warn(ctx).Err(errMongo).Int64("user_id", userID).Msg("Erreur L2 lors de la récupération des tokens Firebase")
+		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("firebase_tokens_l2_read_failed")
 	} else if len(firebaseTokensList) > 0 {
 		// AUTO-GUÉRISON L1 : On répare le cache RAM
 		go healSessionIndexL1(userID, firebaseTokensList)
@@ -187,19 +183,19 @@ func GetFirebaseInstallationIDsCascade(ctx context.Context, userID int64) ([]str
 
 			// PROMOTION L3 -> L2 & L1 (Auto-guérison massive)
 			go func(s auth_models.SessionsPayload) {
-				backgroundCtx := context.Background()
+				backgroundCtx := numan_log.DetachContext(ctx)
 
 				// L1 : Hydratation en RAM de l'objet complet
 				err := SetSessionInCache(backgroundCtx, s)
 				if err != nil {
-					numan_log.Warn(backgroundCtx).Err(err).Int64("session_id", s.ID).Msg("Impossible de poser la session en L1")
+					numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).SessionID(s.ID).Msg("session_l1_rehydration_failed")
 					return
 				}
 
 				// L2 : Asynchrone vers le Warm Storage Mongo
 				err = redis.EnqueueDB(backgroundCtx, s.ID, s.UserID, redis.EntitySession, redis.ActionUpdate, s, redis.TargetMongo)
 				if err != nil {
-					numan_log.Warn(backgroundCtx).Err(err).Int64("session_id", s.ID).Msg("Impossible de mettre en file d'attente la promotion L2 vers Mongo")
+					numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).SessionID(s.ID).Msg("session_l2_enqueue_failed")
 				}
 			}(sessionRecord)
 		}
@@ -227,12 +223,12 @@ func healSessionIndexL1(userID int64, firebaseTokensList []string) {
 	// Utilisation propre de l'abstraction DDD
 	errAdd := redis.SessionIndexes.SAdd(backgroundCtx, userID, argsForRedis...)
 	if errAdd != nil {
-		numan_log.Warn(backgroundCtx).Err(errAdd).Int64("user_id", userID).Msg("Échec de l'auto-guérison du SessionIndex en L1")
+		numan_log.Warn(backgroundCtx).Err(errAdd).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("session_index_l1_heal_failed")
 	}
 
 	err := redis.SessionIndexes.RefreshTTL(backgroundCtx, userID)
 	if err != nil {
-		numan_log.Warn(backgroundCtx).Err(err).Int64("user_id", userID).Msg("Échec de l'auto-guérison du SessionIndex en L1")
+		numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("session_index_l1_ttl_refresh_failed")
 		return
 	}
 }

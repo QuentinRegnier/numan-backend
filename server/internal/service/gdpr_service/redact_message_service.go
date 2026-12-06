@@ -64,10 +64,16 @@ func AdminRedactMessageService(
 			return gdpr_models.AdminRedactMessageOutput{}, errPG
 		}
 
-		_ = mongo.FuncRedactMessageContentL2(ctx, input.MessageID, message_models.GDPRRedactedMessagePlaceholder, input.PurgeAttachments, nowMs)
-		_ = object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID)
+		if errL2 := mongo.FuncRedactMessageContentL2(ctx, input.MessageID, message_models.GDPRRedactedMessagePlaceholder, input.PurgeAttachments, nowMs); errL2 != nil {
+			numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).MessageID(input.MessageID).ConversationID(input.ConversationID).Msg("gdpr_redact_message_l2_failed")
+		}
+		if errDel := object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(input.MessageID).Msg("gdpr_redact_message_cache_evict_failed")
+		}
 		for _, mid := range purgedMediaIDs {
-			_ = object_cache_service.DeleteMediaFromObjectCache(ctx, mid)
+			if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).MessageID(input.MessageID).Msg("gdpr_redact_media_cache_evict_failed")
+			}
 		}
 
 		wsPayload := map[string]any{
@@ -84,7 +90,7 @@ func AdminRedactMessageService(
 			}
 		}
 		if errWS := realtime_service.BroadcastToConversation(ctx, input.ConversationID, "message.updated", wsPayload); errWS != nil {
-			numan_log.Warn(ctx).Err(errWS).Int64("conversation_id", input.ConversationID).Int64("message_id", input.MessageID).Msg("GDPR Redact : échec diffusion WS message.updated")
+			numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).MessageID(input.MessageID).Msg("gdpr_redact_ws_broadcast_failed")
 		}
 
 	case gdpr_models.RedactModeHardDelete:
@@ -95,7 +101,9 @@ func AdminRedactMessageService(
 				return gdpr_models.AdminRedactMessageOutput{}, errMed
 			}
 			for _, mid := range purgedMediaIDs {
-				_ = object_cache_service.DeleteMediaFromObjectCache(ctx, mid)
+				if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).MessageID(input.MessageID).Msg("gdpr_hard_delete_media_cache_evict_failed")
+				}
 			}
 		}
 
@@ -116,9 +124,13 @@ func AdminRedactMessageService(
 		}
 
 		// Immediate L1 eviction (Object Cache + Conversation MessagesIndex ZSET)
-		_ = object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID)
+		if errDel := object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(input.MessageID).Msg("gdpr_hard_delete_message_cache_evict_failed")
+		}
 		if redis.MessagesIndex != nil && redis.MessagesIndex.IsReady() {
-			_ = redis.MessagesIndex.ZRem(ctx, input.ConversationID, strconv.FormatInt(input.MessageID, 10))
+			if errRem := redis.MessagesIndex.ZRem(ctx, input.ConversationID, strconv.FormatInt(input.MessageID, 10)); errRem != nil {
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).MessageID(input.MessageID).Msg("gdpr_hard_delete_message_index_remove_failed")
+			}
 		}
 
 		if errWS := realtime_service.BroadcastToConversation(ctx, input.ConversationID, "message.deleted", map[string]any{
@@ -127,17 +139,17 @@ func AdminRedactMessageService(
 			"hard_deleted":    true,
 			"updated_at":      nowMs,
 		}); errWS != nil {
-			numan_log.Warn(ctx).Err(errWS).Int64("conversation_id", input.ConversationID).Int64("message_id", input.MessageID).Msg("GDPR HardDelete Message : échec diffusion WS message.deleted")
+			numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).MessageID(input.MessageID).Msg("gdpr_hard_delete_ws_broadcast_failed")
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, adminID).
-		Int64("conversation_id", input.ConversationID).
-		Int64("message_id", input.MessageID).
+		Int64("admin_id", adminID).
+		ConversationID(input.ConversationID).
+		MessageID(input.MessageID).
 		Str("redact_mode", input.RedactMode).
 		Int("attachments_purged", len(purgedMediaIDs)).
-		Msg("Caviardage / suppression ciblée DPO RGPD Art. 17 exécuté")
+		Msg("gdpr_message_redacted_by_dpo")
 
 	return gdpr_models.AdminRedactMessageOutput{
 		ConversationID:    input.ConversationID,

@@ -367,7 +367,7 @@ func NewRedisClient(cfg RedisTierConfig) redis.UniversalClient {
 
 // InitRedis initialise les 3 tiers logiques Redis (Core, Object Pool, Pub/Sub).
 // Lorsque REDIS_OBJECT_* ou REDIS_PUBSUB_* sont absents, ils pointent vers RdbCore sans ouvrir de pool TCP supplémentaire.
-func InitRedis() {
+func InitRedis() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -375,19 +375,13 @@ func InitRedis() {
 	coreCfg := ResolveTierConfig("REDIS")
 	coreClient := NewRedisClient(coreCfg)
 	if err := coreClient.Ping(ctx).Err(); err != nil {
-		numan_log.Fatal(ctx).Err(err).
-			Str("redis_tier", "core").
-			Str("redis_mode", coreCfg.Mode()).
-			Str("redis_addr", coreCfg.Addr).
-			Int("redis_cluster_nodes", len(coreCfg.ClusterAddrs)).
-			Int("redis_sentinel_count", len(coreCfg.SentinelAddrs)).
-			Bool("redis_tls", coreCfg.TLSConfig != nil).
-			Msg("Impossible de se connecter à Redis Core (Tier 1)")
+		return numan_error.Errorf("redis core ping failed (mode=%s addr=%s): %w", coreCfg.Mode(), coreCfg.Addr, err)
 	}
 	RdbCore = coreClient
 	Rdb = coreClient
 
 	numan_log.Info(ctx).
+		Dep(numan_log.DepRedis).
 		Str("redis_tier", "core").
 		Str("redis_mode", coreCfg.Mode()).
 		Str("redis_addr", coreCfg.Addr).
@@ -395,7 +389,7 @@ func InitRedis() {
 		Int("redis_sentinel_count", len(coreCfg.SentinelAddrs)).
 		Bool("redis_tls", coreCfg.TLSConfig != nil).
 		Int("pool_size", coreCfg.PoolSize).
-		Msg("Connexion à Redis Core (Tier 1) réussie")
+		Msg("redis_core_connected")
 
 	// Tier 2 : Redis Object Pool (Optionnel — tolère le démarrage dégradé si MongoDB L2 est actif)
 	objCfg := ResolveTierConfig("REDIS_OBJECT")
@@ -403,21 +397,23 @@ func InitRedis() {
 		objClient := NewRedisClient(objCfg)
 		if err := objClient.Ping(ctx).Err(); err != nil {
 			numan_log.Warn(ctx).Err(err).
+				Dep(numan_log.DepRedis).
 				Str("redis_tier", "objects").
 				Str("redis_mode", objCfg.Mode()).
-				Msg("Redis Object Pool (Tier 2) injoignable au démarrage ; mode dégradé toléré (repli MongoDB L2)")
+				Msg("redis_objects_tier_unreachable_degraded")
 		} else {
 			numan_log.Info(ctx).
+				Dep(numan_log.DepRedis).
 				Str("redis_tier", "objects").
 				Str("redis_mode", objCfg.Mode()).
 				Int("redis_cluster_nodes", len(objCfg.ClusterAddrs)).
 				Int("pool_size", objCfg.PoolSize).
-				Msg("Connexion à Redis Object Pool (Tier 2 — 100% RAM éphémère) réussie")
+				Msg("redis_objects_tier_connected")
 		}
 		RdbObjects = objClient
 	} else {
 		RdbObjects = RdbCore
-		numan_log.Info(ctx).Str("redis_tier", "objects").Msg("Redis Object Pool non configuré : repli transparent sur Redis Core (0 connexion supplémentaire)")
+		numan_log.Info(ctx).Dep(numan_log.DepRedis).Str("redis_tier", "objects").Msg("redis_objects_tier_fallback_core")
 	}
 
 	// Tier 3 : Redis Pub/Sub (Optionnel — repli sur Redis Core si non configuré)
@@ -426,22 +422,25 @@ func InitRedis() {
 		psClient := NewRedisClient(pubsubCfg)
 		if err := psClient.Ping(ctx).Err(); err != nil {
 			numan_log.Warn(ctx).Err(err).
+				Dep(numan_log.DepRedis).
 				Str("redis_tier", "pubsub").
 				Str("redis_mode", pubsubCfg.Mode()).
-				Msg("Redis Pub/Sub (Tier 3) injoignable au démarrage")
+				Msg("redis_pubsub_tier_unreachable")
 		} else {
 			numan_log.Info(ctx).
+				Dep(numan_log.DepRedis).
 				Str("redis_tier", "pubsub").
 				Str("redis_mode", pubsubCfg.Mode()).
 				Int("redis_cluster_nodes", len(pubsubCfg.ClusterAddrs)).
 				Bool("sharded_pubsub", IsClusterClient(psClient)).
-				Msg("Connexion à Redis Pub/Sub (Tier 3) réussie")
+				Msg("redis_pubsub_tier_connected")
 		}
 		RdbPubSub = psClient
 	} else {
 		RdbPubSub = RdbCore
-		numan_log.Info(ctx).Str("redis_tier", "pubsub").Msg("Redis Pub/Sub non configuré : repli transparent sur Redis Core (0 connexion supplémentaire)")
+		numan_log.Info(ctx).Dep(numan_log.DepRedis).Str("redis_tier", "pubsub").Msg("redis_pubsub_tier_fallback_core")
 	}
+	return nil
 }
 
 // ShardMemorySnapshot capture l'état mémoire et client d'un nœud/shard Redis.
@@ -502,7 +501,7 @@ func CollectTierEvictedKeys(ctx context.Context, client redis.UniversalClient) (
 		if err := clusterClient.ForEachMaster(ctx, func(c context.Context, master *redis.Client) error {
 			info, err := master.Info(c, "stats").Result()
 			if err != nil {
-				numan_log.Warn(c).Err(err).Msg("Impossible de collecter INFO stats sur un master Redis Cluster")
+				numan_log.Warn(c).Err(err).Dep(numan_log.DepRedis).Msg("redis_cluster_master_info_stats_failed")
 				return nil
 			}
 			if v, ok := ParseEvictedKeys(info); ok {
@@ -511,7 +510,7 @@ func CollectTierEvictedKeys(ctx context.Context, client redis.UniversalClient) (
 			}
 			return nil
 		}); err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec d'itération sur les masters Redis Cluster pour CollectTierEvictedKeys")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("redis_cluster_evicted_keys_iteration_failed")
 		}
 		return total, found
 	}
@@ -579,7 +578,7 @@ func CollectTierTelemetry(ctx context.Context, tierName string, client redis.Uni
 			snap.TotalEvictedKeys += sh.EvictedKeys
 			return nil
 		}); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("redis_tier", tierName).Msg("Échec d'itération sur les masters Redis Cluster pour CollectTierTelemetry")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Str("redis_tier", tierName).Msg("redis_cluster_telemetry_iteration_failed")
 		}
 	} else if stdClient, ok := client.(*redis.Client); ok {
 		addr := ""

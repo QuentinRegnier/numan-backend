@@ -165,7 +165,7 @@ func SetupMockDB(t *testing.T, onQuery queryHandler, onExec execHandler) (*sql.D
 
 	cleanup := func() {
 		if err := db.Close(); err != nil {
-			numan_log.Error(context.Background()).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepPostgres).Msg("test_postgres_close_failed")
 		}
 		infradb.PostgresDB = origDB
 		infradb.PostgresReadDB = origReadDB
@@ -204,10 +204,10 @@ func SetupTestPostgresReadWrite(
 
 	cleanup := func() {
 		if err := readDB.Close(); err != nil {
-			numan_log.Error(context.Background()).Err(err).Msg("Impossible de fermer le pool SQL Read Replica de test")
+			numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepPostgres).Msg("test_postgres_read_replica_close_failed")
 		}
 		if err := writeDB.Close(); err != nil {
-			numan_log.Error(context.Background()).Err(err).Msg("Impossible de fermer le pool SQL Primary de test")
+			numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepPostgres).Msg("test_postgres_primary_close_failed")
 		}
 		infradb.PostgresDB = origDB
 		infradb.PostgresReadDB = origReadDB

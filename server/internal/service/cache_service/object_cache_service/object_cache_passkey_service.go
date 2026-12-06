@@ -58,22 +58,22 @@ func GetUserPasskeysCascade(ctx context.Context, userID int64) ([]two_factor_mod
 	if errL1 := redis.Passkeys.GetObject(ctx, passkeyUserKey(userID), &cachedList); errL1 == nil && len(cachedList) > 0 {
 		return cachedList, nil
 	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errL1).Int64("user_id", userID).Msg("Erreur L1 lors de la lecture des Passkeys utilisateur")
+		numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("passkeys_l1_read_failed")
 	}
 
 	// 2. TENTATIVE L2 (MongoDB Warm Storage)
 	if listL2, errL2 := mongo.MongoLoadUserPasskeys(ctx, userID); errL2 != nil {
-		numan_log.Warn(ctx).Err(errL2).Int64("user_id", userID).Msg("Échec L2 lors du chargement des Passkeys utilisateur")
+		numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("passkeys_l2_read_failed")
 	} else if len(listL2) > 0 {
 		if errSet := redis.Passkeys.SetObject(ctx, passkeyUserKey(userID), listL2); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la liste des Passkeys utilisateur depuis L2")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("passkeys_list_l1_rehydration_from_l2_failed")
 		}
 		for _, p := range listL2 {
 			if errSet := redis.Passkeys.SetObject(ctx, p.ID, p); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par ID depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_id_l1_rehydration_from_l2_failed")
 			}
 			if errSet := redis.Passkeys.SetObject(ctx, passkeyCredKey(p.CredentialID), p); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par CredentialID depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_cred_l1_rehydration_from_l2_failed")
 			}
 		}
 		return listL2, nil
@@ -89,21 +89,21 @@ func GetUserPasskeysCascade(ctx context.Context, userID int64) ([]two_factor_mod
 	if len(listL3) > 0 {
 		// Auto-guérison L3 -> L1 (Synchrone)
 		if errSet := redis.Passkeys.SetObject(ctx, passkeyUserKey(userID), listL3); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la liste des Passkeys utilisateur depuis L3")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("passkeys_list_l1_rehydration_from_l3_failed")
 		}
 		for _, p := range listL3 {
 			if errSet := redis.Passkeys.SetObject(ctx, p.ID, p); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par ID depuis L3")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_id_l1_rehydration_from_l3_failed")
 			}
 			if errSet := redis.Passkeys.SetObject(ctx, passkeyCredKey(p.CredentialID), p); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par CredentialID depuis L3")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", p.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_cred_l1_rehydration_from_l3_failed")
 			}
 
 			// Auto-guérison L3 -> L2 (Asynchrone via EnqueueDB)
 			go func(pk two_factor_models.PasskeyPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				if err := redis.EnqueueDB(bgCtx, pk.ID, pk.UserID, redis.EntityPasskey, redis.ActionUpdate, pk, redis.TargetMongo); err != nil {
-					numan_log.Warn(bgCtx).Err(err).Entity("passkey", pk.ID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 de la Passkey")
+					numan_log.Error(bgCtx).Err(err).Dep(numan_log.DepRedis).Entity("passkey", pk.ID).Action(numan_log.ActionSync).Msg("passkey_l2_enqueue_failed")
 				}
 			}(p)
 		}
@@ -119,18 +119,18 @@ func GetPasskeyByCredentialIDCascade(ctx context.Context, credentialID string) (
 	if errL1 := redis.Passkeys.GetObject(ctx, passkeyCredKey(credentialID), &cached); errL1 == nil && cached.ID != 0 {
 		return cached, nil
 	} else if errL1 != nil && !numan_error.Is(errL1, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errL1).Msg("Erreur L1 lors de la lecture de la Passkey par CredentialID")
+		numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).Msg("passkey_by_cred_l1_read_failed")
 	}
 
 	// 2. TENTATIVE L2 (MongoDB Warm Storage)
 	if pL2, errL2 := mongo.MongoGetPasskeyByCredentialID(ctx, credentialID); errL2 != nil {
-		numan_log.Warn(ctx).Err(errL2).Msg("Échec L2 lors de la lecture de la Passkey par CredentialID")
+		numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Msg("passkey_by_cred_l2_read_failed")
 	} else if pL2.ID != 0 {
 		if errSet := redis.Passkeys.SetObject(ctx, pL2.ID, pL2); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Entity("passkey", pL2.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par ID depuis L2")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", pL2.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_id_l1_rehydration_from_l2_failed")
 		}
 		if errSet := redis.Passkeys.SetObject(ctx, passkeyCredKey(pL2.CredentialID), pL2); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Entity("passkey", pL2.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par CredentialID depuis L2")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", pL2.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_cred_l1_rehydration_from_l2_failed")
 		}
 		return pL2, nil
 	}
@@ -147,17 +147,17 @@ func GetPasskeyByCredentialIDCascade(ctx context.Context, credentialID string) (
 
 	// Auto-guérison L3 -> L1
 	if errSet := redis.Passkeys.SetObject(ctx, pL3.ID, pL3); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Entity("passkey", pL3.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par ID depuis L3")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", pL3.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_id_l1_rehydration_from_l3_failed")
 	}
 	if errSet := redis.Passkeys.SetObject(ctx, passkeyCredKey(pL3.CredentialID), pL3); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Entity("passkey", pL3.ID).Action(numan_log.ActionHydrate).Msg("Échec de la mise en cache L1 de la Passkey par CredentialID depuis L3")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("passkey", pL3.ID).Action(numan_log.ActionHydrate).Msg("passkey_by_cred_l1_rehydration_from_l3_failed")
 	}
 
 	// Auto-guérison L3 -> L2
 	go func(pk two_factor_models.PasskeyPayload) {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		if err := redis.EnqueueDB(bgCtx, pk.ID, pk.UserID, redis.EntityPasskey, redis.ActionUpdate, pk, redis.TargetMongo); err != nil {
-			numan_log.Warn(bgCtx).Err(err).Entity("passkey", pk.ID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 de la Passkey")
+			numan_log.Error(bgCtx).Err(err).Dep(numan_log.DepRedis).Entity("passkey", pk.ID).Action(numan_log.ActionSync).Msg("passkey_l2_enqueue_failed")
 		}
 	}(pL3)
 

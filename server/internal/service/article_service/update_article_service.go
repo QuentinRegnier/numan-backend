@@ -105,9 +105,9 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 	// 2. Enqueue Write-Behind vers MongoDB L2 et PostgreSQL L3 (avec restauration L1 si échec)
 	if errQ := redis.EnqueueDB(ctx, updated.ID, updated.ID, redis.EntityArticle, redis.ActionUpdate, updated, redis.TargetAll); errQ != nil {
 		if errRollback := object_cache_service.SetArticleInCache(ctx, existing); errRollback != nil {
-			numan_log.Warn(ctx).Err(errRollback).Int64("article_id", updated.ID).Msg("Échec de la restauration L1 après échec EnqueueDB lors de la mise à jour d'article")
+			numan_log.Warn(ctx).Err(errRollback).Dep(numan_log.DepRedis).Entity("article", updated.ID).Msg("article_update_l1_rollback_failed")
 		}
-		numan_log.Error(ctx).Err(errQ).Int64("article_id", updated.ID).Msg("Échec EnqueueDB lors de la mise à jour d'article, restauration L1 effectuée")
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("article", updated.ID).Action(numan_log.ActionUpdate).Msg("article_update_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errQ
 	}
@@ -118,16 +118,16 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 		var errDeact error
 		deactivatedIDs, errDeact = media_service.DeactivateAdminMediaBatch(ctx, removedMediaIDs, updated.ID)
 		if errDeact != nil {
-			numan_log.Warn(ctx).Err(errDeact).Int64("article_id", updated.ID).Msg("Avertissement lors de la désactivation des anciens médias d'article")
+			numan_log.Warn(ctx).Err(errDeact).Entity("article", updated.ID).Msg("article_old_media_deactivate_failed")
 		}
 	}
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int64("article_id", updated.ID).
+		Entity("article", updated.ID).
 		Int("visibility", updated.Visibility).
 		Int("deactivated_media_count", len(deactivatedIDs)).
-		Msg("Article Markdown mis à jour avec succès")
+		Msg("article_updated")
 
 	return article_models.UpdateArticleOutput{
 		Article:            BuildArticleDetailView(ctx, updated),

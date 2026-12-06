@@ -45,7 +45,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 
 			// AUTO-GUÉRISON L1 (RAM)
 			if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L2")
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("post_l1_heal_from_l2_failed")
 			}
 		}
 	}
@@ -65,7 +65,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 
 	postsFromPostgres, errPg := postgres.FuncLoadPosts(ctx, postIDsMissingFromL2, len(postIDsMissingFromL2), 0)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Msg("Erreur critique lors du Fetch L3 des posts manquants")
+		numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("posts_cascade_l3_fetch_failed")
 		return resolvedPostsMap // Retourne la map partielle pour limiter les dégâts
 	}
 
@@ -74,14 +74,14 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 
 		// AUTO-GUÉRISON L1 (Synchrone en RAM)
 		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("post_id", postPayload.ID).Msg("Échec de l'auto-guérison L1 du post depuis L3")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("post_l1_heal_from_l3_failed")
 		}
 
 		// AUTO-GUÉRISON L2 (Asynchrone vers Mongo)
 		go func(p post_models.PostPayload) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if errQueue := redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Int64("post_id", p.ID).Msg("Échec de l'auto-guérison L2 du post depuis L3")
+				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).PostID(p.ID).Action(numan_log.ActionHydrate).Msg("post_l2_heal_enqueue_failed")
 			}
 		}(postPayload)
 	}

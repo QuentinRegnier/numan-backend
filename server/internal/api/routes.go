@@ -62,9 +62,6 @@ func SetupCommonMiddlewares(r *gin.Engine) {
 
 	// 4. CLIENT META : Extrait l'IP client, le port source et le hash UA pour les logs techniques LCEN et l'audit CNIL
 	r.Use(middleware.ClientMetaMiddleware())
-
-	// 5. RECOVERY : Récupération automatique des panics (évite que le serveur crash totalement)
-	r.Use(gin.Recovery())
 }
 
 // SetupWebSocketRoutes monte uniquement le point d'entrée WebSocket sécurisé (mode ws_node ou monolith).

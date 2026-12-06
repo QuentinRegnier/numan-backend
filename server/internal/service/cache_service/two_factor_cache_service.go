@@ -35,7 +35,7 @@ func GetPreAuthSession(ctx context.Context, token string) (auth_models.PreAuthSe
 
 	if session.Attempts >= variables.TwoFactorMaxAttempts {
 		if errDel := DeletePreAuthSession(ctx, token); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Action(numan_log.ActionEvict).Msg("Échec de suppression de la session de pré-authentification après dépassement des tentatives")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Action(numan_log.ActionEvict).Msg("preauth_session_evict_after_max_attempts_failed")
 		}
 		return auth_models.PreAuthSession{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Trop de tentatives échouées. Veuillez recommencer.", nil)
 	}
@@ -48,7 +48,7 @@ func IncrementPreAuthAttempts(ctx context.Context, session auth_models.PreAuthSe
 	session.Attempts++
 	if session.Attempts >= variables.TwoFactorMaxAttempts {
 		if errDel := DeletePreAuthSession(ctx, session.Token); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Action(numan_log.ActionEvict).Msg("Échec de suppression de la session de pré-authentification révoquée")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Action(numan_log.ActionEvict).Msg("preauth_session_revoked_evict_failed")
 		}
 		return numan_error.NewForbidden(numan_error.CodeForbidden, "Trop de tentatives échouées. Session révoquée.", nil)
 	}

@@ -7,7 +7,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -66,7 +65,6 @@ func fetchRelationsHydrated(ctx context.Context, callerID int64, primaryTargetID
 	if errCacheIndex != nil || len(matchedUserIDs) == 0 {
 		matchedUserIDsFromPg, errPg := postgres.FuncLoadRelationsByDirectionPaginated(ctx, primaryTargetID, targetState, searchDirection, fetchLimit, fetchOffset)
 		if errPg != nil {
-			numan_log.Error(ctx).Err(errPg).Int64("user_id", primaryTargetID).Msg("Échec L3 lors de la récupération des relations")
 			// Error already wrapped by postgres.FuncLoadRelationsByDirectionPaginated; propagate it without wrapping again.
 			return nil, errPg
 		}

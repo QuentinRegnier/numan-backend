@@ -64,10 +64,10 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
 		for _, reactionPayload := range messageReactions {
 			go func(react message_models.MessageReactionPayload) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 				// EntityMessageReaction va déclencher l'UPSERT côté Worker Mongo (SetUpsert: true)
 				if errSync := redis.EnqueueDB(bgCtx, react.ID, react.MessageID, redis.EntityMessageReaction, redis.ActionUpdate, react, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Int64("message_id", react.MessageID).Int64("user_id", react.UserID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 d'une réaction de message")
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).MessageID(react.MessageID).TargetUserID(react.UserID).Action(numan_log.ActionSync).Msg("message_reaction_mongo_rehydrate_enqueue_failed")
 				}
 			}(reactionPayload)
 		}

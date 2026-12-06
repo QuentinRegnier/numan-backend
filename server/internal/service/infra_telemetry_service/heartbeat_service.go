@@ -47,7 +47,7 @@ func StartPodHeartbeatPublisher(parentCtx context.Context, cfg HeartbeatConfig) 
 	go func() {
 		defer close(done)
 		if err := PublishPodHeartbeatOnce(ctx, cfg); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("pod", cfg.PodName).Msg("Échec publication initiale heartbeat télémétrie pod")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(cfg.DatacenterID).Str("pod", cfg.PodName).Msg("infra_telemetry_initial_heartbeat_failed")
 		}
 		ticker := time.NewTicker(cfg.Interval)
 		defer ticker.Stop()
@@ -57,7 +57,7 @@ func StartPodHeartbeatPublisher(parentCtx context.Context, cfg HeartbeatConfig) 
 				return
 			case <-ticker.C:
 				if err := PublishPodHeartbeatOnce(ctx, cfg); err != nil {
-					numan_log.Warn(ctx).Err(err).Str("pod", cfg.PodName).Msg("Échec publication heartbeat télémétrie pod")
+					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(cfg.DatacenterID).Str("pod", cfg.PodName).Msg("infra_telemetry_heartbeat_publish_failed")
 				}
 			}
 		}

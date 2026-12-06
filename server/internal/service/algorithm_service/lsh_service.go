@@ -118,7 +118,7 @@ func getLSHCandidateIDs(ctx context.Context, targetHash uint32) (map[int64]bool,
 	for _, hashValue := range neighborHashes {
 		memberIDs, err := redis.LSHBuckets.SMembers(ctx, hashValue)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Uint32("bucket", hashValue).Msg("Lookup LSH bucket ignoré")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Uint32("lsh_bucket", hashValue).Msg("lsh_bucket_lookup_skipped")
 			continue
 		}
 		parsedIDs := pkg.ParseInt64List(memberIDs)
@@ -142,7 +142,7 @@ func PurgePostVectors(ctx context.Context, postID int64) error {
 	if err := redis.ContentVectors.GetObject(ctx, postID, &payload); err == nil {
 		err = removeLSHBucket(ctx, postID, payload.LSHHash)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("post_id", postID).Msg("Impossible de retirer le post de son bucket LSH")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postID).Msg("lsh_bucket_remove_failed")
 			return err
 		}
 	}

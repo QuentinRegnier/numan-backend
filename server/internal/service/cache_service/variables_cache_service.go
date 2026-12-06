@@ -131,7 +131,7 @@ func ApplyAndBroadcastDynamicVariablesPatch(ctx context.Context, preparedPatch *
 		UpdatedAt: domain.NowMillis(),
 	}
 	if errPub := PublishDynamicVariablesSync(ctx, syncEvt); errPub != nil {
-		numan_log.Warn(ctx).Err(errPub).Int64("version", newVersion).Msg("Variables dynamiques : échec de la publication Pub/Sub (rattrapage automatique par la boucle de réconciliation)")
+		numan_log.Warn(ctx).Err(errPub).Dep(numan_log.DepRedis).Int64("version", newVersion).Msg("dynamic_variables_pubsub_publish_failed")
 	}
 
 	return newVersion, nil

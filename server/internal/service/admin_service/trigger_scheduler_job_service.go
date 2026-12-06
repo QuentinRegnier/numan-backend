@@ -35,11 +35,10 @@ func TriggerSchedulerJobService(ctx context.Context, callerID int64, adminGrade 
 	}
 
 	numan_log.Info(ctx).
-		Int64("admin_id", callerID).
-		Str("job", input.JobName).
+		Job(input.JobName).
 		Bool("force", input.Force).
 		Bool("queued_remote", queued).
-		Msg("Déclenchement manuel d'un job scheduler par un administrateur.")
+		Msg("admin_scheduler_job_triggered")
 
 	return admin_models.SchedulerActionOutput{
 		Status: status,

@@ -168,10 +168,10 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 
 	// ── ÉTAPE 4 : INDEXATION EN CACHE L1 ET SPEED CACHE ─────────────────────
 	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, communityPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", newConversationID).Msg("Échec de mise en cache L1 de la communauté")
+		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_object_cache_set_failed")
 	}
 	if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, ownerMemberPayload); errSetOwner != nil {
-		numan_log.Warn(ctx).Err(errSetOwner).Int64("conv_id", newConversationID).Int64("user_id", designatedOwnerID).Msg("Échec de mise en cache L1 du propriétaire de la communauté")
+		numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(newConversationID).TargetUserID(designatedOwnerID).Msg("community_create_owner_cache_set_failed")
 	}
 	cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, ownerMemberPayload, 0)
 
@@ -179,7 +179,7 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 	if adminCreatorPayload != nil {
 		initialMembers = 2
 		if errSetAdmin := object_cache_service.SetMemberInObjectCache(ctx, *adminCreatorPayload); errSetAdmin != nil {
-			numan_log.Warn(ctx).Err(errSetAdmin).Int64("conv_id", newConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du créateur de la communauté")
+			numan_log.Warn(ctx).Err(errSetAdmin).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_creator_cache_set_failed")
 		}
 		cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, *adminCreatorPayload, 0)
 	}
@@ -192,16 +192,16 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		MemberCount:      initialMembers,
 	}
 	if errStoreLite := cache_service.StoreCommunityLiteInSpeedCache(ctx, communitySearchRecord); errStoreLite != nil {
-		numan_log.Warn(ctx).Err(errStoreLite).Int64("conv_id", newConversationID).Msg("Échec d'indexation CommunityLite dans le Speed Cache")
+		numan_log.Warn(ctx).Err(errStoreLite).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_lite_cache_store_failed")
 	}
 
 	// ── ÉTAPE 4B : INDEXATION RECOMMANDATION COMMUNAUTÉS PUBLIQUES (L1) ─────
 	if _, errIdx := cache_service.AddUserPublicCommunity(ctx, designatedOwnerID, newConversationID); errIdx != nil {
-		numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", newConversationID).Int64("user_id", designatedOwnerID).Msg("Échec d'ajout du propriétaire dans user:public_comms")
+		numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(newConversationID).TargetUserID(designatedOwnerID).Msg("community_create_owner_public_comm_index_failed")
 	}
 	if adminCreatorPayload != nil {
 		if _, errIdx := cache_service.AddUserPublicCommunity(ctx, callerID, newConversationID); errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", newConversationID).Int64("user_id", callerID).Msg("Échec d'ajout du créateur dans user:public_comms")
+			numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_creator_public_comm_index_failed")
 		}
 	}
 
@@ -215,21 +215,21 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		community_recommendation_service.LoadScoringConfig(),
 	)
 	if errRank := cache_service.UpsertRankedCommunityScore(ctx, normalizedLang, newConversationID, initialScore); errRank != nil {
-		numan_log.Warn(ctx).Err(errRank).Int64("conv_id", newConversationID).Str("lang", normalizedLang).Msg("Échec d'initialisation du score dans le ZSET de recommandation")
+		numan_log.Warn(ctx).Err(errRank).Dep(numan_log.DepRedis).ConversationID(newConversationID).Lang(normalizedLang).Msg("community_create_recommendation_score_init_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE WRITE-BEHIND ───────────────────────
 	if errQueue := redis.EnqueueDB(ctx, communityPayload.ID, communityPayload.ID, redis.EntityConversation, redis.ActionCreate, communityPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("conv_id", communityPayload.ID).Msg("Échec d'enqueue de la communauté")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityConversation), communityPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).Msg("community_create_enqueue_failed")
 	}
 
 	if errQueue := redis.EnqueueDB(ctx, ownerMemberPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, ownerMemberPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("member_id", ownerMemberPayload.ID).Msg("Échec d'enqueue du propriétaire de la communauté")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), ownerMemberPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).TargetUserID(designatedOwnerID).Msg("community_create_owner_enqueue_failed")
 	}
 
 	if adminCreatorPayload != nil {
 		if errQueue := redis.EnqueueDB(ctx, adminCreatorPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, *adminCreatorPayload, redis.TargetAll); errQueue != nil {
-			numan_log.Error(ctx).Err(errQueue).Int64("member_id", adminCreatorPayload.ID).Int64("conv_id", communityPayload.ID).Msg("Échec d'enqueue du créateur de la communauté")
+			numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), adminCreatorPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).Msg("community_create_creator_enqueue_failed")
 		}
 	}
 

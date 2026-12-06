@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/serverless/watermark/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,7 +38,7 @@ func signHMACToken(t *testing.T, secret string, claims CapabilityClaims) string 
 func baseClaims(now time.Time, kid string) CapabilityClaims {
 	return CapabilityClaims{
 		Version:     CapabilityVersionV1,
-		Audience:    DefaultAudience,
+		Audience:    config.DefaultCapabilityAudience,
 		Method:      http.MethodGet,
 		MediaID:     1001,
 		ObjectKey:   "users/42/media/photo.avif",
@@ -62,7 +63,7 @@ func TestVerifier_Ed25519_ValidAndKeyRotation(t *testing.T) {
 	v, err := NewEd25519Verifier(map[string]string{
 		"kid-1": base64.StdEncoding.EncodeToString(pub1),
 		"kid-2": base64.RawURLEncoding.EncodeToString(pub2),
-	}, DefaultAudience, 3600, 60)
+	}, config.DefaultCapabilityAudience, 3600, 60)
 	require.NoError(t, err)
 
 	now := time.Unix(1760000000, 0).UTC()
@@ -85,7 +86,7 @@ func TestVerifier_RejectsInvalidExpiredAlteredWrongAudienceWrongMethod(t *testin
 
 	v, err := NewEd25519Verifier(map[string]string{
 		"kid-1": base64.StdEncoding.EncodeToString(pub),
-	}, DefaultAudience, 3600, 60)
+	}, config.DefaultCapabilityAudience, 3600, 60)
 	require.NoError(t, err)
 
 	now := time.Unix(1760000000, 0).UTC()
@@ -154,7 +155,7 @@ func TestVerifier_RejectsInvalidExpiredAlteredWrongAudienceWrongMethod(t *testin
 
 func TestVerifier_HMACFallback(t *testing.T) {
 	secret := "dedicated-hmac-secret-at-least-32-chars!!"
-	v, err := NewHMACVerifier(map[string]string{"hk-1": secret}, DefaultAudience, 3600, 60)
+	v, err := NewHMACVerifier(map[string]string{"hk-1": secret}, config.DefaultCapabilityAudience, 3600, 60)
 	require.NoError(t, err)
 
 	now := time.Unix(1760000000, 0).UTC()

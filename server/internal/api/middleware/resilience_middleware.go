@@ -11,44 +11,42 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TraceIDMiddleware génère un Snowflake ID unique pour chaque requête entrante.
+// TraceIDMiddleware generates a unique Snowflake trace_id for each incoming request
+// and propagates it into both Gin context and c.Request.Context().
 func TraceIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Utilisation du moteur Snowflake (Génération en ~1ns, sans allocation BDD)
 		traceID := strconv.FormatInt(pkg.GenerateID(), 10)
 
-		// 1. Injection dans le contexte interne pour les handlers
-		c.Set("trace_id", traceID)
-
-		// 2. Injection dans les headers de retour pour le client (facilite le débuggage en prod)
+		c.Set(numan_log.LogKeyTraceID, traceID)
+		if c.Request != nil {
+			c.Request = c.Request.WithContext(numan_log.WithTraceID(c.Request.Context(), traceID))
+		}
 		c.Header("X-Trace-ID", traceID)
 
 		c.Next()
 	}
 }
 
-// CustomRecoveryMiddleware remplace le gin.Recovery() basique.
-// Il capture les crashs, extrait le TraceID, loggue la Stack Trace et renvoie une 500 JSON.
+// CustomRecoveryMiddleware intercepts panics, emits a structured panic_recovered error log
+// with stack trace and trace_id, and responds with a sanitized 500 PublicErrorResponse.
 func CustomRecoveryMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if r := recover(); r != nil {
-				traceID := c.GetString("trace_id")
+				logCtx := requestLogContext(c)
+				traceID := numan_log.TraceIDFromContext(logCtx)
 				if traceID == "" {
 					traceID = "unknown_panic"
+					logCtx = numan_log.WithTraceID(logCtx, traceID)
 				}
 
-				// Capture de la Stack Trace complète
 				stack := debug.Stack()
 
-				// Log asynchrone et propre du crash
-				numan_log.Error(c).
-					Str("trace_id", traceID).
+				numan_log.Error(logCtx).
 					Interface("panic_reason", r).
 					Bytes("stack_trace", stack).
-					Msg("🔥 PANIC RECOVERED: Le serveur a empêché un crash total.")
+					Msg("panic_recovered")
 
-				// Retour propre au client
 				c.AbortWithStatusJSON(http.StatusInternalServerError, numan_error.PublicErrorResponse{
 					Error:   "Erreur critique du serveur.",
 					Code:    numan_error.CodeInternalError,

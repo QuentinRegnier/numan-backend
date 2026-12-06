@@ -114,7 +114,7 @@ func MongoLoadActiveUserRecoSkips(ctx context.Context, userID int64) ([]int64, e
 	}
 	defer func() {
 		if closeErr := cur.Close(ctx); closeErr != nil {
-			numan_log.Warn(ctx).Err(closeErr).Str("collection", UserRecoSkips.Name).Msg("Échec de la fermeture du curseur MongoDB (user reco skips)")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(UserRecoSkips.Name).Operation("load_active_user_reco_skips").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

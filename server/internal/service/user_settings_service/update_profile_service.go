@@ -104,7 +104,7 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 		// A. Tuer l'ancien fantôme de MinIO/Base (S'il en avait un)
 		if userPayload.ProfilePictureID > 0 {
 			if errDeact := media_service.DeactivateMediaBatch(ctx, []int64{userPayload.ProfilePictureID}, userID); errDeact != nil {
-				numan_log.Warn(ctx).Err(errDeact).Int64("user_id", userID).Int64("media_id", userPayload.ProfilePictureID).Msg("Impossible de désactiver l'ancienne photo de profil")
+				numan_log.Warn(ctx).Err(errDeact).MediaID(userPayload.ProfilePictureID).Msg("profile_old_avatar_deactivate_failed")
 			}
 		}
 
@@ -130,10 +130,10 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 	// Récupération asynchrone/rapide des settings pour construire l'objet Lite du profil public
 	settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userID)
 	if errSettings != nil {
-		numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userID).Msg("Impossible de charger les paramètres utilisateur pour le Speed Cache L1")
+		numan_log.Warn(ctx).Err(errSettings).Msg("profile_settings_speed_cache_load_failed")
 	}
 	if errCache := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Msg("Impossible de mettre à jour l'utilisateur dans le Speed Cache L1")
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Msg("profile_user_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 6 : MISE À JOUR DU CUCKOO FILTER (Asynchrone) ─────────────────
@@ -154,7 +154,7 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 	// ── ÉTAPE 7 : ENVOI NOTIFICATION TEMPS RÉEL (WebSockets) ────────────────
 
 	if errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationProfileUpdated, userPayload, []int64{userID}); errBroadcast != nil {
-		numan_log.Warn(ctx).Err(errBroadcast).Int64("user_id", userID).Msg("Échec de la distribution WebSocket pour la mise à jour du profil")
+		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("profile_update_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (Write-Behind) ─────────────────────
@@ -162,7 +162,7 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 	errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll)
 	if errQueue != nil {
 		// Log en erreur car le worker n'a pas reçu l'ordre, mais on ne fait pas crasher la requête HTTP.
-		numan_log.Error(ctx).Err(errQueue).Int64("user_id", userPayload.ID).Msg("Échec du Write-Behind lors de l'Update Profile")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("profile_update_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
 

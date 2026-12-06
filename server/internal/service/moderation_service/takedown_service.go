@@ -184,22 +184,20 @@ func TakedownIllicitContentService(
 		if errBan := blockAuthorOnTakedown(ctx, snap.AuthorUserID, input.TargetID, input.Reason, nowMs); errBan != nil {
 			numan_log.Warn(ctx).
 				Err(errBan).
-				Int64("moderator_id", moderatorID).
-				Int64("author_user_id", snap.AuthorUserID).
-				Msg("Moderation Takedown : échec du blocage automatique de l'auteur")
+				TargetUserID(snap.AuthorUserID).
+				Msg("takedown_author_block_failed")
 		} else {
 			out.AuthorBlocked = true
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64(numan_log.LogKeyUserID, moderatorID).
 		Int("target_type", input.TargetType).
 		Int64("target_id", input.TargetID).
 		Bool("preserved_in_vault", out.PreservedInVault).
 		Bool("author_blocked", out.AuthorBlocked).
 		Action(numan_log.ActionSoftDelete).
-		Msg("Modération : retrait multi-couches de contenu illicite exécuté")
+		Msg("moderation_content_takedown_executed")
 
 	return out, nil
 }
@@ -217,7 +215,7 @@ func applyMultiEntityContentTakedown(ctx context.Context, actorID int64, targetT
 			Err(err).
 			Int("target_type", targetType).
 			Int64("target_id", targetID).
-			Msg("Échec du retrait multi-couches lors de la clôture du ticket de modération")
+			Msg("ticket_closure_takedown_failed")
 	}
 	if actorID > 0 {
 		compliance_service.RecordLCENEvent(
@@ -336,20 +334,22 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 		}
 		// 1. Tombstone L1 + purge profile timeline + comments L1 + LSH + MOST + media L1
 		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("post_id", targetID).Msg("Takedown Post : échec Tombstone L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(targetID).Msg("takedown_post_tombstone_cache_failed")
 		}
 		if postPayload.UserID > 0 {
 			if errProf := cache_service.RemovePostFromUserProfile(ctx, postPayload.UserID, targetID); errProf != nil {
-				numan_log.Warn(ctx).Err(errProf).Int64("post_id", targetID).Msg("Takedown Post : échec retrait timeline auteur L1")
+				numan_log.Warn(ctx).Err(errProf).Dep(numan_log.DepRedis).PostID(targetID).Msg("takedown_post_author_timeline_evict_failed")
 			}
 		}
 		object_cache_service.PurgePostCommentsFromL1(ctx, targetID)
 		if errVec := algorithm_service.PurgePostVectors(ctx, targetID); errVec != nil {
-			numan_log.Warn(ctx).Err(errVec).Int64("post_id", targetID).Msg("Takedown Post : échec purge LSH")
+			numan_log.Warn(ctx).Err(errVec).Dep(numan_log.DepRedis).PostID(targetID).Msg("takedown_post_vector_purge_failed")
 		}
 		cache_service.EvictPostFromPublicTrends(ctx, postPayload)
 		for _, mid := range postPayload.MediaIDs {
-			_ = object_cache_service.DeleteMediaFromObjectCache(ctx, mid)
+			if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).PostID(targetID).Msg("takedown_post_media_cache_evict_failed")
+			}
 		}
 		// 2. Write-Behind cascade to L2 Mongo + L3 Postgres
 		return redis.EnqueueDB(ctx, targetID, 0, redis.EntityPost, redis.ActionDelete, postPayload, redis.TargetAll)
@@ -363,14 +363,20 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 			commentPayload = *snap.Comment
 			commentPayload.Visibility = -1
 		}
-		_ = object_cache_service.DeleteCommentFromObjectCache(ctx, targetID)
+		if errDel := object_cache_service.DeleteCommentFromObjectCache(ctx, targetID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).CommentID(targetID).Msg("takedown_comment_cache_evict_failed")
+		}
 		if commentPayload.PostID > 0 {
-			_ = object_cache_service.RemoveCommentFromZSET(ctx, commentPayload.PostID, targetID)
+			if errRem := object_cache_service.RemoveCommentFromZSET(ctx, commentPayload.PostID, targetID); errRem != nil {
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).CommentID(targetID).PostID(commentPayload.PostID).Msg("takedown_comment_zset_remove_failed")
+			}
 			if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil && postPayload.ID > 0 {
 				if postPayload.CommentCount > 0 {
 					postPayload.CommentCount--
 				}
-				_ = object_cache_service.SetPostInObjectCache(ctx, postPayload)
+				if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("takedown_comment_post_count_cache_update_failed")
+				}
 				cache_service.UpdatePostRecommendationScore(ctx, postPayload)
 			}
 		}
@@ -387,18 +393,22 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 			msgPayload.Visibility = false
 			msgPayload.UpdatedAt = nowMs
 		}
-		_ = object_cache_service.DeleteMessageFromObjectCache(ctx, targetID)
+		if errDel := object_cache_service.DeleteMessageFromObjectCache(ctx, targetID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(targetID).Msg("takedown_message_cache_evict_failed")
+		}
 		if msgPayload.ConversationID > 0 {
-			_ = redis.MessagesIndex.ZRem(ctx, msgPayload.ConversationID, strconv.FormatInt(targetID, 10))
+			if errRem := redis.MessagesIndex.ZRem(ctx, msgPayload.ConversationID, strconv.FormatInt(targetID, 10)); errRem != nil {
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).MessageID(targetID).ConversationID(msgPayload.ConversationID).Msg("takedown_message_index_remove_failed")
+			}
 		}
 		if errQ := redis.EnqueueDB(ctx, targetID, msgPayload.ConversationID, redis.EntityMessage, redis.ActionDelete, msgPayload, redis.TargetAll); errQ != nil {
 			return errQ
 		}
 		if msgPayload.ConversationID > 0 {
+			bgCtx := numan_log.DetachContext(ctx)
 			go func(m message_models.MessagePayload) {
-				bgCtx := context.Background()
 				if errWS := realtime_service.BroadcastToConversation(bgCtx, m.ConversationID, "message.deleted", m); errWS != nil {
-					numan_log.Warn(bgCtx).Err(errWS).Int64("conversation_id", m.ConversationID).Int64("message_id", m.ID).Msg("Takedown Message : échec diffusion WS message.deleted")
+					numan_log.Warn(bgCtx).Err(errWS).Dep(numan_log.DepWebSocket).ConversationID(m.ConversationID).MessageID(m.ID).Msg("takedown_message_ws_broadcast_failed")
 				}
 			}(msgPayload)
 		}
@@ -415,11 +425,15 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 			mediaPayload.Visibility = variables.MediaVisibilityRejected
 			mediaPayload.UpdatedAt = nowMs
 		}
-		_ = object_cache_service.DeleteMediaFromObjectCache(ctx, targetID)
+		if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, targetID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(targetID).Msg("takedown_media_cache_evict_failed")
+		}
 		return redis.EnqueueDB(ctx, targetID, mediaPayload.OwnerID, redis.EntityMedia, redis.ActionUpdate, mediaPayload, redis.TargetAll)
 
 	case variables.ReportTargetPOI:
-		_ = object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{targetID})
+		if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{targetID}); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", targetID).Msg("takedown_poi_cache_evict_failed")
+		}
 		object_cache_service.PurgePOIReviewsFromL1(ctx, targetID)
 		delPayload := map[string]any{
 			"id":         targetID,
@@ -429,15 +443,21 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 		return redis.EnqueueDB(ctx, targetID, targetID, redis.EntityPOI, redis.ActionDelete, delPayload, redis.TargetPostgres)
 
 	case variables.ReportTargetPOIReview:
-		_ = object_cache_service.DeletePOIReviewFromObjectCache(ctx, targetID)
+		if errDel := object_cache_service.DeletePOIReviewFromObjectCache(ctx, targetID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi_review", targetID).Msg("takedown_poi_review_cache_evict_failed")
+		}
 		var poiID, userID int64
 		if snap.POIReview != nil {
 			poiID = snap.POIReview.POIID
 			userID = snap.POIReview.UserID
 			if poiID > 0 {
-				_ = object_cache_service.RemoveTextReviewFromZSET(ctx, poiID, targetID)
+				if errRem := object_cache_service.RemoveTextReviewFromZSET(ctx, poiID, targetID); errRem != nil {
+					numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Entity("poi_review", targetID).Int64("poi_id", poiID).Msg("takedown_poi_review_zset_remove_failed")
+				}
 				if userID > 0 {
-					_ = object_cache_service.DeleteUserPOIReviewID(ctx, poiID, userID)
+					if errDelIdx := object_cache_service.DeleteUserPOIReviewID(ctx, poiID, userID); errDelIdx != nil {
+						numan_log.Warn(ctx).Err(errDelIdx).Dep(numan_log.DepRedis).Entity("poi_review", targetID).TargetUserID(userID).Msg("takedown_poi_review_user_index_evict_failed")
+					}
 				}
 			}
 		}
@@ -480,9 +500,10 @@ func sealMediaListToLegalVault(
 		if errCopy != nil {
 			numan_log.Warn(ctx).
 				Err(errCopy).
-				Int64("media_id", med.ID).
+				Dep(numan_log.DepMinIO).
+				MediaID(med.ID).
 				Int64("ref_id", refID).
-				Msg("Legal Vault : échec copie média binaire lors de la préservation")
+				Msg("legal_vault_media_copy_failed")
 			return
 		}
 		vaultPaths = append(vaultPaths, vPath)
@@ -563,15 +584,23 @@ func blockAuthorOnTakedown(ctx context.Context, targetUserID int64, sourceTarget
 	// 1. Force TrustScore = HardBan in L1 Speed Cache
 	if userLite, errLite := cache_service.GetUserLite(ctx, targetUserID); errLite == nil && userLite.ID > 0 {
 		userLite.TrustScore = variables.TrustScoreHardBan
-		_ = redis.UsersLite.SetObject(ctx, targetUserID, userLite)
+		if errSet := redis.UsersLite.SetObject(ctx, targetUserID, userLite); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).TargetUserID(targetUserID).Msg("takedown_user_lite_ban_cache_update_failed")
+		}
 	}
 	// 2. Revoke active sessions in L1 & Write-Behind L3/L2
 	if sessions, errSess := postgres.FuncLoadAllUserSessions(ctx, targetUserID); errSess == nil {
 		for _, sess := range sessions {
 			idxKey := fmt.Sprintf("%d:%s", targetUserID, sess.FirebaseInstallationID)
-			_ = redis.Sessions.DeleteObject(ctx, sess.ID)
-			_ = redis.SessionIndexes.DeletePrimitive(ctx, idxKey)
-			_ = redis.EnqueueDB(ctx, sess.ID, targetUserID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll)
+			if errDel := redis.Sessions.DeleteObject(ctx, sess.ID); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).SessionID(sess.ID).TargetUserID(targetUserID).Msg("takedown_session_cache_evict_failed")
+			}
+			if errIdx := redis.SessionIndexes.DeletePrimitive(ctx, idxKey); errIdx != nil {
+				numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).SessionID(sess.ID).TargetUserID(targetUserID).Msg("takedown_session_index_evict_failed")
+			}
+			if errEnq := redis.EnqueueDB(ctx, sess.ID, targetUserID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll); errEnq != nil {
+				numan_log.Error(ctx).Err(errEnq).Dep(numan_log.DepRedis).Entity(string(redis.EntitySession), sess.ID).Action(numan_log.ActionDelete).SessionID(sess.ID).TargetUserID(targetUserID).Msg("takedown_session_revoke_enqueue_failed")
+			}
 		}
 	}
 	// 3. Persist banned flag via Write-Behind on EntityUser
@@ -585,6 +614,8 @@ func blockAuthorOnTakedown(ctx context.Context, targetUserID int64, sourceTarget
 	if errQ := redis.EnqueueDB(ctx, targetUserID, targetUserID, redis.EntityUser, redis.ActionUpdate, banPatch, redis.TargetAll); errQ != nil {
 		return errQ
 	}
-	_ = PublishTrustScoreEvent(ctx, targetUserID, variables.TrustTriggerMajorInfraction, sourceTargetID, reason)
+	if errTrust := PublishTrustScoreEvent(ctx, targetUserID, variables.TrustTriggerMajorInfraction, sourceTargetID, reason); errTrust != nil {
+		numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).TargetUserID(targetUserID).Msg("takedown_trust_score_publish_failed")
+	}
 	return nil
 }

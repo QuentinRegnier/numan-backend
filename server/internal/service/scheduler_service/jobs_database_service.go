@@ -97,7 +97,7 @@ func runPGVacuumAnalyzeHotTables(ctx context.Context, cp scheduler_models.JobChe
 			return cp, false, ctx.Err()
 		}
 		if err := repoPostgres.FuncVacuumAnalyzeTable(ctx, tables[i], timeout); err != nil {
-			numan_log.Warn(ctx).Err(err).Str("table", tables[i]).Msg("Scheduler: échec VACUUM (ANALYZE) sur table chaude")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepPostgres).Job("pg_vacuum_analyze_hot_tables").Str("table", tables[i]).Msg("scheduler_pg_vacuum_analyze_failed")
 		}
 		cp.LastID = int64(i + 1)
 		cp.ItemsDone = int64(i + 1)
@@ -163,7 +163,7 @@ func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobC
 			postCutoff,
 		)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Scheduler: échec partiel de purge soft-deletes MongoDB L2")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepMongo).Job("pg_mongo_old_soft_deletes_purge").Msg("scheduler_mongo_soft_deletes_purge_failed")
 		} else {
 			cp.ItemsDone += mongoDeleted
 		}
@@ -204,13 +204,15 @@ func runMongoL2HygieneAndFragmentationAudit(ctx context.Context, cp scheduler_mo
 			wasteRatio := 1.0 - (float64(st.SizeBytes) / float64(st.StorageBytes))
 			if wasteRatio > 0.40 {
 				numan_log.Warn(ctx).
-					Str("collection", st.Collection).
+					Dep(numan_log.DepMongo).
+					Job("mongo_l2_hygiene_and_fragmentation_audit").
+					Collection(st.Collection).
 					Float64("waste_ratio", wasteRatio).
 					Bool("compact_enabled", allowCompact).
-					Msg("Scheduler: fragmentation WiredTiger MongoDB > 40%")
+					Msg("scheduler_mongo_fragmentation_high")
 				if allowCompact {
 					if errCompact := repoMongo.FuncCompactCollectionIfSecondary(ctx, st.Collection); errCompact != nil {
-						numan_log.Warn(ctx).Err(errCompact).Str("collection", st.Collection).Msg("Scheduler: échec de compaction WiredTiger MongoDB L2")
+						numan_log.Warn(ctx).Err(errCompact).Dep(numan_log.DepMongo).Job("mongo_l2_hygiene_and_fragmentation_audit").Collection(st.Collection).Msg("scheduler_mongo_compact_failed")
 					}
 				}
 			}

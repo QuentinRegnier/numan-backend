@@ -104,7 +104,7 @@ func (h *hub) shutdown() {
 	h.shutdownOnce.Do(func() {
 		if h.PubSub != nil {
 			if err := h.PubSub.Close(); err != nil {
-				numan_log.Warn(context.Background()).Err(err).Msg("WS Hub Shutdown: Échec de la fermeture du Redis PubSub")
+				numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Msg("ws_hub_pubsub_close_failed")
 			}
 		}
 		close(h.stopCh)
@@ -149,7 +149,7 @@ func (h *hub) listenRedis() {
 			var targetID int64
 			_, err := fmt.Sscanf(parts[2], "%d", &targetID)
 			if err != nil {
-				numan_log.Warn(context.Background()).Err(err).Str("channel", msg.Channel).Msg("Impossible de parser l'ID de la cible")
+				numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepWebSocket).Str("channel", msg.Channel).Msg("ws_hub_channel_target_parse_failed")
 				continue
 			}
 
@@ -202,7 +202,7 @@ func (h *hub) run() {
 					// Abonnement dynamique au cluster (SSUBSCRIBE en Cluster, SUBSCRIBE en Standalone)
 					channel := fmt.Sprintf("channel:user:%d", c.UserID)
 					if err := h.subscribeChannel(context.Background(), channel); err != nil {
-						numan_log.Warn(context.Background()).Err(err).Str("channel", channel).Msg("Impossible de s'abonner au canal")
+						numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_user_channel_subscribe_failed")
 					}
 				}
 			}
@@ -220,7 +220,7 @@ func (h *hub) run() {
 						if h.PubSub != nil {
 							channel := fmt.Sprintf("channel:user:%d", c.UserID)
 							if err := h.unsubscribeChannel(context.Background(), channel); err != nil {
-								numan_log.Warn(context.Background()).Err(err).Str("channel", channel).Msg("Impossible de se désabonner du canal")
+								numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_user_channel_unsubscribe_failed")
 							}
 						}
 					}
@@ -234,7 +234,7 @@ func (h *hub) run() {
 				if h.PubSub != nil {
 					channel := fmt.Sprintf("channel:community:%d", sub.CommunityID)
 					if err := h.subscribeChannel(context.Background(), channel); err != nil {
-						numan_log.Warn(context.Background()).Err(err).Str("channel", channel).Msg("Impossible de s'abonner au canal de communauté")
+						numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_community_channel_subscribe_failed")
 					}
 				}
 			}

@@ -230,7 +230,7 @@ func (basket *candidateBasket) fetchDeterministicallyFromZSET(ctx context.Contex
 		// 3. Extraction Chirurgicale via Pipeline abstrait
 		results, err := redis.ZRevRangeByRanks(ctx, zsetKey, ranksToFetch) // 4. Dépouillement et ajout au panier
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Str("zsetKey", zsetKey).Msg("fetchDeterministicallyFromZSET: Échec de l'extraction des posts")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Str("zset_key", zsetKey).Msg("feed_zset_extract_failed")
 			break
 		}
 		parsedIDs := pkg.ParseInt64List(results)
@@ -373,7 +373,7 @@ func loadSocialMailboxIntoBaskets(ctx context.Context, userID int64, socialQuota
 	// et sans perte des posts non consommés d'autres amis au-delà du quota social.
 	if len(membersToRemove) > 0 {
 		if errRem := redis.FeedsMailbox.ZRem(ctx, userID, membersToRemove...); errRem != nil {
-			numan_log.Error(ctx).Err(errRem).Int64("user_id", userID).Int("count", len(membersToRemove)).Msg("loadSocialMailbox: Échec de la suppression sélective dans la boîte aux lettres")
+			numan_log.Error(ctx).Err(errRem).Dep(numan_log.DepRedis).Count(len(membersToRemove)).Msg("social_mailbox_trim_failed")
 			return addedCount, numan_error.NewInternal(errRem)
 		}
 	}

@@ -28,7 +28,6 @@ func LoadScoringConfig() community_recommendation_models.ScoringConfig {
 		PartnerMultiplier:    variables.CommunityRecoPartnerMultiplier,
 		FreshnessBoost:       variables.CommunityRecoFreshnessBoost,
 		FreshnessDays:        variables.CommunityRecoFreshnessDays,
-		FriendGamma:          variables.CommunityRecoFriendBoostGamma,
 	}
 }
 

@@ -133,7 +133,7 @@ func buildExcludedUsersMap(ctx context.Context, callerID int64, intentAction str
 
 		participantsStringList, errMembers := redis.ConvParticipants.SMembers(ctx, conversationID)
 		if errMembers != nil {
-			numan_log.Warn(ctx).Err(errMembers).Int64("conv_id", conversationID).Msg("Échec de lecture des participants du groupe pour le filtrage des suggestions")
+			numan_log.Warn(ctx).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("suggest_group_participants_cache_read_failed")
 		} else {
 			for _, parsedID := range pkg.ParseInt64List(participantsStringList) {
 				excludedMap[parsedID] = true
@@ -143,14 +143,14 @@ func buildExcludedUsersMap(ctx context.Context, callerID int64, intentAction str
 	} else if intentAction == "dm" {
 		inboxConversationIDStrings, errInbox := redis.UserInbox.ZRevRange(ctx, callerID, 0, -1)
 		if errInbox != nil {
-			numan_log.Warn(ctx).Err(errInbox).Int64("user_id", callerID).Msg("Échec de lecture de l'inbox Redis pour le filtrage des suggestions DM")
+			numan_log.Warn(ctx).Err(errInbox).Dep(numan_log.DepRedis).Msg("suggest_dm_inbox_cache_read_failed")
 			return excludedMap, nil
 		}
 		inboxConversationIDs := pkg.ParseInt64List(inboxConversationIDStrings)
 
 		conversationMetasBatch, errMetas := redis.ConvMeta.GetMany(ctx, inboxConversationIDs)
 		if errMetas != nil {
-			numan_log.Warn(ctx).Err(errMetas).Int64("user_id", callerID).Msg("Échec de lecture ConvMeta pour le filtrage des suggestions DM")
+			numan_log.Warn(ctx).Err(errMetas).Dep(numan_log.DepRedis).Msg("suggest_dm_conv_meta_cache_read_failed")
 			return excludedMap, nil
 		}
 		for convID, rawData := range conversationMetasBatch.Found {
@@ -159,7 +159,7 @@ func buildExcludedUsersMap(ctx context.Context, callerID int64, intentAction str
 
 				directParticipantsStringList, errDirectMembers := redis.ConvParticipants.SMembers(ctx, convID)
 				if errDirectMembers != nil {
-					numan_log.Warn(ctx).Err(errDirectMembers).Int64("conv_id", convID).Msg("Échec de lecture des participants DM pour le filtrage des suggestions")
+					numan_log.Warn(ctx).Err(errDirectMembers).Dep(numan_log.DepRedis).ConversationID(convID).Msg("suggest_dm_participants_cache_read_failed")
 					continue
 				}
 				for _, pStr := range directParticipantsStringList {

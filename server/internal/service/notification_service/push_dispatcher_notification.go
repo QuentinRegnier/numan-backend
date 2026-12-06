@@ -53,10 +53,10 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 
 	// ── ÉTAPE 3 : CACHE L1 IMMÉDIAT (JSON + ZSET) ───────────────────────────
 	if errObj := object_cache_service.SetNotificationInObjectCache(ctx, notificationPayload); errObj != nil {
-		numan_log.Warn(ctx).Err(errObj).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Action(numan_log.ActionCreate).Msg("Échec de la mise en Object Cache L1 de la notification")
+		numan_log.Warn(ctx).Err(errObj).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).TargetUserID(targetUserID).Action(numan_log.ActionCreate).Msg("notification_object_cache_set_failed")
 	}
 	if errZSet := cache_service.AddNotificationToZSET(ctx, targetUserID, notificationPayload.ID, notificationPayload.CreatedAt); errZSet != nil {
-		numan_log.Warn(ctx).Err(errZSet).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Action(numan_log.ActionCreate).Msg("Échec de l'indexation ZSET L1 de la notification")
+		numan_log.Warn(ctx).Err(errZSet).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).TargetUserID(targetUserID).Action(numan_log.ActionCreate).Msg("notification_zset_index_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE L2 ASYNCHRONE (MONGODB) ───────────────────────
@@ -70,7 +70,7 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 	notificationView := hydrateNotificationView(ctx, targetUserID, notificationPayload)
 	eventChannelName := "notification." + eventType
 	if errDist := realtime_service.DistributeToUsers(ctx, eventChannelName, notificationView, []int64{targetUserID}); errDist != nil {
-		numan_log.Warn(ctx).Err(errDist).Entity("notification", notificationPayload.ID).Int64("user_id", targetUserID).Str("event_type", eventChannelName).Msg("Échec de la distribution WebSocket d'une notification")
+		numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).Entity("notification", notificationPayload.ID).TargetUserID(targetUserID).Str("event_type", eventChannelName).Msg("notification_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 6 : MATRICE DE ROUTAGE DES NOTIFICATIONS PUSH ─────────────────
@@ -121,10 +121,10 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 
 		if jobBytes, errMarshal := json.Marshal(firebasePushJob); errMarshal == nil {
 			if errPush := redis.WorkerQueue.LPush(ctx, variables.WorkerQueueFirebase, jobBytes); errPush != nil {
-				numan_log.Warn(ctx).Err(errPush).Int64("user_id", targetUserID).Str("event_type", eventType).Msg("Échec de l'enfilement du Push Job FCM")
+				numan_log.Warn(ctx).Err(errPush).Dep(numan_log.DepFCM).TargetUserID(targetUserID).Str("event_type", eventType).Msg("notification_fcm_push_enqueue_failed")
 			}
 		} else {
-			numan_log.Error(ctx).Err(errMarshal).Int64("user_id", targetUserID).Str("event_type", eventType).Msg("Impossible de sérialiser le Push Job FCM")
+			numan_log.Error(ctx).Err(errMarshal).Dep(numan_log.DepFCM).TargetUserID(targetUserID).Str("event_type", eventType).Msg("notification_fcm_push_marshal_failed")
 		}
 	}
 

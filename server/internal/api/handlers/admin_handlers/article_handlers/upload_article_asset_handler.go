@@ -172,7 +172,7 @@ func UploadArticleAssetHandler(c *gin.Context) {
 	}
 	defer func(f multipart.File) {
 		if errClose := f.Close(); errClose != nil {
-			numan_log.Error(c.Request.Context()).Err(errClose).Msg("Erreur lors de la fermeture du fichier d'article uploadé")
+			numan_log.Warn(c.Request.Context()).Err(errClose).Msg("upload_article_asset_file_close_failed")
 		}
 	}(file)
 

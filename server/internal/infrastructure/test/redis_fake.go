@@ -28,14 +28,14 @@ func closeFakeResource(closer io.Closer, name string) {
 		return
 	}
 	if err := closer.Close(); err != nil && !numan_error.Is(err, net.ErrClosed) {
-		numan_log.Debug(context.Background()).Err(err).Str("resource", name).Msg("FakeRedisServer cleanup close error")
+		numan_log.Debug(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("resource", name).Msg("test_fake_redis_close_failed")
 	}
 }
 
 func writeRESP(conn net.Conn, payload string) bool {
 	if _, err := conn.Write([]byte(payload)); err != nil {
 		if !numan_error.Is(err, net.ErrClosed) && !numan_error.Is(err, io.EOF) {
-			numan_log.Debug(context.Background()).Err(err).Msg("FakeRedisServer failed to write RESP response")
+			numan_log.Debug(context.Background()).Err(err).Dep(numan_log.DepRedis).Msg("test_fake_redis_resp_write_failed")
 		}
 		return false
 	}

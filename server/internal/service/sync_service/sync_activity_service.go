@@ -7,7 +7,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/notification_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -42,7 +41,6 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 
 	recentNotificationViews, errFetch := notification_service.GetNotifications(ctx, callerID, requestPayload)
 	if errFetch != nil {
-		numan_log.Error(ctx).Err(errFetch).Int64("user_id", callerID).Msg("Erreur critique lors du Fetch L1/L2 pour le SyncActivity")
 		// Error already wrapped by notification_service.GetNotifications; propagate it without wrapping again.
 		return syncOutput, errFetch
 	}

@@ -14,7 +14,6 @@ var GlobalCuckoo *cuckoo.Filter
 
 // Constantes pour le flux de synchro
 const (
-	CuckooChannel  = "cuckoo-sync"
 	ActionAdd      = "ADD"
 	ActionDel      = "DEL"
 	CuckooCapacity = 1000000
@@ -41,7 +40,7 @@ type cuckooMessage struct {
 // InitCuckooFilter initialise la mémoire du filtre et lance l'écoute Redis.
 // Le warm-up avec les données est désormais orchestré par la couche Service.
 func InitCuckooFilter() {
-	numan_log.Info(context.Background()).Msg("Initialisation du Cuckoo Filter en mémoire...")
+	numan_log.Info(context.Background()).Dep(numan_log.DepCuckoo).Msg("cuckoo_filter_initializing")
 
 	// 1. Création du filtre (Capacité 1M, peut être ajusté)
 	GlobalCuckoo = cuckoo.NewFilter(1000000)
@@ -56,12 +55,12 @@ func startCuckooSync() {
 	msgChan, cancel := redisgo.CuckooSync.SubscribeFlux(context.Background())
 	defer cancel()
 
-	numan_log.Info(context.Background()).Msg("Cuckoo Sync : écoute du flux Redis activée.")
+	numan_log.Info(context.Background()).Dep(numan_log.DepCuckoo).Msg("cuckoo_sync_listener_started")
 
 	for payload := range msgChan {
 		var msg cuckooMessage
 		if err := json.Unmarshal(payload, &msg); err != nil {
-			numan_log.Error(context.Background()).Err(err).Msg("Erreur décodage message Cuckoo")
+			numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepCuckoo).Msg("cuckoo_sync_message_decode_failed")
 			continue
 		}
 
@@ -82,11 +81,11 @@ func BroadcastCuckooUpdate(action, field, value string) {
 
 	data, err := json.Marshal(msg)
 	if err != nil {
-		numan_log.Error(context.Background()).Err(err).Msg("Erreur encodage message Cuckoo")
+		numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepCuckoo).Msg("cuckoo_sync_message_encode_failed")
 		return
 	}
 
 	if err := redisgo.CuckooSync.PushFlux(context.Background(), data); err != nil {
-		numan_log.Error(context.Background()).Err(err).Msg("Erreur Broadcast Cuckoo")
+		numan_log.Error(context.Background()).Err(err).Dep(numan_log.DepRedis).Msg("cuckoo_sync_broadcast_failed")
 	}
 }

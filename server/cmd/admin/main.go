@@ -22,7 +22,7 @@ func main() {
 
 	if len(os.Args) < 2 {
 		if _, err := fmt.Fprintln(os.Stdout, "❌ Usage: cd server && go run ./cmd/admin <image.avif>"); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible d'écrire le message d'usage sur stdout")
+			numan_log.Error(ctx).Err(err).Msg("admin_cli_stdout_write_failed")
 		}
 		logger.CloseLogger()
 		os.Exit(1)
@@ -30,17 +30,19 @@ func main() {
 
 	var lookupFn service.DeliveryLookupFn
 	if strings.TrimSpace(os.Getenv("DB_DSN")) != "" {
-		infradb.InitPostgres()
+		if err := infradb.InitPostgres(); err != nil {
+			numan_log.Fatal(ctx).Err(err).Dep(numan_log.DepPostgres).Msg("admin_cli_postgres_init_failed")
+		}
 		defer func() {
 			if errClose := infradb.ClosePostgres(); errClose != nil {
-				numan_log.Warn(ctx).Err(errClose).Msg("Erreur fermeture PostgreSQL CLI admin")
+				numan_log.Warn(ctx).Err(errClose).Dep(numan_log.DepPostgres).Msg("admin_cli_postgres_close_failed")
 			}
 		}()
 		lookupFn = pgrepo.FuncGetWatermarkDeliveryByID
 	}
 
 	if err := runForensicCLIWithLookup(ctx, os.Args[1], os.Stdout, lookupFn); err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("image_path", os.Args[1]).Msg("❌ Échec de l'analyse forensique")
+		numan_log.Fatal(ctx).Err(err).Str("image_path", os.Args[1]).Msg("admin_cli_forensic_analysis_failed")
 	}
 }
 
@@ -56,7 +58,7 @@ func runForensicCLIWithLookup(ctx context.Context, imagePath string, out io.Writ
 	}
 
 	if _, err := fmt.Fprintln(out, "🔍 Analyse forensique en cours (Algorithme DCT / BCH5 61-bit + fallback legacy)..."); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Impossible d'écrire la progression forensique sur stdout")
+		numan_log.Warn(ctx).Err(err).Msg("admin_cli_progress_write_failed")
 		return numan_error.NewInternal(err)
 	}
 

@@ -33,7 +33,7 @@ func closeRequestBody(ctx context.Context, body io.Closer, endpoint string) {
 		return
 	}
 	if err := body.Close(); err != nil {
-		numan_log.Warn(ctx).Err(err).Str("endpoint", endpoint).Msg("Échec fermeture body HTTP interne")
+		numan_log.Warn(ctx).Err(err).Route(endpoint).Msg("internal_http_body_close_failed")
 	}
 }
 
@@ -56,7 +56,7 @@ func handleInternalCLITelemetry(defaultDatacenter string) http.HandlerFunc {
 			defer closeRequestBody(ctx, r.Body, "/internal/cli-telemetry")
 			body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 			if err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Échec lecture body HTTP (/internal/cli-telemetry)")
+				numan_log.Warn(ctx).Err(err).Route("/internal/cli-telemetry").Msg("internal_http_body_read_failed")
 				writeInternalJSON(ctx, w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
 				return
 			}
@@ -77,7 +77,7 @@ func handleInternalCLITelemetry(defaultDatacenter string) http.HandlerFunc {
 		}
 		snap, err := infra_telemetry_service.GetOrComputeTelemetrySnapshot(ctx, dc)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", dc).Msg("Échec /internal/cli-telemetry")
+			numan_log.Error(ctx).Err(err).Datacenter(dc).Route("/internal/cli-telemetry").Msg("internal_cli_telemetry_failed")
 			writeInternalJSON(ctx, w, http.StatusInternalServerError, map[string]string{"error": "failed to collect telemetry snapshot"})
 			return
 		}
@@ -96,7 +96,7 @@ func handleInternalSchedulerPause(w http.ResponseWriter, r *http.Request) {
 		defer closeRequestBody(ctx, r.Body, "/internal/scheduler/pause")
 		body, err := io.ReadAll(io.LimitReader(r.Body, 8192))
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec lecture body HTTP (/internal/scheduler/pause)")
+			numan_log.Warn(ctx).Err(err).Route("/internal/scheduler/pause").Msg("internal_http_body_read_failed")
 			writeInternalJSON(ctx, w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
 			return
 		}
@@ -121,11 +121,11 @@ func handleInternalSchedulerPause(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := scheduler_service.PauseGlobal(ctx, time.Duration(ttlMin)*time.Minute, reason); err != nil {
-		numan_log.Warn(ctx).Err(err).Int("ttl_minutes", ttlMin).Str("reason", reason).Msg("Échec /internal/scheduler/pause")
+		numan_log.Error(ctx).Err(err).Int("ttl_minutes", ttlMin).Str("reason", reason).Msg("internal_scheduler_pause_failed")
 		writeInternalJSON(ctx, w, http.StatusInternalServerError, map[string]string{"error": "failed to pause scheduler"})
 		return
 	}
-	numan_log.Info(ctx).Int("ttl_minutes", ttlMin).Str("reason", reason).Msg("Internal CLI: scheduler paused")
+	numan_log.Info(ctx).Int("ttl_minutes", ttlMin).Str("reason", reason).Msg("internal_scheduler_paused")
 	writeInternalJSON(ctx, w, http.StatusOK, admin_models.SchedulerActionOutput{
 		Status:     "paused",
 		TTLMinutes: ttlMin,
@@ -140,11 +140,11 @@ func handleInternalSchedulerResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := scheduler_service.ResumeGlobal(ctx); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec /internal/scheduler/resume")
+		numan_log.Error(ctx).Err(err).Msg("internal_scheduler_resume_failed")
 		writeInternalJSON(ctx, w, http.StatusInternalServerError, map[string]string{"error": "failed to resume scheduler"})
 		return
 	}
-	numan_log.Info(ctx).Msg("Internal CLI: scheduler resumed")
+	numan_log.Info(ctx).Msg("internal_scheduler_resumed")
 	writeInternalJSON(ctx, w, http.StatusOK, admin_models.SchedulerActionOutput{
 		Status: "resumed",
 	})
@@ -161,7 +161,7 @@ func handleInternalSchedulerTrigger(w http.ResponseWriter, r *http.Request) {
 		defer closeRequestBody(ctx, r.Body, "/internal/scheduler/jobs/trigger")
 		body, err := io.ReadAll(io.LimitReader(r.Body, 8192))
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec lecture body HTTP (/internal/scheduler/jobs/trigger)")
+			numan_log.Warn(ctx).Err(err).Route("/internal/scheduler/jobs/trigger").Msg("internal_http_body_read_failed")
 			writeInternalJSON(ctx, w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
 			return
 		}
@@ -181,7 +181,7 @@ func handleInternalSchedulerTrigger(w http.ResponseWriter, r *http.Request) {
 
 	st, queued, err := scheduler_service.TriggerJobGlobal(ctx, payload.JobName, payload.Force)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("job", payload.JobName).Bool("force", payload.Force).Msg("Échec /internal/scheduler/jobs/trigger")
+		numan_log.Warn(ctx).Err(err).Job(payload.JobName).Bool("force", payload.Force).Msg("internal_scheduler_job_trigger_failed")
 		code := http.StatusInternalServerError
 		if appErr, ok := numan_error.AsAppError(err); ok {
 			code = appErr.HTTPStatus
@@ -195,7 +195,7 @@ func handleInternalSchedulerTrigger(w http.ResponseWriter, r *http.Request) {
 		status = "queued_remote_trigger"
 		httpCode = http.StatusAccepted
 	}
-	numan_log.Info(ctx).Str("job", payload.JobName).Bool("force", payload.Force).Bool("queued", queued).Msg("Internal CLI: scheduler job triggered")
+	numan_log.Info(ctx).Job(payload.JobName).Bool("force", payload.Force).Bool("queued", queued).Msg("internal_scheduler_job_triggered")
 	writeInternalJSON(ctx, w, httpCode, admin_models.SchedulerActionOutput{
 		Status: status,
 		Job:    st,
@@ -207,6 +207,6 @@ func writeInternalJSON(ctx context.Context, w http.ResponseWriter, status int, p
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		numan_log.Warn(ctx).Err(err).Int("http_status", status).Msg("Échec encodage réponse JSON interne")
+		numan_log.Warn(ctx).Err(err).Int(numan_log.LogKeyHTTPStatus, status).Msg("internal_http_json_encode_failed")
 	}
 }

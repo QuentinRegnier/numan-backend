@@ -62,10 +62,10 @@ func SetCommunityPartner(
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int64("conversation_id", input.ConversationID).
-		Str("lang", res.ConvLang).
+		ConversationID(input.ConversationID).
+		Lang(res.ConvLang).
 		Bool("is_partner", res.IsPartner).
-		Msg("Statut partenaire de communauté publique modifié par un administrateur")
+		Msg("community_partner_status_updated")
 
 	return community_recommendation_models.SetPartnerOutput{
 		ConversationID: input.ConversationID,

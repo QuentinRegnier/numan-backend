@@ -41,7 +41,7 @@ type Registry struct {
 	queueDepthFn   func(ctx context.Context) (int64, bool)
 	redisEvictedFn func(ctx context.Context) (int64, bool)
 
-	ext        *extendedState
+	ext             *extendedState
 	orphan          *orphanCleanerMetricsState
 	compliance      *complianceMetricsState
 	watermarkIngest *watermarkIngestMetricsState
@@ -342,7 +342,7 @@ func (r *Registry) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		if _, err := w.Write([]byte(r.Render(req.Context()))); err != nil {
-			numan_log.Warn(req.Context()).Err(err).Msg("Échec d'écriture de la réponse Prometheus /metrics")
+			numan_log.Warn(req.Context()).Err(err).Route("/metrics").Msg("metrics_response_write_failed")
 		}
 	})
 }

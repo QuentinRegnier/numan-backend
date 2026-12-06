@@ -74,7 +74,7 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 		if errMongo == nil && conversationPayload.ID != 0 {
 			// AUTO-GUÉRISON L2 -> L1
 			if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-				numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L2->L1 de la conversation lors du Mute")
+				numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("mute_conversation_cache_rehydrate_from_mongo_failed")
 			}
 		} else {
 			// FALLBACK L3 (PostgreSQL)
@@ -88,14 +88,14 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 			if conversationPayload.ID != 0 {
 				// AUTO-GUÉRISON L3 -> L2 & L1
 				go func(c conversation_models.ConversationPayload) {
-					bgCtx := context.Background()
+					bgCtx := numan_log.DetachContext(ctx)
 					if errSync := redis.EnqueueDB(bgCtx, c.ID, c.ID, redis.EntityConversation, redis.ActionUpdate, c, redis.TargetMongo); errSync != nil {
-						numan_log.Warn(bgCtx).Err(errSync).Int64("conversation_id", c.ID).Action(numan_log.ActionSync).Msg("Échec de la promotion L3->L2 de la conversation lors du Mute")
+						numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(c.ID).Action(numan_log.ActionSync).Msg("mute_conversation_mongo_rehydrate_enqueue_failed")
 					}
 				}(conversationPayload)
 
 				if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-					numan_log.Warn(ctx).Err(errSetConv).Int64("conversation_id", conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("Échec de la promotion L3->L1 de la conversation lors du Mute")
+					numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("mute_conversation_cache_rehydrate_from_postgres_failed")
 				}
 			}
 		}
@@ -124,7 +124,7 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE (L1 OBJECT ET SPEED CACHE) ──────────
 
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Int64("conversation_id", input.ConversationID).Int64("user_id", targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Object Cache du membre muté")
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_mute_object_cache_update_failed")
 	}
 
 	memberCompositeID := fmt.Sprintf("%d:%d", input.ConversationID, input.TargetUserID)
@@ -133,7 +133,7 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 	if errSpeedCache := redis.ConvMembers.GetObject(ctx, memberCompositeID, &liteMember); errSpeedCache == nil {
 		liteMember.Settings.RestrictedUntil = input.RestrictedUntil
 		if errSetLite := redis.ConvMembers.SetObject(ctx, memberCompositeID, liteMember); errSetLite != nil {
-			numan_log.Warn(ctx).Err(errSetLite).Int64("conversation_id", input.ConversationID).Int64("user_id", input.TargetUserID).Action(numan_log.ActionUpdate).Msg("Échec de mise à jour L1 Speed Cache du membre muté")
+			numan_log.Warn(ctx).Err(errSetLite).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Action(numan_log.ActionUpdate).Msg("member_mute_speed_cache_update_failed")
 		}
 	}
 
@@ -154,33 +154,33 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 			input.ConversationID,
 			"Mute temporaire dans un salon ou communauté",
 		); errTrust != nil {
-			numan_log.Warn(ctx).Err(errTrust).Int64("conversation_id", input.ConversationID).Int64("user_id", input.TargetUserID).Msg("Échec de publication de l'événement Trust Score lors du Mute")
+			numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_mute_trust_event_publish_failed")
 		}
 	}
 
 	// SYNC LEDGER (Trigger d'invalidation mutuelle)
 	go func(cID int64) {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 		participantsStringList, errMembers := redis.ConvParticipants.SMembers(bgCtx, cID)
 		if errMembers != nil {
-			numan_log.Warn(bgCtx).Err(errMembers).Int64("conversation_id", cID).Msg("Échec de lecture L1 des participants pour le Sync Ledger lors du Mute")
+			numan_log.Warn(bgCtx).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(cID).Msg("member_mute_participants_cache_read_failed")
 			return
 		}
 
 		syncTargetIDs := pkg.ParseInt64List(participantsStringList)
 		if errLedger := cache_service.RecordConversationMutation(bgCtx, cID, syncTargetIDs); errLedger != nil {
-			numan_log.Warn(bgCtx).Err(errLedger).Int64("conversation_id", cID).Action(numan_log.ActionSync).Msg("Échec d'enregistrement de mutation conversation dans le Sync Ledger lors du Mute")
+			numan_log.Warn(bgCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(cID).Action(numan_log.ActionSync).Msg("member_mute_sync_ledger_record_failed")
 		}
 	}(input.ConversationID)
 
 	// ── ÉTAPE 6 : NOTIFICATION ET MESSAGE SYSTÈME ───────────────────────────
 
 	go func() {
-		bgCtx := context.Background()
+		bgCtx := numan_log.DetachContext(ctx)
 
 		// A. Diffusion temps réel de la pénalité pour l'interface UI
 		if errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.muted", targetMemberPayload); errBroadcast != nil {
-			numan_log.Warn(bgCtx).Err(errBroadcast).Int64("conversation_id", input.ConversationID).Int64("user_id", input.TargetUserID).Msg("Échec de diffusion WebSocket pour member.muted")
+			numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_muted_ws_broadcast_failed")
 		}
 
 		// B. Message Système pour historique
@@ -218,7 +218,7 @@ func MuteMember(ctx context.Context, callerID int64, input member_models.MuteMem
 
 		// By-pass du mode lecture-seule pour l'Admin s'il était lui-même restreint (isInternal = true)
 		if _, errSysMsg := message_service.CreateMessage(bgCtx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-			numan_log.Warn(bgCtx).Err(errSysMsg).Int64("conversation_id", input.ConversationID).Int64("target_user_id", input.TargetUserID).Msg("Échec de création du message système member.muted")
+			numan_log.Warn(bgCtx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_muted_system_message_failed")
 		}
 	}()
 

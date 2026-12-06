@@ -53,7 +53,7 @@ func ListActivePodHeartbeats(ctx context.Context, datacenter string) ([]infra_te
 	for _, raw := range rawList {
 		var hb infra_telemetry_models.PodHeartbeat
 		if errU := json.Unmarshal(raw, &hb); errU != nil {
-			numan_log.Warn(ctx).Err(errU).Str("datacenter", datacenter).Msg("Échec de désérialisation d'un heartbeat pod")
+			numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("pod_heartbeat_unmarshal_failed")
 			continue
 		}
 		out = append(out, hb)
@@ -69,13 +69,13 @@ func GetLiveTelemetrySnapshot(ctx context.Context, datacenter string) (*infra_te
 	raw, err := repoRedis.InfraTelemetry.GetBytes(ctx, fmt.Sprintf("dc:%s:live", datacenter))
 	if err != nil || len(raw) == 0 {
 		if err != nil && !repoRedis.IsNotFound(err) {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture du snapshot télémétrie live dans Redis Core")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_live_snapshot_read_failed")
 		}
 		return nil, nil
 	}
 	var snap infra_telemetry_models.CLITelemetrySnapshot
 	if errU := json.Unmarshal(raw, &snap); errU != nil {
-		numan_log.Warn(ctx).Err(errU).Str("datacenter", datacenter).Msg("Échec de désérialisation du snapshot télémétrie live")
+		numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_live_snapshot_unmarshal_failed")
 		return nil, nil
 	}
 	return &snap, nil
@@ -105,13 +105,13 @@ func GetHourlyProfile(ctx context.Context, datacenter string) infra_telemetry_mo
 	raw, err := repoRedis.InfraTelemetry.GetBytes(ctx, fmt.Sprintf("dc:%s:hourly_profile", datacenter))
 	if err != nil {
 		if !repoRedis.IsNotFound(err) {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture du profil horaire télémétrie dans Redis Core")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_hourly_profile_read_failed")
 		}
 		return prof
 	}
 	if len(raw) > 0 {
 		if errU := json.Unmarshal(raw, &prof); errU != nil {
-			numan_log.Warn(ctx).Err(errU).Str("datacenter", datacenter).Msg("Échec de désérialisation du profil horaire télémétrie")
+			numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_hourly_profile_unmarshal_failed")
 		}
 	}
 	return prof
@@ -124,11 +124,11 @@ func SaveHourlyProfile(ctx context.Context, datacenter string, prof infra_teleme
 	}
 	raw, err := json.Marshal(prof)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de sérialisation du profil horaire télémétrie")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_hourly_profile_marshal_failed")
 		return
 	}
 	if errSet := repoRedis.InfraTelemetry.SetRawWithTTL(ctx, fmt.Sprintf("dc:%s:hourly_profile", datacenter), raw, ttl); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Str("datacenter", datacenter).Msg("Échec d'écriture du profil horaire télémétrie dans Redis Core")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_hourly_profile_write_failed")
 	}
 }
 
@@ -143,13 +143,13 @@ func GetGeoIPBucket(ctx context.Context, datacenter string) infra_telemetry_mode
 	raw, err := repoRedis.InfraTelemetry.GetBytes(ctx, fmt.Sprintf("dc:%s:geoip:24h", datacenter))
 	if err != nil {
 		if !repoRedis.IsNotFound(err) {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture du bucket GeoIP dans Redis Core")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_geoip_bucket_read_failed")
 		}
 		return bucket
 	}
 	if len(raw) > 0 {
 		if errU := json.Unmarshal(raw, &bucket); errU != nil {
-			numan_log.Warn(ctx).Err(errU).Str("datacenter", datacenter).Msg("Échec de désérialisation du bucket GeoIP")
+			numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_geoip_bucket_unmarshal_failed")
 		}
 		if bucket.Countries == nil {
 			bucket.Countries = make(map[string]infra_telemetry_models.CountryDelta)
@@ -165,11 +165,11 @@ func SaveGeoIPBucket(ctx context.Context, datacenter string, bucket infra_teleme
 	}
 	raw, err := json.Marshal(bucket)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de sérialisation du bucket GeoIP")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_geoip_bucket_marshal_failed")
 		return
 	}
 	if errSet := repoRedis.InfraTelemetry.SetRawWithTTL(ctx, fmt.Sprintf("dc:%s:geoip:24h", datacenter), raw, ttl); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Str("datacenter", datacenter).Msg("Échec d'écriture du bucket GeoIP dans Redis Core")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_geoip_bucket_write_failed")
 	}
 }
 
@@ -184,14 +184,14 @@ func AppendTelemetryHistory1m(ctx context.Context, datacenter string, sample inf
 
 	raw, err := json.Marshal(sample)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de sérialisation d'un point d'historique télémétrie 1m")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_history_1m_marshal_failed")
 	} else {
 		scoreStr := fmt.Sprintf("%d", minuteBucket)
 		if errRem := repoRedis.InfraTelemetry.ZRemRangeByScore(ctx, histKey, scoreStr, scoreStr); errRem != nil {
-			numan_log.Warn(ctx).Err(errRem).Str("datacenter", datacenter).Msg("Échec de déduplication du bucket 1m dans l'historique télémétrie")
+			numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_history_1m_dedup_failed")
 		}
 		if errAdd := repoRedis.InfraTelemetry.ZAddWithCap(ctx, histKey, float64(minuteBucket), string(raw), int(maxSamples)); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Str("datacenter", datacenter).Msg("Échec d'insertion du point 1m dans l'historique télémétrie")
+			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_history_1m_write_failed")
 		}
 	}
 
@@ -201,7 +201,7 @@ func AppendTelemetryHistory1m(ctx context.Context, datacenter string, sample inf
 	members, err := repoRedis.InfraTelemetry.ZRevRange(ctx, histKey, 0, returnLimit-1)
 	if err != nil || len(members) == 0 {
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture de l'historique télémétrie 1m")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_history_1m_read_failed")
 		}
 		return []infra_telemetry_models.HistorySample1m{sample}
 	}
@@ -209,7 +209,7 @@ func AppendTelemetryHistory1m(ctx context.Context, datacenter string, sample inf
 	for i := len(members) - 1; i >= 0; i-- {
 		var s infra_telemetry_models.HistorySample1m
 		if errU := json.Unmarshal([]byte(members[i]), &s); errU != nil {
-			numan_log.Warn(ctx).Err(errU).Str("datacenter", datacenter).Msg("Échec de désérialisation d'un point d'historique télémétrie 1m")
+			numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("telemetry_history_1m_unmarshal_failed")
 			continue
 		}
 		out = append(out, s)
@@ -228,7 +228,7 @@ func ReleaseTelemetryAggregatorLock(ctx context.Context, token string) {
 		return
 	}
 	if err := repoRedis.ReleaseCronLock(ctx, "telemetry_agg", token); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Échec de libération du verrou distribué de l'agrégateur télémétrie")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("telemetry_aggregator_lock_release_failed")
 	}
 }
 

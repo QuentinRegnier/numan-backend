@@ -18,14 +18,14 @@ func InitDynamicVariables(ctx context.Context) {
 	cache_service.BindVariablesCacheHooks()
 
 	if !cache_service.IsVariablesCacheReady() {
-		numan_log.Warn(ctx).Msg("Variables dynamiques : Redis non initialisé, conservation des valeurs par défaut du code.")
+		numan_log.Warn(ctx).Dep(numan_log.DepRedis).Msg("dynamic_variables_redis_not_ready")
 		return
 	}
 
 	if err := SyncVariablesFromRedis(ctx); err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Variables dynamiques : échec du chargement initial Redis, repli sur les valeurs par défaut")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("dynamic_variables_initial_sync_failed")
 	} else {
-		numan_log.Info(ctx).Int64("version", variables.GetVersion()).Msg("Variables dynamiques : état initial synchronisé depuis Redis")
+		numan_log.Info(ctx).Dep(numan_log.DepRedis).Int64("version", variables.GetVersion()).Msg("dynamic_variables_initial_sync_completed")
 	}
 
 	go startVariablesPubSubListener(ctx)
@@ -62,13 +62,13 @@ func EnsureVariablesFreshness(ctx context.Context) {
 
 	remoteVersion, err := cache_service.GetDynamicVariablesRemoteVersion(checkCtx)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Msg("Variables dynamiques : impossible de vérifier la version distante Redis, utilisation du cache mémoire local")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("dynamic_variables_version_check_failed")
 		return
 	}
 
 	if remoteVersion != variables.GetVersion() {
 		if err := SyncVariablesFromRedis(checkCtx); err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Variables dynamiques : échec de la réconciliation depuis Redis")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("dynamic_variables_reconciliation_failed")
 		}
 	}
 }
@@ -77,7 +77,7 @@ func startVariablesPubSubListener(ctx context.Context) {
 	msgChan, cancel := cache_service.SubscribeDynamicVariablesSync(ctx)
 	defer cancel()
 
-	numan_log.Info(ctx).Msg("Variables dynamiques : écoute du flux de synchronisation inter-serveurs activée.")
+	numan_log.Info(ctx).Dep(numan_log.DepRedis).Msg("dynamic_variables_pubsub_listener_started")
 
 	for {
 		select {
@@ -89,7 +89,7 @@ func startVariablesPubSubListener(ctx context.Context) {
 			}
 			var evt cache_service.VariablesSyncEvent
 			if err := json.Unmarshal(payload, &evt); err != nil {
-				numan_log.Warn(ctx).Err(err).Msg("Variables dynamiques : événement Pub/Sub mal formé")
+				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("dynamic_variables_pubsub_event_invalid")
 				continue
 			}
 
@@ -98,9 +98,9 @@ func startVariablesPubSubListener(ctx context.Context) {
 			}
 
 			if err := SyncVariablesFromRedis(ctx); err != nil {
-				numan_log.Error(ctx).Err(err).Int64("target_version", evt.Version).Msg("Variables dynamiques : échec de la synchronisation suite à notification Pub/Sub")
+				numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Int64("target_version", evt.Version).Msg("dynamic_variables_pubsub_sync_failed")
 			} else {
-				numan_log.Info(ctx).Int64("version", variables.GetVersion()).Msg("Variables dynamiques : configuration locale mise à jour via Pub/Sub")
+				numan_log.Info(ctx).Dep(numan_log.DepRedis).Int64("version", variables.GetVersion()).Msg("dynamic_variables_updated_via_pubsub")
 			}
 		}
 	}

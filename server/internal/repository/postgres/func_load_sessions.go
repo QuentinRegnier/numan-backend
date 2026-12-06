@@ -38,7 +38,7 @@ func FuncLoadUserSessionsView(ctx context.Context, userID int64) ([]auth_models.
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_user_sessions_view").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

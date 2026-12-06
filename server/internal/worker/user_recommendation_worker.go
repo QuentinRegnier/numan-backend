@@ -33,35 +33,6 @@ type UserRecoCronStats struct {
 	DurationMs      int64
 }
 
-// startUserRecommendationCron lance la tâche planifiée (toutes les 24–48 heures) qui rafraîchit
-// par lots les listes de recommandation d'utilisateurs actifs sans saturer Redis.
-func startUserRecommendationCron(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Cron de rafraîchissement des recommandations d'utilisateurs...")
-
-	go func() {
-		interval := variables.UserRecoCronInterval
-		if interval < 24*time.Hour {
-			interval = 24 * time.Hour
-		}
-		if interval > 48*time.Hour {
-			interval = 48 * time.Hour
-		}
-
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				numan_log.Info(ctx).Msg("Arrêt gracieux du Cron de recommandation d'utilisateurs.")
-				return
-			case <-ticker.C:
-				_ = RunUserRecommendationRefreshCronCycle(ctx)
-			}
-		}
-	}()
-}
-
 // handleUserRecommendationEvents traite les événements ActionGenerateUserRecommendations dépilés par les workers Redis.
 func handleUserRecommendationEvents(ctx context.Context, events []redis.AsyncEvent) {
 	if len(events) == 0 {
@@ -105,8 +76,9 @@ func handleUserRecommendationEvents(ctx context.Context, events []redis.AsyncEve
 		if err := user_recommendation_service.GenerateUserRecommendations(ctx, targetUserID); err != nil {
 			numan_log.Error(ctx).
 				Err(err).
-				Int64("user_id", targetUserID).
-				Msg("Worker UserRecommendation : Échec de la génération des recommandations pour l'utilisateur")
+				Worker("user_recommendation").
+				TargetUserID(targetUserID).
+				Msg("user_reco_generation_failed")
 		}
 	}
 }
@@ -134,13 +106,14 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 		case <-ctx.Done():
 			stats.DurationMs = time.Since(startTime).Milliseconds()
 			numan_log.Info(ctx).
+				Worker("user_recommendation").
 				Int("users_scanned", stats.UsersScanned).
 				Int("jobs_enqueued", stats.JobsEnqueued).
 				Int("skipped_locked", stats.SkippedLocked).
 				Int("skipped_inactive", stats.SkippedInactive).
 				Int("errors_count", stats.ErrorsCount).
-				Int64("duration_ms", stats.DurationMs).
-				Msg("Cron UserRecommendation interrompu proprement par arrêt du contexte.")
+				Latency(time.Duration(stats.DurationMs) * time.Millisecond).
+				Msg("user_reco_cron_interrupted")
 			return stats
 		default:
 		}
@@ -148,7 +121,7 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 		batchUserIDs, errBatch := loadUserBatchForRecoCron(ctx, batchSize, offset)
 		if errBatch != nil {
 			stats.ErrorsCount++
-			numan_log.Error(ctx).Err(errBatch).Int("offset", offset).Msg("Cron UserRecommendation : Erreur lors de la lecture d'un lot d'utilisateurs")
+			numan_log.Error(ctx).Err(errBatch).Worker("user_recommendation").Int("offset", offset).Msg("user_reco_batch_load_failed")
 			break
 		}
 		if len(batchUserIDs) == 0 {
@@ -176,7 +149,7 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 			acquired, errLock := cache_service.AcquireUserRecoComputeLock(ctx, userID)
 			if errLock != nil {
 				stats.ErrorsCount++
-				numan_log.Warn(ctx).Err(errLock).Int64("user_id", userID).Msg("Cron UserRecommendation : Échec d'acquisition du verrou de calcul")
+				numan_log.Warn(ctx).Err(errLock).Worker("user_recommendation").Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_reco_compute_lock_failed")
 				continue
 			}
 			if !acquired {
@@ -186,7 +159,7 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 
 			if errEnq := user_recommendation_service.EnqueueGenerateUserRecommendations(ctx, userID, false, "cron_refresh"); errEnq != nil {
 				stats.ErrorsCount++
-				numan_log.Warn(ctx).Err(errEnq).Int64("user_id", userID).Msg("Cron UserRecommendation : Échec de l'envoi du job dans la file Redis")
+				numan_log.Warn(ctx).Err(errEnq).Worker("user_recommendation").Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_reco_enqueue_failed")
 				continue
 			}
 			stats.JobsEnqueued++
@@ -200,13 +173,14 @@ func RunUserRecommendationRefreshCronCycle(ctx context.Context) UserRecoCronStat
 
 	stats.DurationMs = time.Since(startTime).Milliseconds()
 	numan_log.Info(ctx).
+		Worker("user_recommendation").
 		Int("users_scanned", stats.UsersScanned).
 		Int("jobs_enqueued", stats.JobsEnqueued).
 		Int("skipped_locked", stats.SkippedLocked).
 		Int("skipped_inactive", stats.SkippedInactive).
 		Int("errors_count", stats.ErrorsCount).
-		Int64("duration_ms", stats.DurationMs).
-		Msg("Cron UserRecommendation : Cycle de rafraîchissement terminé avec succès.")
+		Latency(time.Duration(stats.DurationMs) * time.Millisecond).
+		Msg("user_reco_cron_completed")
 
 	return stats
 }

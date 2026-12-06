@@ -25,18 +25,18 @@ import (
 )
 
 const (
-	DefaultIngestPort   = "8081"
-	PathIDLeases        = "/internal/watermark/v1/id-leases"
-	PathResolve         = "/internal/watermark/v1/resolve"
-	PathRenderEvents    = "/internal/watermark/v1/render-events"
-	HeaderKeyID         = "X-Numan-Key-Id"
-	HeaderTimestamp     = "X-Numan-Timestamp"
-	HeaderNonce         = "X-Numan-Nonce"
-	HeaderBodySHA256    = "X-Numan-Body-SHA256"
-	HeaderDatacenter    = "X-Numan-Datacenter"
-	HeaderSignature     = "X-Numan-Signature"
-	maxIngestBodyBytes  = 64 << 10 // 64 KiB strict JSON limit
-	maxIngestClockSkew  = int64(60)
+	DefaultIngestPort  = "8081"
+	PathIDLeases       = "/internal/watermark/v1/id-leases"
+	PathResolve        = "/internal/watermark/v1/resolve"
+	PathRenderEvents   = "/internal/watermark/v1/render-events"
+	HeaderKeyID        = "X-Numan-Key-Id"
+	HeaderTimestamp    = "X-Numan-Timestamp"
+	HeaderNonce        = "X-Numan-Nonce"
+	HeaderBodySHA256   = "X-Numan-Body-SHA256"
+	HeaderDatacenter   = "X-Numan-Datacenter"
+	HeaderSignature    = "X-Numan-Signature"
+	maxIngestBodyBytes = 64 << 10 // 64 KiB strict JSON limit
+	maxIngestClockSkew = int64(60)
 )
 
 // Server exposes the dedicated internal worker ingestion surface (:8081).
@@ -228,8 +228,8 @@ func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.Respons
 			numan_log.Warn(ctx).
 				Str("expected_dc", s.svc.LocalDatacenter()).
 				Str("received_dc", dcHdr).
-				Str("path", r.URL.Path).
-				Msg("Rejet worker-ingest : datacenter mismatch")
+				Route(r.URL.Path).
+				Msg("worker_ingest_datacenter_mismatch")
 			writeIngestError(ctx, cw, numan_error.NewForbidden(numan_error.CodeDatacenterMismatch, "Datacenter mismatch.", nil))
 			return
 		}
@@ -271,7 +271,7 @@ func (s *Server) authenticatedPOST(next func(ctx context.Context, w http.Respons
 		expectedSigHex := hex.EncodeToString(mac.Sum(nil))
 		if !hmac.Equal([]byte(expectedSigHex), []byte(sigHdr)) {
 			metrics.Default().RecordWatermarkIngestAuthReject("invalid_signature")
-			numan_log.Warn(ctx).Str("path", r.URL.Path).Str("key_id", kid).Msg("Rejet worker-ingest : signature HMAC invalide")
+			numan_log.Warn(ctx).Route(r.URL.Path).Str("key_id", kid).Msg("worker_ingest_invalid_hmac")
 			writeIngestError(ctx, cw, numan_error.NewUnauthorized(numan_error.CodeInvalidHMAC, "Signature worker-ingest invalide.", nil))
 			return
 		}
@@ -346,7 +346,7 @@ func writeIngestJSON(ctx context.Context, w http.ResponseWriter, status int, pay
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		numan_log.Warn(ctx).Err(err).Int("http_status", status).Msg("Échec encodage réponse JSON worker-ingest")
+		numan_log.Warn(ctx).Err(err).Int(numan_log.LogKeyHTTPStatus, status).Msg("worker_ingest_json_encode_failed")
 	}
 }
 

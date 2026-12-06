@@ -1,7 +1,6 @@
 package gdpr_handlers
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
@@ -76,7 +75,7 @@ func CancelAccountDeletionHandler(c *gin.Context) {
 
 	var input gdpr_models.CancelDeletionInput
 	if c.Request.Body != nil {
-		if errBind := c.ShouldBindJSON(&input); errBind != nil && !errors.Is(errBind, io.EOF) {
+		if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 			numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide pour l'annulation.", errBind))
 			return
 		}

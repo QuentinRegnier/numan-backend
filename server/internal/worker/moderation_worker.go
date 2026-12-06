@@ -14,7 +14,7 @@ import (
 
 // StartModerationExpirationWorker surveille et applique les expirations des verrous InProgress (48h) et minuteurs WaitingForInfo (7j).
 func StartModerationExpirationWorker(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Worker d'expiration des verrous et minuteurs de modération...")
+	numan_log.Info(ctx).Worker("moderation_expiration").Msg("moderation_expiration_worker_started")
 	go func() {
 		interval := variables.ModerationExpirationCronTick
 		if interval <= 0 {
@@ -26,16 +26,16 @@ func StartModerationExpirationWorker(ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
-				numan_log.Info(ctx).Msg("Arrêt du Worker d'expiration de la modération.")
+				numan_log.Info(ctx).Worker("moderation_expiration").Msg("moderation_expiration_worker_stopped")
 				return
 			case <-ticker.C:
 				runWithDistributedCronLock(ctx, "cron:moderation_expiration", 50*time.Second, func(c context.Context) {
 					now := domain.NowTime()
 					if _, err := ProcessModerationLockExpirations(c, now); err != nil {
-						numan_log.Error(c).Err(err).Str("worker", "moderation_expiration").Msg("Worker expiration modération : Échec libération des verrous expirés")
+						numan_log.Error(c).Err(err).Worker("moderation_expiration").Dep(numan_log.DepRedis).Msg("moderation_lock_expiration_failed")
 					}
 					if _, err := ProcessModerationWaitingInfoExpirations(c, now); err != nil {
-						numan_log.Error(c).Err(err).Str("worker", "moderation_expiration").Msg("Worker expiration modération : Échec traitement des délais WaitingForInfo expirés")
+						numan_log.Error(c).Err(err).Worker("moderation_expiration").Dep(numan_log.DepRedis).Msg("moderation_waiting_info_expiration_failed")
 					}
 				})
 			}
@@ -74,18 +74,19 @@ func ProcessModerationAgingBatch(ctx context.Context, now time.Time) (int, error
 		rec.UpdatedAt = domain.TimeToMillis(now)
 
 		if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, rec.ReportID, newScore); errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Str("worker", "moderation_aging").Int64("report_id", rec.ReportID).Msg("Vieillissement modération : Échec réindexation du ticket dans la file active")
+			numan_log.Warn(ctx).Err(errIdx).Worker("moderation_aging").Dep(numan_log.DepRedis).ReportID(rec.ReportID).Msg("moderation_ticket_reindex_failed")
 		}
 		if errSave := cache_service.SaveModerationTicket(ctx, rec); errSave != nil {
-			numan_log.Warn(ctx).Err(errSave).Str("worker", "moderation_aging").Int64("report_id", rec.ReportID).Msg("Vieillissement modération : Échec sauvegarde du ticket mis à jour")
+			numan_log.Warn(ctx).Err(errSave).Worker("moderation_aging").Dep(numan_log.DepRedis).ReportID(rec.ReportID).Msg("moderation_ticket_save_failed")
 		}
 		recomputedCount++
 	}
 
 	if recomputedCount > 0 {
 		numan_log.Info(ctx).
-			Int("recomputed_tickets_count", recomputedCount).
-			Msg("Vieillissement de la file de modération : lot recalculé avec succès.")
+			Worker("moderation_aging").
+			Count(recomputedCount).
+			Msg("moderation_aging_batch_completed")
 	}
 	return recomputedCount, nil
 }
@@ -103,40 +104,41 @@ func ProcessModerationLockExpirations(ctx context.Context, now time.Time) (int, 
 		ticket, errGet := cache_service.GetModerationTicket(ctx, reportID)
 		if errGet != nil || ticket == nil {
 			if errGet != nil {
-				numan_log.Warn(ctx).Err(errGet).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration verrou modération : Échec lecture du ticket")
+				numan_log.Warn(ctx).Err(errGet).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_read_failed")
 			}
 			if errRel := cache_service.ReleaseTicketLock(ctx, reportID); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration verrou modération : Échec libération du verrou orphelin")
+				numan_log.Warn(ctx).Err(errRel).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_orphan_lock_release_failed")
 			}
 			continue
 		}
 		if ticket.State == variables.ReportStateInProgress {
 			if errRel := cache_service.ReleaseTicketLock(ctx, reportID); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration verrou modération : Échec libération du verrou expiré")
+				numan_log.Warn(ctx).Err(errRel).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_expired_lock_release_failed")
 			}
 			ticket.State = variables.ReportStatePending
 			ticket.ClaimedByModID = 0
 			ticket.LockExpiresAtMs = 0
 			ticket.UpdatedAt = nowMs
 			if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
-				numan_log.Warn(ctx).Err(errSave).Str("worker", "moderation_expiration").Int64("report_id", ticket.ReportID).Msg("Expiration verrou modération : Échec sauvegarde du ticket réintégré en Pending")
+				numan_log.Warn(ctx).Err(errSave).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_save_failed")
 			}
 			if errIdx := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, ticket.ReportID, ticket.PriorityScore); errIdx != nil {
-				numan_log.Warn(ctx).Err(errIdx).Str("worker", "moderation_expiration").Int64("report_id", ticket.ReportID).Msg("Expiration verrou modération : Échec réindexation du ticket dans la file active")
+				numan_log.Warn(ctx).Err(errIdx).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_reindex_failed")
 			}
 			releasedCount++
 		} else {
 			// Le ticket n'est plus InProgress : nettoyer le verrou orphelin
 			if errRel := cache_service.ReleaseTicketLock(ctx, reportID); errRel != nil {
-				numan_log.Warn(ctx).Err(errRel).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration verrou modération : Échec nettoyage du verrou orphelin")
+				numan_log.Warn(ctx).Err(errRel).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_orphan_lock_cleanup_failed")
 			}
 		}
 	}
 
 	if releasedCount > 0 {
 		numan_log.Warn(ctx).
-			Int("expired_locks_count", releasedCount).
-			Msg("Verrous de modération expirés (48h dépassées) : tickets réintégrés en Pending.")
+			Worker("moderation_expiration").
+			Count(releasedCount).
+			Msg("moderation_locks_expired_requeued")
 	}
 	return releasedCount, nil
 }
@@ -155,16 +157,16 @@ func ProcessModerationWaitingInfoExpirations(ctx context.Context, now time.Time)
 		ticket, errGet := cache_service.GetModerationTicket(ctx, reportID)
 		if errGet != nil || ticket == nil {
 			if errGet != nil {
-				numan_log.Warn(ctx).Err(errGet).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration WaitingForInfo : Échec lecture du ticket")
+				numan_log.Warn(ctx).Err(errGet).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_waiting_info_ticket_read_failed")
 			}
 			if errClr := cache_service.ClearTicketWaitingInfoExpiration(ctx, reportID); errClr != nil {
-				numan_log.Warn(ctx).Err(errClr).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration WaitingForInfo : Échec nettoyage échéance orpheline")
+				numan_log.Warn(ctx).Err(errClr).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_waiting_info_orphan_clear_failed")
 			}
 			continue
 		}
 		if ticket.State == variables.ReportStateWaitingForInfo {
 			if errClr := cache_service.ClearTicketWaitingInfoExpiration(ctx, reportID); errClr != nil {
-				numan_log.Warn(ctx).Err(errClr).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration WaitingForInfo : Échec nettoyage échéance")
+				numan_log.Warn(ctx).Err(errClr).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_waiting_info_clear_failed")
 			}
 			ticket.State = variables.ReportStateInProgress
 			ticket.WaitingUntilMs = 0
@@ -174,24 +176,25 @@ func ProcessModerationWaitingInfoExpirations(ctx context.Context, now time.Time)
 			// Réactivation du verrou exclusif pour le même modérateur
 			if ticket.ClaimedByModID > 0 {
 				if _, errAcq := cache_service.AcquireTicketLock(ctx, ticket.ReportID, ticket.ClaimedByModID, ticket.LockExpiresAtMs, variables.ModerationLockTTL); errAcq != nil {
-					numan_log.Warn(ctx).Err(errAcq).Str("worker", "moderation_expiration").Int64("report_id", ticket.ReportID).Int64("mod_id", ticket.ClaimedByModID).Msg("Expiration WaitingForInfo : Échec réactivation du verrou modérateur")
+					numan_log.Warn(ctx).Err(errAcq).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Int64("mod_id", ticket.ClaimedByModID).Msg("moderation_lock_reacquire_failed")
 				}
 			}
 			if errSave := cache_service.SaveModerationTicket(ctx, ticket); errSave != nil {
-				numan_log.Warn(ctx).Err(errSave).Str("worker", "moderation_expiration").Int64("report_id", ticket.ReportID).Msg("Expiration WaitingForInfo : Échec sauvegarde du ticket restitué en InProgress")
+				numan_log.Warn(ctx).Err(errSave).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_waiting_info_ticket_save_failed")
 			}
 			resumedCount++
 		} else {
 			if errClr := cache_service.ClearTicketWaitingInfoExpiration(ctx, reportID); errClr != nil {
-				numan_log.Warn(ctx).Err(errClr).Str("worker", "moderation_expiration").Int64("report_id", reportID).Msg("Expiration WaitingForInfo : Échec nettoyage échéance obsolète")
+				numan_log.Warn(ctx).Err(errClr).Worker("moderation_expiration").Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_waiting_info_stale_clear_failed")
 			}
 		}
 	}
 
 	if resumedCount > 0 {
 		numan_log.Info(ctx).
-			Int("expired_waiting_info_count", resumedCount).
-			Msg("Tickets en attente d'information expirés (7 jours) : restitution en InProgress.")
+			Worker("moderation_expiration").
+			Count(resumedCount).
+			Msg("moderation_waiting_info_expired_resumed")
 	}
 	return resumedCount, nil
 }

@@ -233,7 +233,7 @@ func (c *Collection) GetContext(ctx context.Context, filter map[string]any, proj
 	}
 	defer func() {
 		if closeErr := cur.Close(reqCtx); closeErr != nil {
-			numan_log.Warn(reqCtx).Err(closeErr).Str("collection", c.Name).Msg("Échec de la fermeture du curseur MongoDB")
+			numan_log.Warn(reqCtx).Dep(numan_log.DepMongo).Collection(c.Name).Operation("find").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 
@@ -358,7 +358,7 @@ func (c *Collection) GetPaginatedContext(ctx context.Context, filter map[string]
 	}
 	defer func() {
 		if closeErr := cur.Close(reqCtx); closeErr != nil {
-			numan_log.Warn(reqCtx).Err(closeErr).Str("collection", c.Name).Msg("Échec de la fermeture du curseur paginé MongoDB")
+			numan_log.Warn(reqCtx).Dep(numan_log.DepMongo).Collection(c.Name).Operation("find_paginated").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

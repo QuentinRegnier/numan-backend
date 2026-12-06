@@ -37,7 +37,7 @@ func TrustScoreMiddleware() gin.HandlerFunc {
 				fmt.Sprintf("%d", callerID),
 			)
 			if errBan != nil {
-				numan_log.Warn(c).Err(errBan).Int64("user_id", callerID).Msg("Échec vérification banlist stéganographique L1")
+				numan_log.Warn(requestLogContext(c)).Err(errBan).Dep(numan_log.DepRedis).Msg("stegano_banlist_check_failed")
 			} else if isSteganoBanned {
 				numan_error.RespondWithError(c, numan_error.NewForbidden(
 					numan_error.CodeSteganoBanned,

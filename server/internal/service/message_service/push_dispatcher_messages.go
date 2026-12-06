@@ -37,7 +37,7 @@ func shouldSendPush(ctx context.Context, conversationID int64, targetUserID int6
 	// ── FILTRE 2 : PARAMÈTRES GLOBAUX UTILISATEUR L1 (O(1)) ─────────────────
 	userSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, targetUserID)
 	if errSettings != nil {
-		numan_log.Warn(ctx).Err(errSettings).Int64("conversation_id", conversationID).Int64("user_id", targetUserID).Msg("Échec de lecture des paramètres utilisateur pour le filtrage Push")
+		numan_log.Warn(ctx).Err(errSettings).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(targetUserID).Msg("push_filter_user_settings_read_failed")
 		return false
 	}
 	if !userSettingsPayload.Notifications.MasterPushEnabled {
@@ -47,7 +47,7 @@ func shouldSendPush(ctx context.Context, conversationID int64, targetUserID int6
 	// ── FILTRE 3 : PARAMÈTRES LOCAUX DE LA CONVERSATION L1 (O(1)) ───────────
 	memberPayload, errMember := object_cache_service.GetMemberFromObjectCache(ctx, conversationID, targetUserID)
 	if errMember != nil {
-		numan_log.Warn(ctx).Err(errMember).Int64("conversation_id", conversationID).Int64("user_id", targetUserID).Msg("Échec de lecture L1 du membre pour le filtrage Push")
+		numan_log.Warn(ctx).Err(errMember).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(targetUserID).Msg("push_filter_member_cache_read_failed")
 		return false // Impossible de charger le membre, on bloque par sécurité.
 	}
 
@@ -124,10 +124,10 @@ func dispatchPushNotifications(messageView message_models.MessageView, recipient
 				// Envoi dans la file FIFO du Worker Firebase via l'abstraction DDD
 				if jobBytes, errMarshal := json.Marshal(pushTask); errMarshal == nil {
 					if errPush := redis.WorkerQueue.LPush(backgroundContext, variables.WorkerQueueFirebase, jobBytes); errPush != nil {
-						numan_log.Warn(backgroundContext).Err(errPush).Int64("user_id", recipientID).Int64("conversation_id", messageView.ConversationID).Int64("message_id", messageView.ID).Str("event_type", eventType).Msg("Échec de l'enfilement du Job FCM")
+						numan_log.Warn(backgroundContext).Err(errPush).Dep(numan_log.DepFCM).TargetUserID(recipientID).ConversationID(messageView.ConversationID).MessageID(messageView.ID).Str("event_type", eventType).Msg("fcm_push_job_enqueue_failed")
 					}
 				} else {
-					numan_log.Warn(backgroundContext).Err(errMarshal).Int64("user_id", recipientID).Int64("conversation_id", messageView.ConversationID).Int64("message_id", messageView.ID).Msg("Impossible de sérialiser le Job FCM")
+					numan_log.Warn(backgroundContext).Err(errMarshal).Dep(numan_log.DepFCM).TargetUserID(recipientID).ConversationID(messageView.ConversationID).MessageID(messageView.ID).Msg("fcm_push_job_marshal_failed")
 				}
 			}
 		}

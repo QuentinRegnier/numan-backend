@@ -20,7 +20,7 @@ func SetDelegationSwitchService(ctx context.Context, adminGrade int, enabled boo
 
 	numan_log.Info(ctx).
 		Bool("delegation_enabled", enabled).
-		Msg("Interrupteur de délégation administrative de modération mis à jour.")
+		Msg("admin_delegation_switch_updated")
 
 	return admin_models.AdminDelegationSwitchOutput{
 		Enabled:   enabled,

@@ -33,7 +33,7 @@ func FuncLoadActiveCommunityPins(ctx context.Context) ([]community_recommendatio
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_active_community_pins").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

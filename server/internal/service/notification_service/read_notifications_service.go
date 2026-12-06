@@ -46,7 +46,7 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 
 	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationRead, websocketPayload, []int64{userID})
 	if errBroadcast != nil {
-		numan_log.Warn(ctx).Err(errBroadcast).Int64("user_id", userID).Str("event_type", variables.NotificationRead).Msg("Échec de la distribution WS pour " + variables.NotificationRead)
+		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Str("event_type", variables.NotificationRead).Msg("notification_read_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 3 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

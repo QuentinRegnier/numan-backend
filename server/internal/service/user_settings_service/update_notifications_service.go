@@ -57,13 +57,13 @@ func UpdateNotifications(ctx context.Context, userID int64, input user_settings_
 
 	// ── ÉTAPE 3 : MISE À JOUR IMMÉDIATE L1 EN RAM ───────────────────────────
 	if errSet := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Int64("user_id", userID).Msg("Impossible de mettre à jour les paramètres de notifications dans le cache L1")
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Msg("user_notification_settings_cache_set_failed")
 	}
 
 	// ── ÉTAPE 4 : NOTIFICATION TEMPS RÉEL (WEBSOCKET) ───────────────────────
 	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, []int64{userID})
 	if errBroadcast != nil {
-		numan_log.Warn(ctx).Err(errBroadcast).Msg("Échec de la distribution WebSocket pour la mise à jour des notifications")
+		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("user_notification_settings_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────

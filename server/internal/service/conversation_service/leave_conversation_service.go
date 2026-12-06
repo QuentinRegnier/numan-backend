@@ -55,7 +55,7 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 	// Lecture O(1) du nombre de participants actifs dans la RAM
 	activeParticipantCount, errCard := redis.ConvParticipants.SCard(ctx, input.ConversationID)
 	if errCard != nil {
-		numan_log.Warn(ctx).Err(errCard).Int64("conv_id", input.ConversationID).Msg("Échec de lecture du nombre de participants actifs lors de LeaveConversation")
+		numan_log.Warn(ctx).Err(errCard).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("leave_conversation_participants_count_failed")
 	}
 
 	if conversationPayload.Type > variables.ConversationTypeDirect && memberPayload.Role == variables.MemberRoleOwner && activeParticipantCount > 1 {
@@ -80,11 +80,11 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 		newOwnerPayload.UpdatedAt = domain.NowMillis()
 
 		if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, newOwnerPayload); errSetOwner != nil {
-			numan_log.Warn(ctx).Err(errSetOwner).Int64("conv_id", input.ConversationID).Int64("user_id", newOwnerPayload.UserID).Msg("Échec de mise en cache L1 de la promotion du propriétaire")
+			numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(newOwnerPayload.UserID).Msg("leave_conversation_new_owner_cache_update_failed")
 		}
 		errQueueOwner := redis.EnqueueDB(ctx, newOwnerPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, newOwnerPayload, redis.TargetAll)
 		if errQueueOwner != nil {
-			numan_log.Error(ctx).Err(errQueueOwner).Int64("user_id", newOwnerPayload.UserID).Msg("Échec d'enqueue de la promotion du propriétaire")
+			numan_log.Error(ctx).Err(errQueueOwner).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), newOwnerPayload.ID).Action(numan_log.ActionUpdate).ConversationID(input.ConversationID).TargetUserID(newOwnerPayload.UserID).Msg("leave_conversation_new_owner_enqueue_failed")
 		}
 	}
 
@@ -93,45 +93,44 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 	memberPayload.UpdatedAt = domain.NowMillis()
 
 	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-		numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", input.ConversationID).Int64("user_id", memberPayload.UserID).Msg("Échec de mise en cache L1 lors du départ de la conversation")
+		numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("leave_conversation_member_object_cache_update_failed")
 	}
 	if errRemoveSpeed := cache_service.RemoveMemberFromSpeedCache(ctx, memberPayload.ConversationID, memberPayload.UserID); errRemoveSpeed != nil {
-		numan_log.Warn(ctx).Err(errRemoveSpeed).Int64("conv_id", memberPayload.ConversationID).Int64("user_id", memberPayload.UserID).Msg("Échec de retrait Speed Cache lors du départ de la conversation")
+		numan_log.Warn(ctx).Err(errRemoveSpeed).Dep(numan_log.DepRedis).ConversationID(memberPayload.ConversationID).Msg("leave_conversation_member_speed_cache_remove_failed")
 	}
 
 	if conversationPayload.Type == variables.ConversationTypeCommunityPub {
 		if errIdx := cache_service.RemoveUserPublicCommunity(ctx, memberPayload.UserID, memberPayload.ConversationID); errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", memberPayload.ConversationID).Int64("user_id", memberPayload.UserID).Msg("Échec de retrait de user:public_comms lors du départ de la communauté")
+			numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(memberPayload.ConversationID).Msg("leave_conversation_public_comm_index_remove_failed")
 		}
 	}
 
 	errQueueLeave := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 	if errQueueLeave != nil {
-		numan_log.Error(ctx).Err(errQueueLeave).Int64("user_id", memberPayload.UserID).Msg("Échec d'enqueue du départ de l'utilisateur")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return conversation_models.LeaveConversationOutput{}, errQueueLeave
 	}
 
 	// ── ÉTAPE 4 : NOTIFICATION ET SYNCHRONISATION TEMPS RÉEL ────────────────
 	go func() {
-		backgroundContext := context.Background()
+		backgroundContext := numan_log.DetachContext(ctx)
 
 		errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.left", memberPayload)
 		if errBroadcast != nil {
-			numan_log.Error(ctx).Err(errBroadcast).Msg("Échec de la diffusion WebSocket pour member.left")
+			numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).Msg("member_left_ws_broadcast_failed")
 		}
 
 		// SYNC LEDGER : On avertit tous les autres participants qu'une mutation globale a eu lieu
 		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, input.ConversationID)
 		if errMembers != nil {
-			numan_log.Warn(backgroundContext).Err(errMembers).Int64("conv_id", input.ConversationID).Msg("Échec de lecture des participants pour le registre de synchronisation après départ")
+			numan_log.Warn(backgroundContext).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("leave_conversation_participants_read_failed")
 		}
 		syncTargetIDs := pkg.ParseInt64List(participantsStringList)
 		// On ajoute l'utilisateur qui vient de partir pour forcer son client à effacer la conv localement au prochain /sync
 		syncTargetIDs = append(syncTargetIDs, memberPayload.UserID)
 
 		if errSync := cache_service.RecordConversationMutation(backgroundContext, input.ConversationID, syncTargetIDs); errSync != nil {
-			numan_log.Warn(backgroundContext).Err(errSync).Int64("conv_id", input.ConversationID).Msg("Échec d'enregistrement de mutation dans le registre de synchronisation après départ")
+			numan_log.Warn(backgroundContext).Err(errSync).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Action(numan_log.ActionSync).Msg("leave_conversation_sync_ledger_record_failed")
 		}
 	}()
 
@@ -148,25 +147,25 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 			conversationPayload.PinSlot = 0
 			if conversationPayload.Lang != "" {
 				if errRemRank := cache_service.RemoveRankedCommunity(ctx, conversationPayload.Lang, conversationPayload.ID); errRemRank != nil {
-					numan_log.Warn(ctx).Err(errRemRank).Int64("conv_id", conversationPayload.ID).Str("lang", conversationPayload.Lang).Msg("Échec de retrait du ZSET de recommandation à l'extinction de la communauté")
+					numan_log.Warn(ctx).Err(errRemRank).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Lang(conversationPayload.Lang).Msg("community_extinction_recommendation_remove_failed")
 				}
 				if oldPinSlot > 0 {
 					if errDelPin := cache_service.DeleteCommunityPinInCache(ctx, conversationPayload.Lang, oldPinSlot); errDelPin != nil {
-						numan_log.Warn(ctx).Err(errDelPin).Int64("conv_id", conversationPayload.ID).Str("lang", conversationPayload.Lang).Int("pin_slot", oldPinSlot).Msg("Échec de suppression du pin Redis à l'extinction de la communauté")
+						numan_log.Warn(ctx).Err(errDelPin).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Lang(conversationPayload.Lang).Int("pin_slot", oldPinSlot).Msg("community_extinction_pin_cache_delete_failed")
 					}
 				}
 				if errRemPin := cache_service.RemoveCommunityPinByConversationID(ctx, conversationPayload.Lang, conversationPayload.ID); errRemPin != nil {
-					numan_log.Warn(ctx).Err(errRemPin).Int64("conv_id", conversationPayload.ID).Str("lang", conversationPayload.Lang).Msg("Échec de nettoyage du pin Redis à l'extinction de la communauté")
+					numan_log.Warn(ctx).Err(errRemPin).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Lang(conversationPayload.Lang).Msg("community_extinction_pin_cleanup_failed")
 				}
 			}
 		}
 		conversationPayload.UpdatedAt = domain.NowMillis()
 
 		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-			numan_log.Warn(ctx).Err(errSetConv).Int64("conv_id", conversationPayload.ID).Msg("Échec de mise en cache L1 à l'extinction de la conversation")
+			numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_extinction_cache_update_failed")
 		}
 		if errQueueConv := redis.EnqueueDB(ctx, conversationPayload.ID, conversationPayload.ID, redis.EntityConversation, redis.ActionUpdate, conversationPayload, redis.TargetAll); errQueueConv != nil {
-			numan_log.Error(ctx).Err(errQueueConv).Int64("conv_id", conversationPayload.ID).Msg("Échec du Write-Behind à l'extinction de la conversation")
+			numan_log.Error(ctx).Err(errQueueConv).Dep(numan_log.DepRedis).Entity(string(redis.EntityConversation), conversationPayload.ID).Action(numan_log.ActionUpdate).ConversationID(conversationPayload.ID).Msg("conversation_extinction_enqueue_failed")
 		}
 	}
 

@@ -66,7 +66,7 @@ func GetJobsOverview(ctx context.Context, datacenter string) scheduler_models.Sc
 
 	jobs, err := cache_service.ListAllSchedulerJobStatuses(ctx)
 	if err != nil {
-		numan_log.Warn(ctx).Err(err).Str("datacenter", datacenter).Msg("Échec de lecture des statuts des jobs scheduler en cache")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Datacenter(datacenter).Msg("scheduler_job_statuses_read_failed")
 		return ov
 	}
 	for _, st := range jobs {
@@ -139,7 +139,7 @@ func (e *Engine) consumeRemoteTrigger(ctx context.Context) bool {
 		if _, errTrig := e.TriggerJob(ctx, name, req.Force); errTrig == nil {
 			return true
 		} else {
-			numan_log.Warn(ctx).Err(errTrig).Str("job", name).Msg("Déclenchement distant du job ignoré")
+			numan_log.Warn(ctx).Err(errTrig).Job(name).Msg("scheduler_remote_trigger_skipped")
 		}
 	}
 	return false

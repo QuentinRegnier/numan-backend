@@ -35,9 +35,9 @@ func MarkAsSeen(ctx context.Context, userID int64, postID int64) {
 	if err != nil {
 		numan_log.Warn(ctx).
 			Err(err).
-			Int64("user_id", userID).
-			Int64("post_id", postID).
-			Msg("Impossible d'ajouter le post au Cuckoo Filter")
+			Dep(numan_log.DepRedis).
+			PostID(postID).
+			Msg("cuckoo_seen_add_failed")
 		return
 	}
 
@@ -46,8 +46,8 @@ func MarkAsSeen(ctx context.Context, userID int64, postID int64) {
 	if err != nil {
 		numan_log.Warn(ctx).
 			Err(err).
-			Int64("user_id", userID).
-			Msg("Impossible de prolonger le TTL du Cuckoo Filter")
+			Dep(numan_log.DepRedis).
+			Msg("cuckoo_seen_ttl_refresh_failed")
 		return
 	}
 }
@@ -59,8 +59,8 @@ func ResetCuckooFilter(ctx context.Context, userID int64) {
 	if err != nil {
 		numan_log.Warn(ctx).
 			Err(err).
-			Int64("user_id", userID).
-			Msg("Impossible de supprimer le Cuckoo Filter")
+			Dep(numan_log.DepRedis).
+			Msg("cuckoo_seen_reset_failed")
 		return
 	}
 }
@@ -104,7 +104,7 @@ func IsUnique(ctx context.Context, entityType redis.EntityType, fieldName string
 	// ── ÉTAPE 4 : Cold Storage L3 (PostgreSQL - Source de Vérité) ──────────
 	existsInPostgres, errPg := postgres.FuncCheckUnique(ctx, entityType, fieldName, valueToCheck)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Str("entity", string(entityType)).Str("field", fieldName).Msg("Échec critique de la validation d'unicité L3")
+		numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Str(numan_log.LogKeyEntityType, string(entityType)).Str("field", fieldName).Msg("uniqueness_check_l3_failed")
 		return 0 // SÉCURITÉ (Fail Closed) : Dans le doute (ex: Timeout SQL), on refuse l'inscription.
 	} else if existsInPostgres {
 		// AUTO-GUÉRISON L1 : On répare le Cuckoo Filter
@@ -121,14 +121,14 @@ func IsUnique(ctx context.Context, entityType redis.EntityType, fieldName string
 // ############################################################################
 
 // WarmUpCuckooFilter initialise le filtre en mémoire RAM et le charge avec les données critiques de Postgres.
-func WarmUpCuckooFilter(ctx context.Context) {
+func WarmUpCuckooFilter(ctx context.Context) error {
 	cuckoo.InitCuckooFilter()
-	numan_log.Info(ctx).Msg("Chargement massif des données Postgres vers le Cuckoo Filter L1...")
+	numan_log.Info(ctx).Dep(numan_log.DepCuckoo).Msg("cuckoo_filter_warmup_started")
 
 	// Requête L3 : Récupère uniquement les Pseudos, Emails et Téléphones
 	identifiersList, err := postgres.FuncLoadAllUserIdentifiers(ctx)
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Msg("Erreur critique lors de l'amorçage du Cuckoo Filter depuis PostgreSQL")
+		return err
 	}
 
 	injectionCount := 0
@@ -145,7 +145,8 @@ func WarmUpCuckooFilter(ctx context.Context) {
 		injectionCount++
 	}
 
-	numan_log.Info(ctx).Int("users_loaded", injectionCount).Msg("Cuckoo Filter amorcé avec succès.")
+	numan_log.Info(ctx).Dep(numan_log.DepCuckoo).Count(injectionCount).Msg("cuckoo_filter_warmup_completed")
+	return nil
 }
 
 // GetGlobalCuckooFillRatio retourne le taux de remplissage courant du Cuckoo Filter RAM global.

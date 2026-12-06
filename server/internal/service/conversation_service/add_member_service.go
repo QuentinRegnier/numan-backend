@@ -39,11 +39,11 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 		return conversation_models.AddMemberOutput{}, err
 	}
 
-	numan_log.Info(ctx).
-		Entity("conversation", input.ConversationID).
-		Int("participants_count", len(input.ParticipantIDs)).
+	numan_log.Debug(ctx).
+		ConversationID(input.ConversationID).
+		Count(len(input.ParticipantIDs)).
 		Action(numan_log.ActionUpdate).
-		Msg("Traitement d'une demande d'ajout de membres")
+		Msg("conversation_add_members_started")
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DEMANDEUR (CALLER) ────────────────────
 	callerMember, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
@@ -156,7 +156,7 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 			}
 
 			if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-				numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationPayload.ID).Int64("user_id", targetUserID).Msg("Échec de mise en cache L1 du membre ajouté")
+				numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).TargetUserID(targetUserID).Msg("conversation_member_add_object_cache_set_failed")
 			}
 			if errSpeed := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
 				ConversationID:    conversationPayload.ID,
@@ -168,26 +168,28 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 				UnreadCount:       0,
 				JoinedAt:          memberPayload.JoinedAt,
 			}); errSpeed != nil {
-				numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", conversationPayload.ID).Int64("user_id", targetUserID).Msg("Échec d'ajout du membre au Speed Cache")
+				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).TargetUserID(targetUserID).Msg("conversation_member_add_speed_cache_failed")
 			}
 
 			errEnqueue := redis.EnqueueDB(ctx, memberPayload.ID, conversationPayload.ID, redis.EntityMembers, redis.ActionCreate, memberPayload, redis.TargetAll)
 			if errEnqueue != nil {
 				numan_log.Error(ctx).
 					Err(errEnqueue).
+					Dep(numan_log.DepRedis).
 					Entity(string(redis.EntityMembers), memberPayload.ID).
 					Action(numan_log.ActionCreate).
-					Int64("target_user_id", targetUserID).
-					Msg("Échec du Write-Behind lors de l'ajout d'un membre")
+					ConversationID(conversationPayload.ID).
+					TargetUserID(targetUserID).
+					Msg("conversation_member_add_enqueue_failed")
 			}
 
 			if conversationPayload.Type == variables.ConversationTypeCommunityPub {
 				added, errIdx := cache_service.AddUserPublicCommunity(ctx, targetUserID, conversationPayload.ID)
 				if errIdx != nil {
-					numan_log.Warn(ctx).Err(errIdx).Int64("conv_id", conversationPayload.ID).Int64("user_id", targetUserID).Msg("Échec d'indexation user:public_comms lors de AddMembersToConversation")
+					numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).TargetUserID(targetUserID).Msg("conversation_member_add_public_comm_index_failed")
 				} else if added {
 					if errGrowth := cache_service.RecordCommunityMemberJoin(ctx, conversationPayload.ID); errGrowth != nil {
-						numan_log.Warn(ctx).Err(errGrowth).Int64("conv_id", conversationPayload.ID).Msg("Échec d'enregistrement de croissance communauté publique lors de AddMembersToConversation")
+						numan_log.Warn(ctx).Err(errGrowth).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_member_add_community_growth_record_failed")
 					}
 				}
 			}
@@ -195,7 +197,7 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 			// Message système d'intégration
 			callerLite, errCallerLite := cache_service.GetUserLite(ctx, callerID)
 			if errCallerLite != nil {
-				numan_log.Warn(ctx).Err(errCallerLite).Int64("conv_id", conversationPayload.ID).Int64("user_id", callerID).Msg("Échec de récupération du profil demandeur pour le message système d'ajout")
+				numan_log.Warn(ctx).Err(errCallerLite).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_member_add_caller_profile_load_failed")
 			}
 
 			systemMessageInput := message_models.CreateMessageInput{
@@ -215,14 +217,14 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 			}
 			// Expédition du message de bienvenue système
 			if _, errSysMsg := message_service.CreateMessage(ctx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-				numan_log.Warn(ctx).Err(errSysMsg).Int64("conv_id", input.ConversationID).Int64("target_user_id", targetUserID).Msg("Échec d'envoi du message système d'ajout de membre")
+				numan_log.Warn(ctx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(targetUserID).Msg("conversation_member_add_system_message_failed")
 			}
 
 			output.AddedUserIDs = append(output.AddedUserIDs, targetUserID)
 
 			// Diffusion temps réel asynchrone
 			go func(payload member_models.MemberPayload, convID int64, targetID int64, convType int, initiatorID int64) {
-				backgroundContext := context.Background()
+				backgroundContext := numan_log.DetachContext(ctx)
 
 				isUserOnline := cache_service.IsUserOnline(backgroundContext, payload.UserID)
 				if !targetUserLite.ShowOnlineStatus {
@@ -247,20 +249,20 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 				}
 
 				if errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, convID, "member.added", memberView); errBroadcast != nil {
-					numan_log.Warn(backgroundContext).Err(errBroadcast).Int64("conv_id", convID).Int64("target_user_id", targetID).Msg("Échec de diffusion WebSocket pour member.added")
+					numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).TargetUserID(targetID).Msg("member_added_ws_broadcast_failed")
 				}
 				if errDist := realtime_service.DistributeToUsers(backgroundContext, variables.NotificationConversationCreated, conversationPayload, []int64{targetID}); errDist != nil {
-					numan_log.Warn(backgroundContext).Err(errDist).Int64("conv_id", convID).Int64("target_user_id", targetID).Msg("Échec de distribution WebSocket pour conversation.created")
+					numan_log.Warn(backgroundContext).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(convID).TargetUserID(targetID).Msg("conversation_created_ws_distribute_failed")
 				}
 
 				// Signalement dans le registre de synchronisation
 				participantsList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, convID)
 				if errMembers != nil {
-					numan_log.Warn(backgroundContext).Err(errMembers).Int64("conv_id", convID).Msg("Échec de lecture des participants pour le registre de synchronisation")
+					numan_log.Warn(backgroundContext).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(convID).Msg("conversation_add_member_participants_read_failed")
 				} else {
 					participantIDs := pkg.ParseInt64List(participantsList)
 					if errSync := cache_service.RecordConversationMutation(backgroundContext, convID, participantIDs); errSync != nil {
-						numan_log.Warn(backgroundContext).Err(errSync).Int64("conv_id", convID).Msg("Échec d'enregistrement de mutation de conversation dans le registre de synchronisation")
+						numan_log.Warn(backgroundContext).Err(errSync).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionSync).Msg("conversation_add_member_sync_ledger_record_failed")
 					}
 				}
 			}(memberPayload, conversationPayload.ID, targetUserID, conversationPayload.Type, callerID)
@@ -286,9 +288,9 @@ func AddMembersToConversation(ctx context.Context, callerID int64, input convers
 					output.InvitedUserIDs = append(output.InvitedUserIDs, targetUserID)
 
 					go func(invitedID int64, sourceConvID int64) {
-						bgCtx := context.Background()
+						bgCtx := numan_log.DetachContext(ctx)
 						if errNotif := notification_service.DispatchNotification(bgCtx, invitedID, callerID, variables.EventGroupInvited, sourceConvID); errNotif != nil {
-							numan_log.Warn(bgCtx).Err(errNotif).Int64("conv_id", sourceConvID).Int64("target_user_id", invitedID).Msg("Échec d'envoi de la notification d'invitation au groupe")
+							numan_log.Warn(bgCtx).Err(errNotif).ConversationID(sourceConvID).TargetUserID(invitedID).Msg("group_invite_notification_dispatch_failed")
 						}
 					}(targetUserID, conversationPayload.ID)
 				}

@@ -42,7 +42,7 @@ func FuncLoadCommentsKeyset(ctx context.Context, postID int64, afterScore *int, 
 	}
 	defer func() {
 		if err := rows.Close(); err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Impossible de fermer le curseur SQL, risque de fuite de connexion au pool")
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_comments_keyset").Err(err).Msg("postgres_rows_close_failed")
 		}
 	}()
 

@@ -32,7 +32,7 @@ func storeUserLiteInSpeedCache(ctx context.Context, userLitePayload lite_models.
 	lexicographicValue := fmt.Sprintf("%s:%d", strings.ToLower(userLitePayload.Username), userLitePayload.ID)
 	errLex := redis.UsersLex.ZAdd(ctx, variables.LexicographicGlobalKey, 0, lexicographicValue)
 	if errLex != nil {
-		numan_log.Warn(ctx).Err(errLex).Msg("Échec de l'indexation lexicographique d'un utilisateur")
+		numan_log.Warn(ctx).Err(errLex).Dep(numan_log.DepRedis).TargetUserID(userLitePayload.ID).Msg("user_lex_index_update_failed")
 	}
 
 	// 2. Sauvegarde dans l'Object Cache Rapide L1
@@ -61,7 +61,7 @@ func AddUserToSpeedCache(ctx context.Context, userPayload auth_models.UserPayloa
 
 	lexicographicValue := fmt.Sprintf("%s:%d", strings.ToLower(userPayload.Username), userPayload.ID)
 	if errLex := redis.UsersLex.ZAdd(ctx, variables.LexicographicGlobalKey, 0, lexicographicValue); errLex != nil {
-		numan_log.Warn(ctx).Err(errLex).Int64("user_id", userPayload.ID).Msg("Échec de l'indexation lexicographique d'un utilisateur")
+		numan_log.Warn(ctx).Err(errLex).Dep(numan_log.DepRedis).TargetUserID(userPayload.ID).Msg("user_lex_index_update_failed")
 	}
 
 	userBadges := userPayload.Badges
@@ -106,7 +106,7 @@ func AddUserToSpeedCache(ctx context.Context, userPayload auth_models.UserPayloa
 
 	if !userPayload.Banned && !userPayload.Desactivated {
 		if errLang := AddUserToLanguageIndex(ctx, userPayload.ID, settingsPayload.DisplayAndContent.Language); errLang != nil {
-			numan_log.Warn(ctx).Err(errLang).Int64("user_id", userPayload.ID).Msg("Échec de l'indexation de la langue utilisateur en L1")
+			numan_log.Warn(ctx).Err(errLang).Dep(numan_log.DepRedis).TargetUserID(userPayload.ID).Msg("user_lang_index_update_failed")
 		}
 	}
 
@@ -120,7 +120,7 @@ func UpdateUserSpeedCachePrivacy(ctx context.Context, userID int64, conversation
 
 	errGet := redis.UsersLite.GetObject(ctx, userID, &userLitePayload)
 	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errGet).Int64("user_id", userID).Msg("Erreur Redis lors de la lecture du profil allégé pour mise à jour de confidentialité")
+		numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).Msg("user_lite_privacy_read_failed")
 	}
 	if errGet == nil && userLitePayload.ID != 0 {
 		userLitePayload.ConversationPermission = conversationPerm
@@ -190,7 +190,7 @@ func SearchUserByPrefix(ctx context.Context, searchPrefix string, searchOffset, 
 			if errUnmarshal := msgpack.Unmarshal(binaryData, &userLitePayload); errUnmarshal == nil {
 				hydratedUsersList = append(hydratedUsersList, userLitePayload)
 			} else {
-				numan_log.Warn(ctx).Err(errUnmarshal).Int64("user_id", requestedID).Msg("Échec de désérialisation MessagePack d'un utilisateur")
+				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(requestedID).Msg("user_lite_unmarshal_failed")
 			}
 		}
 	}
@@ -217,12 +217,12 @@ func GetUserLite(ctx context.Context, userID int64) (lite_models.UserLiteRequest
 		// Récupération des paramètres de confidentialité L1
 		settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userID)
 		if errSettings != nil {
-			numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userID).Msg("Impossible de récupérer les paramètres utilisateur lors de l'hydratation UserLite L2")
+			numan_log.Warn(ctx).Err(errSettings).TargetUserID(userID).Msg("user_lite_l2_settings_load_failed")
 		}
 
 		// Réhydratation L1 synchrone avec les deux objets combinés
 		if errAdd := AddUserToSpeedCache(ctx, userFromMongo, settingsPayload); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation L1 UserLite depuis L2")
+			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("user_lite_l1_rehydration_from_l2_failed")
 		}
 
 		userBadges := userFromMongo.Badges
@@ -259,19 +259,19 @@ func GetUserLite(ctx context.Context, userID int64) (lite_models.UserLiteRequest
 
 		// PROMOTION L3 -> L2 (Write-Behind)
 		go func(promotedUser auth_models.UserPayload) {
-			backgroundCtx := context.Background()
+			backgroundCtx := numan_log.DetachContext(ctx)
 			if err := redis.EnqueueDB(backgroundCtx, promotedUser.ID, 0, redis.EntityUser, redis.ActionUpdate, promotedUser, redis.TargetMongo); err != nil {
-				numan_log.Warn(backgroundCtx).Err(err).Entity("user", promotedUser.ID).Action(numan_log.ActionSync).Msg("Échec de la mise en file d'attente L3->L2 de l'utilisateur")
+				numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(promotedUser.ID).Action(numan_log.ActionSync).Msg("user_l2_enqueue_failed")
 			}
 		}(userFromPg)
 
 		// PROMOTION L3 -> L1
 		settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userID)
 		if errSettings != nil {
-			numan_log.Warn(ctx).Err(errSettings).Int64("user_id", userID).Msg("Impossible de récupérer les paramètres utilisateur lors de l'hydratation UserLite L3")
+			numan_log.Warn(ctx).Err(errSettings).TargetUserID(userID).Msg("user_lite_l3_settings_load_failed")
 		}
 		if errAdd := AddUserToSpeedCache(ctx, userFromPg, settingsPayload); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation L1 UserLite depuis L3")
+			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).TargetUserID(userID).Action(numan_log.ActionHydrate).Msg("user_lite_l1_rehydration_from_l3_failed")
 		}
 
 		pgBadges := userFromPg.Badges

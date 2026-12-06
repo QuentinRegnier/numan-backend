@@ -33,7 +33,7 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 
 	if input.Force {
 		if errPurge := cache_service.PurgeNotificationsZSET(ctx, callerID); errPurge != nil {
-			numan_log.Warn(ctx).Err(errPurge).Int64("user_id", callerID).Action(numan_log.ActionEvict).Msg("Échec de la purge L1 des notifications")
+			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).Action(numan_log.ActionEvict).Msg("notifications_zset_purge_failed")
 		}
 	}
 
@@ -57,14 +57,14 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 
 		// AUTO-GUÉRISON L2 -> L1 (Mise en cache ZSET et Object JSON en parallèle)
 		go func(notifsBatch []notification_models.NotificationPayload, currentOffset int64) {
-			backgroundCtx := context.Background()
+			backgroundCtx := numan_log.DetachContext(ctx)
 			for _, notificationPayload := range notifsBatch {
 				if errSet := object_cache_service.SetNotificationInObjectCache(backgroundCtx, notificationPayload); errSet != nil {
-					numan_log.Warn(backgroundCtx).Err(errSet).Entity("notification", notificationPayload.ID).Int64("user_id", notificationPayload.UserID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation Object Cache d'une notification")
+					numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).Action(numan_log.ActionHydrate).Msg("notification_object_cache_rehydrate_failed")
 				}
 				if currentOffset < 100 {
 					if errZSet := cache_service.AddNotificationToZSET(backgroundCtx, notificationPayload.UserID, notificationPayload.ID, notificationPayload.CreatedAt); errZSet != nil {
-						numan_log.Warn(backgroundCtx).Err(errZSet).Entity("notification", notificationPayload.ID).Int64("user_id", notificationPayload.UserID).Action(numan_log.ActionHydrate).Msg("Échec de la réhydratation ZSET d'une notification")
+						numan_log.Warn(backgroundCtx).Err(errZSet).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).Action(numan_log.ActionHydrate).Msg("notification_zset_rehydrate_failed")
 					}
 				}
 			}

@@ -10,7 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -97,11 +96,6 @@ func RecordCommunityMessageActivityAt(ctx context.Context, conversationID int64,
 		strconv.FormatInt(senderID, 10),
 		ttl,
 	); err != nil {
-		numan_log.Warn(ctx).
-			Err(err).
-			Int64("conversation_id", conversationID).
-			Int64("sender_id", senderID).
-			Msg("Échec d'enregistrement télémétrie message communauté")
 		return err
 	}
 	return nil
@@ -135,10 +129,6 @@ func RecordCommunityMemberJoinAt(ctx context.Context, conversationID int64, at t
 		1,
 		ttl,
 	); err != nil {
-		numan_log.Warn(ctx).
-			Err(err).
-			Int64("conversation_id", conversationID).
-			Msg("Échec d'enregistrement télémétrie croissance communauté")
 		return err
 	}
 	return nil

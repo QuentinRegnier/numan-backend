@@ -139,7 +139,6 @@ func TestRunUserRecommendationRefreshCronCycle_BatchingLockAndGracefulShutdown(t
 	// Verify graceful shutdown via cancelled context
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	startUserRecommendationCron(cancelCtx)
 	statsCancelled := RunUserRecommendationRefreshCronCycle(cancelCtx)
 	assert.Equal(t, 0, statsCancelled.JobsEnqueued)
 }

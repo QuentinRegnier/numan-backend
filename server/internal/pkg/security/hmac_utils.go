@@ -22,14 +22,12 @@ func CheckHMAC(stringToSign string, secret string, signatureToCheck string) bool
 	h.Write([]byte(stringToSign))
 	computedSig := hex.EncodeToString(h.Sum(nil))
 
+	matched := hmac.Equal([]byte(computedSig), []byte(signatureToCheck))
 	numan_log.Debug(context.Background()).
-		Str("string_to_sign", stringToSign).
-		Str("computed_sig", computedSig).
-		Str("expected_sig", signatureToCheck).
-		Msg("Vérification HMAC") // On ne loggue JAMAIS le secret en clair !
+		Bool("matched", matched).
+		Msg("hmac_signature_checked")
 
-	// Comparaison sécurisée (Constant Time)
-	return hmac.Equal([]byte(computedSig), []byte(signatureToCheck))
+	return matched
 }
 
 // BuildStringToSign standardise la création de la chaîne (Method|Path|Ts|Body)

@@ -58,7 +58,7 @@ func updateCommunityMemberCountInSpeedCache(ctx context.Context, communityID int
 	// On modifie silencieusement seulement si la communauté est bien présente en L1
 	errGet := redis.SpeedCommunity.GetObject(ctx, communityID, &communityLitePayload)
 	if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
-		numan_log.Warn(ctx).Err(errGet).Int64("community_id", communityID).Msg("Erreur Redis lors de la lecture de la communauté en L1")
+		numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).ConversationID(communityID).Msg("speed_community_l1_read_failed")
 	}
 	if errGet == nil && communityLitePayload.ID != 0 {
 		communityLitePayload.MemberCount += delta
@@ -68,7 +68,7 @@ func updateCommunityMemberCountInSpeedCache(ctx context.Context, communityID int
 
 		errSet := redis.SpeedCommunity.SetObject(ctx, communityLitePayload.ID, communityLitePayload)
 		if errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64("community_id", communityID).Msg("Échec de la mise à jour du compteur de membres en L1")
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(communityID).Msg("speed_community_member_count_update_failed")
 		}
 	}
 }
@@ -123,7 +123,7 @@ func SearchCommunitiesByPrefix(ctx context.Context, searchPrefix string, resultO
 			if errUnmarshal := msgpack.Unmarshal(binaryData, &communityLitePayload); errUnmarshal == nil {
 				hydratedCommunitiesList = append(hydratedCommunitiesList, communityLitePayload)
 			} else {
-				numan_log.Warn(ctx).Err(errUnmarshal).Int64("community_id", requestedID).Msg("Échec de désérialisation MessagePack d'une communauté")
+				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).ConversationID(requestedID).Msg("speed_community_unmarshal_failed")
 			}
 		}
 	}

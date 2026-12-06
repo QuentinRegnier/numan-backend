@@ -2,38 +2,16 @@ package worker
 
 import (
 	"context"
-	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
-	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"go.mongodb.org/mongo-driver/bson"
 )
 
 // ############################################################################
 // # WORKER : LIKE CLEANUP (GARBAGE COLLECTOR DES LIKES ORPHELINS)
 // ############################################################################
-
-// startLikeCleanupCron lance le Garbage Collector qui détruit les likes orphelins.
-// Un like devient orphelin lorsque la publication (Post) ou le Commentaire qu'il ciblait a été supprimé.
-func startLikeCleanupCron(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Garbage Collector de Likes (Cron 6h)...")
-
-	go func() {
-		ticker := time.NewTicker(variables.LikeCleanupCronInterval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return // Arrêt gracieux
-			case <-ticker.C:
-				runWithDistributedCronLock(ctx, "cron:like_cleanup", 10*time.Minute, processLikeCleanup)
-			}
-		}
-	}()
-}
 
 // processLikeCleanup centralise la logique de purge en cascade (L3 -> L2).
 func processLikeCleanup(ctx context.Context) {
@@ -42,7 +20,7 @@ func processLikeCleanup(ctx context.Context) {
 	// et les supprime. Il nous retourne la liste de ce qu'il a supprimé.
 	orphanTargets, errPg := postgres.FuncDeleteOrphanLikes(ctx)
 	if errPg != nil {
-		numan_log.Error(ctx).Err(errPg).Msg("Garbage Collector Likes : Échec critique de la purge PostgreSQL (L3)")
+		numan_log.Error(ctx).Err(errPg).Worker("like_cleanup").Dep(numan_log.DepPostgres).Msg("like_cleanup_postgres_purge_failed")
 		return
 	}
 
@@ -50,7 +28,7 @@ func processLikeCleanup(ctx context.Context) {
 		return // Rien à nettoyer ce cycle, on s'arrête ici.
 	}
 
-	numan_log.Info(ctx).Int("count", len(orphanTargets)).Msg("Garbage Collector Likes : Purge L3 terminée. Répercussion sur le L2 en cours...")
+	numan_log.Info(ctx).Worker("like_cleanup").Dep(numan_log.DepPostgres).Count(len(orphanTargets)).Msg("like_cleanup_postgres_purged")
 
 	// ── ÉTAPE 2 : TRI PAR TYPE DE CIBLE POUR LA PURGE NOSQL ───────────────────
 	var postIDs []int64
@@ -76,7 +54,7 @@ func processLikeCleanup(ctx context.Context) {
 				"target_id":   bson.M{"$in": postIDs},
 			})
 			if errMongoPost != nil {
-				numan_log.Error(ctx).Err(errMongoPost).Msg("Garbage Collector Likes : Échec de la suppression Mongo (Posts)")
+				numan_log.Error(ctx).Err(errMongoPost).Worker("like_cleanup").Dep(numan_log.DepMongo).Collection(mongo.Likes.Name).Count(len(postIDs)).Msg("like_cleanup_mongo_posts_purge_failed")
 			}
 		}
 
@@ -87,7 +65,7 @@ func processLikeCleanup(ctx context.Context) {
 				"target_id":   bson.M{"$in": commentIDs},
 			})
 			if errMongoComment != nil {
-				numan_log.Error(ctx).Err(errMongoComment).Msg("Garbage Collector Likes : Échec de la suppression Mongo (Commentaires)")
+				numan_log.Error(ctx).Err(errMongoComment).Worker("like_cleanup").Dep(numan_log.DepMongo).Collection(mongo.Likes.Name).Count(len(commentIDs)).Msg("like_cleanup_mongo_comments_purge_failed")
 			}
 		}
 	}

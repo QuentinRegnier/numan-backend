@@ -41,7 +41,7 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 	// ── ÉTAPE 0 : GESTION DU MODE FORCE (PURGE RAM L1) ──────────────────────
 	if input.Force {
 		if errPurge := cache_service.PurgeUserConversations(ctx, callerID); errPurge != nil {
-			numan_log.Warn(ctx).Err(errPurge).Int64("user_id", callerID).Msg("Échec de purge L1 des conversations en mode forcé")
+			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).Msg("inbox_force_cache_purge_failed")
 		}
 	}
 
@@ -75,12 +75,12 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 
 				// AUTO-GUÉRISON : Hit Mongo L2 -> Réhydratation Redis L1 (Object et Speed)
 				go func(fullConv conversation_models.ConversationPayload, fullMember member_models.MemberPayload, offsetVal int64) {
-					bgCtx := context.Background()
+					bgCtx := numan_log.DetachContext(ctx)
 					if errSetConv := object_cache_service.SetConversationInObjectCache(bgCtx, fullConv); errSetConv != nil {
-						numan_log.Warn(bgCtx).Err(errSetConv).Int64("conv_id", fullConv.ID).Msg("Échec d'auto-guérison L1 de la conversation depuis L2")
+						numan_log.Warn(bgCtx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(fullConv.ID).Action(numan_log.ActionHydrate).Msg("inbox_conversation_cache_rehydrate_from_mongo_failed")
 					}
 					if errSetMem := object_cache_service.SetMemberInObjectCache(bgCtx, fullMember); errSetMem != nil {
-						numan_log.Warn(bgCtx).Err(errSetMem).Int64("conv_id", fullMember.ConversationID).Int64("user_id", fullMember.UserID).Msg("Échec d'auto-guérison L1 du membre depuis L2")
+						numan_log.Warn(bgCtx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(fullMember.ConversationID).Action(numan_log.ActionHydrate).Msg("inbox_member_cache_rehydrate_from_mongo_failed")
 					}
 					cache_service.RehydrateConversationItemInSpeedCache(bgCtx, fullConv, fullMember, offsetVal)
 				}(record.Conversation, record.Member, input.Offset)
@@ -92,7 +92,6 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 	if len(rawInboxItems) == 0 {
 		postgresConversations, errPostgres := postgres.FuncLoadConversationPaginated(ctx, callerID, input.Limit, input.Offset)
 		if errPostgres != nil {
-			numan_log.Error(ctx).Err(errPostgres).Int64("user_id", callerID).Msg("Erreur L3 lors du chargement de l'inbox")
 			// Error already wrapped by postgres.FuncLoadConversationPaginated; propagate it without wrapping again.
 			return conversation_models.GetUserInboxOutput{}, errPostgres
 		}
@@ -114,22 +113,22 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 
 			// PROMOTION L3 -> L2 (Mongo) & L1 (Redis)
 			go func(fullConv conversation_models.ConversationPayload, fullMember member_models.MemberPayload, offsetVal int64) {
-				bgCtx := context.Background()
+				bgCtx := numan_log.DetachContext(ctx)
 
 				// A. Persistance asynchrone Mongo L2
 				if errQueueConv := redis.EnqueueDB(bgCtx, fullConv.ID, fullConv.ID, redis.EntityConversation, redis.ActionUpdate, fullConv, redis.TargetMongo); errQueueConv != nil {
-					numan_log.Warn(bgCtx).Err(errQueueConv).Int64("conv_id", fullConv.ID).Msg("Échec d'auto-guérison L3->L2 de la conversation")
+					numan_log.Warn(bgCtx).Err(errQueueConv).Dep(numan_log.DepRedis).ConversationID(fullConv.ID).Action(numan_log.ActionSync).Msg("inbox_conversation_mongo_rehydrate_enqueue_failed")
 				}
 				if errQueueMem := redis.EnqueueDB(bgCtx, fullMember.ID, fullMember.ConversationID, redis.EntityMembers, redis.ActionUpdate, fullMember, redis.TargetMongo); errQueueMem != nil {
-					numan_log.Warn(bgCtx).Err(errQueueMem).Int64("conv_id", fullMember.ConversationID).Int64("member_id", fullMember.ID).Msg("Échec d'auto-guérison L3->L2 du membre")
+					numan_log.Warn(bgCtx).Err(errQueueMem).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), fullMember.ID).ConversationID(fullMember.ConversationID).Action(numan_log.ActionSync).Msg("inbox_member_mongo_rehydrate_enqueue_failed")
 				}
 
 				// B. Hydratation L1 Object Cache & Speed Cache
 				if errSetConv := object_cache_service.SetConversationInObjectCache(bgCtx, fullConv); errSetConv != nil {
-					numan_log.Warn(bgCtx).Err(errSetConv).Int64("conv_id", fullConv.ID).Msg("Échec d'auto-guérison L1 de la conversation depuis L3")
+					numan_log.Warn(bgCtx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(fullConv.ID).Action(numan_log.ActionHydrate).Msg("inbox_conversation_cache_rehydrate_from_postgres_failed")
 				}
 				if errSetMem := object_cache_service.SetMemberInObjectCache(bgCtx, fullMember); errSetMem != nil {
-					numan_log.Warn(bgCtx).Err(errSetMem).Int64("conv_id", fullMember.ConversationID).Int64("user_id", fullMember.UserID).Msg("Échec d'auto-guérison L1 du membre depuis L3")
+					numan_log.Warn(bgCtx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(fullMember.ConversationID).Action(numan_log.ActionHydrate).Msg("inbox_member_cache_rehydrate_from_postgres_failed")
 				}
 				cache_service.RehydrateConversationItemInSpeedCache(bgCtx, fullConv, fullMember, offsetVal)
 			}(record.Conversation, record.Member, input.Offset)

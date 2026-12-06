@@ -57,10 +57,10 @@ const (
 	EntityUserRecoSkip       EntityType = "UserRecoSkips"
 	EntityUserRecommendation EntityType = "UserRecommendations"
 	EntityArticle            EntityType = "Articles"
-	EntityLCENLog           EntityType = "LCENLogs"
-	EntityLegalHold         EntityType = "LegalHolds"
-	EntityErasureRequest    EntityType = "ErasureRequests"
-	EntityWatermarkDelivery EntityType = "WatermarkDeliveries"
+	EntityLCENLog            EntityType = "LCENLogs"
+	EntityLegalHold          EntityType = "LegalHolds"
+	EntityErasureRequest     EntityType = "ErasureRequests"
+	EntityWatermarkDelivery  EntityType = "WatermarkDeliveries"
 )
 
 // DBTarget : Bitmask pour savoir où envoyer (Mongo, Postgres, ou les deux)
@@ -282,7 +282,7 @@ func drainRemainingAndDecode(ctx context.Context, client redis.UniversalClient, 
 		if err == nil && len(rest) > 0 {
 			rawElements = append(rawElements, rest...)
 		} else if err != nil && !numan_error.Is(err, redis.Nil) {
-			numan_log.Warn(ctx).Err(err).Str("queue_key", queueKey).Msg("Erreur LPopCount secondaire")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("lpop_count").Str("queue_key", queueKey).Err(err).Msg("redis_async_queue_lpop_failed")
 		}
 	}
 
@@ -296,7 +296,7 @@ func drainRemainingAndDecode(ctx context.Context, client redis.UniversalClient, 
 		if err := decoder.Decode(&evt); err == nil {
 			events = append(events, evt)
 		} else {
-			numan_log.Error(ctx).Err(err).Msg("Erreur de décodage d'un événement de la queue asynchrone")
+			numan_log.Error(ctx).Dep(numan_log.DepRedis).Operation("decode_event").Str("queue_key", queueKey).Err(err).Msg("redis_async_queue_event_decode_failed")
 		}
 	}
 
@@ -314,7 +314,7 @@ func updateDashboardAfterPop(ctx context.Context, client redis.UniversalClient, 
 	lindexCmd := pipe.LIndex(ctx, queueKey, 0)
 
 	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {
-		numan_log.Warn(ctx).Err(err).Str("stats_key", statsKey).Str("queue_key", queueKey).Msg("Erreur pipeline mise à jour dashboard async_queue")
+		numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("pipeline_exec").Str("stats_key", statsKey).Str("queue_key", queueKey).Err(err).Msg("redis_async_queue_dashboard_pipeline_failed")
 		return
 	}
 
@@ -322,19 +322,19 @@ func updateDashboardAfterPop(ctx context.Context, client redis.UniversalClient, 
 	if err == nil && nextHeadVal != "" {
 		var nextEvt AsyncEvent
 		if errUnmarshal := json.Unmarshal([]byte(nextHeadVal), &nextEvt); errUnmarshal != nil {
-			numan_log.Warn(ctx).Err(errUnmarshal).Str("queue_key", queueKey).Msg("Erreur décodage tête de file dashboard async_queue")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("decode_head").Str("queue_key", queueKey).Err(errUnmarshal).Msg("redis_async_queue_dashboard_head_decode_failed")
 		} else if errSet := client.HSet(ctx, statsKey, "ts", nextEvt.Timestamp).Err(); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Str("stats_key", statsKey).Msg("Erreur HSet ts dashboard async_queue")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("hset").Str("stats_key", statsKey).Err(errSet).Msg("redis_async_queue_dashboard_ts_update_failed")
 		}
 	} else {
 		if err != nil && !numan_error.Is(err, redis.Nil) {
-			numan_log.Warn(ctx).Err(err).Str("queue_key", queueKey).Msg("Erreur LIndex dashboard async_queue")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("lindex").Str("queue_key", queueKey).Err(err).Msg("redis_async_queue_dashboard_lindex_failed")
 		}
 		if errDel := client.HDel(ctx, statsKey, "ts").Err(); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Str("stats_key", statsKey).Msg("Erreur HDel ts dashboard async_queue")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("hdel").Str("stats_key", statsKey).Err(errDel).Msg("redis_async_queue_dashboard_ts_delete_failed")
 		}
 		if errSet := client.HSet(ctx, statsKey, "count", 0).Err(); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Str("stats_key", statsKey).Msg("Erreur HSet count dashboard async_queue")
+			numan_log.Warn(ctx).Dep(numan_log.DepRedis).Operation("hset").Str("stats_key", statsKey).Err(errSet).Msg("redis_async_queue_dashboard_count_reset_failed")
 		}
 	}
 }

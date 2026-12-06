@@ -60,7 +60,7 @@ func RecordLCENEvent(ctx context.Context, userID, sessionID int64, actionType, e
 	}
 
 	if err := payload.Validate(); err != nil {
-		numan_log.Warn(ctx).Err(err).Int("action_type", int(actionType)).Int("entity_type", int(entityType)).Msg("LCEN activity log payload invalide (ignoré)")
+		numan_log.Warn(ctx).Err(err).Int("action_type", int(actionType)).Int("lcen_entity_type", int(entityType)).Msg("lcen_activity_log_payload_invalid")
 		return
 	}
 
@@ -73,7 +73,7 @@ func RecordLCENEvent(ctx context.Context, userID, sessionID int64, actionType, e
 		payload,
 		redis.TargetPostgres, // STRICT COST & CNIL RULE: PostgreSQL compliance.lcen_activity_logs ONLY
 	); err != nil {
-		numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Int("action_type", int(actionType)).Msg("Échec d'enfilage asynchrone du log technique LCEN")
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Int("action_type", int(actionType)).Msg("lcen_activity_log_enqueue_failed")
 		return
 	}
 

@@ -47,10 +47,8 @@ var (
 	// --- WORKER DE TENDANCES (TRENDS) ---
 	TrendCronInterval        = 15 * time.Minute // Fréquence d'actualisation des tendances
 	TrendTopPostsLimit int64 = 1000             // Volume de posts analysés pour dégager une tendance
-	TrendTagsRetention       = -101             // Rétention ZSET (Garde les 100 premiers, purge le reste)
 
 	// --- WORKER DE CANONICALISATION DES TAGS ---
-	HashtagCanonCronInterval = 24 * time.Hour // Fréquence d'exécution du Job (Nuit)
-	HashtagCanonMinLength    = 4              // Longueur minimum pour éviter les faux positifs
-	HashtagCanonMaxDistance  = 0.15           // Seuil TDD de Levenshtein (Tolérance de 15% de différence)
+	HashtagCanonMinLength   = 4    // Longueur minimum pour éviter les faux positifs
+	HashtagCanonMaxDistance = 0.15 // Seuil TDD de Levenshtein (Tolérance de 15% de différence)
 )

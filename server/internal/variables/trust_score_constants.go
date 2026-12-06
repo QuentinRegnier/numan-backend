@@ -73,7 +73,6 @@ var (
 	// Intervalles des Workers de Réputation et de Modération
 	TrustScoreFlushInterval      = 2 * time.Second
 	TrustScoreMonthlyCronTick    = 24 * time.Hour
-	ModerationAgingCronInterval  = 5 * time.Minute
 	ModerationExpirationCronTick = 1 * time.Minute
 
 	// Moteur Mathématique de Scoring IA & File de Modération Unifiée (§C.2–C.4)

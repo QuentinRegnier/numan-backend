@@ -9,6 +9,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/gdpr_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
@@ -43,11 +44,16 @@ func ExecuteAccountErasureSaga(
 
 	var prog gdpr_models.ErasureSagaProgress
 	if len(req.ProgressJSON) > 0 {
-		_ = json.Unmarshal(req.ProgressJSON, &prog)
+		if errUnmarshal := json.Unmarshal(req.ProgressJSON, &prog); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Entity("erasure_request", req.ID).TargetUserID(req.UserID).Msg("gdpr_erasure_progress_unmarshal_failed")
+		}
 	}
 
 	checkpoint := func(nextState string, lastErr string, completedAt int64) error {
-		progBytes, _ := json.Marshal(prog)
+		progBytes, errMarshal := json.Marshal(prog)
+		if errMarshal != nil {
+			numan_log.Warn(ctx).Err(errMarshal).Entity("erasure_request", req.ID).TargetUserID(req.UserID).Msg("gdpr_erasure_progress_marshal_failed")
+		}
 		var reportBytes []byte
 		if nextState == compliance_models.ErasureStateCompleted {
 			reportBytes = progBytes
@@ -69,6 +75,12 @@ func ExecuteAccountErasureSaga(
 		return nil
 	}
 
+	saveCheckpointBestEffort := func(state, errMsg string) {
+		if errCP := checkpoint(state, errMsg, 0); errCP != nil {
+			numan_log.Warn(ctx).Err(errCP).Dep(numan_log.DepPostgres).Entity("erasure_request", req.ID).TargetUserID(req.UserID).Str("state", state).Msg("gdpr_erasure_checkpoint_save_failed")
+		}
+	}
+
 	batchSize := variables.AccountErasureBatchSize
 	if batchSize <= 0 {
 		batchSize = 250
@@ -80,7 +92,7 @@ func ExecuteAccountErasureSaga(
 		req.State == compliance_models.ErasureStateFailed {
 		if err := runStageVaultIdentityAndLegalHolds(ctx, &req, &prog); err != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStateVaulted, "error")
-			_ = checkpoint(req.State, err.Error(), 0)
+			saveCheckpointBestEffort(req.State, err.Error())
 			return req, err
 		}
 		if err := checkpoint(compliance_models.ErasureStateVaulted, "", 0); err != nil {
@@ -100,7 +112,7 @@ func ExecuteAccountErasureSaga(
 	if req.State == compliance_models.ErasureStatePurgingMedia {
 		if err := runStagePurgeMedia(ctx, req.UserID, batchSize, &prog); err != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingMedia, "error")
-			_ = checkpoint(compliance_models.ErasureStatePurgingMedia, err.Error(), 0)
+			saveCheckpointBestEffort(compliance_models.ErasureStatePurgingMedia, err.Error())
 			return req, err
 		}
 		if err := checkpoint(compliance_models.ErasureStatePurgingMessaging, "", 0); err != nil {
@@ -120,7 +132,7 @@ func ExecuteAccountErasureSaga(
 		)
 		if errMsg != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingMessaging, "error")
-			_ = checkpoint(compliance_models.ErasureStatePurgingMessaging, errMsg.Error(), 0)
+			saveCheckpointBestEffort(compliance_models.ErasureStatePurgingMessaging, errMsg.Error())
 			return req, errMsg
 		}
 		prog.OwnershipsTransferred += msgRes.OwnershipsTransferred
@@ -141,7 +153,7 @@ func ExecuteAccountErasureSaga(
 			deleted, postIDs, done, errL3 := postgres.FuncPurgeUserL3DataChunked(ctx, req.UserID, batchSize, deleteStegano)
 			if errL3 != nil {
 				metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingL3, "error")
-				_ = checkpoint(compliance_models.ErasureStatePurgingL3, errL3.Error(), 0)
+				saveCheckpointBestEffort(compliance_models.ErasureStatePurgingL3, errL3.Error())
 				return req, errL3
 			}
 			prog.L3RowsDeleted += deleted
@@ -149,7 +161,7 @@ func ExecuteAccountErasureSaga(
 			if done {
 				break
 			}
-			_ = checkpoint(compliance_models.ErasureStatePurgingL3, "", 0)
+			saveCheckpointBestEffort(compliance_models.ErasureStatePurgingL3, "")
 		}
 		if err := checkpoint(compliance_models.ErasureStatePurgingL2, "", 0); err != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingL3, "error")
@@ -164,7 +176,7 @@ func ExecuteAccountErasureSaga(
 		l2Count, errL2 := mongo.FuncPurgeUserFromAllL2Collections(ctx, req.UserID)
 		if errL2 != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingL2, "error")
-			_ = checkpoint(compliance_models.ErasureStatePurgingL2, errL2.Error(), 0)
+			saveCheckpointBestEffort(compliance_models.ErasureStatePurgingL2, errL2.Error())
 			return req, errL2
 		}
 		prog.L2DocsDeleted += l2Count
@@ -178,14 +190,16 @@ func ExecuteAccountErasureSaga(
 
 	// ── STAGE 6: PURGING_L1 -> COMPLETED ────────────────────────────────────
 	if req.State == compliance_models.ErasureStatePurgingL1 {
-		_ = cache_service.PurgeAllUserDataFromL1(ctx, req.UserID, prog.Username, cache_service.UserL1PurgeOptions{
+		if errPurgeL1 := cache_service.PurgeAllUserDataFromL1(ctx, req.UserID, prog.Username, cache_service.UserL1PurgeOptions{
 			SessionIDs:      prog.SessionIDs,
 			FirebaseIDs:     prog.FirebaseIDs,
 			ConversationIDs: prog.AffectedConvIDs,
 			PostIDs:         prog.PostIDs,
 			NotifyWebSocket: true,
 			WebSocketReason: "account_erasure_completed",
-		})
+		}); errPurgeL1 != nil {
+			numan_log.Warn(ctx).Err(errPurgeL1).Dep(numan_log.DepRedis).TargetUserID(req.UserID).Msg("gdpr_erasure_l1_purge_failed")
+		}
 		completedAt := domain.NowMillis()
 		recipientEmail := prog.Email
 		// Clear PII from progress/report JSON stored in compliance.erasure_requests before final COMPLETED seal
@@ -199,7 +213,7 @@ func ExecuteAccountErasureSaga(
 
 		// Final GDPR Art. 17 confirmation email
 		if recipientEmail != "" {
-			_ = email_service.DispatchSecurityEmail(
+			if errEmail := email_service.DispatchSecurityEmail(
 				ctx,
 				recipientEmail,
 				"gdpr_deletion_completed",
@@ -211,17 +225,19 @@ func ExecuteAccountErasureSaga(
 					"LCENCivilRetention":   variables.LCENCivilIdentityRetention.String(),
 					"LCENLogsRetention":    variables.LCENActivityLogRetention.String(),
 				},
-			)
+			); errEmail != nil {
+				numan_log.Warn(ctx).Err(errEmail).Dep(numan_log.DepSMTP).Entity("erasure_request", req.ID).TargetUserID(req.UserID).Msg("gdpr_erasure_confirmation_email_failed")
+			}
 		}
 
 		numan_log.Info(ctx).
-			Int64("erasure_request_id", req.ID).
-			Int64("target_user_id", req.UserID).
+			Entity("erasure_request", req.ID).
+			TargetUserID(req.UserID).
 			Int64("media_purged", prog.MediaPurged).
 			Int64("messages_dissociated", prog.MessagesDissociated).
 			Int64("l3_rows_deleted", prog.L3RowsDeleted).
 			Int64("l2_docs_deleted", prog.L2DocsDeleted).
-			Msg("GDPR Account Erasure Saga terminée (COMPLETED)")
+			Msg("gdpr_account_erasure_saga_completed")
 	}
 
 	return req, nil
@@ -369,12 +385,14 @@ func runStagePurgeMedia(
 			}
 			prog.MediaPurged += nDel
 			for _, mid := range confirmedIDs {
-				_ = object_cache_service.DeleteMediaFromObjectCache(ctx, mid)
+				if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).TargetUserID(userID).Msg("gdpr_erasure_media_cache_evict_failed")
+				}
 			}
 		}
 
 		if len(failedPaths) > 0 {
-			return fmt.Errorf("échec suppression physique S3 sur %d médias utilisateur %d (reprise au prochain cycle)", len(failedPaths), userID)
+			return numan_error.Errorf("s3 physical media deletion failed for %d items (user %d, retry on next cycle)", len(failedPaths), userID)
 		}
 
 		if len(items) < batchSize {
@@ -385,7 +403,7 @@ func runStagePurgeMedia(
 	// Optional safety prefix sweep on minio-hot ONLY when explicitly enabled (false by default to avoid Scaleway S3 ListObjects costs)
 	if variables.S3EnablePrefixSweepOnAccountDelete {
 		if _, errSweep := media_service.PurgeUserMediaPrefix(ctx, userID); errSweep != nil {
-			numan_log.Warn(ctx).Err(errSweep).Int64("user_id", userID).Msg("GDPR Erasure Saga : échec du filet optionnel PurgeUserMediaPrefix")
+			numan_log.Warn(ctx).Err(errSweep).Dep(numan_log.DepMinIO).TargetUserID(userID).Msg("gdpr_erasure_s3_prefix_sweep_failed")
 		}
 	}
 

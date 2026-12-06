@@ -27,7 +27,7 @@ func cleanMongo() {
 	// 1. Découverte dynamique de toutes les collections
 	collectionNames, err := recentDatabase.ListCollectionNames(ctx, bson.D{})
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Échec de la découverte des collections Mongo pour la purge")
+		numan_log.Error(ctx).Err(err).Dep(numan_log.DepMongo).Msg("mongo_purge_list_collections_failed")
 		return
 	}
 
@@ -45,15 +45,16 @@ func cleanMongo() {
 
 		deletionResult, errDelete := targetCollection.DeleteMany(ctx, deletionFilter)
 		if errDelete != nil {
-			numan_log.Error(ctx).Err(errDelete).Str("collection", collectionName).Msg("Échec de la purge du cache glissant Mongo")
+			numan_log.Error(ctx).Err(errDelete).Dep(numan_log.DepMongo).Collection(collectionName).Msg("mongo_sliding_purge_failed")
 			continue
 		}
 
 		if deletionResult.DeletedCount > 0 {
 			numan_log.Info(ctx).
-				Str("collection", collectionName).
+				Dep(numan_log.DepMongo).
+				Collection(collectionName).
 				Int64("deleted_count", deletionResult.DeletedCount).
-				Msg("Purge glissante L2 Mongo réussie")
+				Msg("mongo_sliding_purge_completed")
 		}
 	}
 }
@@ -62,7 +63,7 @@ func cleanMongo() {
 func cleanRedis() {
 	// Sécurité anti-crash unifiée via la couche d'accès
 	if !redis.IsReady() {
-		numan_log.Warn(context.Background()).Msg("Nettoyage ignoré : Connexion Redis non initialisée (Rdb est nil).")
+		numan_log.Warn(context.Background()).Dep(numan_log.DepRedis).Msg("redis_cleanup_skipped_not_ready")
 		return
 	}
 
@@ -71,17 +72,17 @@ func cleanRedis() {
 
 	err := redis.FlushDB(ctx)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Msg("Échec critique du Flush Redis")
+		numan_log.Error(ctx).Err(err).Dep(numan_log.DepRedis).Msg("redis_flush_failed")
 		return
 	}
 
-	numan_log.Info(ctx).Msg("Cache volatil Redis (L1) vidé avec succès.")
+	numan_log.Info(ctx).Dep(numan_log.DepRedis).Msg("redis_flush_completed")
 }
 
 // InitData orchestre le grand nettoyage au démarrage du serveur si le flag CLEAN_DB_ON_STARTUP est actif.
 func InitData() {
-	numan_log.Info(context.Background()).Msg("Début de la séquence de Hard Reset : Nettoyage L1 (Redis) et L2 (Mongo)...")
+	numan_log.Info(context.Background()).Msg("startup_hard_reset_started")
 	cleanMongo()
 	cleanRedis()
-	numan_log.Info(context.Background()).Msg("Séquence de Hard Reset terminée avec succès.")
+	numan_log.Info(context.Background()).Msg("startup_hard_reset_completed")
 }

@@ -36,7 +36,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 	sessionPayload, errL1 := cache_service.LoadSessionFromCache(ctx, callerID, firebaseInstallationID, "")
 	if errL1 != nil {
 		if appErr, ok := numan_error.AsAppError(errL1); !ok || appErr.Code != numan_error.CodeNotFound {
-			numan_log.Warn(ctx).Err(errL1).Int64("user_id", callerID).Msg("Échec du chargement de la session depuis le cache L1")
+			numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).Msg("logout_session_l1_read_failed")
 		}
 	}
 
@@ -46,7 +46,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 		sessionPayload, errL2 = mongo.MongoLoadSession(ctx, callerID, firebaseInstallationID, "", "")
 		if errL2 != nil {
 			if appErr, ok := numan_error.AsAppError(errL2); !ok || appErr.Code != numan_error.CodeNotFound {
-				numan_log.Warn(ctx).Err(errL2).Int64("user_id", callerID).Msg("Échec du chargement de la session depuis Mongo L2")
+				numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Msg("logout_session_l2_read_failed")
 			}
 		}
 
@@ -55,7 +55,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 			sessionPg, errPg := postgres.FuncLoadSession(ctx, -1, callerID, firebaseInstallationID, "")
 			if errPg != nil {
 				// On loggue l'erreur interne, mais on ne la remonte pas au client.
-				numan_log.Error(ctx).Err(errPg).Int64("user_id", callerID).Msg("Erreur lors du fallback L3 pour le Logout")
+				numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("logout_session_l3_read_failed")
 				return nil
 			}
 
@@ -81,7 +81,7 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 	errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, callerID, redis.EntitySession, redis.ActionDelete, minimalPayload, redis.TargetAll)
 	if errQueue != nil {
 		// Log en erreur car le worker n'a pas reçu l'ordre, la session risque de rester fantôme en L3.
-		numan_log.Error(ctx).Err(errQueue).Int64("session_id", sessionPayload.ID).Msg("Échec de la mise en file d'attente du Logout")
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Action(numan_log.ActionDelete).Msg("logout_session_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(ctx, callerID, sessionPayload.ID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, sessionPayload.ID)
 

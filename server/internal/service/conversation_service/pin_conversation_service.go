@@ -82,7 +82,7 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 
 	// ── ÉTAPE 3 : MISE À JOUR SYNCHRONE L1 (OBJECT ET SPEED CACHE) ──────────
 	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-		numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors de TogglePinConversation")
+		numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("conversation_pin_member_object_cache_update_failed")
 	}
 
 	memberLiteRequest := lite_models.MemberLiteRequest{
@@ -96,13 +96,12 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		JoinedAt:          memberPayload.JoinedAt,
 	}
 	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Int64("conv_id", input.ConversationID).Int64("user_id", callerID).Msg("Échec de mise à jour Speed Cache du membre lors de TogglePinConversation")
+		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("conversation_pin_member_speed_cache_update_failed")
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE ────────────────────────────────────
 	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("member_id", memberPayload.ID).Msg("Échec du Write-Behind pour TogglePinConversation")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return conversation_models.PinConversationOutput{}, errQueue
 	}

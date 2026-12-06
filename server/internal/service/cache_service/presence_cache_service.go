@@ -49,7 +49,7 @@ func MarkUserOnline(ctx context.Context, userID int64) error {
 func IsUserOnline(ctx context.Context, userID int64) bool {
 	isOnline, errRedis := redis.Presence.Exists(ctx, userID)
 	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Int64("user_id", userID).Msg("Échec de la vérification de présence L1")
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("presence_check_l1_failed")
 		return false // En cas de doute ou de panne cache, on considère hors-ligne
 	}
 	return isOnline

@@ -67,7 +67,7 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 
 		// ENREGISTREMENT INSTANTANÉ DANS LE HASH REDIS L1 (O(1))
 		if errWatermark := cache_service.SetWatermarkInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID); errWatermark != nil {
-			numan_log.Warn(ctx).Err(errWatermark).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec d'enregistrement du watermark dans le Speed Cache")
+			numan_log.Warn(ctx).Err(errWatermark).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("read_receipt_watermark_cache_set_failed")
 		}
 	}
 
@@ -76,15 +76,15 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 		memberPayload.UpdatedAt = domain.NowMillis()
 
 		if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-			numan_log.Warn(ctx).Err(errSetMem).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de mise en cache L1 du membre lors du marquage de lecture")
+			numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("read_receipt_member_object_cache_update_failed")
 		}
 		if errResetUnread := cache_service.ResetMemberUnreadCountInSpeedCache(ctx, conversationID, callerID, conversationPayload.LastMessageID); errResetUnread != nil {
-			numan_log.Warn(ctx).Err(errResetUnread).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de réinitialisation des non-lus dans le Speed Cache")
+			numan_log.Warn(ctx).Err(errResetUnread).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("read_receipt_unread_reset_cache_failed")
 		}
 
 		errQueue := redis.EnqueueDB(ctx, memberPayload.ID, conversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
 		if errQueue != nil {
-			numan_log.Error(ctx).Err(errQueue).Int64("user_id", callerID).Msg("Échec du Write-Behind pour la remise à zéro des non-lus")
+			numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), memberPayload.ID).Action(numan_log.ActionUpdate).ConversationID(conversationID).Msg("read_receipt_unread_reset_enqueue_failed")
 			// Pas de retour d'erreur HTTP pour ne pas bloquer l'UX de l'utilisateur
 		}
 	}
@@ -98,7 +98,7 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 		// LE VIDEUR (CAPPING) : Vérification O(1) de la taille du groupe
 		activeParticipantCount, errCard := redis.ConvParticipants.SCard(ctx, conversationID)
 		if errCard != nil {
-			numan_log.Warn(ctx).Err(errCard).Int64("conv_id", conversationID).Msg("Échec de vérification du nombre de participants avant diffusion conversation.read")
+			numan_log.Warn(ctx).Err(errCard).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("read_receipt_participants_count_failed")
 		} else if activeParticipantCount <= int64(variables.MaxActiveParticipantsForBroadcast) {
 			// Règle d'infrastructure : on bloque le broadcast si > 50 membres
 			// pour prévenir la saturation réseau (Tempête d'acquittements / ACK Storm).
@@ -109,7 +109,7 @@ func MarkConversationAsRead(ctx context.Context, callerID int64, conversationID 
 			}
 
 			if errBroadcast := realtime_service.BroadcastToConversation(ctx, conversationID, "conversation.read", websocketPayload); errBroadcast != nil {
-				numan_log.Warn(ctx).Err(errBroadcast).Int64("conv_id", conversationID).Int64("user_id", callerID).Msg("Échec de diffusion WebSocket conversation.read")
+				numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(conversationID).Msg("conversation_read_ws_broadcast_failed")
 			}
 		}
 	}

@@ -46,7 +46,7 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 			// Error already wrapped by searchUsers; propagate it without wrapping again.
 			return search_models.AutocompleteTextOutput{}, errUsers
 		}
-		numan_log.Warn(ctx).Err(errUsers).Msg("AutocompleteText : échec partiel lors de la recherche d'utilisateurs")
+		numan_log.Warn(ctx).Err(errUsers).Msg("autocomplete_users_partial_failed")
 	} else {
 		autocompleteOutput.Users = usersOutput
 	}
@@ -64,7 +64,7 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 			// Error already wrapped by searchCommunities; propagate it without wrapping again.
 			return search_models.AutocompleteTextOutput{}, errCommunities
 		}
-		numan_log.Warn(ctx).Err(errCommunities).Msg("AutocompleteText : échec partiel lors de la recherche de communautés")
+		numan_log.Warn(ctx).Err(errCommunities).Msg("autocomplete_communities_partial_failed")
 	} else {
 		autocompleteOutput.Communities = communitiesOutput
 	}

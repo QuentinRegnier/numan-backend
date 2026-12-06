@@ -53,7 +53,7 @@ func MongoGetDirectConversation(ctx context.Context, user1, user2 int64) (conver
 	}
 	defer func() {
 		if closeErr := cursor.Close(ctx); closeErr != nil {
-			numan_log.Warn(ctx).Err(closeErr).Str("collection", Members.Name).Msg("Échec de la fermeture du curseur MongoDB (direct conversation)")
+			numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Members.Name).Operation("get_direct_conversation").Err(closeErr).Msg("mongo_cursor_close_failed")
 		}
 	}()
 

@@ -183,7 +183,7 @@ func PopSchedulerRemoteTrigger(ctx context.Context, jobName string) (*scheduler_
 		return nil, false
 	}
 	if errDel := repoRedis.SchedulerState.DeletePrimitive(ctx, key); errDel != nil {
-		numan_log.Warn(ctx).Err(errDel).Str("job_name", jobName).Msg("Échec de suppression de la commande de déclenchement distant après lecture")
+		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Job(jobName).Msg("scheduler_remote_trigger_delete_failed")
 	}
 	var req scheduler_models.RemoteTriggerPayload
 	if json.Unmarshal(raw, &req) != nil {
@@ -214,7 +214,7 @@ func PruneSyncLedgersBefore(ctx context.Context, cutoffMs int64, onStep func(don
 				return done, total, ctx.Err()
 			}
 			if _, errPrune := repoRedis.ZRemRangeByScoreOnCore(ctx, k, "-inf", maxScore); errPrune != nil {
-				numan_log.Warn(ctx).Err(errPrune).Str("key", k).Msg("Échec de purge ZRemRangeByScore d'un ledger de synchronisation")
+				numan_log.Warn(ctx).Err(errPrune).Dep(numan_log.DepRedis).Str("key", k).Msg("sync_ledger_prune_failed")
 			}
 			done++
 			if onStep != nil {
@@ -244,11 +244,11 @@ func PruneDeadGraphEdges(ctx context.Context, minWeight float64, onStep func(don
 			return done, total, ctx.Err()
 		}
 		if _, errPrune := repoRedis.ZRemRangeByScoreOnCore(ctx, k, "-inf", maxScore); errPrune != nil {
-			numan_log.Warn(ctx).Err(errPrune).Str("key", k).Msg("Échec de purge ZRemRangeByScore sur une arête du graphe Markov")
+			numan_log.Warn(ctx).Err(errPrune).Dep(numan_log.DepRedis).Str("key", k).Msg("graph_edges_prune_failed")
 		}
 		if card, errC := repoRedis.ZCardOnCore(ctx, k); errC == nil && card == 0 {
 			if errDel := repoRedis.DeleteKeyOnCore(ctx, k); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Str("key", k).Msg("Échec de suppression d'une clé vide du graphe Markov")
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Str("key", k).Msg("graph_empty_key_delete_failed")
 			}
 		}
 		done++
@@ -279,7 +279,7 @@ func AuditLexAutocompleteCaches(ctx context.Context) (int64, int64, error) {
 		}
 		members, err := coll.ZRange(ctx, variables.LexicographicGlobalKey, 0, 999)
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Str("prefix", coll.Prefix).Msg("Échec de lecture ZRange lors de l'audit des caches lexicographiques")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Collection(coll.Prefix).Msg("lex_autocomplete_read_failed")
 			continue
 		}
 		total += int64(len(members))
@@ -290,7 +290,7 @@ func AuditLexAutocompleteCaches(ctx context.Context) (int64, int64, error) {
 			trimmed := strings.TrimSpace(m)
 			if trimmed == "" || (coll != repoRedis.TagsLex && !strings.Contains(trimmed, ":")) {
 				if errRem := coll.ZRem(ctx, variables.LexicographicGlobalKey, m); errRem != nil {
-					numan_log.Warn(ctx).Err(errRem).Str("prefix", coll.Prefix).Msg("Échec de suppression d'une entrée lexicographique corrompue")
+					numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Collection(coll.Prefix).Msg("lex_autocomplete_corrupt_entry_remove_failed")
 				}
 			}
 			done++
@@ -303,12 +303,12 @@ func AuditLexAutocompleteCaches(ctx context.Context) (int64, int64, error) {
 func InvalidateUserProfilesFromCache(ctx context.Context, userID int64) {
 	if repoRedis.Users != nil {
 		if err := repoRedis.Users.DeleteObject(ctx, userID); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Msg("Échec d'invalidation L1 Users après réconciliation de ban")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_cache_invalidate_failed")
 		}
 	}
 	if repoRedis.UsersLite != nil {
 		if err := repoRedis.UsersLite.DeleteObject(ctx, userID); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Msg("Échec d'invalidation L1 UsersLite après réconciliation de ban")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_lite_cache_invalidate_failed")
 		}
 	}
 }
@@ -328,7 +328,7 @@ func AuditAndReplayDLQ(ctx context.Context, maxBatch int64, cutoffMs int64, maxR
 	length, err := repoRedis.LLenOnCore(ctx, dlqKey)
 	if err != nil || length == 0 {
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Msg("Échec de lecture de la taille DLQ dans Redis Core")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("dlq_length_read_failed")
 		}
 		return 0, 0, nil
 	}
@@ -344,7 +344,7 @@ func AuditAndReplayDLQ(ctx context.Context, maxBatch int64, cutoffMs int64, maxR
 			if len(keep) > 0 {
 				bgCtx := context.Background()
 				if errPush := repoRedis.RPushOnCore(bgCtx, dlqKey, keep...); errPush != nil {
-					numan_log.Error(bgCtx).Err(errPush).Int("count", len(keep)).Msg("Échec de réinsertion DLQ après annulation de contexte")
+					numan_log.Error(bgCtx).Err(errPush).Dep(numan_log.DepRedis).Count(len(keep)).Msg("dlq_repush_on_cancel_failed")
 				}
 			}
 			return done, limit, ctx.Err()
@@ -362,7 +362,7 @@ func AuditAndReplayDLQ(ctx context.Context, maxBatch int64, cutoffMs int64, maxR
 			}
 			if env.Retry < maxRetries {
 				if errEnq := repoRedis.EnqueueDB(ctx, env.Event.ID, env.Event.ID, env.Event.Type, env.Event.Action, env.Event.Payload, env.Event.Targets); errEnq != nil {
-					numan_log.Error(ctx).Err(errEnq).Int64("event_id", env.Event.ID).Str("entity_type", string(env.Event.Type)).Msg("Échec de réinjection Write-Behind depuis la DLQ (enveloppe)")
+					numan_log.Error(ctx).Err(errEnq).Dep(numan_log.DepRedis).Entity(string(env.Event.Type), env.Event.ID).Msg("dlq_envelope_replay_enqueue_failed")
 					keep = append(keep, raw)
 				}
 				continue
@@ -377,7 +377,7 @@ func AuditAndReplayDLQ(ctx context.Context, maxBatch int64, cutoffMs int64, maxR
 				continue
 			}
 			if errEnq := repoRedis.EnqueueDB(ctx, direct.ID, direct.ID, direct.Type, direct.Action, direct.Payload, direct.Targets); errEnq != nil {
-				numan_log.Error(ctx).Err(errEnq).Int64("event_id", direct.ID).Str("entity_type", string(direct.Type)).Msg("Échec de réinjection Write-Behind depuis la DLQ (événement direct)")
+				numan_log.Error(ctx).Err(errEnq).Dep(numan_log.DepRedis).Entity(string(direct.Type), direct.ID).Msg("dlq_direct_replay_enqueue_failed")
 				keep = append(keep, raw)
 			}
 			continue
@@ -386,7 +386,7 @@ func AuditAndReplayDLQ(ctx context.Context, maxBatch int64, cutoffMs int64, maxR
 	}
 	if len(keep) > 0 {
 		if errPush := repoRedis.RPushOnCore(ctx, dlqKey, keep...); errPush != nil {
-			numan_log.Error(ctx).Err(errPush).Int("count", len(keep)).Msg("Échec de réinsertion des éléments conservés en DLQ")
+			numan_log.Error(ctx).Err(errPush).Dep(numan_log.DepRedis).Count(len(keep)).Msg("dlq_retained_items_repush_failed")
 		}
 	}
 	return done, limit, nil
@@ -409,7 +409,7 @@ func PruneLSHAffinityBuckets(ctx context.Context, onStep func(done, total int64)
 		}
 		members, errM := repoRedis.SMembersOnCore(ctx, key)
 		if errM != nil {
-			numan_log.Warn(ctx).Err(errM).Str("key", key).Msg("Échec SMembers lors de la purge des buckets LSH")
+			numan_log.Warn(ctx).Err(errM).Dep(numan_log.DepRedis).Str("key", key).Msg("lsh_bucket_read_failed")
 			continue
 		}
 		for _, m := range members {
@@ -419,7 +419,7 @@ func PruneLSHAffinityBuckets(ctx context.Context, onStep func(done, total int64)
 			pid, errP := strconv.ParseInt(m, 10, 64)
 			if errP != nil || pid <= 0 {
 				if _, errRem := repoRedis.SRemOnCore(ctx, key, m); errRem != nil {
-					numan_log.Warn(ctx).Err(errRem).Str("key", key).Str("member", m).Msg("Échec SRem d'un identifiant invalide dans un bucket LSH")
+					numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Str("key", key).Str("member", m).Msg("lsh_bucket_invalid_member_remove_failed")
 				}
 				continue
 			}
@@ -427,7 +427,7 @@ func PruneLSHAffinityBuckets(ctx context.Context, onStep func(done, total int64)
 				var p post_models.PostPayload
 				if errGet := repoRedis.Posts.GetObject(ctx, pid, &p); errGet == nil && p.Visibility < 0 {
 					if _, errRem := repoRedis.SRemOnCore(ctx, key, m); errRem != nil {
-						numan_log.Warn(ctx).Err(errRem).Str("key", key).Int64("post_id", pid).Msg("Échec SRem d'un post masqué dans un bucket LSH")
+						numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Str("key", key).PostID(pid).Msg("lsh_bucket_hidden_post_remove_failed")
 					}
 				}
 			}
@@ -501,7 +501,7 @@ func EnrichSocialGraph2HopSuggestions(ctx context.Context, onStep func(done, tot
 		for cand, cnt := range mutualCounts {
 			if cnt >= 2 {
 				if errAdd := repoRedis.SpeedAddable.SAdd(ctx, uid, cand); errAdd != nil {
-					numan_log.Warn(ctx).Err(errAdd).Int64("user_id", uid).Msg("Échec SAdd d'une suggestion 2-hop dans SpeedAddable")
+					numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).TargetUserID(uid).Msg("social_graph_2hop_suggestion_add_failed")
 				}
 			}
 		}
@@ -539,7 +539,7 @@ func SurgicallyPurifyMostCache(ctx context.Context, onStep func(done, total int6
 			}
 			members, errM := repoRedis.ZRangeOnCore(ctx, key, 0, 499)
 			if errM != nil {
-				numan_log.Warn(ctx).Err(errM).Str("key", key).Msg("Échec ZRange lors de la purification chirurgicale du MOST Cache")
+				numan_log.Warn(ctx).Err(errM).Dep(numan_log.DepRedis).Str("key", key).Msg("most_cache_purify_read_failed")
 				continue
 			}
 			for _, m := range members {
@@ -553,7 +553,7 @@ func SurgicallyPurifyMostCache(ctx context.Context, onStep func(done, total int6
 				var post post_models.PostPayload
 				if errGet := repoRedis.Posts.GetObject(ctx, pid, &post); errGet == nil && post.Visibility < 0 {
 					if _, errRem := repoRedis.ZRemOnCore(ctx, key, m); errRem != nil {
-						numan_log.Warn(ctx).Err(errRem).Str("key", key).Int64("post_id", pid).Msg("Échec ZRem d'un post masqué lors de la purification MOST Cache")
+						numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Str("key", key).PostID(pid).Msg("most_cache_purify_hidden_post_remove_failed")
 					}
 				}
 			}

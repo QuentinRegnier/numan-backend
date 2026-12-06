@@ -89,7 +89,7 @@ func SwitchUserLanguageIndex(ctx context.Context, userID int64, oldLang int, new
 	}
 	if oldLang >= 0 && oldLang != newLang {
 		if err := redis.UsersLang.SRem(ctx, oldLang, userID); err != nil {
-			numan_log.Warn(ctx).Err(err).Int64("user_id", userID).Int("old_lang", oldLang).Msg("Échec du retrait de l'ancien index de langue Redis")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int("old_lang", oldLang).Msg("user_lang_old_index_remove_failed")
 		}
 	}
 	if newLang >= 0 {
@@ -190,7 +190,7 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 		if errLock == nil && locked {
 			defer func() {
 				if errDel := redis.LockUserRecoCompute.DeleteObject(ctx, rebuildLockKey); errDel != nil {
-					numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de libération du verrou de reconstruction du Cuckoo Filter")
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_reco_cuckoo_rebuild_lock_release_failed")
 				}
 			}()
 		}
@@ -214,7 +214,7 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 	if mongo.UserRecoSkips != nil && mongo.UserRecoSkips.DB != nil {
 		activeSkips, errMongo := mongo.MongoLoadActiveUserRecoSkips(ctx, userID)
 		if errMongo != nil {
-			numan_log.Warn(ctx).Err(errMongo).Int64("user_id", userID).Msg("Avertissement lors du chargement L2 des skips pour reconstruction du Cuckoo Filter")
+			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("user_reco_skips_l2_load_failed")
 		} else if len(activeSkips) > 0 {
 			if len(activeSkips) > int(variables.UserRecoCuckooCapacity) {
 				activeSkips = activeSkips[:variables.UserRecoCuckooCapacity]
@@ -224,13 +224,13 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 				items[i] = skippedID
 			}
 			if errAdd := redis.CuckooUserRecoSkips.CFAddItems(ctx, userID, items); errAdd != nil {
-				numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userID).Msg("Capacité atteinte ou erreur partielle lors de la réhydratation du Cuckoo Filter")
+				numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepCuckoo).TargetUserID(userID).Msg("user_reco_cuckoo_rehydration_failed")
 			}
 		}
 	}
 
 	if errTTL := redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int64("user_id", userID).Msg("Échec du rafraîchissement TTL du Cuckoo Filter après initialisation")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepCuckoo).TargetUserID(userID).Msg("user_reco_cuckoo_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -257,9 +257,9 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 
 	if errAdd := redis.CuckooUserRecoSkips.CFAddItems(ctx, userID, []any{skippedUserID}); errAdd != nil {
 		// Gestion de la saturation de capacité : réinitialisation/reconstruction propre du filtre
-		numan_log.Warn(ctx).Err(errAdd).Int64("user_id", userID).Int64("skipped_user_id", skippedUserID).Msg("Saturation ou erreur sur le Cuckoo Filter, tentative de réallocation")
+		numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepCuckoo).TargetUserID(skippedUserID).Msg("user_reco_cuckoo_add_reallocate")
 		if errDel := redis.CuckooUserRecoSkips.DeleteObject(ctx, userID); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Int64("user_id", userID).Msg("Échec de suppression du Cuckoo Filter saturé avant réallocation")
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepCuckoo).Msg("user_reco_cuckoo_saturated_delete_failed")
 		}
 		if errReserve := redis.CuckooUserRecoSkips.CFReserve(
 			ctx,
@@ -284,7 +284,7 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 	}
 
 	if errTTL := redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Int64("user_id", userID).Msg("Échec du rafraîchissement TTL du Cuckoo Filter après ajout d'un skip")
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepCuckoo).Msg("user_reco_cuckoo_ttl_refresh_failed")
 	}
 
 	// Retrait immédiat des listes L1 pré-calculées pour que l'utilisateur ignoré disparaisse instantanément
@@ -298,7 +298,7 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 	for _, listColl := range recoLists {
 		if listColl != nil {
 			if errRem := listColl.ZRem(ctx, userID, skippedMember); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Int64("user_id", userID).Int64("skipped_user_id", skippedUserID).Str("prefix", listColl.Prefix).Msg("Échec de retrait immédiat d'un utilisateur ignoré d'une liste de recommandation")
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).TargetUserID(skippedUserID).Collection(listColl.Prefix).Msg("user_reco_list_skip_remove_failed")
 			}
 		}
 	}

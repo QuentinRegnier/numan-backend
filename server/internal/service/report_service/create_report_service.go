@@ -165,10 +165,10 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		return errVal
 	}
 	if errSave := cache_service.SaveModerationTicket(ctx, ticketRecord); errSave != nil {
-		numan_log.Warn(ctx).Err(errSave).Int64("report_id", reportID).Msg("Échec de la sauvegarde L1 du ticket de modération")
+		numan_log.Warn(ctx).Err(errSave).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_cache_save_failed")
 	}
 	if errIndex := cache_service.IndexTicketInModerationQueue(ctx, variables.ModerationQueueActive, reportID, finalPriority); errIndex != nil {
-		numan_log.Warn(ctx).Err(errIndex).Int64("report_id", reportID).Msg("Échec de l'indexation L1 du ticket dans la file de modération active")
+		numan_log.Warn(ctx).Err(errIndex).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_queue_index_failed")
 	}
 
 	// Masquage préventif immédiat (Shadowban / Quarantaine) si la publication fait l'objet d'un signalement à fort impact ou urgent
@@ -186,7 +186,6 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 	errQueue := redis.EnqueueDB(ctx, reportPayload.ID, 0, redis.EntityReport, redis.ActionCreate, reportPayload, redis.TargetPostgres)
 
 	if errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Int64("reporter_id", callerID).Msg("Échec du Write-Behind lors de la création d'un signalement")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}

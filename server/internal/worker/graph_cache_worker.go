@@ -26,13 +26,13 @@ func handleGraphUpdate(ctx context.Context, events []redis.AsyncEvent) {
 			// Sérialisation inverse du payload générique vers le modèle Post
 			jsonBytes, errMarshal := json.Marshal(evt.Payload)
 			if errMarshal != nil {
-				numan_log.Warn(ctx).Err(errMarshal).Msg("Graph Worker : Impossible de sérialiser le payload du post")
+				numan_log.Error(ctx).Err(errMarshal).Worker("graph_cache").PostID(evt.ID).Msg("graph_post_payload_marshal_failed")
 				continue
 			}
 
 			var post post_models.PostPayload
 			if errUnmarshal := json.Unmarshal(jsonBytes, &post); errUnmarshal != nil {
-				numan_log.Warn(ctx).Err(errUnmarshal).Msg("Graph Worker : Impossible de désérialiser le payload du post")
+				numan_log.Error(ctx).Err(errUnmarshal).Worker("graph_cache").PostID(evt.ID).Msg("graph_post_payload_unmarshal_failed")
 				continue
 			}
 			if post.Visibility != variables.PostVisibilityAll {

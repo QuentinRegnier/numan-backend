@@ -6,7 +6,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/search_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -33,7 +32,6 @@ func searchCommunities(ctx context.Context, callerID int64, input search_models.
 	// ── ÉTAPE 1 : RÉSOLUTION DE L'INDEX DANS LE SPEED CACHE (L1) ────────────
 	liteCommunitiesResults, errRedis := cache_service.SearchCommunitiesByPrefix(ctx, input.Prefix, input.Offset, input.Limit)
 	if errRedis != nil {
-		numan_log.Error(ctx).Err(errRedis).Str("prefix", input.Prefix).Msg("Erreur L1 lors de la recherche des communautés")
 		// Error already wrapped by cache_service.SearchCommunitiesByPrefix; propagate it without wrapping again.
 		return search_models.CommunitySearchOutput{}, errRedis
 	}

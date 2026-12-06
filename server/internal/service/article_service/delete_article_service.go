@@ -69,9 +69,9 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 		// 2. Enqueue Write-Behind (ActionDelete) avec restauration L1 en cas d'échec
 		if errQ := redis.EnqueueDB(ctx, id, id, redis.EntityArticle, redis.ActionDelete, deletedPayload, redis.TargetAll); errQ != nil {
 			if errRollback := object_cache_service.SetArticleInCache(ctx, existing); errRollback != nil {
-				numan_log.Warn(ctx).Err(errRollback).Int64("article_id", id).Msg("Échec de la restauration L1 après échec EnqueueDB lors de la suppression d'article")
+				numan_log.Warn(ctx).Err(errRollback).Dep(numan_log.DepRedis).Entity("article", id).Msg("article_delete_l1_rollback_failed")
 			}
-			numan_log.Error(ctx).Err(errQ).Int64("article_id", id).Msg("Échec EnqueueDB lors de la suppression d'article, restauration L1 effectuée")
+			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("article", id).Action(numan_log.ActionDelete).Msg("article_delete_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return article_models.DeleteArticleOutput{}, errQ
 		}
@@ -89,7 +89,7 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 		if len(refMedia) > 0 {
 			deact, errDeact := media_service.DeactivateAdminMediaBatch(ctx, refMedia, art.ID)
 			if errDeact != nil {
-				numan_log.Warn(ctx).Err(errDeact).Int64("article_id", art.ID).Msg("Avertissement lors de la désactivation des médias de l'article supprimé")
+				numan_log.Warn(ctx).Err(errDeact).Entity("article", art.ID).Msg("article_media_deactivate_failed")
 			}
 			for _, mID := range deact {
 				if _, ok := seenMedia[mID]; !ok {
@@ -102,8 +102,8 @@ func DeleteArticleService(ctx context.Context, adminID int64, input article_mode
 
 	numan_log.Info(ctx).
 		Int64("admin_id", adminID).
-		Int("deleted_count", len(deletedIDs)).
-		Msg("Articles Markdown supprimés logiquement avec succès")
+		Count(len(deletedIDs)).
+		Msg("articles_soft_deleted")
 
 	return article_models.DeleteArticleOutput{
 		DeletedCount:       len(deletedIDs),

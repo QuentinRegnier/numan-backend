@@ -17,5 +17,4 @@ type ScoringConfig struct {
 	PartnerMultiplier    float64
 	FreshnessBoost       float64
 	FreshnessDays        int
-	FriendGamma          float64
 }

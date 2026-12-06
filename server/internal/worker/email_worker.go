@@ -24,7 +24,7 @@ import (
 
 // startEmailWorker écoute la file Redis et expédie les emails de manière asynchrone.
 func startEmailWorker(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Worker Email (SMTP Dispatcher)...")
+	numan_log.Info(ctx).Worker("email").Msg("email_worker_started")
 
 	// Timeout de sécurité pour le BLPop (similaire au Push Worker)
 	blpopTimeout := 5 * time.Second
@@ -32,7 +32,7 @@ func startEmailWorker(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			numan_log.Info(ctx).Msg("Arrêt gracieux du Worker Email.")
+			numan_log.Info(ctx).Worker("email").Msg("email_worker_stopped")
 			return // Arrêt gracieux commandé par le manager
 		default:
 			// Dépilement bloquant sur la queue email
@@ -45,7 +45,7 @@ func startEmailWorker(ctx context.Context) {
 			if errUnmarshal := json.Unmarshal([]byte(rawJob), &payload); errUnmarshal == nil {
 				processEmailJob(ctx, payload)
 			} else {
-				numan_log.Warn(ctx).Err(errUnmarshal).Msg("Email Worker : Impossible de désérialiser le job")
+				numan_log.Error(ctx).Err(errUnmarshal).Worker("email").Dep(numan_log.DepRedis).Msg("email_job_unmarshal_failed")
 			}
 		}
 	}
@@ -56,16 +56,16 @@ func processEmailJob(ctx context.Context, payload email_models.EmailPayload) {
 	// 1. Compilation du Template HTML
 	htmlBody, errTpl := parseTemplate(payload.TemplateName, payload.Data)
 	if errTpl != nil {
-		numan_log.Error(ctx).Err(errTpl).Str("template", payload.TemplateName).Msg("Échec de la compilation du template email")
+		numan_log.Error(ctx).Err(errTpl).Worker("email").Str("template", payload.TemplateName).Msg("email_template_compile_failed")
 		return
 	}
 
 	// 2. Expédition SMTP
 	errSmtp := sendEmail(ctx, htmlBody, payload)
 	if errSmtp != nil {
-		numan_log.Error(ctx).Err(errSmtp).Str("recipient", payload.RecipientEmail).Msg("Échec critique lors de l'envoi SMTP")
+		numan_log.Error(ctx).Err(errSmtp).Worker("email").Dep(numan_log.DepSMTP).Str("recipient", payload.RecipientEmail).Str("template", payload.TemplateName).Msg("email_smtp_send_failed")
 	} else {
-		numan_log.Info(ctx).Str("recipient", payload.RecipientEmail).Str("template", payload.TemplateName).Msg("Email expédié avec succès")
+		numan_log.Info(ctx).Worker("email").Dep(numan_log.DepSMTP).Str("recipient", payload.RecipientEmail).Str("template", payload.TemplateName).Msg("email_sent")
 	}
 }
 

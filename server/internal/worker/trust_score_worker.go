@@ -55,7 +55,7 @@ func IsSteganoBanned(ctx context.Context, userID int64) bool {
 		errPg := infraPostgres.WriteDB().QueryRowContext(ctx, "SELECT moderation.func_is_stegano_banned($1)", userID).Scan(&banned)
 		if errPg == nil && banned {
 			if errAdd := redis.SteganoBanlist.SAdd(ctx, "global", member); errAdd != nil {
-				numan_log.Warn(ctx).Err(errAdd).Str("worker", "trust_score").Int64("user_id", userID).Msg("TrustScore Worker : Échec mise en cache L1 de la SteganoBanlist")
+				numan_log.Warn(ctx).Err(errAdd).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_stegano_banlist_cache_failed")
 			}
 			return true
 		}
@@ -95,7 +95,7 @@ func ClampTrustScore(score float64) float64 {
 }
 
 func startTrustScoreWorker(ctx context.Context) {
-	numan_log.Info(ctx).Msg("Démarrage du Worker de Réputation (Trust Score Batch Consumer)...")
+	numan_log.Info(ctx).Worker("trust_score").Msg("trust_score_worker_started")
 	go func() {
 		flushInt := trustScoreFlushInterval
 		if variables.TrustScoreFlushInterval > 0 {
@@ -114,7 +114,7 @@ func startTrustScoreWorker(ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
-				numan_log.Info(ctx).Msg("Arrêt gracieux du Worker de Réputation.")
+				numan_log.Info(ctx).Worker("trust_score").Msg("trust_score_worker_stopped")
 				return
 			case <-ticker.C:
 				drainAndProcessTrustEvents(ctx)
@@ -147,26 +147,26 @@ func processMonthlyCleanBonus(ctx context.Context) {
 		thirtyDaysAgoMs,
 	)
 	if err != nil {
-		numan_log.Error(ctx).Err(err).Str("worker", "trust_score").Msg("TrustScore Worker : Échec lecture des comptes éligibles au bonus mensuel (L3)")
+		numan_log.Error(ctx).Err(err).Worker("trust_score").Dep(numan_log.DepPostgres).Msg("trust_score_monthly_bonus_query_failed")
 		return
 	}
 	defer func() {
 		if errClose := rows.Close(); errClose != nil {
-			numan_log.Warn(ctx).Err(errClose).Str("worker", "trust_score").Msg("TrustScore Worker : Échec fermeture du curseur SQL bonus mensuel")
+			numan_log.Warn(ctx).Err(errClose).Worker("trust_score").Dep(numan_log.DepPostgres).Msg("trust_score_monthly_bonus_rows_close_failed")
 		}
 	}()
 
 	for rows.Next() {
 		var uID int64
 		if errScan := rows.Scan(&uID); errScan != nil {
-			numan_log.Warn(ctx).Err(errScan).Str("worker", "trust_score").Msg("TrustScore Worker : Échec lecture ligne SQL bonus mensuel")
+			numan_log.Warn(ctx).Err(errScan).Worker("trust_score").Dep(numan_log.DepPostgres).Msg("trust_score_monthly_bonus_row_scan_failed")
 			continue
 		}
 		if uID > 0 {
 			rateKey := fmt.Sprintf("monthly_clean:%d", uID)
 			acquired, errLock := redis.WorkerQueue.SetNX(ctx, rateKey, "1", 30*24*time.Hour)
 			if errLock != nil {
-				numan_log.Warn(ctx).Err(errLock).Str("worker", "trust_score").Int64("user_id", uID).Msg("TrustScore Worker : Échec pose verrou anti-doublon bonus mensuel")
+				numan_log.Warn(ctx).Err(errLock).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, uID).Msg("trust_score_monthly_bonus_lock_failed")
 				continue
 			}
 			if acquired {
@@ -178,13 +178,13 @@ func processMonthlyCleanBonus(ctx context.Context) {
 					Reason:       "Mois calendaire sans aucune infraction (+0.05)",
 					OccurredAtMs: domain.NowMillis(),
 				}); errEnq != nil {
-					numan_log.Warn(ctx).Err(errEnq).Str("worker", "trust_score").Int64("user_id", uID).Msg("TrustScore Worker : Échec mise en file de l'événement bonus mensuel")
+					numan_log.Warn(ctx).Err(errEnq).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, uID).Msg("trust_score_monthly_bonus_enqueue_failed")
 				}
 			}
 		}
 	}
 	if errRows := rows.Err(); errRows != nil {
-		numan_log.Warn(ctx).Err(errRows).Str("worker", "trust_score").Msg("TrustScore Worker : Erreur d'itération SQL bonus mensuel")
+		numan_log.Warn(ctx).Err(errRows).Worker("trust_score").Dep(numan_log.DepPostgres).Msg("trust_score_monthly_bonus_rows_iter_failed")
 	}
 }
 
@@ -326,7 +326,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 				userID, change.TotalDelta, change.IsInfraction, change.IsMajorBan, change.BanReason,
 			).Scan(&newScore, &isBanned)
 			if errPg != nil {
-				numan_log.Error(ctx).Err(errPg).Int64("user_id", userID).Msg("TrustScore Worker : Échec mise à jour PostgreSQL (L3)")
+				numan_log.Error(ctx).Err(errPg).Worker("trust_score").Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_postgres_apply_failed")
 				continue
 			}
 		} else {
@@ -342,7 +342,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 				liteUser.TrustScore = newScore
 				liteUser.QuarantinePostsApproved = change.QuarantinePostsApproved
 				if errSet := redis.UsersLite.SetObject(ctx, userID, liteUser); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Str("worker", "trust_score").Int64("user_id", userID).Msg("TrustScore Worker : Échec mise à jour UsersLite (L1)")
+					numan_log.Warn(ctx).Err(errSet).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_users_lite_update_failed")
 				}
 			}
 		}
@@ -354,7 +354,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 				telLite.ConfidenceScore = newScore
 				telLite.TimestampMs = nowMs
 				if errSet := redis.TelemetryProfiles.SetObject(ctx, userID, telLite); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Str("worker", "trust_score").Int64("user_id", userID).Msg("TrustScore Worker : Échec synchronisation TelemetryProfiles (L1)")
+					numan_log.Warn(ctx).Err(errSet).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_telemetry_sync_failed")
 				}
 			}
 		}
@@ -364,7 +364,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 			if post, errPost := object_cache_service.GetPostFromObjectCache(ctx, change.TargetID); errPost == nil {
 				post.Visibility = variables.PostVisibilitySoftDeleted
 				if errSet := object_cache_service.SetPostInObjectCache(ctx, post); errSet != nil {
-					numan_log.Warn(ctx).Err(errSet).Str("worker", "trust_score").Int64("user_id", userID).Int64("post_id", change.TargetID).Msg("TrustScore Worker : Échec masquage Object Cache du contenu sanctionné (L1)")
+					numan_log.Warn(ctx).Err(errSet).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).PostID(change.TargetID).Msg("trust_score_sanctioned_post_hide_failed")
 				}
 			}
 		}
@@ -407,7 +407,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 	// 7. Exécution du BulkWrite MongoDB (L2)
 	if len(mongoUpdates) > 0 {
 		if errMongo := mongo.BulkUpdateUserTrustScores(ctx, mongoUpdates); errMongo != nil {
-			numan_log.Error(ctx).Err(errMongo).Msg("TrustScore Worker : Échec BulkWrite MongoDB (L2)")
+			numan_log.Error(ctx).Err(errMongo).Worker("trust_score").Dep(numan_log.DepMongo).Count(len(mongoUpdates)).Msg("trust_score_mongo_bulk_update_failed")
 		}
 	}
 }
@@ -418,7 +418,7 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 		steganoID := fmt.Sprintf("A:%d", userID)
 		if redis.SteganoBanlist != nil {
 			if errAdd := redis.SteganoBanlist.SAdd(ctx, "global", fmt.Sprintf("%d", userID)); errAdd != nil {
-				numan_log.Error(ctx).Err(errAdd).Str("worker", "trust_score").Int64("user_id", userID).Msg("TrustScore Worker : Échec ajout utilisateur dans la SteganoBanlist (L1)")
+				numan_log.Error(ctx).Err(errAdd).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_stegano_banlist_add_failed")
 			}
 		}
 		if infraPostgres.WriteDB() != nil {
@@ -431,7 +431,7 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 				"SELECT moderation.func_register_stegano_ban($1, $2, $3, $4)",
 				userID, steganoID, reason, change.TargetID,
 			); errExec != nil {
-				numan_log.Error(ctx).Err(errExec).Str("worker", "trust_score").Int64("user_id", userID).Int64("target_id", change.TargetID).Msg("TrustScore Worker : Échec persistance bannissement stéganographique (L3)")
+				numan_log.Error(ctx).Err(errExec).Worker("trust_score").Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, userID).Int64("target_id", change.TargetID).Msg("trust_score_stegano_ban_persist_failed")
 			}
 		}
 	}
@@ -439,25 +439,26 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 	// B. Révocation immédiate de toutes les sessions de l'utilisateur (Tombstone L1 + Purge L2/L3)
 	sessions, errSess := postgres.FuncLoadAllUserSessions(ctx, userID)
 	if errSess != nil {
-		numan_log.Error(ctx).Err(errSess).Str("worker", "trust_score").Int64("user_id", userID).Msg("TrustScore Worker : Échec chargement des sessions utilisateur pour révocation")
+		numan_log.Error(ctx).Err(errSess).Worker("trust_score").Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_user_sessions_load_failed")
 	} else {
 		for _, sess := range sessions {
 			idxKey := fmt.Sprintf("%d:%s", userID, sess.FirebaseInstallationID)
 			// Utilisation de la méthode DDD correcte (SetPrimitive) et d'un TTL pour ne pas fuir la RAM
 			if errRevoke := redis.SessionBlacklist.SetPrimitive(ctx, idxKey, "revoked"); errRevoke != nil {
-				numan_log.Error(ctx).Err(errRevoke).Str("worker", "trust_score").Int64("user_id", userID).Int64("session_id", sess.ID).Msg("TrustScore Worker : Échec ajout session en liste noire (L1)")
+				numan_log.Error(ctx).Err(errRevoke).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_blacklist_failed")
 			}
 			if errExp := redis.Expire(ctx, idxKey, 24*time.Hour); errExp != nil {
-				numan_log.Warn(ctx).Err(errExp).Str("worker", "trust_score").Int64("user_id", userID).Int64("session_id", sess.ID).Msg("TrustScore Worker : Échec mise à jour TTL blacklist session (L1)")
+				numan_log.Warn(ctx).Err(errExp).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_blacklist_ttl_failed")
 			}
 			if errEnq := redis.EnqueueDB(ctx, sess.ID, userID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll); errEnq != nil {
-				numan_log.Error(ctx).Err(errEnq).Str("worker", "trust_score").Int64("user_id", userID).Int64("session_id", sess.ID).Msg("TrustScore Worker : Échec EnqueueDB suppression de session révoquée")
+				numan_log.Error(ctx).Err(errEnq).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_delete_enqueue_failed")
 			}
 		}
 	}
 
 	numan_log.Info(ctx).
-		Int64("user_id", userID).
+		Worker("trust_score").
+		Int64(numan_log.LogKeyUserID, userID).
 		Bool("major_infraction", change.IsMajorBan).
-		Msg("TrustScore Worker : Hard Ban exécuté, sessions révoquées et identifiant stéganographique banni.")
+		Msg("trust_score_hard_ban_enforced")
 }

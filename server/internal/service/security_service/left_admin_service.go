@@ -47,9 +47,9 @@ func LeftAdmin(ctx context.Context, callerID int64) error {
 
 		// Auto-guérison L3 -> L2 asynchrone
 		go func(u auth_models.UserPayload) {
-			bgCtx := context.Background()
+			bgCtx := numan_log.DetachContext(ctx)
 			if errQueue := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Int64("user_id", u.ID).Msg("Échec de l'auto-guérison asynchrone L3->L2 du compte administrateur")
+				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("left_admin_user_l2_heal_enqueue_failed")
 			}
 		}(userPayload)
 	}

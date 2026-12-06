@@ -7,11 +7,6 @@ import "time"
 // ============================================================================
 
 var (
-	LikeCleanupCronInterval     = 6 * time.Hour // Fréquence de nettoyage des likes orphelins
-	MediaCleanupCronInterval    = 1 * time.Hour // Fréquence de nettoyage des fichiers médias orphelins
-	ReactionCleanupCronInterval = 6 * time.Hour // Fréquence de nettoyage des réactions orphelines
-	SavedCleanupCronInterval    = 6 * time.Hour // Fréquence de nettoyage des favoris orphelins
-
 	// Phase 4 : Nettoyage asynchrone des clés orphelines Redis (SCAN + L3 Postgres + UNLINK)
 	RedisOrphanCleanerDryRun     = true             // Mode simulation sécurisé par défaut (aucun UNLINK tant que true)
 	RedisOrphanGraceWindow       = 15 * time.Minute // Fenêtre de grâce anti-race Write-Behind basée sur le timestamp Snowflake

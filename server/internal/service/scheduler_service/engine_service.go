@@ -233,11 +233,11 @@ func (e *Engine) EvaluateSample(ctx context.Context, sample scheduler_models.Act
 
 	if reg == scheduler_models.RegimeOverload {
 		if errFlag := cache_service.SetSchedulerOverloadFlag(ctx, true, 2*time.Minute); errFlag != nil {
-			numan_log.Warn(ctx).Err(errFlag).Str("regime", string(reg)).Msg("Échec d'activation du drapeau OVERLOAD du scheduler en cache")
+			numan_log.Warn(ctx).Err(errFlag).Dep(numan_log.DepRedis).Str("regime", string(reg)).Msg("scheduler_overload_flag_set_failed")
 		}
 	} else if changed {
 		if errFlag := cache_service.SetSchedulerOverloadFlag(ctx, false, 0); errFlag != nil {
-			numan_log.Warn(ctx).Err(errFlag).Str("regime", string(reg)).Msg("Échec de désactivation du drapeau OVERLOAD du scheduler en cache")
+			numan_log.Warn(ctx).Err(errFlag).Dep(numan_log.DepRedis).Str("regime", string(reg)).Msg("scheduler_overload_flag_clear_failed")
 		}
 	}
 
@@ -249,9 +249,9 @@ func (e *Engine) EvaluateSample(ctx context.Context, sample scheduler_models.Act
 		shouldPreempt := reg == scheduler_models.RegimeOverload || (!active.trickle && !reg.Allows(active.minRegime))
 		if shouldPreempt {
 			numan_log.Warn(ctx).
-				Str("job", active.name).
+				Job(active.name).
 				Str("regime", string(reg)).
-				Msg("Préemption coopérative déclenchée suite à une hausse d'activité DC")
+				Msg("scheduler_job_preempted")
 			active.cancel()
 		}
 	}
@@ -436,7 +436,7 @@ func (e *Engine) TriggerJob(ctx context.Context, name string, force bool) (*sche
 func (e *Engine) executeJob(parentCtx context.Context, def JobDefinition, trickle bool) {
 	release, acquired, errLock := AcquireJobLock(parentCtx, def.Name, def.LockScope, def.LockTTL)
 	if errLock != nil {
-		numan_log.Warn(parentCtx).Err(errLock).Str("job", def.Name).Msg("Erreur d'acquisition du verrou scheduler")
+		numan_log.Warn(parentCtx).Err(errLock).Job(def.Name).Msg("scheduler_job_lock_acquire_failed")
 		return
 	}
 	if !acquired {
@@ -501,7 +501,7 @@ func (e *Engine) executeJob(parentCtx context.Context, def JobDefinition, trickl
 	e.mu.Unlock()
 
 	if errSave := cache_service.SaveSchedulerJobStatus(context.Background(), statusSnapshot, 7*24*time.Hour); errSave != nil {
-		numan_log.Warn(parentCtx).Err(errSave).Str("job", def.Name).Msg("Échec de sauvegarde du statut du job scheduler en cache")
+		numan_log.Warn(parentCtx).Err(errSave).Dep(numan_log.DepRedis).Job(def.Name).Msg("scheduler_job_status_save_failed")
 	}
 	close(doneCh)
 }

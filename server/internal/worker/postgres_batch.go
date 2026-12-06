@@ -136,7 +136,7 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 
 	if len(inserts) > 0 {
 		if err := bulkInsertPostgres(ctx, entityType, inserts); err != nil {
-			numan_log.Warn(ctx).Interface("entity", entityType).Msg("Fast Path Insert échoué. Déclenchement Dichotomie...")
+			numan_log.Warn(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).Interface("entity", entityType).Action(numan_log.ActionCreate).Count(len(inserts)).Msg("postgres_fast_path_insert_failed_fallback_dichotomy")
 			persisted = append(persisted, slowPathDichotomy(ctx, entityType, redis.ActionCreate, inserts)...)
 		} else {
 			persisted = append(persisted, inserts...)
@@ -144,7 +144,7 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 	}
 	if len(updates) > 0 {
 		if err := bulkUpdatePostgres(ctx, entityType, updates); err != nil {
-			numan_log.Warn(ctx).Interface("entity", entityType).Msg("Fast Path Update échoué. Déclenchement Dichotomie...")
+			numan_log.Warn(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).Interface("entity", entityType).Action(numan_log.ActionUpdate).Count(len(updates)).Msg("postgres_fast_path_update_failed_fallback_dichotomy")
 			persisted = append(persisted, slowPathDichotomy(ctx, entityType, redis.ActionUpdate, updates)...)
 		} else {
 			persisted = append(persisted, updates...)
@@ -152,7 +152,7 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 	}
 	if len(deletes) > 0 {
 		if err := bulkDeletePostgres(ctx, entityType, deletes); err != nil {
-			numan_log.Warn(ctx).Interface("entity", entityType).Msg("Fast Path Delete échoué. Déclenchement Dichotomie...")
+			numan_log.Warn(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).Interface("entity", entityType).Action(numan_log.ActionDelete).Count(len(deletes)).Msg("postgres_fast_path_delete_failed_fallback_dichotomy")
 			persisted = append(persisted, slowPathDichotomy(ctx, entityType, redis.ActionDelete, deletes)...)
 		} else {
 			persisted = append(persisted, deletes...)
@@ -160,7 +160,7 @@ func processEntityEvents(ctx context.Context, entityType redis.EntityType, event
 	}
 	if len(hardDeletes) > 0 {
 		if err := bulkHardDeletePostgres(ctx, entityType, hardDeletes); err != nil {
-			numan_log.Warn(ctx).Interface("entity", entityType).Msg("Fast Path HardDelete échoué. Déclenchement Dichotomie...")
+			numan_log.Warn(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).Interface("entity", entityType).Action(numan_log.ActionDelete).Count(len(hardDeletes)).Msg("postgres_fast_path_hard_delete_failed_fallback_dichotomy")
 			recovered := slowPathDichotomy(ctx, entityType, redis.ActionHardDelete, hardDeletes)
 			persisted = append(persisted, recovered...)
 			if len(recovered) > 0 {
@@ -231,9 +231,10 @@ func rollbackTx(ctx context.Context, tx *sql.Tx, operation string) {
 	if err := tx.Rollback(); err != nil && !numan_error.Is(err, sql.ErrTxDone) {
 		numan_log.Warn(ctx).
 			Err(err).
-			Str("worker", "postgres_batch").
-			Str("operation", operation).
-			Msg("Postgres Worker : Échec rollback de transaction SQL")
+			Worker("postgres_batch").
+			Dep(numan_log.DepPostgres).
+			Operation(operation).
+			Msg("postgres_tx_rollback_failed")
 	}
 }
 
@@ -251,28 +252,29 @@ func sendToDLQ(ctx context.Context, entity redis.EntityType, action redis.Action
 	if err != nil {
 		numan_log.Error(ctx).
 			Err(err).
-			Str("worker", "postgres_batch").
-			Interface("entity", entity).
-			Interface("action", action).
-			Int64("event_id", event.ID).
-			Msg("Postgres Worker : Échec sérialisation du payload DLQ")
+			Worker("postgres_batch").
+			Dep(numan_log.DepRedis).
+			Entity(string(entity), event.ID).
+			Action(string(action)).
+			Msg("postgres_dlq_payload_marshal_failed")
 		return
 	}
 	if errPush := redis.DLQ.LPush(ctx, postgresDLQQueue, bytes); errPush != nil {
 		numan_log.Error(ctx).
 			Err(errPush).
-			Str("worker", "postgres_batch").
-			Interface("entity", entity).
-			Interface("action", action).
-			Int64("event_id", event.ID).
-			Msg("Postgres Worker : Échec critique lors de l'envoi en quarantaine (DLQ)")
+			Worker("postgres_batch").
+			Dep(numan_log.DepRedis).
+			Entity(string(entity), event.ID).
+			Action(string(action)).
+			Msg("postgres_dlq_push_failed")
 	}
 	numan_log.Error(ctx).
 		Err(dbErr).
-		Interface("entity", entity).
-		Interface("action", action).
-		Int64("event_id", event.ID).
-		Msg("Postgres Worker : Événement empoisonné isolé et mis en quarantaine (DLQ)")
+		Worker("postgres_batch").
+		Dep(numan_log.DepPostgres).
+		Entity(string(entity), event.ID).
+		Action(string(action)).
+		Msg("postgres_poison_pill_routed_to_dlq")
 }
 
 // ============================================================================
@@ -325,7 +327,7 @@ func bulkInsertPostgres(ctx context.Context, entity redis.EntityType, events []r
 	}
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement CopyIn")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("copy_in").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -367,7 +369,7 @@ func handleMessageReactionUpsert(ctx context.Context, events []redis.AsyncEvent)
 
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Upsert")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("message_reaction_upsert").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -433,7 +435,7 @@ func handlePOIReviewUpsert(ctx context.Context, events []redis.AsyncEvent) error
 	}
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement POIReview Upsert")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("poi_review_upsert").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -496,7 +498,7 @@ func handleArticleUpsert(ctx context.Context, events []redis.AsyncEvent) error {
 	}
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Article Upsert")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("article_upsert").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -562,7 +564,7 @@ func handleWatermarkDeliveryRenderUpdates(ctx context.Context, events []redis.As
 	}
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement WatermarkDelivery RenderEvent")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("watermark_delivery_render_event").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -644,7 +646,7 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 	}
 	defer func(stmt *sql.Stmt) {
 		if errClose := stmt.Close(); errClose != nil {
-			numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement CopyIn Temp")
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("copy_in_temp").Msg("postgres_stmt_close_failed")
 		}
 	}(stmt)
 
@@ -702,7 +704,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		defer func(stmt *sql.Stmt) {
 			if errClose := stmt.Close(); errClose != nil {
-				numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Delete Likes")
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("delete_likes").Msg("postgres_stmt_close_failed")
 			}
 		}(stmt)
 
@@ -748,7 +750,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		defer func(stmt *sql.Stmt) {
 			if errClose := stmt.Close(); errClose != nil {
-				numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Delete Relations")
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("delete_relations").Msg("postgres_stmt_close_failed")
 			}
 		}(stmt)
 
@@ -793,7 +795,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		defer func(stmt *sql.Stmt) {
 			if errClose := stmt.Close(); errClose != nil {
-				numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Delete Message Reactions")
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("delete_message_reactions").Msg("postgres_stmt_close_failed")
 			}
 		}(stmt)
 
@@ -835,7 +837,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		defer func(stmt *sql.Stmt) {
 			if errClose := stmt.Close(); errClose != nil {
-				numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Delete Saved")
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("delete_saved").Msg("postgres_stmt_close_failed")
 			}
 		}(stmt)
 
@@ -880,7 +882,7 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		defer func(stmt *sql.Stmt) {
 			if errClose := stmt.Close(); errClose != nil {
-				numan_log.Error(ctx).Err(errClose).Msg("Erreur fermeture statement Soft Delete POIReview")
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("soft_delete_poi_review").Msg("postgres_stmt_close_failed")
 			}
 		}(stmt)
 
@@ -1101,7 +1103,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 
 		jsonBytes, err := json.Marshal(e.Payload)
 		if err != nil {
-			numan_log.Error(ctx).Err(err).Msg("Worker Postgres : Échec sérialisation pour compteurs")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).Entity(string(e.Type), e.ID).Msg("postgres_counters_payload_marshal_failed")
 			continue
 		}
 
@@ -1166,7 +1168,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 					case variables.ReportTargetMessage, variables.ReportTargetConversation, variables.ReportTargetUser:
 						// Évolution future
 					default:
-						numan_log.Warn(ctx).Int("target_type", r.TargetType).Msg("Worker Postgres : Type de signalement non géré pour les compteurs")
+						numan_log.Warn(ctx).Worker("postgres_batch").Dep(numan_log.DepPostgres).Int("target_type", r.TargetType).Msg("postgres_counters_unhandled_report_target_type")
 					}
 				}
 			}
@@ -1229,7 +1231,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_like($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("post_id", id).Msg("Échec exécution fonction func_increment_post_like")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Operation("func_increment_post_like").Msg("postgres_counter_increment_failed")
 		}
 	}
 	for id, delta := range commentDeltas {
@@ -1237,7 +1239,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_comment($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("post_id", id).Msg("Échec exécution fonction func_increment_post_comment")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Operation("func_increment_post_comment").Msg("postgres_counter_increment_failed")
 		}
 	}
 	for id, delta := range viewDeltas {
@@ -1245,7 +1247,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_view($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("post_id", id).Msg("Échec exécution fonction func_increment_post_view")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Operation("func_increment_post_view").Msg("postgres_counter_increment_failed")
 		}
 	}
 	for id, delta := range commentLikeDeltas {
@@ -1253,7 +1255,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_comment_metrics($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("comment_id", id).Msg("Échec exécution fonction func_increment_comment_metrics")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).CommentID(id).Operation("func_increment_comment_metrics").Msg("postgres_counter_increment_failed")
 		}
 	}
 
@@ -1263,7 +1265,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_report($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("post_id", id).Msg("Échec exécution fonction func_increment_post_report")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Operation("func_increment_post_report").Msg("postgres_counter_increment_failed")
 		}
 	}
 	for id, delta := range commentReportDeltas {
@@ -1272,13 +1274,13 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 		}
 		// Appel de la procédure stockée spécifique aux commentaires
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_comment_report($1, $2)", id, delta); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("comment_id", id).Msg("Échec exécution fonction func_increment_comment_report")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).CommentID(id).Operation("func_increment_comment_report").Msg("postgres_counter_increment_failed")
 		}
 	}
 
 	for id, sum := range telemetryDwellSum {
 		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_telemetry($1, $2, $3, $4)", id, sum, telemetryDwellSq[id], telemetryClicks[id]); err != nil {
-			numan_log.Error(ctx).Err(err).Int64("post_id", id).Msg("Échec exécution fonction func_increment_post_telemetry")
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Operation("func_increment_post_telemetry").Msg("postgres_counter_increment_failed")
 		}
 	}
 	for msgID, deltas := range messageReactionDeltas {
@@ -1295,7 +1297,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 				continue
 			}
 			if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT messaging.func_apply_reaction_delta($1, $2::jsonb)", msgID, string(deltasJSON)); errExec != nil {
-				numan_log.Error(ctx).Err(errExec).Int64("message_id", msgID).Msg("Échec exécution fonction func_apply_reaction_delta")
+				numan_log.Error(ctx).Err(errExec).Worker("postgres_batch").Dep(numan_log.DepPostgres).MessageID(msgID).Operation("func_apply_reaction_delta").Msg("postgres_counter_increment_failed")
 			}
 		}
 	}
@@ -1304,7 +1306,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 			continue
 		}
 		if _, errExec := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_poi_counters($1, $2, $3)", poiID, d.ratingSum, d.reviewCount); errExec != nil {
-			numan_log.Error(ctx).Err(errExec).Int64("poi_id", poiID).Msg("Échec exécution fonction func_increment_poi_counters")
+			numan_log.Error(ctx).Err(errExec).Worker("postgres_batch").Dep(numan_log.DepPostgres).Int64("poi_id", poiID).Operation("func_increment_poi_counters").Msg("postgres_counter_increment_failed")
 		}
 	}
 }

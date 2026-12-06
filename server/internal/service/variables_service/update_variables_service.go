@@ -33,14 +33,13 @@ func UpdateVariables(
 	// 3. PHASE 2 : PERSISTANCE ATOMIQUE REDIS + DIFFUSION PUB/SUB VIA LE CACHE SERVICE
 	newVersion, errCache := cache_service.ApplyAndBroadcastDynamicVariablesPatch(ctx, preparedPatch)
 	if errCache != nil {
-		numan_log.Error(ctx).Err(errCache).Int64("admin_id", callerID).Msg("Variables dynamiques : échec de la persistance Redis")
 		// Error already wrapped by cache_service.ApplyAndBroadcastDynamicVariablesPatch; propagate it without wrapping again.
 		return variables_models.UpdateVariablesOutput{}, errCache
 	}
 
 	// 4. MISE À JOUR LOCALE COHÉRENTE
 	if errSync := SyncVariablesFromRedis(ctx); errSync != nil {
-		numan_log.Warn(ctx).Err(errSync).Int64("admin_id", callerID).Int64("version", newVersion).Msg("Variables dynamiques : échec de resynchronisation Redis après écriture, application du patch en mémoire")
+		numan_log.Warn(ctx).Err(errSync).Dep(numan_log.DepRedis).Int64("admin_id", callerID).Int64("version", newVersion).Msg("dynamic_variables_resync_after_write_failed")
 		variables.ApplyPreparedPatchInMemory(preparedPatch, newVersion)
 	}
 
@@ -54,7 +53,7 @@ func UpdateVariables(
 		Int64("version", newVersion).
 		Interface("modified_keys", modifiedKeys).
 		Action(numan_log.ActionUpdate).
-		Msg("Variables dynamiques mises à jour avec succès")
+		Msg("dynamic_variables_updated")
 
 	return variables_models.UpdateVariablesOutput{
 		Message:          "Variables mises à jour et synchronisées avec succès.",
