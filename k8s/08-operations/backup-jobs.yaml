@@ -610,3 +610,83 @@ spec:
                 - {name: tmp, mountPath: /tmp}
           volumes:
             - {name: tmp, emptyDir: {}}
+---
+# Dedicated encrypted off-site mirror for MinIO Billing Vault (10-year WORM fiscal invoices & credit notes PDFs).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-minio-billing-vault
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: backup-minio-billing-vault
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "${BACKUP_SCHEDULE_MINIO_BILLING_VAULT}"
+  timeZone: "${SYSTEM_TIMEZONE}"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 21600
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup-minio-billing-vault
+            app.kubernetes.io/part-of: numan
+            app.kubernetes.io/component: backup
+            numan.io/egress-internet: "true"
+            numan.io/uses-minio-billing-vault: "true"
+        spec:
+          serviceAccountName: backup
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: ${MINIO_MC_IMAGE}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  export MC_CONFIG_DIR=/tmp/.mc
+                  mc alias set src http://minio-billing-vault:9000 "$BILLING_VAULT_BACKUP_ACCESS_KEY" "$BILLING_VAULT_BACKUP_SECRET_KEY" >/dev/null
+                  mc alias set offsite "$BACKUP_S3_ENDPOINT" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" >/dev/null
+                  BUCKET="$BILLING_VAULT_BUCKET"
+                  # No --remove on purpose: finalized invoices & credit notes are immutable for 10 years (LPF Art. L102 B).
+                  mc mirror --preserve --overwrite "src/$BUCKET" "offsite/$BACKUP_MIRROR_BUCKET/minio-billing-vault/$BUCKET"
+                  echo "minio-billing-vault mirror OK"
+              env:
+                - name: BILLING_VAULT_BACKUP_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_BACKUP_ACCESS_KEY}}
+                - name: BILLING_VAULT_BACKUP_SECRET_KEY
+                  valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_BACKUP_SECRET_KEY}}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: AWS_ACCESS_KEY_ID}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: AWS_SECRET_ACCESS_KEY}}
+                - name: BACKUP_S3_ENDPOINT
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: BACKUP_S3_ENDPOINT}}
+                - name: BACKUP_MIRROR_BUCKET
+                  valueFrom: {secretKeyRef: {name: backup-credentials, key: BACKUP_MIRROR_BUCKET}}
+                - name: BILLING_VAULT_BUCKET
+                  valueFrom: {configMapKeyRef: {name: minio-init-config, key: BILLING_VAULT_BUCKET}}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: "${BACKUP_CPU_LIMIT}", memory: "${BACKUP_MEMORY_LIMIT}"}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {}}

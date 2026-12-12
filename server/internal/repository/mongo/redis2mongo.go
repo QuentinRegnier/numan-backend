@@ -46,6 +46,8 @@ func redis2Mongo(entity redis.EntityType) (*Collection, error) {
 		coll = UserRecoSkips
 	case redis.EntityArticle:
 		coll = Articles
+	case redis.EntityBillingEntitlement:
+		coll = BillingEntitlements
 	default:
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,

@@ -130,15 +130,20 @@ for u in used:
 for w, t in workloads.items():
     if t["metadata"]["labels"].get("numan.io/egress-internet") == "true" and "allow-egress-internet-https" not in netpols:
         errors.append(f"{w}: egress-internet label without policy")
+    if t["metadata"]["labels"].get("numan.io/egress-psp-https") == "true":
+        if "allow-egress-psp-https" not in netpols:
+            errors.append(f"{w}: egress-psp-https label without allow-egress-psp-https policy")
+        if w != "Deployment/payment":
+            errors.append(f"{w}: only Deployment/payment may declare numan.io/egress-psp-https=true")
 
 # pod anti-pattern guards
 for d in rendered:
-    if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "numan-config":
-        if d["data"].get("CLEAN_DB_ON_STARTUP") != "false":
+    if d["kind"] == "ConfigMap" and d["metadata"]["name"] in ("numan-config", "numan-watermark-config", "numan-payment-config"):
+        if d["metadata"]["name"] == "numan-config" and d["data"].get("CLEAN_DB_ON_STARTUP") != "false":
             errors.append("CLEAN_DB_ON_STARTUP must be 'false'")
         for k in d["data"]:
             if any(x in k for x in ("PASSWORD", "SECRET", "TOKEN", "_KEY")):
-                errors.append(f"numan-config contains secret-looking key {k}")
+                errors.append(f"{d['metadata']['name']} contains secret-looking key {k}")
 
 
 # ---- semantic checks on the rendered values --------------------------------------------------------------------------
@@ -210,28 +215,34 @@ for kind, items in by_kind.items():
         if "gateway" in n:
             errors.append(f"{kind}/{n}: obsolete gateway object still rendered")
 
-# ---- Watermark isolation, worker-ingest locality & no public Ingress exposure checks ----
-# 1. No Ingress or IngressRoute may target worker-ingest or port 8081.
+# ---- Watermark & Payment isolation, worker/payment-ingest locality & no public Ingress exposure checks ----
+# 1. No Ingress or IngressRoute may target worker-ingest*, payment-ingest*, port 8081, or /internal/payment.
 for n, ing in by_kind.get("Ingress", {}).items():
     for r in ing["spec"].get("rules", []):
         for p in r["http"]["paths"]:
             sv = p["backend"]["service"]
-            if sv["name"].startswith("worker-ingest") or sv["port"].get("number") == 8081:
-                errors.append(f"Ingress {n}: worker-ingest must NEVER be exposed via public Ingress")
+            path_val = p.get("path", "")
+            if sv["name"].startswith(("worker-ingest", "payment-ingest")) or sv["port"].get("number") == 8081:
+                errors.append(f"Ingress {n}: internal ingest service ({sv['name']}:8081) must NEVER be exposed via public Ingress")
+            if "/internal/payment" in path_val or path_val.startswith("/internal"):
+                errors.append(f"Ingress {n}: internal path {path_val!r} must NEVER be exposed via public Ingress")
 for n, ir in by_kind.get("IngressRoute", {}).items():
     for r in ir["spec"].get("routes", []):
+        match_expr = str(r.get("match", ""))
+        if "/internal/payment" in match_expr or "/internal/" in match_expr:
+            errors.append(f"IngressRoute {n}: internal path in match {match_expr!r} must NEVER be exposed via public Traefik IngressRoute")
         for sv in r.get("services", []):
-            if str(sv.get("name", "")).startswith("worker-ingest") or sv.get("port") == 8081:
-                errors.append(f"IngressRoute {n}: worker-ingest must NEVER be exposed via public Traefik IngressRoute")
+            if str(sv.get("name", "")).startswith(("worker-ingest", "payment-ingest")) or sv.get("port") == 8081:
+                errors.append(f"IngressRoute {n}: internal ingest service ({sv.get('name')}:8081) must NEVER be exposed via public Traefik IngressRoute")
 
-# 2. Service/worker-ingest* must select at least one active workload (replicas >= 1) and pin numan.io/datacenter.
+# 2. Service/worker-ingest* and Service/payment-ingest* must select at least one active workload (replicas >= 1) and pin numan.io/datacenter.
 replicas_by_workload = {
     f'{d["kind"]}/{d["metadata"]["name"]}': int(d["spec"].get("replicas", 1))
     for d in rendered
     if d["kind"] in ("Deployment", "StatefulSet")
 }
 for n, s in by_kind.get("Service", {}).items():
-    if n == "worker-ingest" or n.startswith("worker-ingest-"):
+    if n in ("worker-ingest", "payment-ingest") or n.startswith(("worker-ingest-", "payment-ingest-")):
         sel = s["spec"].get("selector") or {}
         if "numan.io/datacenter" not in sel:
             errors.append(f"Service {n}: selector must pin numan.io/datacenter to prevent cross-DC routing")
@@ -242,12 +253,32 @@ for n, s in by_kind.get("Service", {}).items():
         if not active:
             errors.append(f"Service {n}: matches no active worker-capable workload with replicas >= 1 (matched={matched})")
 
+def referenced_secrets(pod_spec):
+    out = set()
+    for c in pod_spec.get("containers", []) + pod_spec.get("initContainers", []):
+        for e in c.get("env", []):
+            sec_ref = e.get("valueFrom", {}).get("secretKeyRef", {}).get("name")
+            if sec_ref:
+                out.add(sec_ref)
+        for ef in c.get("envFrom", []):
+            sec_ref = ef.get("secretRef", {}).get("name")
+            if sec_ref:
+                out.add(sec_ref)
+    for v in pod_spec.get("volumes", []):
+        if "secret" in v and v["secret"].get("secretName"):
+            out.add(v["secret"]["secretName"])
+    return out
+
 # 3. Deployment/watermark secret & ConfigMap least-privilege isolation.
 wm_dep = by_kind.get("Deployment", {}).get("watermark")
 if wm_dep:
     wm_forbidden_secrets = {
         "numan-app-secrets",
         "numan-watermark-signing-secrets",
+        "numan-payment-psp-secrets",
+        "numan-payment-cmd-hmac-secrets",
+        "numan-payment-ingest-hmac-secrets",
+        "numan-payment-iban-secrets",
         "postgres-credentials",
         "postgres-cnpg-credentials",
         "mongo-credentials",
@@ -261,6 +292,8 @@ if wm_dep:
         "minio-cold-users",
         "minio-legal-vault-root",
         "minio-legal-vault-users",
+        "minio-billing-vault-root",
+        "minio-billing-vault-users",
         "backup-credentials",
     }
     wm_forbidden_env = {"JWT_SECRET", "HMAC_SECRET", "DB_DSN", "POSTGRES_PASSWORD", "MONGO_APP_PASSWORD", "REDIS_PASSWORD", "WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY"}
@@ -268,18 +301,109 @@ if wm_dep:
     for c in wm_spec.get("containers", []):
         for ef in c.get("envFrom", []):
             cm_name = ef.get("configMapRef", {}).get("name")
-            if cm_name == "numan-config":
-                errors.append("Deployment/watermark must NOT mount shared ConfigMap numan-config (use numan-watermark-config)")
+            if cm_name in ("numan-config", "numan-payment-config"):
+                errors.append(f"Deployment/watermark must NOT mount ConfigMap {cm_name} (use numan-watermark-config)")
         for e in c.get("env", []):
             if e.get("name") in wm_forbidden_env:
                 errors.append(f"Deployment/watermark exposes forbidden env var {e.get('name')}")
-            sec_ref = e.get("valueFrom", {}).get("secretKeyRef", {}).get("name")
-            if sec_ref in wm_forbidden_secrets:
-                errors.append(f"Deployment/watermark mounts forbidden secret {sec_ref}")
+    for sec_ref in sorted(referenced_secrets(wm_spec) & wm_forbidden_secrets):
+        errors.append(f"Deployment/watermark mounts forbidden secret {sec_ref}")
     wm_labels = wm_dep["spec"]["template"]["metadata"]["labels"]
-    for forbidden_lbl in ("numan.io/uses-postgres", "numan.io/uses-mongo", "numan.io/uses-redis", "numan.io/uses-minio-cold", "numan.io/uses-minio-legal-vault", "numan.io/egress-internet", "numan.io/uses-smtp"):
+    for forbidden_lbl in (
+        "numan.io/uses-postgres",
+        "numan.io/uses-mongo",
+        "numan.io/uses-redis",
+        "numan.io/uses-minio-cold",
+        "numan.io/uses-minio-legal-vault",
+        "numan.io/uses-minio-billing-vault",
+        "numan.io/uses-payment",
+        "numan.io/uses-payment-ingest",
+        "numan.io/egress-psp-https",
+        "numan.io/egress-internet",
+        "numan.io/uses-smtp",
+    ):
         if wm_labels.get(forbidden_lbl) == "true":
             errors.append(f"Deployment/watermark must NOT declare forbidden network label {forbidden_lbl}")
+
+# 4. Deployment/payment strict isolation (PSP credentials & IBAN pepper ONLY; zero DB/Redis/MinIO/JWT/SMTP access).
+pay_dep = by_kind.get("Deployment", {}).get("payment")
+if pay_dep:
+    pay_forbidden_secrets = {
+        "numan-app-secrets",
+        "numan-watermark-signing-secrets",
+        "numan-watermark-verify-secrets",
+        "numan-watermark-ingest-secrets",
+        "postgres-credentials",
+        "postgres-cnpg-credentials",
+        "mongo-credentials",
+        "mongo-app-credentials",
+        "mongo-keyfile",
+        "redis-credentials",
+        "compliance-vault-secrets",
+        "minio-hot-root",
+        "minio-hot-users",
+        "minio-hot-watermark-ro",
+        "minio-cold-root",
+        "minio-cold-users",
+        "minio-legal-vault-root",
+        "minio-legal-vault-users",
+        "minio-billing-vault-root",
+        "minio-billing-vault-users",
+        "backup-credentials",
+    }
+    pay_forbidden_env = {
+        "JWT_SECRET",
+        "HMAC_SECRET",
+        "DB_DSN",
+        "POSTGRES_PASSWORD",
+        "MONGO_APP_PASSWORD",
+        "REDIS_PASSWORD",
+        "SMTP_PASSWORD",
+        "S3_SECRET_KEY",
+        "MINIO_COLD_SECRET_KEY",
+        "MINIO_LEGAL_VAULT_SECRET_KEY",
+        "MINIO_BILLING_VAULT_SECRET_KEY",
+        "COMPLIANCE_VAULT_ENCRYPTION_KEY",
+        "WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY",
+    }
+    pay_spec = pay_dep["spec"]["template"]["spec"]
+    for c in pay_spec.get("containers", []):
+        for ef in c.get("envFrom", []):
+            cm_name = ef.get("configMapRef", {}).get("name")
+            if cm_name in ("numan-config", "numan-watermark-config"):
+                errors.append(f"Deployment/payment must NOT mount ConfigMap {cm_name} (use numan-payment-config)")
+        for e in c.get("env", []):
+            if e.get("name") in pay_forbidden_env:
+                errors.append(f"Deployment/payment exposes forbidden env var {e.get('name')}")
+            cm_ref = e.get("valueFrom", {}).get("configMapKeyRef", {}).get("name")
+            if cm_ref in ("numan-config", "numan-watermark-config"):
+                errors.append(f"Deployment/payment must NOT reference ConfigMap {cm_ref}")
+    for sec_ref in sorted(referenced_secrets(pay_spec) & pay_forbidden_secrets):
+        errors.append(f"Deployment/payment mounts forbidden secret {sec_ref}")
+    pay_labels = pay_dep["spec"]["template"]["metadata"]["labels"]
+    for forbidden_lbl in (
+        "numan.io/uses-postgres",
+        "numan.io/uses-mongo",
+        "numan.io/uses-redis",
+        "numan.io/uses-minio-hot",
+        "numan.io/uses-minio-cold",
+        "numan.io/uses-minio-legal-vault",
+        "numan.io/uses-minio-billing-vault",
+        "numan.io/uses-smtp",
+        "numan.io/uses-worker-ingest",
+        "numan.io/egress-internet",
+    ):
+        if pay_labels.get(forbidden_lbl) == "true":
+            errors.append(f"Deployment/payment must NOT declare forbidden network label {forbidden_lbl}")
+
+# 5. Server workloads (api, worker, websocket, scheduler) must NEVER mount PSP or IBAN secrets.
+server_forbidden_payment_secrets = {"numan-payment-psp-secrets", "numan-payment-iban-secrets"}
+for srv_workload in ("StatefulSet/api", "StatefulSet/worker", "StatefulSet/websocket", "Deployment/scheduler"):
+    tpl = workloads.get(srv_workload)
+    if not tpl:
+        continue
+    for sec_ref in sorted(referenced_secrets(tpl["spec"]) & server_forbidden_payment_secrets):
+        errors.append(f"{srv_workload} must NEVER mount isolated payment secret {sec_ref}")
 
 print(f"checked {len(rendered)} objects, {len(workloads)} pod templates, {len(secrets)} secret templates")
 if errors:

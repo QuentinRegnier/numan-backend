@@ -43,9 +43,12 @@ const (
 // It runs ONLY on workloads with role.RunsWriteBehind() == true (worker_node / monolith),
 // exposes ZERO public client REST routes, and is NEVER routed via Traefik Ingress.
 type Server struct {
-	svc   *watermark_ingest_service.Service
-	keys  map[string][]byte // kid -> dedicated worker-ingest secret
-	nowFn func() time.Time
+	svc            *watermark_ingest_service.Service
+	keys           map[string][]byte // kid -> dedicated worker-ingest secret
+	paymentProc    PaymentWebhookProcessor
+	paymentKeys    map[string][]byte // kid -> dedicated Direction-2 payment-ingest secret
+	paymentMounted bool
+	nowFn          func() time.Time
 }
 
 // ResolveIngestPort returns WORKER_INGEST_PORT or default 8081.
@@ -129,6 +132,9 @@ func (s *Server) Handler() *http.ServeMux {
 	mux.HandleFunc(PathIDLeases, s.authenticatedPOST(s.handleAllocateLease))
 	mux.HandleFunc(PathResolve, s.authenticatedPOST(s.handleResolveDelivery))
 	mux.HandleFunc(PathRenderEvents, s.authenticatedPOST(s.handleRenderEvent))
+	if s.paymentMounted {
+		mux.HandleFunc(PathPaymentWebhookIngest, s.handlePaymentWebhookIngest)
+	}
 	return mux
 }
 
@@ -141,7 +147,9 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		writeIngestJSON(r.Context(), w, http.StatusServiceUnavailable, map[string]string{"status": "shutting_down"})
 		return
 	}
-	if s.svc == nil || len(s.keys) == 0 {
+	watermarkReady := s.svc != nil && len(s.keys) > 0
+	paymentReady := s.paymentProc != nil && len(s.paymentKeys) > 0
+	if (!watermarkReady && !paymentReady) || (s.paymentMounted && !paymentReady) {
 		writeIngestJSON(r.Context(), w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
 		return
 	}

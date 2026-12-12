@@ -1,0 +1,21 @@
+{
+  "resource": "payment",
+  "id": "tr_WDqYK6vllg",
+  "mode": "test",
+  "createdAt": "2026-06-01T12:00:05+00:00",
+  "expiresAt": "2026-06-01T12:15:05+00:00",
+  "status": "open",
+  "sequenceType": "first",
+  "customerId": "cst_kEn1PlbGa",
+  "amount": {
+    "value": "4.99",
+    "currency": "EUR"
+  },
+  "description": "Numan Plus Monthly",
+  "_links": {
+    "checkout": {
+      "href": "https://www.mollie.com/checkout/select-method/7UhSN1zuXS",
+      "type": "text/html"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "billing_request_flows": {
+    "id": "BRF000123456789",
+    "authorisation_url": "https://pay-sandbox.gocardless.com/flow/RE000123456789",
+    "expires_at": "2026-06-01T12:30:00.000Z",
+    "links": {
+      "billing_request": "BRQ000123456789"
+    }
+  }
+}

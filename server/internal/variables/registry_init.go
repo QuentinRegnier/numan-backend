@@ -386,4 +386,62 @@ func init() {
 
 	registerDuration("MediaHardDeleteLeaseDuration", "retention", &MediaHardDeleteLeaseDuration, positiveDuration, nil)
 	registerInt("MediaHardDeleteBatchSize", "retention", &MediaHardDeleteBatchSize, positiveInt)
+
+	// 25. billing_constants.go (European Payment Platform, VAT/OSS, FX & Subscription dynamic policy)
+	boundedGraceDuration := func(d time.Duration) error {
+		if d < 0 {
+			return numan_error.New("la durée de grâce d'abonnement doit être positive ou nulle (>= 0s)")
+		}
+		if d > MaxBillingSubscriptionGracePeriod {
+			return numan_error.Errorf("la durée de grâce d'abonnement dépasse la borne maximale autorisée (%s)", MaxBillingSubscriptionGracePeriod.String())
+		}
+		return nil
+	}
+	boundedCommercialMarginBps := func(v int64) error {
+		if v < 0 || v > MaxBillingFXCommercialMarginBps {
+			return numan_error.Errorf("la marge commerciale FX doit être comprise entre 0 et %d bps", MaxBillingFXCommercialMarginBps)
+		}
+		return nil
+	}
+	registerDuration("BillingSubscriptionGracePeriod", "billing", &BillingSubscriptionGracePeriod, boundedGraceDuration, func(newGrace time.Duration) {
+		if billingGracePeriodHook != nil {
+			billingGracePeriodHook(newGrace)
+		}
+	})
+	registerInt64("BillingFXCommercialMarginBps", "billing", &BillingFXCommercialMarginBps, boundedCommercialMarginBps)
+	registerDuration("BillingFXCommercialMaxAge", "billing", &BillingFXCommercialMaxAge, positiveDuration, nil)
+	registerDuration("BillingFXTaxMaxAge", "billing", &BillingFXTaxMaxAge, positiveDuration, nil)
+	registerDuration("BillingFXSwissTurnoverMaxAge", "billing", &BillingFXSwissTurnoverMaxAge, positiveDuration, nil)
+	registerBool("UKSalesEnabled", "billing", &UKSalesEnabled)
+	registerBool("CHSalesEnabled", "billing", &CHSalesEnabled)
+	registerBool("OSSModeEnabled", "billing", &OSSModeEnabled)
+	registerInt("SEPAGracePeriodHours", "billing", &SEPAGracePeriodHours, positiveInt)
+	registerInt64("EUOSSThresholdEURMinor", "billing", &EUOSSThresholdEURMinor, positiveInt64)
+	registerInt64("EUOSSAlertEURMinor", "billing", &EUOSSAlertEURMinor, positiveInt64)
+	registerInt64("CHVATThresholdCHFMinor", "billing", &CHVATThresholdCHFMinor, positiveInt64)
+	registerBool("BillingFranchiseEnabled", "billing", &BillingFranchiseEnabled)
+	registerStringSlice("BillingAllowedRedirectHosts", "billing", &BillingAllowedRedirectHosts, nil)
+	registerInt("BillingMaxRetries", "billing", &BillingMaxRetries, positiveInt)
+	registerInt("BillingRetryIntervalHours", "billing", &BillingRetryIntervalHours, positiveInt)
+	registerBool("BillingAllowOneOffPasses", "billing", &BillingAllowOneOffPasses)
+	registerBool("BillingAllowAutoRenewToggle", "billing", &BillingAllowAutoRenewToggle)
+	registerBool("BillingEmailSubscriptionActivatedEnabled", "billing", &BillingEmailSubscriptionActivatedEnabled)
+	registerBool("BillingEmailRenewalSucceededEnabled", "billing", &BillingEmailRenewalSucceededEnabled)
+	registerBool("BillingEmailExpiryReminderEnabled", "billing", &BillingEmailExpiryReminderEnabled)
+	registerInt("BillingExpiryReminderDays", "billing", &BillingExpiryReminderDays, func(v int) error {
+		if v < 1 || v > 30 {
+			return numan_error.New("le délai de rappel avant expiration doit être compris entre 1 et 30 jours")
+		}
+		return nil
+	})
+	registerBool("BillingEmailSubscriptionExpiredEnabled", "billing", &BillingEmailSubscriptionExpiredEnabled)
+	registerBool("BillingChargebackAutoBanEnabled", "billing", &BillingChargebackAutoBanEnabled)
+	registerBool("BillingChargebackBlockUserCheckout", "billing", &BillingChargebackBlockUserCheckout)
+	registerString("BillingAppBaseURL", "billing", &BillingAppBaseURL, func(s string) error {
+		trimmed := strings.TrimSpace(s)
+		if !strings.HasPrefix(strings.ToLower(trimmed), "https://") {
+			return numan_error.New("BILLING_APP_BASE_URL doit être une URL HTTPS valide")
+		}
+		return nil
+	})
 }

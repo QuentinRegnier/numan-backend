@@ -1,0 +1,12 @@
+{
+  "resource": "refund",
+  "id": "re_4qqhO89gsT",
+  "status": "queued",
+  "createdAt": "2026-06-02T09:15:00+00:00",
+  "amount": {
+    "value": "2.00",
+    "currency": "EUR"
+  },
+  "description": "Partial goodwill refund",
+  "paymentId": "tr_WDqYK6vllg"
+}

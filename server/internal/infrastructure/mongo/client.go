@@ -370,9 +370,15 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		{Keys: bson.D{{Key: "visibility", Value: 1}, {Key: "created_at", Value: -1}}},
 	})
 
+	billingEntitlements := db.Collection("billing.entitlements")
+	_, err17 := billingEntitlements.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "id", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	})
+
 	slidingCollections := []*mongo.Collection{
 		users, userSettings, sessions, relations, posts, comments,
-		likes, media, conversations, members, messages, messageReactions, saved, userPasskeys, articles,
+		likes, media, conversations, members, messages, messageReactions, saved, userPasskeys, articles, billingEntitlements,
 	}
 
 	var ttlErrs []error
@@ -383,5 +389,5 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, numan_error.Join(ttlErrs...))
+	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, err17, numan_error.Join(ttlErrs...))
 }

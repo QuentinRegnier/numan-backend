@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/variables_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/article_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/auth_handlers"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/billing_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/comment_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/community_recommendation_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/conversation_handlers"
@@ -248,6 +249,20 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.POST("/report", middleware.TrustScoreMiddleware(), report_handlers.CreateReportHandler) //
 	secured.POST("/moderation/tickets/info/reply", moderation_handlers.ReplyTicketInfoHandler)
 
+	// --- Billing & European Payment Platform (Canonical REST — zero URL business params) ---
+	secured.POST("/billing/prices/list", billing_handlers.ListPublicPricesHandler)
+	secured.POST("/billing/products/list", billing_handlers.ListPublicProductsHandler)
+	secured.POST("/billing/quote", billing_handlers.QuoteHandler)
+	secured.POST("/billing/checkout", middleware.BillingMutationRateLimiter("checkout", 5), billing_handlers.CreateCheckoutHandler)
+	secured.GET("/billing/entitlement", billing_handlers.GetEntitlementHandler)
+	secured.GET("/billing/subscription", billing_handlers.GetSubscriptionHandler)
+	secured.POST("/billing/subscription/cancel", middleware.BillingMutationRateLimiter("cancel", 5), billing_handlers.CancelSubscriptionHandler)
+	secured.POST("/billing/payments/list", billing_handlers.ListPaymentsHandler)
+	secured.POST("/billing/orders/list", billing_handlers.ListUserOrdersHandler)
+	secured.POST("/billing/invoices/list", billing_handlers.ListInvoicesHandler)
+	secured.POST("/billing/invoices/download", middleware.BillingMutationRateLimiter("invoice_download", 10), billing_handlers.DownloadInvoiceHandler)
+	secured.POST("/billing/credit-notes/download", middleware.BillingMutationRateLimiter("credit_note_download", 10), billing_handlers.DownloadCreditNoteHandler)
+
 	// =========================================================================
 	// 3. ROUTES ADMIN (JWT + HMAC + RATCHET + WireGuard + Rôle Admin)
 	// Toutes les routes ci-dessous nécessitent :
@@ -306,6 +321,20 @@ func SetupRESTRoutes(r *gin.Engine) {
 	adminGroup.POST("/scheduler/jobs/trigger", admin_handlers.TriggerSchedulerJobHandler)
 	adminGroup.POST("/scheduler/pause", admin_handlers.PauseSchedulerHandler)
 	adminGroup.POST("/scheduler/resume", admin_handlers.ResumeSchedulerHandler)
+
+	// --- Admin Billing, Fiscal OSS/E-Reporting Exports, Refunds & Multi-Currency Price Catalog ---
+	adminGroup.POST("/billing/exports/oss", billing_handlers.AdminOSSExportHandler)
+	adminGroup.POST("/billing/exports/ereporting", billing_handlers.AdminEReportingExportHandler)
+	adminGroup.POST("/billing/refund", billing_handlers.AdminRefundHandler)
+	adminGroup.POST("/billing/vat-rates/set", billing_handlers.AdminUpsertVATRateHandler)
+	adminGroup.POST("/billing/prices/create", billing_handlers.AdminCreatePriceHandler)
+	adminGroup.POST("/billing/prices/get", billing_handlers.AdminGetPriceHandler)
+	adminGroup.PUT("/billing/prices/update", billing_handlers.AdminUpdatePriceHandler)
+	adminGroup.POST("/billing/prices/deactivate", billing_handlers.AdminDeactivatePriceHandler)
+	adminGroup.POST("/billing/prices/list", billing_handlers.AdminListPricesHandler)
+	adminGroup.POST("/billing/products/set", billing_handlers.AdminUpsertProductHandler)
+	adminGroup.POST("/billing/products/list", billing_handlers.AdminListProductsHandler)
+	adminGroup.POST("/billing/orders/list", billing_handlers.AdminListOrdersHandler)
 
 	// =========================================================================
 	// 4. ROUTES MODÉRATION (JWT + HMAC + Rôle Modérateur Grade >= 3 ou Admin)

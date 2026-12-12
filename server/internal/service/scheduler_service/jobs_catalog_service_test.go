@@ -16,8 +16,8 @@ func TestRegisterAllDefaultJobsCatalog(t *testing.T) {
 	scheduler_service.RegisterAllDefaultJobs(eng)
 
 	ov := eng.StatusSnapshot(context.Background())
-	// 8 hygiène + 5 BDD/stockage + 5 algo/cache (incl. redis_orphan_cleanup) + 7 crons migrés + 4 conformité = 29 jobs individuels
-	require.Len(t, ov.Jobs, 29)
+	// 8 hygiène + 5 BDD/stockage + 5 algo/cache (incl. redis_orphan_cleanup) + 7 crons migrés + 4 conformité + 11 billing = 40 jobs individuels
+	require.Len(t, ov.Jobs, 40)
 
 	names := make(map[string]bool, len(ov.Jobs))
 	for _, j := range ov.Jobs {
@@ -36,4 +36,13 @@ func TestRegisterAllDefaultJobsCatalog(t *testing.T) {
 	assert.True(t, names["compliance_vault_expiration_purge"])
 	assert.True(t, names["compliance_orphan_conversations_purge"])
 	assert.True(t, names["gdpr_account_erasure_saga"])
+	assert.True(t, names["billing_reconcile_pending_settlements"])
+	assert.True(t, names["billing_reconcile_pending_mandates"])
+	assert.True(t, names["billing_reconcile_pending_refunds"])
+	assert.True(t, names["billing_grace_period_and_retries"])
+	assert.True(t, names["billing_subscription_expiration"])
+	assert.True(t, names["billing_loi_chatel_annual_reminders"])
+	assert.True(t, names["billing_sepa_prenotifications"])
+	assert.True(t, names["billing_archive_retry_pdfs"])
+	assert.True(t, names["billing_reconcile_price_cache_outbox"])
 }

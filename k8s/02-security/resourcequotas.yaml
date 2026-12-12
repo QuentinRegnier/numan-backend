@@ -13,7 +13,7 @@ spec:
     requests.memory: "${QUOTA_REQUESTS_MEMORY}"
     limits.cpu: "${QUOTA_LIMITS_CPU}"
     limits.memory: "${QUOTA_LIMITS_MEMORY}"
-    persistentvolumeclaims: "20"
+    persistentvolumeclaims: "24"
     requests.storage: "${QUOTA_REQUESTS_STORAGE}"
     pods: "${QUOTA_MAX_PODS}"
 ---

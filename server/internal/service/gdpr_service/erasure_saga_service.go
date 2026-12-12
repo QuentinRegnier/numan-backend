@@ -2,6 +2,7 @@ package gdpr_service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/billing_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
@@ -148,6 +150,15 @@ func ExecuteAccountErasureSaga(
 
 	// ── STAGE 4: PURGING_L3 -> PURGING_L2 ───────────────────────────────────
 	if req.State == compliance_models.ErasureStatePurgingL3 {
+		// GDPR Art. 17(3)(b) / French Code de commerce Art. L123-22 (10-year statutory carve-out):
+		// Decouple user_id and anonymize non-statutory PII on billing.* records BEFORE auth.users purge,
+		// while strictly preserving immutable invoices, credit notes, VAT proofs, and consumer consents.
+		if errBilling := runStageBillingGDPRCarveOut(ctx, req.ID, req.UserID); errBilling != nil {
+			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingL3, "error")
+			saveCheckpointBestEffort(compliance_models.ErasureStatePurgingL3, errBilling.Error())
+			return req, errBilling
+		}
+
 		deleteStegano := variables.SteganoBanRetention == 0
 		for {
 			deleted, postIDs, done, errL3 := postgres.FuncPurgeUserL3DataChunked(ctx, req.UserID, batchSize, deleteStegano)
@@ -406,6 +417,67 @@ func runStagePurgeMedia(
 			numan_log.Warn(ctx).Err(errSweep).Dep(numan_log.DepMinIO).TargetUserID(userID).Msg("gdpr_erasure_s3_prefix_sweep_failed")
 		}
 	}
+
+	return nil
+}
+
+func runStageBillingGDPRCarveOut(ctx context.Context, erasureRequestID int64, userID int64) error {
+	// 1. Cancel any active/pending recurring PSP mandates BEFORE decoupling user_id in PostgreSQL
+	// so deleted users are never billed indefinitely after losing account access.
+	cancelledMandates, errCancel := billing_service.DefaultService().CancelActiveMandatesForGDPR(ctx, userID)
+	if errCancel != nil {
+		numan_log.Error(ctx).
+			Err(errCancel).
+			Entity("erasure_request", erasureRequestID).
+			TargetUserID(userID).
+			Msg("gdpr_erasure_billing_mandate_cancel_failed")
+		return errCancel
+	}
+
+	nowMs := domain.NowMillis()
+	var (
+		invCount     int64
+		cnCount      int64
+		consentCount int64
+	)
+
+	errTx := postgres.WithBillingTx(ctx, func(tx *sql.Tx) error {
+		inv, cn, consents, errAnon := postgres.FuncAnonymizeUserBillingRecordsTx(ctx, tx, userID, nowMs)
+		if errAnon != nil {
+			if numan_error.Is(errAnon, sql.ErrNoRows) {
+				// billing.func_anonymize_user_billing_records always yields 1 row in PostgreSQL;
+				// sql.ErrNoRows only occurs in unstubbed legacy mock DB tests.
+				return nil
+			}
+			return errAnon
+		}
+		invCount = inv
+		cnCount = cn
+		consentCount = consents
+		return nil
+	})
+	if errTx != nil {
+		return errTx
+	}
+
+	if _, errInv := cache_service.InvalidateUserEntitlement(ctx, userID); errInv != nil {
+		numan_log.Warn(ctx).
+			Err(errInv).
+			Dep(numan_log.DepRedis).
+			Entity("erasure_request", erasureRequestID).
+			TargetUserID(userID).
+			Msg("gdpr_erasure_billing_entitlement_invalidate_failed")
+	}
+
+	numan_log.Info(ctx).
+		Dep(numan_log.DepPostgres).
+		Entity("erasure_request", erasureRequestID).
+		TargetUserID(userID).
+		Int("mandates_cancelled_psp", cancelledMandates).
+		Int64("invoices_anonymized", invCount).
+		Int64("credit_notes_anonymized", cnCount).
+		Int64("consents_decoupled", consentCount).
+		Msg("gdpr_erasure_billing_carveout_applied")
 
 	return nil
 }

@@ -32,7 +32,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/router.middlewares: numan-hsts@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: numan-hsts@kubernetescrd,numan-strip-untrusted-geoip@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
@@ -78,6 +78,34 @@ spec:
             pathType: Prefix
             backend:
               service: {name: watermark, port: {number: 8080}}
+---
+# Public PSP webhook intake (/webhooks/payment -> Service payment:8080).
+# STRICT ISOLATION: ONLY /webhooks/payment is routed publicly; /internal/* endpoints on payment and
+# payment-ingest (:8081) are NEVER routed via Traefik Ingress (enforced by scripts/check-refs.py).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: numan-https-payment-webhooks
+  namespace: numan
+  labels:
+    app.kubernetes.io/part-of: numan
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: numan-hsts@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: ["${NUMAN_DOMAIN}"]
+      secretName: numan-tls
+  rules:
+    - host: "${NUMAN_DOMAIN}"
+      http:
+        paths:
+          - path: /webhooks/payment
+            pathType: Prefix
+            backend:
+              service: {name: payment, port: {number: 8080}}
 ---
 # Public read-only object storage for immutable Markdown articles and article assets (/public/ -> minio-hot:9000).
 # Traefik IngressRoute restricts methods at the edge to GET, HEAD and OPTIONS and attaches no buffering middleware

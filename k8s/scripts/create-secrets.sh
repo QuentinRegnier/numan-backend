@@ -44,6 +44,23 @@ make_secret() {
   echo "  secret/$name"
 }
 
+# make_secret_optional <secret-name> <DEST_KEY=SRC_VAR>...   (omits empty keys; fails only if ALL keys are empty)
+make_secret_optional() {
+  local name="$1"; shift; local f="$WORK/$name.env" count=0; : > "$f"; chmod 600 "$f"
+  for pair in "$@"; do
+    local dest="${pair%%=*}" src="${pair#*=}" val
+    val="$(get_val "$src")"
+    if [ -n "$val" ]; then
+      printf '%s=%s\n' "$dest" "$val" >> "$f"
+      count=$((count+1))
+    fi
+  done
+  [ "$count" -gt 0 ] || { echo "ERROR: at least one key must be non-empty in $ENVFILE for Secret $name"; return 1; }
+  kubectl create secret generic "$name" -n numan --from-env-file="$f" --dry-run=client -o yaml \
+    | kubectl label --local -f - app.kubernetes.io/part-of=numan -o yaml | apply_stdin
+  echo "  secret/$name ($count key(s))"
+}
+
 if [ "$DRY" = 0 ]; then kubectl get namespace numan >/dev/null 2>&1 || kubectl create namespace numan >/dev/null; fi   # labels (Pod Security) are applied by the core deployment
 echo "Creating Secrets in namespace numan (dry-run=$DRY)"
 make_secret postgres-credentials POSTGRES_USER=POSTGRES_USER POSTGRES_PASSWORD=POSTGRES_PASSWORD
@@ -91,6 +108,26 @@ make_secret numan-watermark-verify-secrets \
 make_secret numan-watermark-ingest-secrets \
   WATERMARK_WORKER_INGEST_KEY_ID=WATERMARK_WORKER_INGEST_KEY_ID \
   WATERMARK_WORKER_INGEST_KEYS=WATERMARK_WORKER_INGEST_KEYS
+make_secret_optional numan-payment-psp-secrets \
+  GOCARDLESS_API_TOKEN=GOCARDLESS_API_TOKEN \
+  GOCARDLESS_WEBHOOK_SECRET_ACTIVE=GOCARDLESS_WEBHOOK_SECRET_ACTIVE \
+  GOCARDLESS_WEBHOOK_SECRET_PREVIOUS=GOCARDLESS_WEBHOOK_SECRET_PREVIOUS \
+  MOLLIE_API_KEY=MOLLIE_API_KEY \
+  MOLLIE_WEBHOOK_SECRET_ACTIVE=MOLLIE_WEBHOOK_SECRET_ACTIVE \
+  MOLLIE_WEBHOOK_SECRET_PREVIOUS=MOLLIE_WEBHOOK_SECRET_PREVIOUS \
+  NOVALNET_API_KEY=NOVALNET_API_KEY \
+  NOVALNET_TARIFF_ID=NOVALNET_TARIFF_ID \
+  NOVALNET_PRODUCT_ACTIVATION_KEY=NOVALNET_PRODUCT_ACTIVATION_KEY \
+  NOVALNET_WEBHOOK_SECRET_ACTIVE=NOVALNET_WEBHOOK_SECRET_ACTIVE \
+  NOVALNET_WEBHOOK_SECRET_PREVIOUS=NOVALNET_WEBHOOK_SECRET_PREVIOUS
+make_secret numan-payment-cmd-hmac-secrets \
+  PAYMENT_CMD_HMAC_ACTIVE_KEY_ID=PAYMENT_CMD_HMAC_ACTIVE_KEY_ID \
+  PAYMENT_CMD_HMAC_KEYS=PAYMENT_CMD_HMAC_KEYS
+make_secret numan-payment-ingest-hmac-secrets \
+  PAYMENT_INGEST_HMAC_ACTIVE_KEY_ID=PAYMENT_INGEST_HMAC_ACTIVE_KEY_ID \
+  PAYMENT_INGEST_HMAC_KEYS=PAYMENT_INGEST_HMAC_KEYS
+make_secret numan-payment-iban-secrets \
+  BILLING_IBAN_HASH_PEPPER=BILLING_IBAN_HASH_PEPPER
 make_secret minio-hot-watermark-ro \
   WATERMARK_S3_ACCESS_KEY=MINIO_HOT_WATERMARK_RO_ACCESS_KEY \
   WATERMARK_S3_SECRET_KEY=MINIO_HOT_WATERMARK_RO_SECRET_KEY
@@ -110,6 +147,14 @@ make_secret minio-legal-vault-users \
   LEGAL_VAULT_PURGER_SECRET_KEY=MINIO_LEGAL_VAULT_PURGER_SECRET_KEY \
   LEGAL_VAULT_BACKUP_ACCESS_KEY=MINIO_LEGAL_VAULT_BACKUP_ACCESS_KEY \
   LEGAL_VAULT_BACKUP_SECRET_KEY=MINIO_LEGAL_VAULT_BACKUP_SECRET_KEY
+make_secret minio-billing-vault-root \
+  MINIO_ROOT_USER=MINIO_BILLING_VAULT_ROOT_USER \
+  MINIO_ROOT_PASSWORD=MINIO_BILLING_VAULT_ROOT_PASSWORD
+make_secret minio-billing-vault-users \
+  BILLING_VAULT_APP_ACCESS_KEY=MINIO_BILLING_VAULT_APP_ACCESS_KEY \
+  BILLING_VAULT_APP_SECRET_KEY=MINIO_BILLING_VAULT_APP_SECRET_KEY \
+  BILLING_VAULT_BACKUP_ACCESS_KEY=MINIO_BILLING_VAULT_BACKUP_ACCESS_KEY \
+  BILLING_VAULT_BACKUP_SECRET_KEY=MINIO_BILLING_VAULT_BACKUP_SECRET_KEY
 make_secret compliance-vault-secrets \
   COMPLIANCE_VAULT_ENCRYPTION_KEY=COMPLIANCE_VAULT_ENCRYPTION_KEY \
   COMPLIANCE_HASH_PEPPER=COMPLIANCE_HASH_PEPPER
@@ -124,4 +169,4 @@ if [ -n "$(get_val MONGO_UI_USER)" ] && [ -n "$(get_val MONGO_UI_PASSWORD)" ]; t
   make_secret mongo-express-credentials ME_CONFIG_BASICAUTH_USERNAME=MONGO_UI_USER ME_CONFIG_BASICAUTH_PASSWORD=MONGO_UI_PASSWORD; fi
 if [ -n "$(get_val REDIS_UI_USER)" ] && [ -n "$(get_val REDIS_UI_PASSWORD)" ]; then
   make_secret redis-commander-credentials HTTP_USER=REDIS_UI_USER HTTP_PASSWORD=REDIS_UI_PASSWORD; fi
-echo "Done. Changing a Secret does NOT restart pods: run 'kubectl -n numan rollout restart statefulset/api deployment/watermark'."
+echo "Done. Changing a Secret does NOT restart pods: run 'kubectl -n numan rollout restart statefulset/api deployment/watermark deployment/payment'."

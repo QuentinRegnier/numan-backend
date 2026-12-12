@@ -1,0 +1,20 @@
+{
+  "result": {
+    "status": "SUCCESS",
+    "status_code": 100,
+    "status_text": "Successful"
+  },
+  "transaction": {
+    "tid": 17000000000000001,
+    "status": "CONFIRMED",
+    "amount": 499,
+    "currency": "EUR",
+    "order_no": "CHK-7001",
+    "payment_type": "DIRECT_DEBIT_SEPA",
+    "date": "2026-06-01 12:05:00",
+    "bank_details": {
+      "iban": "DE89370400440532013000",
+      "bic": "COBADEFFXXX"
+    }
+  }
+}

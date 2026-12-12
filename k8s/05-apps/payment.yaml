@@ -1,0 +1,199 @@
+# Standalone European Payment Service — built from serverless/payment/.
+#
+# Security & isolation invariants:
+#  * Independently built and tagged container image (serverless/payment/Dockerfile, UID/GID 10001).
+#  * Mounts ONLY:
+#      - ConfigMap/numan-payment-config (non-secret provider & endpoint settings)
+#      - Secret/numan-payment-psp-secrets (PSP API credentials & dual active/previous webhook secrets — ONLY here!)
+#      - Secret/numan-payment-cmd-hmac-secrets (Direction-1 verification key ring PAYMENT_CMD_HMAC_KEYS)
+#      - Secret/numan-payment-ingest-hmac-secrets (Direction-2 signing credentials PAYMENT_INGEST_HMAC_*)
+#      - Secret/numan-payment-iban-secrets (BILLING_IBAN_HASH_PEPPER for salted IBAN fingerprint hashing)
+#  * NEVER mounts PostgreSQL, MongoDB, Redis, JWT, client session HMAC, SMTP, MinIO (hot/cold/legal/billing),
+#    or the shared numan-config ConfigMap.
+#  * NetworkPolicy permits egress ONLY to DNS (53), local-DC payment-ingest (8081), and public HTTPS (443)
+#    with RFC1918/link-local/loopback internal CIDRs blocked (pair with Cilium toFQDNs / egress proxy in prod).
+#  * /webhooks/payment is routed via Traefik Ingress (POST PSP webhooks ONLY; /internal/* is NEVER routed).
+#  * /metrics (port 9090) and /healthz / /readyz remain cluster-internal.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: payment
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: app
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: payment
+    numan.io/datacenter: "${DC_ID}"
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: payment
+    app.kubernetes.io/part-of: numan
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment
+      numan.io/datacenter: "${DC_ID}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: payment
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: app
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  replicas: ${PAYMENT_MIN_REPLICAS}
+  revisionHistoryLimit: 5
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment
+      numan.io/datacenter: "${DC_ID}"
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+      labels:
+        app.kubernetes.io/name: payment
+        app.kubernetes.io/part-of: numan
+        app.kubernetes.io/component: app
+        numan.io/datacenter: "${DC_ID}"
+        numan.io/exposed-via-traefik: "true"
+        numan.io/exposes-internal-metrics: "true"
+        numan.io/uses-payment-ingest: "true"
+        numan.io/egress-psp-https: "true"
+    spec:
+      serviceAccountName: payment
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      # imagePullSecrets: [{name: registry-credentials}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: numan.io/node-profile
+                    operator: In
+                    values: ["payment"]
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: numan.io/node-profile
+                    operator: In
+                    values: ["all-in-one"]
+      tolerations:
+        - key: numan.io/dedicated
+          operator: Equal
+          value: payment
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: payment
+              numan.io/datacenter: "${DC_ID}"
+      containers:
+        - name: payment
+          image: numan-payment          # resolved in kustomization.yaml (built from serverless/payment/)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9090}
+          envFrom:
+            - configMapRef: {name: numan-payment-config}
+          env:
+            # --- PSP API tokens & dual active/previous webhook secrets (ONLY mounted on payment pods) ---
+            # Marked optional: true so operators running a subset of providers do not crash-loop on unused
+            # PSP secret keys; serverless/payment fails fast on startup if any ENABLED provider lacks credentials.
+            - name: GOCARDLESS_API_TOKEN
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: GOCARDLESS_API_TOKEN, optional: true}}
+            - name: GOCARDLESS_WEBHOOK_SECRET_ACTIVE
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: GOCARDLESS_WEBHOOK_SECRET_ACTIVE, optional: true}}
+            - name: GOCARDLESS_WEBHOOK_SECRET_PREVIOUS
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: GOCARDLESS_WEBHOOK_SECRET_PREVIOUS, optional: true}}
+            - name: MOLLIE_API_KEY
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: MOLLIE_API_KEY, optional: true}}
+            - name: MOLLIE_WEBHOOK_SECRET_ACTIVE
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: MOLLIE_WEBHOOK_SECRET_ACTIVE, optional: true}}
+            - name: MOLLIE_WEBHOOK_SECRET_PREVIOUS
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: MOLLIE_WEBHOOK_SECRET_PREVIOUS, optional: true}}
+            - name: NOVALNET_API_KEY
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: NOVALNET_API_KEY, optional: true}}
+            - name: NOVALNET_TARIFF_ID
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: NOVALNET_TARIFF_ID, optional: true}}
+            - name: NOVALNET_PRODUCT_ACTIVATION_KEY
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: NOVALNET_PRODUCT_ACTIVATION_KEY, optional: true}}
+            - name: NOVALNET_WEBHOOK_SECRET_ACTIVE
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: NOVALNET_WEBHOOK_SECRET_ACTIVE, optional: true}}
+            - name: NOVALNET_WEBHOOK_SECRET_PREVIOUS
+              valueFrom: {secretKeyRef: {name: numan-payment-psp-secrets, key: NOVALNET_WEBHOOK_SECRET_PREVIOUS, optional: true}}
+            # --- Direction-1 (server -> payment) HMAC v1 verification key ring ONLY ---
+            - name: PAYMENT_CMD_HMAC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-payment-cmd-hmac-secrets, key: PAYMENT_CMD_HMAC_KEYS}}
+            # --- Direction-2 (payment -> server) HMAC v1 signing credentials ---
+            - name: PAYMENT_INGEST_HMAC_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-payment-ingest-hmac-secrets, key: PAYMENT_INGEST_HMAC_ACTIVE_KEY_ID}}
+            - name: PAYMENT_INGEST_HMAC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-payment-ingest-hmac-secrets, key: PAYMENT_INGEST_HMAC_KEYS}}
+            # --- Salted IBAN hash pepper (ONLY mounted on payment pods; raw IBANs never reach server/) ---
+            - name: BILLING_IBAN_HASH_PEPPER
+              valueFrom: {secretKeyRef: {name: numan-payment-iban-secrets, key: BILLING_IBAN_HASH_PEPPER}}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          resources:
+            requests: {cpu: "${PAYMENT_CPU_REQUEST}", memory: "${PAYMENT_MEMORY_REQUEST}"}
+            limits: {cpu: "${PAYMENT_CPU_LIMIT}", memory: "${PAYMENT_MEMORY_LIMIT}"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}

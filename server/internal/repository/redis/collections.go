@@ -141,6 +141,16 @@ var (
 	ChannelCommunity     *Collection // Pub/Sub pur (0 octet en RAM)
 	CuckooSync           *Collection // Claim-Check Pub/Sub inter-pods
 	DynamicVariablesSync *Collection // Claim-Check Pub/Sub inter-pods
+
+	// --- FAMILLE 13 : BILLING, FX & PRICE CATALOG (Tier 1 Core / Tier 3 PubSub) ---
+	BillingEntitlements   *Collection // Projection L1 MsgPack des droits d'abonnement (TTL court)
+	BillingEntitlementVer *Collection // Version monotone anti-résurrection par utilisateur
+	BillingIngestNonces   *Collection // Anti-rejeu HMAC v1 payment -> server (SET NX EX)
+	BillingFXRates        *Collection // Cache L1 court-terme des taux FX Frankfurter par (provider, pair, date)
+	BillingPrices         *Collection // Cache L1 MsgPack des définitions brutes du catalogue billing.prices par UUID
+	BillingPriceResolved  *Collection // Cache L1 MsgPack des prix commerciaux résolus par (UUID, version, devise, mode, FX, marge)
+	BillingPriceVer       *Collection // Version monotone d'invalidation par prix UUID
+	BillingPriceSync      *Collection // Claim-Check Pub/Sub inter-pods d'invalidation du catalogue de prix
 )
 
 // ============================================================================
@@ -277,6 +287,16 @@ func InitCacheDatabase() {
 	ChannelCommunity = newPubSubCollection("channel:community", variables.NoTTL)
 	CuckooSync = newPubSubCollection("cuckoo:sync", variables.UltraShortTTL)
 	DynamicVariablesSync = newPubSubCollection("system:variables:sync", variables.UltraShortTTL)
+
+	// --- FAMILLE 13 : BILLING, FX & PRICE CATALOG (Tier 1 Core / Tier 3 PubSub) ---
+	BillingEntitlements = newCoreCollection("billing:entitlement", variables.VeryShortTTL)
+	BillingEntitlementVer = newCoreCollection("billing:entitlement_ver", variables.StandardTTL)
+	BillingIngestNonces = newCoreCollection("billing:ingest:nonce", variables.VeryShortTTL)
+	BillingFXRates = newCoreCollection("billing:fx", variables.VeryShortTTL)
+	BillingPrices = newCoreCollection("billing:price", variables.MinuteTTL)
+	BillingPriceResolved = newCoreCollection("billing:price:resolved", variables.MinuteTTL)
+	BillingPriceVer = newCoreCollection("billing:price_ver", variables.StandardTTL)
+	BillingPriceSync = newPubSubCollection("billing:price:sync", variables.UltraShortTTL)
 }
 
 // ============================================================================
@@ -310,6 +330,8 @@ func RefreshStandardTTL(newTTL time.Duration) {
 		ReportAggregators,
 		// Famille 11 : Télémétrie (1 collection)
 		TelemetryProfiles,
+		// Famille 13 : Billing & Entitlements (2 collections)
+		BillingEntitlementVer, BillingPriceVer,
 	}
 	for _, col := range collections {
 		if col != nil {

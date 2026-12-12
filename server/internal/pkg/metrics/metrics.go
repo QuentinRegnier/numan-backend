@@ -45,6 +45,7 @@ type Registry struct {
 	orphan          *orphanCleanerMetricsState
 	compliance      *complianceMetricsState
 	watermarkIngest *watermarkIngestMetricsState
+	billing         *billingMetricsState
 }
 
 var defaultRegistry = NewRegistry()
@@ -58,6 +59,7 @@ func NewRegistry() *Registry {
 		orphan:          newOrphanCleanerMetricsState(),
 		compliance:      newComplianceMetricsState(),
 		watermarkIngest: newWatermarkIngestMetricsState(),
+		billing:         newBillingMetricsState(),
 	}
 }
 
@@ -332,6 +334,7 @@ func (r *Registry) Render(ctx context.Context) string {
 	r.renderOrphanCleanerMetrics(&b)
 	r.renderComplianceMetrics(&b)
 	r.renderWatermarkIngestMetrics(&b)
+	r.renderBillingMetrics(&b)
 
 	return b.String()
 }

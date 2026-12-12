@@ -429,6 +429,999 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/billing/exports/ereporting": {
+            "post": {
+                "description": "Generates an auditable quarterly French B2C e-reporting export covering invoices and credit notes in exact integer minor units.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Export quarterly French e-reporting B2C accounting ledger (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Export period and format",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/exports/oss": {
+            "post": {
+                "description": "Generates an auditable quarterly EU OSS VAT declaration export in JSON or CSV using exact integer minor units.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Export quarterly EU OSS VAT accounting ledger (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Export period and format",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/orders/list": {
+            "post": {
+                "description": "Lists paginated commerce orders and line items across all users for administrative audit.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "List all billing orders (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Pagination parameters",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/prices/create": {
+            "post": {
+                "description": "Creates a durable price record in PostgreSQL billing.prices with a stable UUID, supporting manual EUR/GBP/CHF or automatic EUR-\u003eGBP/CHF conversion via Frankfurter v2, and records a transactional audit event.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Create a multi-currency price catalog entry (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Price catalog definition",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminCreatePriceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Price Configuration",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/prices/deactivate": {
+            "post": {
+                "description": "Marks a price inactive so it cannot be used for new purchases while preserving existing customer subscriptions and snapshots, records an audit event, and invalidates Redis caches.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Deactivate a price catalog entry (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Price UUID and deactivation reason",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminDeactivatePriceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Price Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Already Inactive or Version Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/prices/get": {
+            "post": {
+                "description": "Fetches an authoritative price record by UUID (via Redis cache -\u003e PostgreSQL) and optionally previews its resolved commercial price in the requested currency.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Read a price catalog entry by UUID (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Price UUID and optional currency preview",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminGetPriceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminPriceResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Price Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Currency Not Configured",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/prices/list": {
+            "post": {
+                "description": "Lists commercial prices from PostgreSQL billing.prices with optional active/type filtering and pagination via POST JSON body.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "List price catalog entries (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Filtering and pagination parameters",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/prices/update": {
+            "put": {
+                "description": "Updates a price catalog entry with optimistic version concurrency, records an immutable audit event, and invalidates/broadcasts via Redis. Does not alter existing customer subscriptions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Update a price catalog entry (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Price update payload with expected_version",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpdatePriceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Price Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Version Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Price Configuration",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/products/list": {
+            "post": {
+                "description": "Lists active and inactive products from billing.products with optional kind filter.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "List all billing products (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Filter and pagination",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/products/set": {
+            "post": {
+                "description": "Upserts a product entry (subscription, pass, digital_good, or bundle) in billing.products by SKU.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Create or update a billing product (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Product definition",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertProductRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/refund": {
+            "post": {
+                "description": "Routes an idempotent full or partial refund to the payment's original PSP via serverless/payment and triggers credit-note issuance.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Initiate an administrative payment refund (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fallback idempotency key when omitted from body",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Refund request parameters",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminRefundRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.RefundResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Payment Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Payment Gateway Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/billing/vat-rates/set": {
+            "post": {
+                "description": "Persists an effective-dated VAT rate (in integer basis points) with its legislation reference for reproducible tax calculations.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Billing"
+                ],
+                "summary": "Register or update a versioned VAT rate (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Versioned VAT rate definition",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertVATRateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.VATRateRecord"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/cluster/topology": {
             "get": {
                 "description": "Retourne la topologie temps réel des nœuds actifs enregistrés dans Redis L1 pour le datacenter courant (ou celui passé via ?datacenter=). Protégé par JWT + HMAC + AdminGuard (WireGuard).",
@@ -4088,6 +5081,934 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/checkout": {
+            "post": {
+                "description": "Validates consumer-law consent, redirect allowlist, and VAT country proof, records consent evidence hashes (IP/UA), and initiates a provider checkout session. Accepts Idempotency-Key header as fallback if body idempotency_key is omitted.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Create an idempotent billing checkout session",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fallback idempotency key when omitted from body",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Edge ISO-3166-1 alpha-2 IP country code",
+                        "name": "CF-IPCountry",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fallback GeoIP ISO-3166-1 alpha-2 country code",
+                        "name": "X-GeoIP-Country",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Checkout initiation payload",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload, Missing Idempotency Key, or Consent Required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "IBAN Blacklisted or Country Not Supported",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Payment Gateway Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/credit-notes/download": {
+            "post": {
+                "description": "Verifies ownership and SHA-256 integrity, then streams the archived PDF credit note (AVO-YYYY-XXXXXX) from the dedicated MinIO Billing Vault.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Download an immutable credit note PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Credit note identifier",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadCreditNoteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "PDF credit note binary",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Vault Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/entitlement": {
+            "get": {
+                "description": "Returns the authenticated user's current entitlement projection (tier, status, valid_until_ms, cache_version) via L1/L2/L3 cascade. Parameterless GET for caller's own resource.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Get caller's active billing entitlement",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.EntitlementView"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/invoices/download": {
+            "post": {
+                "description": "Retrieves the authenticated user's immutable invoice PDF from the dedicated billing vault (with SHA-256 integrity header and strict anti-sniffing/no-store headers).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Download an invoice PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Invoice identifier",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadInvoiceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Invoice PDF document",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Invoice Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/invoices/list": {
+            "post": {
+                "description": "Paginates the authenticated user's immutable accounting invoices via POST JSON body (zero query business parameters).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "List caller's issued invoices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Pagination parameters (limit, offset)",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListInvoicesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.InvoiceRecord"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/orders/list": {
+            "post": {
+                "description": "Returns paginated generic commerce orders (billing.orders + billing.order_items) owned by the authenticated user.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "List authenticated user's orders and line items",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Pagination parameters",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/payments/list": {
+            "post": {
+                "description": "Returns the authenticated user's paginated payment ledger (settled, pending, failed, refunded, chargeback) enriched with direct invoice and credit-note download handles.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "List user payment history with downloadable invoice \u0026 credit-note handles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Pagination parameters",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/prices/list": {
+            "post": {
+                "description": "Returns active plans/passes in the requested currency (EUR/GBP/CHF), dynamically filtered by hot-swappable policy flags (BILLING_ALLOW_ONE_OFF_PASSES, BILLING_ALLOW_AUTO_RENEW_TOGGLE).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "List customer-facing billing plans and prices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional currency filter",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/products/list": {
+            "post": {
+                "description": "Returns active catalog products from billing.products, honoring hot-swappable policy flags.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "List active commercial products (subscriptions, passes, digital goods, bundles)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Filter and pagination",
+                        "name": "input",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/quote": {
+            "post": {
+                "description": "Computes exact integer Net, VAT, and Gross pricing along with EU VAT country-proof eligibility before checkout initiation.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Compute an itemized VAT/FX billing quote",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Edge ISO-3166-1 alpha-2 IP country code",
+                        "name": "CF-IPCountry",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fallback GeoIP ISO-3166-1 alpha-2 country code",
+                        "name": "X-GeoIP-Country",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Quote parameters",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload or Country Proof Required",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Unsupported Country",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/subscription": {
+            "get": {
+                "description": "Returns the authenticated user's latest authoritative subscription record from PostgreSQL. Parameterless GET for caller's own resource.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Get caller's active subscription details",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.SubscriptionRecord"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/subscription/cancel": {
+            "post": {
+                "description": "Cancels an active subscription (at period end or immediately) through its original payment provider and dispatches durable-medium confirmation.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing"
+                ],
+                "summary": "Cancel caller's subscription",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cjwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request HMAC signature",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Request Unix timestamp",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Subscription cancellation parameters",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Invalid State Transition",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
                     }
                 }
@@ -12576,6 +14497,1372 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "issued_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AccountingExportRow": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "customer_country_code": {
+                    "type": "string"
+                },
+                "document_number": {
+                    "type": "string"
+                },
+                "document_type": {
+                    "description": "\"invoice\" | \"credit_note\"",
+                    "type": "string"
+                },
+                "eur_net_amount_minor": {
+                    "type": "integer"
+                },
+                "external_ref_id": {
+                    "type": "string"
+                },
+                "franchise_applied": {
+                    "type": "boolean"
+                },
+                "fx_rate_micros": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "issued_at_ms": {
+                    "type": "integer"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "original_invoice_ref": {
+                    "type": "string"
+                },
+                "oss_applied": {
+                    "type": "boolean"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "settled_at_ms": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminCreatePriceRequest": {
+            "type": "object",
+            "properties": {
+                "amount_chf_minor": {
+                    "type": "integer"
+                },
+                "amount_eur_minor": {
+                    "type": "integer"
+                },
+                "amount_gbp_minor": {
+                    "type": "integer"
+                },
+                "auto_convert": {
+                    "type": "boolean"
+                },
+                "billing_interval": {
+                    "type": "string"
+                },
+                "billing_interval_count": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "price_type": {
+                    "type": "string"
+                },
+                "rounding_policy": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminDeactivatePriceRequest": {
+            "type": "object",
+            "properties": {
+                "expected_version": {
+                    "type": "integer"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "description": "\"json\" | \"csv\"",
+                    "type": "string"
+                },
+                "quarter": {
+                    "description": "1..4",
+                    "type": "integer"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse": {
+            "type": "object",
+            "properties": {
+                "csv_payload": {
+                    "type": "string"
+                },
+                "export_type": {
+                    "type": "string"
+                },
+                "generated_at_ms": {
+                    "type": "integer"
+                },
+                "quarter": {
+                    "type": "integer"
+                },
+                "row_count": {
+                    "type": "integer"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AccountingExportRow"
+                    }
+                },
+                "total_eur_net_minor": {
+                    "type": "integer"
+                },
+                "total_gross_minor": {
+                    "type": "integer"
+                },
+                "total_vat_minor": {
+                    "type": "integer"
+                },
+                "totals_by_currency": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CurrencyExportTotals"
+                    }
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminGetPriceRequest": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesRequest": {
+            "type": "object",
+            "properties": {
+                "active_only": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "price_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminPriceResponse": {
+            "type": "object",
+            "properties": {
+                "price": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord"
+                },
+                "resolved": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ResolvedPrice"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminRefundRequest": {
+            "type": "object",
+            "properties": {
+                "amount_minor": {
+                    "description": "0 = full refund",
+                    "type": "integer"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpdatePriceRequest": {
+            "type": "object",
+            "properties": {
+                "amount_chf_minor": {
+                    "type": "integer"
+                },
+                "amount_eur_minor": {
+                    "type": "integer"
+                },
+                "amount_gbp_minor": {
+                    "type": "integer"
+                },
+                "auto_convert": {
+                    "type": "boolean"
+                },
+                "billing_interval": {
+                    "type": "string"
+                },
+                "billing_interval_count": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "expected_version": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "price_type": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rounding_policy": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertProductRequest": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "subscription | pass | digital_good | bundle",
+                    "type": "string"
+                },
+                "metadata_json": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "sku": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertVATRateRequest": {
+            "type": "object",
+            "properties": {
+                "country_code": {
+                    "type": "string"
+                },
+                "effective_from_ms": {
+                    "type": "integer"
+                },
+                "effective_to_ms": {
+                    "type": "integer"
+                },
+                "legislation_ref": {
+                    "type": "string"
+                },
+                "rate_bps": {
+                    "type": "integer"
+                },
+                "rate_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionRequest": {
+            "type": "object",
+            "properties": {
+                "immediate": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionResponse": {
+            "type": "object",
+            "properties": {
+                "cancel_at_period_end": {
+                    "type": "boolean"
+                },
+                "cancelled_at_ms": {
+                    "type": "integer"
+                },
+                "current_period_end_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ConsentInput": {
+            "type": "object",
+            "properties": {
+                "auto_renewal_accepted": {
+                    "type": "boolean"
+                },
+                "terms_accepted": {
+                    "type": "boolean"
+                },
+                "terms_version": {
+                    "type": "string"
+                },
+                "waiver_text_hash": {
+                    "type": "string"
+                },
+                "withdrawal_waiver_accepted": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutRequest": {
+            "type": "object",
+            "properties": {
+                "auto_renew": {
+                    "type": "boolean"
+                },
+                "bank_country_code": {
+                    "type": "string"
+                },
+                "cancel_url": {
+                    "type": "string"
+                },
+                "consent": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ConsentInput"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "success_url": {
+                    "type": "string"
+                },
+                "third_proof_country_code": {
+                    "type": "string"
+                },
+                "third_proof_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutResponse": {
+            "type": "object",
+            "properties": {
+                "checkout_id": {
+                    "type": "integer"
+                },
+                "expires_at_ms": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "quote": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse"
+                },
+                "redirect_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CurrencyExportTotals": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "row_count": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadCreditNoteRequest": {
+            "type": "object",
+            "properties": {
+                "credit_note_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadInvoiceRequest": {
+            "type": "object",
+            "properties": {
+                "invoice_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.EntitlementView": {
+            "type": "object",
+            "properties": {
+                "cache_version": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tier": {
+                    "type": "string"
+                },
+                "updated_at_ms": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "valid_until_ms": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.FXProviderAttribution": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "excluded": {
+                    "type": "boolean"
+                },
+                "extra": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "rate": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.InvoiceRecord": {
+            "type": "object",
+            "properties": {
+                "anonymized_at_ms": {
+                    "type": "integer"
+                },
+                "archive_status": {
+                    "type": "string"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_country_code": {
+                    "type": "string"
+                },
+                "customer_ref_hash": {
+                    "type": "string"
+                },
+                "customer_snapshot_json": {
+                    "type": "string"
+                },
+                "eur_net_amount_minor": {
+                    "type": "integer"
+                },
+                "external_ref_id": {
+                    "type": "string"
+                },
+                "fiscal_year": {
+                    "type": "integer"
+                },
+                "franchise_applied": {
+                    "type": "boolean"
+                },
+                "fx_rate_micros": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invoice_number": {
+                    "type": "string"
+                },
+                "issued_at_ms": {
+                    "type": "integer"
+                },
+                "legal_mention": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "oss_applied": {
+                    "type": "boolean"
+                },
+                "payment_id": {
+                    "type": "integer"
+                },
+                "pdf_sha256": {
+                    "type": "string"
+                },
+                "pdf_storage_key": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "retention_until_ms": {
+                    "type": "integer"
+                },
+                "service_period_end_ms": {
+                    "type": "integer"
+                },
+                "service_period_start_ms": {
+                    "type": "integer"
+                },
+                "settled_at_ms": {
+                    "type": "integer"
+                },
+                "subscription_id": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListInvoicesRequest": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "orders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderRecord"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsRequest": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsResponse": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "payments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.UserPaymentHistoryItem"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest": {
+            "type": "object",
+            "properties": {
+                "active_only": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesRequest": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "description": "EUR | GBP | CHF (defaults to EUR)",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesResponse": {
+            "type": "object",
+            "properties": {
+                "allow_auto_renew_toggle": {
+                    "type": "boolean"
+                },
+                "allow_one_off_passes": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PublicPriceItem"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderItemRecord": {
+            "type": "object",
+            "properties": {
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "metadata_json": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "order_id": {
+                    "type": "integer"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "integer"
+                },
+                "sku": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "unit_gross_minor": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderRecord": {
+            "type": "object",
+            "properties": {
+                "checkout_id": {
+                    "type": "integer"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "fulfilled_at_ms": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderItemRecord"
+                    }
+                },
+                "metadata_json": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "order_number": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tax_country_code": {
+                    "type": "string"
+                },
+                "updated_at_ms": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PaymentCreditNoteSummary": {
+            "type": "object",
+            "properties": {
+                "archive_status": {
+                    "type": "string"
+                },
+                "credit_note_id": {
+                    "type": "integer"
+                },
+                "credit_note_number": {
+                    "type": "string"
+                },
+                "downloadable": {
+                    "type": "boolean"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "issued_at_ms": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "amount_chf_minor": {
+                    "type": "integer"
+                },
+                "amount_eur_minor": {
+                    "type": "integer"
+                },
+                "amount_gbp_minor": {
+                    "type": "integer"
+                },
+                "auto_convert": {
+                    "type": "boolean"
+                },
+                "billing_interval": {
+                    "type": "string"
+                },
+                "billing_interval_count": {
+                    "type": "integer"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "created_by_user_id": {
+                    "type": "integer"
+                },
+                "deactivated_at_ms": {
+                    "type": "integer"
+                },
+                "deactivation_reason": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "price_type": {
+                    "type": "string"
+                },
+                "rounding_policy": {
+                    "type": "string"
+                },
+                "updated_at_ms": {
+                    "type": "integer"
+                },
+                "updated_by_user_id": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "metadata_json": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "sku": {
+                    "type": "string"
+                },
+                "updated_at_ms": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PublicPriceItem": {
+            "type": "object",
+            "properties": {
+                "auto_renew_default": {
+                    "type": "boolean"
+                },
+                "auto_renew_toggle_allowed": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "\"recurring\" | \"one_off\"",
+                    "type": "string"
+                },
+                "period_days": {
+                    "type": "integer"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "tier": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteRequest": {
+            "type": "object",
+            "properties": {
+                "bank_country_code": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "third_proof_country_code": {
+                    "type": "string"
+                },
+                "third_proof_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "decision_policy": {
+                    "type": "string"
+                },
+                "eur_net_amount_minor": {
+                    "type": "integer"
+                },
+                "franchise_applied": {
+                    "type": "boolean"
+                },
+                "fx_rate_micros": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "legal_mention": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "oss_applied": {
+                    "type": "boolean"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "requires_third_proof": {
+                    "type": "boolean"
+                },
+                "tax_country_code": {
+                    "type": "string"
+                },
+                "tier": {
+                    "type": "string"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.RefundResult": {
+            "type": "object",
+            "properties": {
+                "external_refund_ref": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "refunded_at_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ResolvedPrice": {
+            "type": "object",
+            "properties": {
+                "amount_minor": {
+                    "type": "integer"
+                },
+                "billing_interval": {
+                    "type": "string"
+                },
+                "billing_interval_count": {
+                    "type": "integer"
+                },
+                "commercial_margin_bps": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "fx_attribution": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.FXProviderAttribution"
+                    }
+                },
+                "fx_is_blended": {
+                    "type": "boolean"
+                },
+                "fx_observation_date": {
+                    "type": "string"
+                },
+                "fx_provider": {
+                    "type": "string"
+                },
+                "fx_rate_micros": {
+                    "type": "integer"
+                },
+                "fx_retrieved_at_ms": {
+                    "type": "integer"
+                },
+                "fx_source": {
+                    "type": "string"
+                },
+                "original_eur_minor": {
+                    "type": "integer"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "price_type": {
+                    "type": "string"
+                },
+                "price_version": {
+                    "type": "integer"
+                },
+                "pricing_mode": {
+                    "type": "string"
+                },
+                "resolved_at_ms": {
+                    "type": "integer"
+                },
+                "rounding_policy": {
+                    "type": "string"
+                },
+                "unrounded_amount_minor": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.SubscriptionRecord": {
+            "type": "object",
+            "properties": {
+                "annual_renewal_notified_at_ms": {
+                    "type": "integer"
+                },
+                "cancel_at_period_end": {
+                    "type": "boolean"
+                },
+                "cancelled_at_ms": {
+                    "type": "integer"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "current_period_end_ms": {
+                    "type": "integer"
+                },
+                "current_period_start_ms": {
+                    "type": "integer"
+                },
+                "expiry_reminder_sent_at_ms": {
+                    "type": "integer"
+                },
+                "grace_until_ms": {
+                    "type": "integer"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "mandate_id": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "next_retry_at_ms": {
+                    "type": "integer"
+                },
+                "oss_applied": {
+                    "type": "boolean"
+                },
+                "plan_code": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "price_snapshot_json": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "retry_count": {
+                    "type": "integer"
+                },
+                "sepa_prenotified_at_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tax_country_code": {
+                    "type": "string"
+                },
+                "tier": {
+                    "type": "string"
+                },
+                "updated_at_ms": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.UserPaymentHistoryItem": {
+            "type": "object",
+            "properties": {
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "credit_notes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PaymentCreditNoteSummary"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "gross_amount_minor": {
+                    "type": "integer"
+                },
+                "invoice_archive_status": {
+                    "type": "string"
+                },
+                "invoice_downloadable": {
+                    "type": "boolean"
+                },
+                "invoice_id": {
+                    "type": "integer"
+                },
+                "invoice_number": {
+                    "type": "string"
+                },
+                "net_amount_minor": {
+                    "type": "integer"
+                },
+                "payment_id": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "settled_at_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "integer"
+                },
+                "vat_amount_minor": {
+                    "type": "integer"
+                },
+                "vat_rate_bps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.VATRateRecord": {
+            "type": "object",
+            "properties": {
+                "country_code": {
+                    "type": "string"
+                },
+                "created_at_ms": {
+                    "type": "integer"
+                },
+                "effective_from_ms": {
+                    "type": "integer"
+                },
+                "effective_to_ms": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "legislation_ref": {
+                    "type": "string"
+                },
+                "rate_bps": {
+                    "type": "integer"
+                },
+                "rate_type": {
+                    "description": "\"standard\" | \"digital\" | \"franchise_zero\"",
                     "type": "string"
                 }
             }

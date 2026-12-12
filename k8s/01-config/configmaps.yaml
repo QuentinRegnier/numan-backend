@@ -88,6 +88,12 @@ data:
   MINIO_COLD_BUCKET_NAME: "${MINIO_COLD_BUCKET}"
   MINIO_LEGAL_VAULT_ENDPOINT: "minio-legal-vault:9000"
   MINIO_LEGAL_VAULT_BUCKET_NAME: "${MINIO_LEGAL_VAULT_BUCKET}"
+  # Dedicated Billing Vault MinIO pool (10-year WORM archive for finalized invoices & credit notes; NEVER shares legal-vault)
+  MINIO_BILLING_VAULT_ENDPOINT: "minio-billing-vault:9000"
+  MINIO_BILLING_VAULT_BUCKET_NAME: "${MINIO_BILLING_VAULT_BUCKET}"
+  MINIO_BILLING_VAULT_REQUIRED: "true"
+  # Isolated standalone European payment service ClusterIP endpoint (Direction-1 server -> payment commands)
+  PAYMENT_SERVICE_URL: "http://payment:8080"
   # Public base URL embedded in opaque Ed25519 capability URLs returned to clients (routed by Traefik /process -> watermark:8080).
   WATERMARK_API_URL: "https://${NUMAN_DOMAIN}"
   WATERMARK_CAPABILITY_ALG: "ed25519"
@@ -133,6 +139,34 @@ data:
   MINIO_BUCKET_NAME: "${MINIO_HOT_BUCKET}"
   USE_SSL: "false"
 ---
+# Strictly isolated ConfigMap consumed ONLY by Deployment/payment.
+# Contains ZERO PostgreSQL, MongoDB, Redis, SMTP, or MinIO endpoints and ZERO secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: numan-payment-config
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: numan-payment-config
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: config
+data:
+  PORT: "8080"
+  METRICS_PORT: "9090"
+  LOG_LEVEL: "info"
+  DATACENTER_ID: "${DC_ID}"
+  # Active PSP adapter ('gocardless' | 'mollie' | 'novalnet' | 'mock'); swapped via rolling update of Deployment/payment ONLY.
+  PAYMENT_ACTIVE_PROVIDER: "${BILLING_ACTIVE_PROVIDER}"
+  # Enabled PSP adapters (comma-separated) for webhook intake, reconciliation status queries, and zero-downtime migration overlap.
+  PAYMENT_PROVIDERS_ENABLED: "${BILLING_PROVIDERS_ENABLED}"
+  # Data-center-local ClusterIP Service targeting worker-capable pods in ${DC_ID} ONLY (never Traefik).
+  PAYMENT_INGEST_URL: "http://payment-ingest-${DC_ID}:8081"
+  GOCARDLESS_BASE_URL: "https://api.gocardless.com"
+  MOLLIE_BASE_URL: "https://api.mollie.com/v2"
+  NOVALNET_BASE_URL: "https://payport.novalnet.de/v2"
+  PAYMENT_HTTP_TIMEOUT_MS: "15000"
+  PAYMENT_CLOCK_SKEW_SECONDS: "60"
+---
 # Settings used ONLY by the MinIO bootstrap Jobs (04-storage/bucket-init-jobs.yaml).
 # Not injected into the application.
 apiVersion: v1
@@ -149,6 +183,7 @@ data:
   PUBLIC_BUCKET: "${MINIO_PUBLIC_BUCKET}"
   COLD_BUCKET: "${MINIO_COLD_BUCKET}"
   LEGAL_VAULT_BUCKET: "${MINIO_LEGAL_VAULT_BUCKET}"
+  BILLING_VAULT_BUCKET: "${MINIO_BILLING_VAULT_BUCKET}"
 
   # Anonymous read on the hot bucket. The Go application streams media itself with its own S3 credentials
   # (confirmed), so nothing in the cluster needs unauthenticated reads. Default is therefore "false".
@@ -162,6 +197,7 @@ data:
   HOT_VERSIONING: "${MINIO_HOT_VERSIONING}"
   COLD_VERSIONING: "${MINIO_COLD_VERSIONING}"
   LEGAL_VAULT_VERSIONING: "${MINIO_LEGAL_VAULT_VERSIONING}"
+  BILLING_VAULT_VERSIONING: "${MINIO_BILLING_VAULT_VERSIONING}"
 
   # Object Lock can only be enabled when a bucket is created, and requires versioning. Retention duration/mode is a
   # legal decision (docs/01-ARCHITECTURE.md section 7). Defaults: no lock, no retention, nothing is auto-deleted.
@@ -174,3 +210,8 @@ data:
   LEGAL_VAULT_OBJECT_LOCK: "${MINIO_LEGAL_VAULT_OBJECT_LOCK}"
   LEGAL_VAULT_RETENTION_MODE: "${MINIO_LEGAL_VAULT_RETENTION_MODE}"
   LEGAL_VAULT_RETENTION_DAYS: "${MINIO_LEGAL_VAULT_RETENTION_DAYS}"
+
+  # Billing Vault Object Lock (10-year WORM immutability for finalized invoices & credit notes PDFs).
+  BILLING_VAULT_OBJECT_LOCK: "${MINIO_BILLING_VAULT_OBJECT_LOCK}"
+  BILLING_VAULT_RETENTION_MODE: "${MINIO_BILLING_VAULT_RETENTION_MODE}"
+  BILLING_VAULT_RETENTION_DAYS: "${MINIO_BILLING_VAULT_RETENTION_DAYS}"

@@ -1,0 +1,6 @@
+{{ define "content" }}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#FAF7F2;">Action requise : échec temporaire de ton paiement Numan.</div>
+<h1 style="margin:0 0 14px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-0.4px;color:#22252A;">Échec temporaire de paiement</h1>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Le paiement <strong>#{{ .PaymentID }}</strong> lié à ton abonnement <strong>#{{ .SubscriptionID }}</strong> a temporairement échoué ({{ .FailureReason }}).</p>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Ton abonnement reste actif pendant la période de grâce jusqu'au <strong>{{ .GraceUntilUTC }}</strong>. Une nouvelle tentative est prévue le <strong>{{ .NextRetryUTC }}</strong>. Merci de vérifier ton compte bancaire ou ton moyen de paiement.</p>
+{{ end }}

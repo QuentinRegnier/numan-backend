@@ -57,6 +57,7 @@ def backend(name, path):
 assert backend("numan-https-app", "/") == ("api", 8080), backend("numan-https-app", "/")
 assert backend("numan-https-app", "/ws") == ("api", 8080)
 assert backend("numan-https-watermark", "/process") == ("watermark", 8080)
+assert backend("numan-https-payment-webhooks", "/webhooks/payment") == ("payment", 8080)
 assert backend("numan-http-redirect", "/") == ("api", 8080)
 red = ing["numan-http-redirect"]["metadata"]["annotations"]
 assert red["traefik.ingress.kubernetes.io/router.entrypoints"] == "web"
@@ -93,7 +94,7 @@ QUOTA_LIMITS_MEMORY=96Gi
 EOF
 if bash scripts/render.sh --env-file "$T/dist.env" --out "$T/dist" >"$T/dist.log" 2>&1 \
   && python3 scripts/check-refs.py 01-config/secret-templates.yaml < "$T/dist/manifests/core.yaml" >"$T/dist-refs.log" 2>&1; then
-  ok "distributed profile renders with active DC-scoped worker-ingest endpoints & isolated watermark"
+  ok "distributed profile renders with active DC-scoped worker-ingest & payment-ingest endpoints & isolated watermark/payment"
 else
   bad "distributed profile validation failed"
   tail -20 "$T/dist.log" "$T/dist-refs.log" 2>/dev/null || true

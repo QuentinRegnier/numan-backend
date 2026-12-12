@@ -1,0 +1,16 @@
+{
+  "result": {
+    "status": "FAILURE",
+    "status_code": 106,
+    "status_text": "Insufficient funds"
+  },
+  "transaction": {
+    "tid": 17000000000000002,
+    "status": "FAILURE",
+    "amount": 499,
+    "currency": "EUR",
+    "order_no": "CHK-7002",
+    "payment_type": "DIRECT_DEBIT_SEPA",
+    "date": "2026-06-01 12:05:00"
+  }
+}

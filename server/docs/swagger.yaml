@@ -669,6 +669,904 @@ definitions:
       issued_at:
         type: string
     type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AccountingExportRow:
+    properties:
+      currency:
+        type: string
+      customer_country_code:
+        type: string
+      document_number:
+        type: string
+      document_type:
+        description: '"invoice" | "credit_note"'
+        type: string
+      eur_net_amount_minor:
+        type: integer
+      external_ref_id:
+        type: string
+      franchise_applied:
+        type: boolean
+      fx_rate_micros:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      issued_at_ms:
+        type: integer
+      net_amount_minor:
+        type: integer
+      original_invoice_ref:
+        type: string
+      oss_applied:
+        type: boolean
+      provider:
+        type: string
+      settled_at_ms:
+        type: integer
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminCreatePriceRequest:
+    properties:
+      amount_chf_minor:
+        type: integer
+      amount_eur_minor:
+        type: integer
+      amount_gbp_minor:
+        type: integer
+      auto_convert:
+        type: boolean
+      billing_interval:
+        type: string
+      billing_interval_count:
+        type: integer
+      description:
+        type: string
+      name:
+        type: string
+      price_type:
+        type: string
+      rounding_policy:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminDeactivatePriceRequest:
+    properties:
+      expected_version:
+        type: integer
+      price_id:
+        type: string
+      reason:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest:
+    properties:
+      format:
+        description: '"json" | "csv"'
+        type: string
+      quarter:
+        description: 1..4
+        type: integer
+      year:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse:
+    properties:
+      csv_payload:
+        type: string
+      export_type:
+        type: string
+      generated_at_ms:
+        type: integer
+      quarter:
+        type: integer
+      row_count:
+        type: integer
+      rows:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AccountingExportRow'
+        type: array
+      total_eur_net_minor:
+        type: integer
+      total_gross_minor:
+        type: integer
+      total_vat_minor:
+        type: integer
+      totals_by_currency:
+        additionalProperties:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CurrencyExportTotals'
+        type: object
+      year:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminGetPriceRequest:
+    properties:
+      currency:
+        type: string
+      price_id:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesRequest:
+    properties:
+      active_only:
+        type: boolean
+      limit:
+        type: integer
+      offset:
+        type: integer
+      price_type:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesResponse:
+    properties:
+      count:
+        type: integer
+      prices:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminPriceResponse:
+    properties:
+      price:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord'
+      resolved:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ResolvedPrice'
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminRefundRequest:
+    properties:
+      amount_minor:
+        description: 0 = full refund
+        type: integer
+      idempotency_key:
+        type: string
+      payment_id:
+        type: integer
+      reason:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpdatePriceRequest:
+    properties:
+      amount_chf_minor:
+        type: integer
+      amount_eur_minor:
+        type: integer
+      amount_gbp_minor:
+        type: integer
+      auto_convert:
+        type: boolean
+      billing_interval:
+        type: string
+      billing_interval_count:
+        type: integer
+      description:
+        type: string
+      expected_version:
+        type: integer
+      name:
+        type: string
+      price_id:
+        type: string
+      price_type:
+        type: string
+      reason:
+        type: string
+      rounding_policy:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertProductRequest:
+    properties:
+      active:
+        type: boolean
+      description:
+        type: string
+      id:
+        type: string
+      kind:
+        description: subscription | pass | digital_good | bundle
+        type: string
+      metadata_json:
+        type: string
+      name:
+        type: string
+      plan_code:
+        type: string
+      price_id:
+        type: string
+      sku:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertVATRateRequest:
+    properties:
+      country_code:
+        type: string
+      effective_from_ms:
+        type: integer
+      effective_to_ms:
+        type: integer
+      legislation_ref:
+        type: string
+      rate_bps:
+        type: integer
+      rate_type:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionRequest:
+    properties:
+      immediate:
+        type: boolean
+      reason:
+        type: string
+      subscription_id:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionResponse:
+    properties:
+      cancel_at_period_end:
+        type: boolean
+      cancelled_at_ms:
+        type: integer
+      current_period_end_ms:
+        type: integer
+      status:
+        type: string
+      subscription_id:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ConsentInput:
+    properties:
+      auto_renewal_accepted:
+        type: boolean
+      terms_accepted:
+        type: boolean
+      terms_version:
+        type: string
+      waiver_text_hash:
+        type: string
+      withdrawal_waiver_accepted:
+        type: boolean
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutRequest:
+    properties:
+      auto_renew:
+        type: boolean
+      bank_country_code:
+        type: string
+      cancel_url:
+        type: string
+      consent:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ConsentInput'
+      currency:
+        type: string
+      idempotency_key:
+        type: string
+      plan_code:
+        type: string
+      success_url:
+        type: string
+      third_proof_country_code:
+        type: string
+      third_proof_type:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutResponse:
+    properties:
+      checkout_id:
+        type: integer
+      expires_at_ms:
+        type: integer
+      provider:
+        type: string
+      quote:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse'
+      redirect_url:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CurrencyExportTotals:
+    properties:
+      currency:
+        type: string
+      gross_amount_minor:
+        type: integer
+      net_amount_minor:
+        type: integer
+      row_count:
+        type: integer
+      vat_amount_minor:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadCreditNoteRequest:
+    properties:
+      credit_note_id:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadInvoiceRequest:
+    properties:
+      invoice_id:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.EntitlementView:
+    properties:
+      cache_version:
+        type: integer
+      status:
+        type: string
+      tier:
+        type: string
+      updated_at_ms:
+        type: integer
+      user_id:
+        type: integer
+      valid_until_ms:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.FXProviderAttribution:
+    properties:
+      date:
+        type: string
+      excluded:
+        type: boolean
+      extra:
+        additionalProperties:
+          items:
+            type: integer
+          type: array
+        type: object
+      key:
+        type: string
+      rate:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.InvoiceRecord:
+    properties:
+      anonymized_at_ms:
+        type: integer
+      archive_status:
+        type: string
+      created_at_ms:
+        type: integer
+      currency:
+        type: string
+      customer_country_code:
+        type: string
+      customer_ref_hash:
+        type: string
+      customer_snapshot_json:
+        type: string
+      eur_net_amount_minor:
+        type: integer
+      external_ref_id:
+        type: string
+      fiscal_year:
+        type: integer
+      franchise_applied:
+        type: boolean
+      fx_rate_micros:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      id:
+        type: integer
+      invoice_number:
+        type: string
+      issued_at_ms:
+        type: integer
+      legal_mention:
+        type: string
+      net_amount_minor:
+        type: integer
+      oss_applied:
+        type: boolean
+      payment_id:
+        type: integer
+      pdf_sha256:
+        type: string
+      pdf_storage_key:
+        type: string
+      provider:
+        type: string
+      retention_until_ms:
+        type: integer
+      service_period_end_ms:
+        type: integer
+      service_period_start_ms:
+        type: integer
+      settled_at_ms:
+        type: integer
+      subscription_id:
+        type: integer
+      user_id:
+        type: integer
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListInvoicesRequest:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+      orders:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderRecord'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsRequest:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsResponse:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+      payments:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.UserPaymentHistoryItem'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest:
+    properties:
+      active_only:
+        type: boolean
+      kind:
+        type: string
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+      products:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesRequest:
+    properties:
+      currency:
+        description: EUR | GBP | CHF (defaults to EUR)
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesResponse:
+    properties:
+      allow_auto_renew_toggle:
+        type: boolean
+      allow_one_off_passes:
+        type: boolean
+      currency:
+        type: string
+      prices:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PublicPriceItem'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderItemRecord:
+    properties:
+      created_at_ms:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      id:
+        type: integer
+      metadata_json:
+        type: string
+      net_amount_minor:
+        type: integer
+      order_id:
+        type: integer
+      price_id:
+        type: string
+      product_id:
+        type: string
+      quantity:
+        type: integer
+      sku:
+        type: string
+      title:
+        type: string
+      unit_gross_minor:
+        type: integer
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderRecord:
+    properties:
+      checkout_id:
+        type: integer
+      created_at_ms:
+        type: integer
+      currency:
+        type: string
+      fulfilled_at_ms:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      id:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.OrderItemRecord'
+        type: array
+      metadata_json:
+        type: string
+      net_amount_minor:
+        type: integer
+      order_number:
+        type: string
+      payment_id:
+        type: integer
+      status:
+        type: string
+      tax_country_code:
+        type: string
+      updated_at_ms:
+        type: integer
+      user_id:
+        type: integer
+      vat_amount_minor:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PaymentCreditNoteSummary:
+    properties:
+      archive_status:
+        type: string
+      credit_note_id:
+        type: integer
+      credit_note_number:
+        type: string
+      downloadable:
+        type: boolean
+      gross_amount_minor:
+        type: integer
+      issued_at_ms:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord:
+    properties:
+      active:
+        type: boolean
+      amount_chf_minor:
+        type: integer
+      amount_eur_minor:
+        type: integer
+      amount_gbp_minor:
+        type: integer
+      auto_convert:
+        type: boolean
+      billing_interval:
+        type: string
+      billing_interval_count:
+        type: integer
+      created_at_ms:
+        type: integer
+      created_by_user_id:
+        type: integer
+      deactivated_at_ms:
+        type: integer
+      deactivation_reason:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      price_type:
+        type: string
+      rounding_policy:
+        type: string
+      updated_at_ms:
+        type: integer
+      updated_by_user_id:
+        type: integer
+      version:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord:
+    properties:
+      active:
+        type: boolean
+      created_at_ms:
+        type: integer
+      description:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      metadata_json:
+        type: string
+      name:
+        type: string
+      plan_code:
+        type: string
+      price_id:
+        type: string
+      sku:
+        type: string
+      updated_at_ms:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PublicPriceItem:
+    properties:
+      auto_renew_default:
+        type: boolean
+      auto_renew_toggle_allowed:
+        type: boolean
+      currency:
+        type: string
+      description:
+        type: string
+      gross_amount_minor:
+        type: integer
+      mode:
+        description: '"recurring" | "one_off"'
+        type: string
+      period_days:
+        type: integer
+      plan_code:
+        type: string
+      price_id:
+        type: string
+      tier:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteRequest:
+    properties:
+      bank_country_code:
+        type: string
+      currency:
+        type: string
+      plan_code:
+        type: string
+      third_proof_country_code:
+        type: string
+      third_proof_type:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse:
+    properties:
+      currency:
+        type: string
+      decision_policy:
+        type: string
+      eur_net_amount_minor:
+        type: integer
+      franchise_applied:
+        type: boolean
+      fx_rate_micros:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      legal_mention:
+        type: string
+      mode:
+        type: string
+      net_amount_minor:
+        type: integer
+      oss_applied:
+        type: boolean
+      plan_code:
+        type: string
+      requires_third_proof:
+        type: boolean
+      tax_country_code:
+        type: string
+      tier:
+        type: string
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.RefundResult:
+    properties:
+      external_refund_ref:
+        type: string
+      provider:
+        type: string
+      refunded_at_ms:
+        type: integer
+      status:
+        type: string
+      version:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ResolvedPrice:
+    properties:
+      amount_minor:
+        type: integer
+      billing_interval:
+        type: string
+      billing_interval_count:
+        type: integer
+      commercial_margin_bps:
+        type: integer
+      currency:
+        type: string
+      fx_attribution:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.FXProviderAttribution'
+        type: array
+      fx_is_blended:
+        type: boolean
+      fx_observation_date:
+        type: string
+      fx_provider:
+        type: string
+      fx_rate_micros:
+        type: integer
+      fx_retrieved_at_ms:
+        type: integer
+      fx_source:
+        type: string
+      original_eur_minor:
+        type: integer
+      price_id:
+        type: string
+      price_type:
+        type: string
+      price_version:
+        type: integer
+      pricing_mode:
+        type: string
+      resolved_at_ms:
+        type: integer
+      rounding_policy:
+        type: string
+      unrounded_amount_minor:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.SubscriptionRecord:
+    properties:
+      annual_renewal_notified_at_ms:
+        type: integer
+      cancel_at_period_end:
+        type: boolean
+      cancelled_at_ms:
+        type: integer
+      created_at_ms:
+        type: integer
+      currency:
+        type: string
+      current_period_end_ms:
+        type: integer
+      current_period_start_ms:
+        type: integer
+      expiry_reminder_sent_at_ms:
+        type: integer
+      grace_until_ms:
+        type: integer
+      gross_amount_minor:
+        type: integer
+      id:
+        type: integer
+      mandate_id:
+        type: integer
+      mode:
+        type: string
+      net_amount_minor:
+        type: integer
+      next_retry_at_ms:
+        type: integer
+      oss_applied:
+        type: boolean
+      plan_code:
+        type: string
+      price_id:
+        type: string
+      price_snapshot_json:
+        type: string
+      provider:
+        type: string
+      retry_count:
+        type: integer
+      sepa_prenotified_at_ms:
+        type: integer
+      status:
+        type: string
+      tax_country_code:
+        type: string
+      tier:
+        type: string
+      updated_at_ms:
+        type: integer
+      user_id:
+        type: integer
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+      version:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.UserPaymentHistoryItem:
+    properties:
+      created_at_ms:
+        type: integer
+      credit_notes:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PaymentCreditNoteSummary'
+        type: array
+      currency:
+        type: string
+      failure_reason:
+        type: string
+      gross_amount_minor:
+        type: integer
+      invoice_archive_status:
+        type: string
+      invoice_downloadable:
+        type: boolean
+      invoice_id:
+        type: integer
+      invoice_number:
+        type: string
+      net_amount_minor:
+        type: integer
+      payment_id:
+        type: integer
+      provider:
+        type: string
+      settled_at_ms:
+        type: integer
+      status:
+        type: string
+      subscription_id:
+        type: integer
+      vat_amount_minor:
+        type: integer
+      vat_rate_bps:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.VATRateRecord:
+    properties:
+      country_code:
+        type: string
+      created_at_ms:
+        type: integer
+      effective_from_ms:
+        type: integer
+      effective_to_ms:
+        type: integer
+      id:
+        type: integer
+      legislation_ref:
+        type: string
+      rate_bps:
+        type: integer
+      rate_type:
+        description: '"standard" | "digital" | "franchise_zero"'
+        type: string
+    type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_comment_models.CommentPayload:
     properties:
       content:
@@ -5270,6 +6168,687 @@ paths:
       tags:
       - admin
       - articles
+  /admin/billing/exports/ereporting:
+    post:
+      consumes:
+      - application/json
+      description: Generates an auditable quarterly French B2C e-reporting export
+        covering invoices and credit notes in exact integer minor units.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Export period and format
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Export quarterly French e-reporting B2C accounting ledger (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/exports/oss:
+    post:
+      consumes:
+      - application/json
+      description: Generates an auditable quarterly EU OSS VAT declaration export
+        in JSON or CSV using exact integer minor units.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Export period and format
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminExportResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Export quarterly EU OSS VAT accounting ledger (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/orders/list:
+    post:
+      consumes:
+      - application/json
+      description: Lists paginated commerce orders and line items across all users
+        for administrative audit.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Pagination parameters
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List all billing orders (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/prices/create:
+    post:
+      consumes:
+      - application/json
+      description: Creates a durable price record in PostgreSQL billing.prices with
+        a stable UUID, supporting manual EUR/GBP/CHF or automatic EUR->GBP/CHF conversion
+        via Frankfurter v2, and records a transactional audit event.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Price catalog definition
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminCreatePriceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "422":
+          description: Unprocessable Price Configuration
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Create a multi-currency price catalog entry (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/prices/deactivate:
+    post:
+      consumes:
+      - application/json
+      description: Marks a price inactive so it cannot be used for new purchases while
+        preserving existing customer subscriptions and snapshots, records an audit
+        event, and invalidates Redis caches.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Price UUID and deactivation reason
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminDeactivatePriceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Price Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "409":
+          description: Already Inactive or Version Conflict
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Deactivate a price catalog entry (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/prices/get:
+    post:
+      consumes:
+      - application/json
+      description: Fetches an authoritative price record by UUID (via Redis cache
+        -> PostgreSQL) and optionally previews its resolved commercial price in the
+        requested currency.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Price UUID and optional currency preview
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminGetPriceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminPriceResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Price Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "422":
+          description: Currency Not Configured
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Read a price catalog entry by UUID (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/prices/list:
+    post:
+      consumes:
+      - application/json
+      description: Lists commercial prices from PostgreSQL billing.prices with optional
+        active/type filtering and pagination via POST JSON body.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Filtering and pagination parameters
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminListPricesResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List price catalog entries (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/prices/update:
+    put:
+      consumes:
+      - application/json
+      description: Updates a price catalog entry with optimistic version concurrency,
+        records an immutable audit event, and invalidates/broadcasts via Redis. Does
+        not alter existing customer subscriptions.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Price update payload with expected_version
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpdatePriceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.PriceRecord'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Price Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "409":
+          description: Version Conflict
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "422":
+          description: Unprocessable Price Configuration
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Update a price catalog entry (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/products/list:
+    post:
+      consumes:
+      - application/json
+      description: Lists active and inactive products from billing.products with optional
+        kind filter.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Filter and pagination
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List all billing products (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/products/set:
+    post:
+      consumes:
+      - application/json
+      description: Upserts a product entry (subscription, pass, digital_good, or bundle)
+        in billing.products by SKU.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Product definition
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertProductRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ProductRecord'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Create or update a billing product (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/refund:
+    post:
+      consumes:
+      - application/json
+      description: Routes an idempotent full or partial refund to the payment's original
+        PSP via serverless/payment and triggers credit-note issuance.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Fallback idempotency key when omitted from body
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: Refund request parameters
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminRefundRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.RefundResult'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Payment Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "502":
+          description: Payment Gateway Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Initiate an administrative payment refund (Admin)
+      tags:
+      - Admin Billing
+  /admin/billing/vat-rates/set:
+    post:
+      consumes:
+      - application/json
+      description: Persists an effective-dated VAT rate (in integer basis points)
+        with its legislation reference for reproducible tax calculations.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Versioned VAT rate definition
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.AdminUpsertVATRateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.VATRateRecord'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Register or update a versioned VAT rate (Admin)
+      tags:
+      - Admin Billing
   /admin/cluster/topology:
     get:
       description: Retourne la topologie temps réel des nœuds actifs enregistrés dans
@@ -9866,6 +11445,646 @@ paths:
       summary: Ban a User (Mock)
       tags:
       - admin
+  /billing/checkout:
+    post:
+      consumes:
+      - application/json
+      description: Validates consumer-law consent, redirect allowlist, and VAT country
+        proof, records consent evidence hashes (IP/UA), and initiates a provider checkout
+        session. Accepts Idempotency-Key header as fallback if body idempotency_key
+        is omitted.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Fallback idempotency key when omitted from body
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: Edge ISO-3166-1 alpha-2 IP country code
+        in: header
+        name: CF-IPCountry
+        type: string
+      - description: Fallback GeoIP ISO-3166-1 alpha-2 country code
+        in: header
+        name: X-GeoIP-Country
+        type: string
+      - description: Checkout initiation payload
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CreateCheckoutResponse'
+        "400":
+          description: Invalid Payload, Missing Idempotency Key, or Consent Required
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: IBAN Blacklisted or Country Not Supported
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "502":
+          description: Payment Gateway Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Create an idempotent billing checkout session
+      tags:
+      - Billing
+  /billing/credit-notes/download:
+    post:
+      consumes:
+      - application/json
+      description: Verifies ownership and SHA-256 integrity, then streams the archived
+        PDF credit note (AVO-YYYY-XXXXXX) from the dedicated MinIO Billing Vault.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Credit note identifier
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadCreditNoteRequest'
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: PDF credit note binary
+          schema:
+            type: file
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Vault Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Download an immutable credit note PDF
+      tags:
+      - Billing
+  /billing/entitlement:
+    get:
+      description: Returns the authenticated user's current entitlement projection
+        (tier, status, valid_until_ms, cache_version) via L1/L2/L3 cascade. Parameterless
+        GET for caller's own resource.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.EntitlementView'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Get caller's active billing entitlement
+      tags:
+      - Billing
+  /billing/invoices/download:
+    post:
+      consumes:
+      - application/json
+      description: Retrieves the authenticated user's immutable invoice PDF from the
+        dedicated billing vault (with SHA-256 integrity header and strict anti-sniffing/no-store
+        headers).
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Invoice identifier
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.DownloadInvoiceRequest'
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: Invoice PDF document
+          schema:
+            type: file
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Invoice Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Download an invoice PDF
+      tags:
+      - Billing
+  /billing/invoices/list:
+    post:
+      consumes:
+      - application/json
+      description: Paginates the authenticated user's immutable accounting invoices
+        via POST JSON body (zero query business parameters).
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Pagination parameters (limit, offset)
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListInvoicesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.InvoiceRecord'
+            type: array
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List caller's issued invoices
+      tags:
+      - Billing
+  /billing/orders/list:
+    post:
+      consumes:
+      - application/json
+      description: Returns paginated generic commerce orders (billing.orders + billing.order_items)
+        owned by the authenticated user.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Pagination parameters
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListOrdersResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List authenticated user's orders and line items
+      tags:
+      - Billing
+  /billing/payments/list:
+    post:
+      consumes:
+      - application/json
+      description: Returns the authenticated user's paginated payment ledger (settled,
+        pending, failed, refunded, chargeback) enriched with direct invoice and credit-note
+        download handles.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Pagination parameters
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPaymentsResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List user payment history with downloadable invoice & credit-note handles
+      tags:
+      - Billing
+  /billing/prices/list:
+    post:
+      consumes:
+      - application/json
+      description: Returns active plans/passes in the requested currency (EUR/GBP/CHF),
+        dynamically filtered by hot-swappable policy flags (BILLING_ALLOW_ONE_OFF_PASSES,
+        BILLING_ALLOW_AUTO_RENEW_TOGGLE).
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Optional currency filter
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListPublicPricesResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List customer-facing billing plans and prices
+      tags:
+      - Billing
+  /billing/products/list:
+    post:
+      consumes:
+      - application/json
+      description: Returns active catalog products from billing.products, honoring
+        hot-swappable policy flags.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Filter and pagination
+        in: body
+        name: input
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.ListProductsResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: List active commercial products (subscriptions, passes, digital goods,
+        bundles)
+      tags:
+      - Billing
+  /billing/quote:
+    post:
+      consumes:
+      - application/json
+      description: Computes exact integer Net, VAT, and Gross pricing along with EU
+        VAT country-proof eligibility before checkout initiation.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Edge ISO-3166-1 alpha-2 IP country code
+        in: header
+        name: CF-IPCountry
+        type: string
+      - description: Fallback GeoIP ISO-3166-1 alpha-2 country code
+        in: header
+        name: X-GeoIP-Country
+        type: string
+      - description: Quote parameters
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.QuoteResponse'
+        "400":
+          description: Invalid Payload or Country Proof Required
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Unsupported Country
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Compute an itemized VAT/FX billing quote
+      tags:
+      - Billing
+  /billing/subscription:
+    get:
+      description: Returns the authenticated user's latest authoritative subscription
+        record from PostgreSQL. Parameterless GET for caller's own resource.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.SubscriptionRecord'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Subscription Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Get caller's active subscription details
+      tags:
+      - Billing
+  /billing/subscription/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancels an active subscription (at period end or immediately) through
+        its original payment provider and dispatches durable-medium confirmation.
+      parameters:
+      - description: Bearer <jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Request HMAC signature
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Request Unix timestamp
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Subscription cancellation parameters
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_billing_models.CancelSubscriptionResponse'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Subscription Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "409":
+          description: Invalid State Transition
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Cancel caller's subscription
+      tags:
+      - Billing
   /block/delete:
     post:
       consumes:

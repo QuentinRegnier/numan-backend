@@ -1,0 +1,6 @@
+{{ define "content" }}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#FAF7F2;">Accès Numan révoqué suite à un rejet bancaire (chargeback).</div>
+<h1 style="margin:0 0 14px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-0.4px;color:#22252A;">Accès révoqué (chargeback)</h1>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Suite à une contestation bancaire sur le paiement <strong>#{{ .PaymentID }}</strong> ({{ .Reason }}), l'accès associé à ton abonnement <strong>#{{ .SubscriptionID }}</strong> a été immédiatement révoqué.</p>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Si un avoir comptable est requis, il a été émis et archivé dans ton historique de facturation.</p>
+{{ end }}

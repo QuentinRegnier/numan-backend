@@ -1,0 +1,96 @@
+{
+  "events": [
+    {
+      "id": "EV0001001",
+      "created_at": "2026-06-01T12:01:00.000Z",
+      "resource_type": "billing_requests",
+      "action": "fulfilled",
+      "links": {
+        "billing_request": "BRQ000123456789",
+        "mandate_request_mandate": "MD000123456789",
+        "payment_request_payment": "PM000123456789"
+      },
+      "details": {
+        "origin": "gocardless",
+        "cause": "billing_request_fulfilled",
+        "description": "Billing request fulfilled"
+      }
+    },
+    {
+      "id": "EV0001002",
+      "created_at": "2026-06-01T12:02:00.000Z",
+      "resource_type": "mandates",
+      "action": "active",
+      "links": {
+        "mandate": "MD000123456789"
+      },
+      "details": {
+        "origin": "gocardless",
+        "cause": "mandate_activated",
+        "iban": "FR7630006000011234567890189"
+      },
+      "resource_metadata": {
+        "mandate_rum": "NUMAN-SEPA-0001"
+      }
+    },
+    {
+      "id": "EV0001003",
+      "created_at": "2026-06-01T12:05:00.000Z",
+      "resource_type": "payments",
+      "action": "confirmed",
+      "links": {
+        "payment": "PM000123456789"
+      },
+      "details": {
+        "origin": "gocardless",
+        "cause": "payment_confirmed",
+        "currency": "EUR",
+        "amount": 499
+      }
+    },
+    {
+      "id": "EV0001004",
+      "created_at": "2026-06-01T12:06:00.000Z",
+      "resource_type": "payments",
+      "action": "failed",
+      "links": {
+        "payment": "PM000999888777"
+      },
+      "details": {
+        "origin": "bank",
+        "cause": "insufficient_funds",
+        "reason_code": "AM04",
+        "currency": "EUR",
+        "amount": 499
+      }
+    },
+    {
+      "id": "EV0001005",
+      "created_at": "2026-06-01T12:07:00.000Z",
+      "resource_type": "payments",
+      "action": "charged_back",
+      "links": {
+        "payment": "PM000123456789"
+      },
+      "details": {
+        "origin": "bank",
+        "cause": "chargeback_settled",
+        "reason_code": "MD01",
+        "currency": "EUR",
+        "amount": 499,
+        "iban": "FR7630006000011234567890189"
+      }
+    },
+    {
+      "id": "EV0001006",
+      "created_at": "2026-06-01T12:08:00.000Z",
+      "resource_type": "payouts",
+      "action": "paid",
+      "links": {},
+      "details": {
+        "origin": "gocardless",
+        "cause": "payout_paid"
+      }
+    }
+  ]
+}

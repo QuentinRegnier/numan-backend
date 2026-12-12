@@ -1,0 +1,15 @@
+{{ define "content" }}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#FAF7F2;">Renouvellement confirmé de ton abonnement Numan — Facture {{ .InvoiceNumber }}.</div>
+<h1 style="margin:0 0 14px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-0.4px;color:#22252A;">Abonnement renouvelé</h1>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Ton abonnement <strong>{{ .PlanLabel }}</strong> a bien été renouvelé pour un montant de <strong>{{ .GrossFormatted }}</strong>.</p>
+<div style="margin:0 0 18px 0;padding:14px 16px;background-color:#F3EFE8;border-radius:10px;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#22252A;">
+  <div><strong>Référence facture :</strong> {{ .InvoiceNumber }}</div>
+  <div><strong>Nouvelle échéance :</strong> {{ .PeriodEndUTC }}</div>
+</div>
+{{ if .InvoiceURL }}
+<p style="margin:0 0 16px 0;"><a href="{{ .InvoiceURL }}" style="display:inline-block;padding:12px 20px;background-color:#22252A;color:#FFFFFF;text-decoration:none;border-radius:8px;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;">Voir et télécharger ma facture</a></p>
+{{ end }}
+{{ if .SettingsURL }}
+<p style="margin:0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#6B7078;">Gère ton abonnement ou consulte tous tes paiements depuis <a href="{{ .SettingsURL }}" style="color:#22252A;">tes paramètres de facturation</a>.</p>
+{{ end }}
+{{ end }}

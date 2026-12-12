@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,13 +13,16 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/docs"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/billing_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/health_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/middleware"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/websocket"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/worker_ingest"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
+	infrafx "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/fx"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/minio"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
@@ -29,6 +33,8 @@ import (
 	mongogo "github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	redisgo "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/admin_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/billing_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cluster_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/health_service"
@@ -245,9 +251,33 @@ func main() {
 	}
 
 	// 2. Activity-Aware Job Scheduler & Agrégateur Télémétrie DC (monolith embarqué OU pod dédié scheduler_node)
+	// Inject Frankfurter v2 adapter behind ExchangeRateProvider interface (billing_service never imports infrastructure/fx).
+	fxBaseURL := strings.TrimSpace(os.Getenv("FRANKFURTER_API_URL"))
+	fxRequireTLS := fxBaseURL == "" ||
+		strings.HasPrefix(strings.ToLower(fxBaseURL), "https://") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+	if fxAdapter, errFX := infrafx.NewFrankfurterProvider(infrafx.FrankfurterConfig{
+		BaseURL:    fxBaseURL,
+		RequireTLS: fxRequireTLS,
+	}); errFX != nil {
+		numan_log.Warn(ctx).Err(errFX).Msg("frankfurter_fx_adapter_init_failed")
+	} else {
+		billing_service.SetDefaultFXUpstream(fxAdapter)
+	}
+	// Wire permanent account hard-ban hook for SEPA/card chargeback fraud (controlled hot-swappably via BILLING_CHARGEBACK_AUTO_BAN_ENABLED).
+	billing_service.SetDefaultChargebackHardBanHook(func(banCtx context.Context, targetUserID int64, reason string, paymentID int64) error {
+		_, errBan := admin_service.ExecuteAdminHardBanService(banCtx, 1, admin_models.AdminHardBanInput{
+			TargetUserID:    targetUserID,
+			Reason:          fmt.Sprintf("Automated permanent ban following payment chargeback (payment_id=%d): %s", paymentID, reason),
+			CGUFeedbackNote: "Révocation définitive suite à un rejet bancaire abusif (chargeback SEPA/carte).",
+		})
+		return errBan
+	})
+	billingSvc := billing_service.DefaultService()
 	var schedEngine *scheduler_service.Engine
 	var stopTelemetryAgg func()
 	if role.RunsScheduler() {
+		scheduler_service.SetBillingReconciler(billingSvc)
 		schedEngine = scheduler_service.NewEngine(datacenter, scheduler_service.ResolveRegimeConfigFromEnv(), time.Now)
 		scheduler_service.RegisterAllDefaultJobs(schedEngine)
 		scheduler_service.SetDefault(schedEngine)
@@ -371,6 +401,8 @@ func main() {
 		api.SetupWebSocketRoutes(r)
 	}
 	if role.RunsREST() {
+		billing_handlers.SetBillingFacade(billingSvc)
+		billing_handlers.SetPriceCatalogFacade(billingSvc)
 		api.SetupRESTRoutes(r)
 		// Initialiser la documentation
 		docs.InitDocsRoutes(r)
@@ -436,6 +468,14 @@ func main() {
 		}
 		ingestSvc := watermark_ingest_service.NewService(datacenter, os.Getenv("POD_NAME"), nil)
 		ingestHandler := worker_ingest.NewServer(ingestSvc, ingestKeys)
+		paymentIngestKeys := worker_ingest.LoadPaymentIngestKeysFromEnv()
+		if len(paymentIngestKeys) == 0 {
+			numan_log.Warn(ctx).
+				Datacenter(datacenter).
+				Str("worker_ingest_port", ingestPort).
+				Msg("payment_ingest_keys_unconfigured")
+		}
+		ingestHandler.WithPaymentIngest(billingSvc, paymentIngestKeys)
 		workerIngestSrv = worker_ingest.NewHTTPServer(ingestPort, ingestHandler.Handler())
 		go func() {
 			numan_log.Info(ctx).

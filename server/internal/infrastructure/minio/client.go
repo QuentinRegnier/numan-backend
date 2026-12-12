@@ -19,6 +19,9 @@ var (
 	// MinioLegalVaultClient est le pool coffre-fort isolé réservé exclusivement aux médias binaires
 	// placés sous legal_hold judiciaire ou retrait gravement illicite (LCEN / DSA).
 	MinioLegalVaultClient *minio.Client
+	// MinioBillingVaultClient is the dedicated isolated 4th MinIO pool reserved exclusively for
+	// immutable 10-year financial archives (invoices FAC-YYYY-XXXXXX & credit notes AVO-YYYY-XXXXXX).
+	MinioBillingVaultClient *minio.Client
 )
 
 // MinioConfig regroupe la configuration résolue pour l'initialisation d'un client S3/MinIO.
@@ -116,6 +119,41 @@ func LegalVaultBucketName() string {
 	return ResolveMinioLegalVaultConfig().BucketName
 }
 
+// ResolveMinioBillingVaultConfig resolves configuration for the dedicated isolated MinIO Billing Vault pool.
+func ResolveMinioBillingVaultConfig() MinioConfig {
+	endpoint := strings.TrimSpace(os.Getenv("MINIO_BILLING_VAULT_ENDPOINT"))
+	accessKeyID := firstNonEmptyEnv(
+		"MINIO_BILLING_VAULT_ACCESS_KEY",
+		"BILLING_VAULT_WRITER_ACCESS_KEY",
+		"MINIO_BILLING_VAULT_ROOT_USER",
+	)
+	secretAccessKey := firstNonEmptyEnv(
+		"MINIO_BILLING_VAULT_SECRET_KEY",
+		"BILLING_VAULT_WRITER_SECRET_KEY",
+		"MINIO_BILLING_VAULT_ROOT_PASSWORD",
+	)
+
+	bucketName := strings.TrimSpace(os.Getenv("MINIO_BILLING_VAULT_BUCKET_NAME"))
+	if bucketName == "" {
+		bucketName = "numan-billing-vault"
+	}
+
+	useSSL := strings.EqualFold(firstNonEmptyEnv("MINIO_BILLING_VAULT_USE_SSL", "S3_USE_SSL"), "true")
+
+	return MinioConfig{
+		Endpoint:        endpoint,
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		BucketName:      bucketName,
+		UseSSL:          useSSL,
+	}
+}
+
+// BillingVaultBucketName returns the effective bucket name for the dedicated MinIO Billing Vault.
+func BillingVaultBucketName() string {
+	return ResolveMinioBillingVaultConfig().BucketName
+}
+
 func isProductionMode() bool {
 	env := strings.ToLower(strings.TrimSpace(firstNonEmptyEnv("APP_ENV", "ENV", "GIN_MODE")))
 	return env == "production" || env == "prod" || env == "release"
@@ -158,6 +196,9 @@ func InitMinio() error {
 	}
 	if errVault := InitMinioLegalVault(); errVault != nil {
 		return errVault
+	}
+	if errBillingVault := InitMinioBillingVault(); errBillingVault != nil {
+		return errBillingVault
 	}
 	return nil
 }
@@ -227,5 +268,43 @@ func InitMinioLegalVault() error {
 	}
 	MinioLegalVaultClient = client
 	numan_log.Info(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("minio_legal_vault_connected")
+	return nil
+}
+
+// InitMinioBillingVault initializes the dedicated isolated 4th MinIO pool for 10-year financial archives.
+// Never shares or reuses MinioLegalVaultClient. In production, fails closed by default unless
+// MINIO_BILLING_VAULT_REQUIRED is explicitly set to "false".
+func InitMinioBillingVault() error {
+	ctx := context.Background()
+	cfg := ResolveMinioBillingVaultConfig()
+	if cfg.Endpoint == "" {
+		requiredRaw := strings.TrimSpace(os.Getenv("MINIO_BILLING_VAULT_REQUIRED"))
+		if isProductionMode() && !strings.EqualFold(requiredRaw, "false") {
+			return numan_error.New("MINIO_BILLING_VAULT_ENDPOINT missing in production (set MINIO_BILLING_VAULT_REQUIRED=false only to explicitly disable)")
+		}
+		if !isProductionMode() && strings.EqualFold(os.Getenv("MINIO_BILLING_VAULT_DEV_FALLBACK_HOT"), "true") && MinioClient != nil {
+			numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Msg("minio_billing_vault_dev_fallback_hot")
+			MinioBillingVaultClient = MinioClient
+			return nil
+		}
+		numan_log.Warn(ctx).Dep(numan_log.DepMinIO).Msg("minio_billing_vault_disabled_unconfigured")
+		MinioBillingVaultClient = nil
+		return nil
+	}
+
+	client, err := minio.New(cfg.Endpoint, &minio.Options{
+		Creds:  credentials.NewStaticV4(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
+		Secure: cfg.UseSSL,
+	})
+	if err != nil {
+		if isProductionMode() {
+			return numan_error.Errorf("minio billing vault client init failed in production: %w", err)
+		}
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepMinIO).Msg("minio_billing_vault_init_failed_dev_degraded")
+		MinioBillingVaultClient = nil
+		return nil
+	}
+	MinioBillingVaultClient = client
+	numan_log.Info(ctx).Dep(numan_log.DepMinIO).Bucket(cfg.BucketName).Bool("ssl", cfg.UseSSL).Msg("minio_billing_vault_connected")
 	return nil
 }

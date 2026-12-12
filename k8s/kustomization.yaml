@@ -29,12 +29,14 @@ resources:
   - 04-storage/minio-hot.yaml
   - 04-storage/minio-cold.yaml
   - 04-storage/minio-legal-vault.yaml
+  - 04-storage/minio-billing-vault.yaml
   - 04-storage/bucket-init-jobs.yaml
   - 05-apps/api.yaml
   - 05-apps/websocket.yaml
   - 05-apps/worker.yaml
   - 05-apps/scheduler.yaml
   - 05-apps/watermark.yaml
+  - 05-apps/payment.yaml
   - 05-apps/maddy.yaml
   - 06-ingress/middleware.yaml
   - 06-ingress/ingress.yaml
@@ -54,6 +56,9 @@ images:
   - name: numan-watermark
     newName: ${IMAGE_REGISTRY}/numan-watermark
     newTag: "${WATERMARK_IMAGE_TAG}"
+  - name: numan-payment
+    newName: ${IMAGE_REGISTRY}/numan-payment
+    newTag: "${PAYMENT_IMAGE_TAG}"
 
 # ---------------------------------------------------------------------------------------------
 # STORAGE CLASS - sets STORAGE_CLASS for object storage (MinIO hot/cold).

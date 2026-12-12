@@ -55,6 +55,8 @@ channels:
         $ref: '#/components/messages/MessageUnreactedEvent'
       SessionRevokedEvent:
         $ref: '#/components/messages/SessionRevokedEvent'
+      BillingEntitlementUpdatedEvent:
+        $ref: '#/components/messages/BillingEntitlementUpdatedEvent'
 
 operations:
   receiveRequest:
@@ -95,6 +97,7 @@ operations:
       - $ref: '#/channels/wsChannel/messages/MessageReactedEvent'
       - $ref: '#/channels/wsChannel/messages/MessageUnreactedEvent'
       - $ref: '#/channels/wsChannel/messages/SessionRevokedEvent'
+      - $ref: '#/channels/wsChannel/messages/BillingEntitlementUpdatedEvent'
 
 components:
   messages:
@@ -158,6 +161,16 @@ components:
     MessageUnreactedEvent:
       payload:
         $ref: '#/components/schemas/WsEventMessageUnreacted'
+    BillingEntitlementUpdatedEvent:
+      summary: Real-time billing entitlement propagation after PostgreSQL ACID commit.
+      description: >
+        Published over Tier-3 Redis Sharded Pub/Sub (channel:user:<uid>) exclusively AFTER
+        a billing PostgreSQL ACID transaction commits (subscription activation, renewal,
+        grace period transition, cancellation, suspension, or immediate chargeback revocation).
+        Clients MUST compare cache_version monotonically and reconcile via GET /billing/entitlement
+        if an out-of-order or missed event is detected.
+      payload:
+        $ref: '#/components/schemas/WsEventBillingEntitlementUpdated'
     SessionRevokedEvent:
       payload:
         $ref: '#/components/schemas/WsEventSessionRevoked'
@@ -680,3 +693,58 @@ components:
               type: integer
           user_reaction:
             type: string
+    WsEventBillingEntitlementUpdated:
+      type: object
+      required:
+      - event_type
+      - payload
+      properties:
+        event_type:
+          type: string
+          const: billing.entitlement_updated
+        payload:
+          $ref: '#/components/schemas/BillingEntitlementEventPayload'
+    BillingEntitlementEventPayload:
+      type: object
+      description: >
+        Non-authoritative real-time entitlement projection derived from PostgreSQL billing.subscriptions.
+        Idempotent and versioned via cache_version to prevent stale entitlement resurrection.
+      required:
+      - user_id
+      - tier
+      - status
+      - valid_until_ms
+      - cache_version
+      - reason
+      - occurred_at_ms
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        tier:
+          type: string
+          enum: [free, plus, premium]
+        status:
+          type: string
+          enum:
+          - pending_mandate
+          - active
+          - grace_period
+          - cancelled_at_period_end
+          - suspended
+          - revoked_chargeback
+          - expired
+        valid_until_ms:
+          type: integer
+          format: int64
+          description: Unix epoch milliseconds until which entitlement remains valid (0 when revoked/free).
+        cache_version:
+          type: integer
+          format: int64
+          description: Monotonic L1 entitlement version bumped atomically after PostgreSQL ACID commit.
+        reason:
+          type: string
+          description: Canonical transition trigger (e.g. payment.settled, payment.chargeback, subscription.cancelled).
+        occurred_at_ms:
+          type: integer
+          format: int64

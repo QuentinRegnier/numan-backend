@@ -1,11 +1,11 @@
 # ==============================================================================
-# MAKEFILE NUMAN BACKEND — MULTI-MODULE (server/ + serverless/watermark/)
+# MAKEFILE NUMAN BACKEND — MULTI-MODULE (server/ + serverless/watermark/ + serverless/payment/)
 # ==============================================================================
 
 ENV_ARGS = --env-file k8s/infrastructure.env --env-file k8s/01-config/secrets.env
 COMPOSE  = docker compose $(ENV_ARGS) -f docker-compose.dev.yml
 
-.PHONY: help docs dev down logs test test-server test-watermark lint check-sql check build-server build-watermark build-images clean
+.PHONY: help docs dev down logs test test-server test-watermark test-payment lint check-sql check build-server build-watermark build-payment build-images clean
 
 default: help
 
@@ -44,18 +44,23 @@ test-watermark: ## Run unit tests inside standalone serverless/watermark/ module
 	@echo "🧪 Running serverless/watermark/ standalone unit tests..."
 	cd serverless/watermark && GOWORK=off go test -v ./...
 
-test: test-server test-watermark ## Run unit tests for both server/ and serverless/watermark/
+test-payment: ## Run unit tests inside standalone serverless/payment/ module (GOWORK=off)
+	@echo "🧪 Running serverless/payment/ standalone unit tests..."
+	cd serverless/payment && GOWORK=off go test -race -v ./...
 
-lint: ## Run go vet (and staticcheck when built for Go 1.25+) on both modules
-	@echo "🔍 Running go vet on server/ and serverless/watermark/..."
+test: test-server test-watermark test-payment ## Run unit tests for server/, serverless/watermark/, and serverless/payment/
+
+lint: ## Run go vet (and staticcheck when built for Go 1.25+) on all modules
+	@echo "🔍 Running go vet on server/, serverless/watermark/, and serverless/payment/..."
 	cd server && GOWORK=off go vet ./...
 	cd serverless/watermark && GOWORK=off go vet ./...
+	cd serverless/payment && GOWORK=off go vet ./...
 	@SC_BIN="$$(command -v staticcheck || echo "$$(go env GOPATH)/bin/staticcheck")"; \
 	if [ -x "$$SC_BIN" ]; then \
 		SC_GO=$$(go version -m "$$SC_BIN" 2>/dev/null | awk 'NR==1{print $$2}'); \
 		if echo "$$SC_GO" | grep -qE '^go1\.(2[5-9]|[3-9][0-9])'; then \
 			echo "🔍 Running staticcheck ($$SC_GO)..."; \
-			(cd server && GOWORK=off "$$SC_BIN" ./...) && (cd serverless/watermark && GOWORK=off "$$SC_BIN" ./...); \
+			(cd server && GOWORK=off "$$SC_BIN" ./...) && (cd serverless/watermark && GOWORK=off "$$SC_BIN" ./...) && (cd serverless/payment && GOWORK=off "$$SC_BIN" ./...); \
 		else \
 			echo "⚠️ staticcheck ($$SC_GO) is older than go1.25.0; reinstall to enable."; \
 		fi; \
@@ -78,7 +83,10 @@ build-server: ## Build the main backend server Docker image (numan-api)
 build-watermark: ## Build the standalone watermark serverless Docker image (context: serverless/watermark ONLY)
 	docker build -t numan-watermark:test serverless/watermark
 
-build-images: build-server build-watermark ## Build both server and standalone watermark images independently
+build-payment: ## Build the standalone payment serverless Docker image (context: serverless/payment ONLY)
+	docker build -t numan-payment:test serverless/payment
+
+build-images: build-server build-watermark build-payment ## Build server, watermark, and payment images independently
 
 clean: down ## Stop and destroy local dev volumes (Hard Reset)
 	$(COMPOSE) down -v --remove-orphans

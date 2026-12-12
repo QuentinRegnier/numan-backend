@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"fmt"
+
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -62,6 +64,39 @@ func RateLimiter() gin.HandlerFunc {
 			return
 		}
 
+		c.Next()
+	}
+}
+
+// BillingMutationRateLimiter enforces a tighter per-user/IP rate limit on high-cost
+// billing mutations (PSP checkout creation, mandate cancellation, vault PDF downloads).
+func BillingMutationRateLimiter(scope string, maxRequests int64) gin.HandlerFunc {
+	if maxRequests <= 0 {
+		maxRequests = 10
+	}
+	return func(c *gin.Context) {
+		ctx := requestLogContext(c)
+		subject := c.ClientIP()
+		if callerID, err := pkg.GetUserIDFromContext(c); err == nil && callerID > 0 {
+			subject = fmt.Sprintf("u:%d", callerID)
+		}
+		key := fmt.Sprintf("billing:%s:%s", scope, subject)
+		count, err := redis.RateLimits.Incr(ctx, key)
+		if err != nil {
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Str("scope", scope).Msg("billing_rate_limit_redis_degraded")
+			c.Next()
+			return
+		}
+		if count == 1 {
+			if errTTL := redis.RateLimits.RefreshTTL(ctx, key); errTTL != nil {
+				numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Str("scope", scope).Msg("billing_rate_limit_ttl_refresh_failed")
+			}
+		}
+		if count > maxRequests {
+			numan_error.RespondWithError(c, numan_error.NewTooManyRequests("Too many billing requests. Please retry shortly.", nil))
+			c.Abort()
+			return
+		}
 		c.Next()
 	}
 }

@@ -1,0 +1,21 @@
+{
+  "billing_requests": {
+    "id": "BRQ000123456789",
+    "created_at": "2026-06-01T12:00:00.000Z",
+    "status": "pending",
+    "mandate_request": {
+      "currency": "EUR",
+      "scheme": "sepa_core"
+    },
+    "payment_request": {
+      "description": "Numan Plus Monthly",
+      "amount": 499,
+      "currency": "EUR"
+    },
+    "links": {
+      "customer": "CU000123456789",
+      "mandate_request": "MRQ000123456789",
+      "payment_request": "PRQ000123456789"
+    }
+  }
+}

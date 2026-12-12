@@ -62,6 +62,9 @@ func FuncPurgeUserFromAllL2Collections(ctx context.Context, userID int64) (int64
 	deleteFrom(Notifications, bson.M{"$or": bson.A{bson.M{"user_id": userID}, bson.M{"actor_id": userID}}}, "activity.notifications")
 	deleteFrom(UserRecoSkips, bson.M{"$or": bson.A{bson.M{"user_id": userID}, bson.M{"skipped_user_id": userID}}}, "user_reco_skips")
 
+	// 5. Billing L2 Entitlement projection (non-authoritative cache; statutory ledger stays in PostgreSQL)
+	deleteFrom(BillingEntitlements, bson.M{"id": userID}, "billing.entitlements")
+
 	return totalModified, nil
 }
 

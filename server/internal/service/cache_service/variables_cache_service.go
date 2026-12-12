@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
@@ -23,9 +25,19 @@ type VariablesSyncEvent struct {
 	UpdatedAt int64 `json:"updated_at"`
 }
 
-// BindVariablesCacheHooks enregistre les callbacks de rafraîchissement du cache Redis.
+// BindVariablesCacheHooks enregistre les callbacks de rafraîchissement du cache Redis
+// et la propagation à chaud des politiques métier (dont BILLING_SUBSCRIPTION_GRACE_PERIOD).
 func BindVariablesCacheHooks() {
 	variables.SetStandardTTLHook(redis.RefreshStandardTTL)
+	variables.SetBillingSubscriptionGracePeriodHook(func(d time.Duration) {
+		if err := billing_models.SetSubscriptionGracePeriod(d); err != nil {
+			_ = billing_models.SetSubscriptionGracePeriod(0)
+			numan_log.Warn(context.Background()).
+				Err(err).
+				Str("variable", "BILLING_SUBSCRIPTION_GRACE_PERIOD").
+				Msg("billing_subscription_grace_period_hook_reset_to_zero")
+		}
+	})
 }
 
 // IsVariablesCacheReady vérifie si le client Redis sous-jacent est prêt.

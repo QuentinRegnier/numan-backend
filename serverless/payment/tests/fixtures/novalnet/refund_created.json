@@ -1,0 +1,14 @@
+{
+  "result": {
+    "status": "SUCCESS",
+    "status_code": 100,
+    "status_text": "Refund executed"
+  },
+  "transaction": {
+    "tid": 17000000000000099,
+    "status": "CONFIRMED",
+    "amount": 200,
+    "currency": "EUR",
+    "date": "2026-06-02 09:15:00"
+  }
+}

@@ -156,6 +156,26 @@ const (
 	CodeWatermarkLeaseExhausted  = "WATERMARK_LEASE_EXHAUSTED"
 	CodeInvalidWatermarkFormat   = "INVALID_WATERMARK_FORMAT"
 	CodeWatermarkConfigError     = "WATERMARK_CONFIG_ERROR"
+
+	// Codes Billing / Payment Platform (European PSP, VAT/OSS, Invoicing, Consumer Law)
+	CodeBillingInvalidProvider      = "BILLING_INVALID_PROVIDER"
+	CodeBillingInvalidTransition    = "BILLING_INVALID_TRANSITION"
+	CodeBillingIBANBlacklisted      = "BILLING_IBAN_BLACKLISTED"
+	CodeBillingCountryNotSupported  = "BILLING_COUNTRY_NOT_SUPPORTED"
+	CodeBillingCountryProofRequired = "BILLING_COUNTRY_PROOF_REQUIRED"
+	CodeBillingInvalidRedirectURL   = "BILLING_INVALID_REDIRECT_URL"
+	CodeBillingMissingIdempotency   = "BILLING_MISSING_IDEMPOTENCY_KEY"
+	CodeBillingConsentRequired      = "BILLING_CONSENT_REQUIRED"
+	CodeBillingInvoiceImmutable     = "BILLING_INVOICE_IMMUTABLE"
+	CodeBillingInvoiceNotFound      = "BILLING_INVOICE_NOT_FOUND"
+	CodeBillingSubscriptionNotFound = "BILLING_SUBSCRIPTION_NOT_FOUND"
+	CodeBillingPaymentGatewayError  = "BILLING_PAYMENT_GATEWAY_ERROR"
+	CodeBillingVaultError           = "BILLING_VAULT_ERROR"
+	CodeBillingArithmeticOverflow   = "BILLING_ARITHMETIC_OVERFLOW"
+	CodeBillingWebhookAuthFailed    = "BILLING_WEBHOOK_AUTH_FAILED"
+	CodeBillingEntitlementRequired  = "BILLING_ENTITLEMENT_REQUIRED"
+	CodeBillingRefundAmbiguous      = "BILLING_REFUND_AMBIGUOUS"
+	CodeBillingFXRateUnavailable    = "BILLING_FX_RATE_UNAVAILABLE"
 )
 
 // ############################################################################

@@ -32,11 +32,12 @@ type FakeMinioServer struct {
 	DelCalls  atomic.Int64
 }
 
-// TestMinioPools regroupe les 3 pools MinIO isolés (Hot, Cold, Legal Vault) pour les tests d'intégration.
+// TestMinioPools regroupe les 4 pools MinIO isolés (Hot, Cold, Legal Vault, Billing Vault) pour les tests d'intégration.
 type TestMinioPools struct {
-	Hot        *FakeMinioServer
-	Cold       *FakeMinioServer
-	LegalVault *FakeMinioServer
+	Hot          *FakeMinioServer
+	Cold         *FakeMinioServer
+	LegalVault   *FakeMinioServer
+	BillingVault *FakeMinioServer
 }
 
 // SetupTestMinio lance le serveur HTTP local et retourne un client minio configuré.
@@ -66,33 +67,38 @@ func SetupTestMinio(t *testing.T) (*FakeMinioServer, *minio.Client) {
 	return fakeS3, client
 }
 
-// SetupTestMinioPools configure 3 serveurs FakeMinioServer indépendants pour Hot, Cold et Legal Vault,
-// les injecte dans infraMinio.MinioClient / MinioColdClient / MinioLegalVaultClient, et les restaure via t.Cleanup.
+// SetupTestMinioPools configure 4 serveurs FakeMinioServer indépendants pour Hot, Cold, Legal Vault et Billing Vault,
+// les injecte dans infraMinio.MinioClient / MinioColdClient / MinioLegalVaultClient / MinioBillingVaultClient, et les restaure via t.Cleanup.
 func SetupTestMinioPools(t *testing.T) *TestMinioPools {
 	t.Helper()
 
 	origHot := infraMinio.MinioClient
 	origCold := infraMinio.MinioColdClient
 	origVault := infraMinio.MinioLegalVaultClient
+	origBillingVault := infraMinio.MinioBillingVaultClient
 
 	hotFake, hotClient := SetupTestMinio(t)
 	coldFake, coldClient := SetupTestMinio(t)
 	vaultFake, vaultClient := SetupTestMinio(t)
+	billingVaultFake, billingVaultClient := SetupTestMinio(t)
 
 	infraMinio.MinioClient = hotClient
 	infraMinio.MinioColdClient = coldClient
 	infraMinio.MinioLegalVaultClient = vaultClient
+	infraMinio.MinioBillingVaultClient = billingVaultClient
 
 	t.Cleanup(func() {
 		infraMinio.MinioClient = origHot
 		infraMinio.MinioColdClient = origCold
 		infraMinio.MinioLegalVaultClient = origVault
+		infraMinio.MinioBillingVaultClient = origBillingVault
 	})
 
 	return &TestMinioPools{
-		Hot:        hotFake,
-		Cold:       coldFake,
-		LegalVault: vaultFake,
+		Hot:          hotFake,
+		Cold:         coldFake,
+		LegalVault:   vaultFake,
+		BillingVault: billingVaultFake,
 	}
 }
 

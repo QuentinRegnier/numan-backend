@@ -1,0 +1,8 @@
+{
+  "resource": "customer",
+  "id": "cst_kEn1PlbGa",
+  "mode": "test",
+  "name": "Numan User 42",
+  "email": "alice@numan.test",
+  "createdAt": "2026-06-01T12:00:00+00:00"
+}

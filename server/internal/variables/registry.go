@@ -112,11 +112,12 @@ func (d *variableDescriptor[T]) ResetToDefault() {
 // ============================================================================
 
 var (
-	regMu           sync.RWMutex
-	registry        = make(map[string]registeredVariable)
-	aliasMap        = make(map[string]string) // ex: "FEED_PAGE_SIZE" -> "FeedPageSize"
-	currentVersion  int64
-	standardTTLHook func(time.Duration)
+	regMu                  sync.RWMutex
+	registry               = make(map[string]registeredVariable)
+	aliasMap               = make(map[string]string) // ex: "FEED_PAGE_SIZE" -> "FeedPageSize"
+	currentVersion         int64
+	standardTTLHook        func(time.Duration)
+	billingGracePeriodHook func(time.Duration)
 )
 
 // PreparedVariableChange représente une modification validée prête à être persistée dans Redis.
@@ -150,6 +151,46 @@ func SetStandardTTLHook(fn func(time.Duration)) {
 	regMu.Lock()
 	defer regMu.Unlock()
 	standardTTLHook = fn
+}
+
+// SetBillingSubscriptionGracePeriodHook registers a hot-reload callback invoked whenever
+// BILLING_SUBSCRIPTION_GRACE_PERIOD changes via admin update, Redis Pub/Sub sync, or reset.
+// Immediately synchronizes the current value upon registration.
+func SetBillingSubscriptionGracePeriodHook(fn func(time.Duration)) {
+	regMu.Lock()
+	billingGracePeriodHook = fn
+	cur := BillingSubscriptionGracePeriod
+	regMu.Unlock()
+	if fn != nil {
+		fn(cur)
+	}
+}
+
+// GetBillingSubscriptionGracePeriod returns the current synchronized subscription grace period safely.
+func GetBillingSubscriptionGracePeriod() time.Duration {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	if BillingSubscriptionGracePeriod < 0 || BillingSubscriptionGracePeriod > MaxBillingSubscriptionGracePeriod {
+		return 0
+	}
+	return BillingSubscriptionGracePeriod
+}
+
+// GetBillingFXCommercialMarginBps returns the current synchronized commercial FX margin in basis points.
+func GetBillingFXCommercialMarginBps() int64 {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	if BillingFXCommercialMarginBps < 0 || BillingFXCommercialMarginBps > MaxBillingFXCommercialMarginBps {
+		return 0
+	}
+	return BillingFXCommercialMarginBps
+}
+
+// GetBillingFXMaxAges returns the current per-use-case FX freshness durations safely.
+func GetBillingFXMaxAges() (commercial, taxAccounting, swissTurnover time.Duration) {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	return BillingFXCommercialMaxAge, BillingFXTaxMaxAge, BillingFXSwissTurnoverMaxAge
 }
 
 // GetVersion retourne la version locale actuelle de la configuration.

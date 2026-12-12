@@ -1,0 +1,15 @@
+{
+  "resource": "payment",
+  "id": "tr_FAIL999",
+  "mode": "test",
+  "createdAt": "2026-06-01T12:00:05+00:00",
+  "status": "failed",
+  "amount": {
+    "value": "4.99",
+    "currency": "EUR"
+  },
+  "details": {
+    "consumerAccount": "DE89370400440532013000",
+    "bankReasonCode": "AM04"
+  }
+}

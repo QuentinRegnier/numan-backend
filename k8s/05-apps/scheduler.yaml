@@ -59,6 +59,9 @@ spec:
         numan.io/uses-minio-hot: "true"
         numan.io/uses-minio-cold: "true"
         numan.io/uses-minio-legal-vault: "true"
+        numan.io/uses-minio-billing-vault: "true"
+        numan.io/uses-payment: "true"
+        numan.io/egress-internet: "true"
     spec:
       serviceAccountName: scheduler
       automountServiceAccountToken: false
@@ -197,6 +200,20 @@ spec:
               valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_ACCESS_KEY}}
             - name: MINIO_LEGAL_VAULT_SECRET_KEY
               valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_PURGER_SECRET_KEY}}
+            # ---- MinIO / S3 (billing-vault): 10-year WORM invoice/credit-note archive (reconciliation & PDF repair) ----
+            - name: MINIO_BILLING_VAULT_ENDPOINT
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_BILLING_VAULT_ENDPOINT}}
+            - name: MINIO_BILLING_VAULT_BUCKET_NAME
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_BILLING_VAULT_BUCKET_NAME}}
+            - name: MINIO_BILLING_VAULT_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_APP_ACCESS_KEY}}
+            - name: MINIO_BILLING_VAULT_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_APP_SECRET_KEY}}
+            # ---- European Payment Platform Direction-1 HMAC v1 credentials (active reconciliation status queries) ----
+            - name: PAYMENT_CMD_HMAC_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-payment-cmd-hmac-secrets, key: PAYMENT_CMD_HMAC_ACTIVE_KEY_ID}}
+            - name: PAYMENT_CMD_HMAC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-payment-cmd-hmac-secrets, key: PAYMENT_CMD_HMAC_KEYS}}
             # ---- CNIL / LCEN Compliance Vault encryption keys (used by GDPR Account Erasure Saga) ----
             - name: COMPLIANCE_VAULT_ENCRYPTION_KEY
               valueFrom: {secretKeyRef: {name: compliance-vault-secrets, key: COMPLIANCE_VAULT_ENCRYPTION_KEY}}

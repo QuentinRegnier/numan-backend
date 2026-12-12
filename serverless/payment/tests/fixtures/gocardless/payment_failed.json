@@ -1,0 +1,13 @@
+{
+  "payments": {
+    "id": "PM000999888777",
+    "created_at": "2026-06-01T12:05:00.000Z",
+    "amount": 499,
+    "amount_refunded": 0,
+    "currency": "EUR",
+    "status": "failed",
+    "links": {
+      "mandate": "MD000123456789"
+    }
+  }
+}

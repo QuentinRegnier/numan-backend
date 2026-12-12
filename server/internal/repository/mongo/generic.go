@@ -21,23 +21,24 @@ import (
 // ---------------- Initialisation ----------------
 // declarations globales
 var (
-	Users            *Collection
-	UserSettings     *Collection
-	Sessions         *Collection
-	Relations        *Collection
-	Posts            *Collection
-	Comments         *Collection
-	Likes            *Collection
-	Media            *Collection
-	Conversations    *Collection
-	Members          *Collection
-	Messages         *Collection
-	MessageReactions *Collection
-	Saved            *Collection
-	Passkeys         *Collection
-	Notifications    *Collection
-	UserRecoSkips    *Collection
-	Articles         *Collection
+	Users               *Collection
+	UserSettings        *Collection
+	Sessions            *Collection
+	Relations           *Collection
+	Posts               *Collection
+	Comments            *Collection
+	Likes               *Collection
+	Media               *Collection
+	Conversations       *Collection
+	Members             *Collection
+	Messages            *Collection
+	MessageReactions    *Collection
+	Saved               *Collection
+	Passkeys            *Collection
+	Notifications       *Collection
+	UserRecoSkips       *Collection
+	Articles            *Collection
+	BillingEntitlements *Collection
 )
 
 // InitCacheDatabase initialise la structure logique de MongoDB pour les caches (Warm Storage L2)
@@ -61,6 +62,7 @@ func InitCacheDatabase() {
 	schemaNotifications := schemas.NotificationsSchema
 	schemaUserRecoSkips := schemas.UserRecoSkipsSchema
 	schemaArticles := schemas.ArticlesSchema
+	schemaBillingEntitlements := schemas.BillingEntitlementsSchema
 
 	// variables globales
 	Users = newMongoCollection(variables.MongoDatabaseName, "auth.users", schemaUsers)
@@ -80,6 +82,7 @@ func InitCacheDatabase() {
 	Notifications = newMongoCollection(variables.MongoDatabaseName, "activity.notifications", schemaNotifications)
 	UserRecoSkips = newMongoCollection(variables.MongoDatabaseName, variables.MongoCollUserRecoSkips, schemaUserRecoSkips)
 	Articles = newMongoCollection(variables.MongoDatabaseName, variables.MongoCollArticles, schemaArticles)
+	BillingEntitlements = newMongoCollection(variables.MongoDatabaseName, "billing.entitlements", schemaBillingEntitlements)
 }
 
 // ---------------- Collection et schéma ----------------

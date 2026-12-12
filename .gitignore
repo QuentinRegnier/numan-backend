@@ -15,11 +15,14 @@
 !/docs/conventions/
 !/docs/knowledge/
 !/docs/runbooks/
+!/docs/migrations/
 
 # Outils de développement et CI
 qodana.yaml
 .air.toml
 .venv/
+__pycache__/
+*.py[cod]
 wiki.html
 docs.html
 arborescence.md

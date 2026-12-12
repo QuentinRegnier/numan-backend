@@ -1,0 +1,17 @@
+{
+  "result": {
+    "redirect_url": "https://paygate.novalnet.de/paygate.jsp?txn_secret=demo123",
+    "status": "SUCCESS",
+    "status_code": 100,
+    "status_text": "Successful"
+  },
+  "transaction": {
+    "tid": 17000000000000001,
+    "status": "PENDING",
+    "amount": 499,
+    "currency": "EUR",
+    "order_no": "CHK-7001",
+    "payment_type": "DIRECT_DEBIT_SEPA",
+    "date": "2026-06-01 12:00:00"
+  }
+}

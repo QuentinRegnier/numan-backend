@@ -161,6 +161,20 @@ def _redis_memory(v):
         return "must be a Redis maxmemory size (e.g. 512mb, 4gb, 16gb)"
 
 
+def _provider_list(v):
+    allowed = {"gocardless", "mollie", "novalnet", "mock"}
+    items = [p.strip() for p in v.split(",")]
+    if not items or any(p == "" for p in items):
+        return "must be a non-empty comma-separated list of payment providers"
+    seen = set()
+    for p in items:
+        if p not in allowed:
+            return f"unsupported payment provider {p!r} (allowed: {', '.join(sorted(allowed))})"
+        if p in seen:
+            return f"duplicate payment provider {p!r}"
+        seen.add(p)
+
+
 def check_type(t, v):
     """Return an error string or None."""
     if t.startswith("int:"):
@@ -187,6 +201,7 @@ def check_type(t, v):
         "semver": lambda x: None if re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", x) else "expected MAJOR.MINOR.PATCH",
         "bool": lambda x: None if x in ("true", "false") else "must be exactly true or false",
         "cidr": _cidr, "host-list": _host_list, "ratio": _ratio, "redis-memory": _redis_memory,
+        "provider-list": _provider_list,
         "hostname": _hostname, "email": _email, "image-registry": _registry, "image-tag": _tag,
         "image-ref": _imageref, "cron": _cron, "timezone": _timezone,
     }
@@ -485,6 +500,7 @@ def resolve(path, strict=False):
         + q("PVC_SIZE_MINIO_HOT")
         + q("PVC_SIZE_MINIO_COLD")
         + q("PVC_SIZE_MINIO_LEGAL_VAULT")
+        + q("PVC_SIZE_MINIO_BILLING_VAULT")
     )
     if total > q("QUOTA_REQUESTS_STORAGE"):
         errs.append(
@@ -617,6 +633,30 @@ def resolve(path, strict=False):
         errs.append("MINIO_LEGAL_VAULT_RETENTION_MODE and MINIO_LEGAL_VAULT_RETENTION_DAYS must be set together (or both empty)")
     if lv_lock == "true" and R["MINIO_LEGAL_VAULT_VERSIONING"] != "true":
         errs.append("MINIO_LEGAL_VAULT_OBJECT_LOCK=true requires MINIO_LEGAL_VAULT_VERSIONING=true")
+    bv_lock, bv_mode, bv_days = (
+        R["MINIO_BILLING_VAULT_OBJECT_LOCK"],
+        R["MINIO_BILLING_VAULT_RETENTION_MODE"],
+        R["MINIO_BILLING_VAULT_RETENTION_DAYS"],
+    )
+    if (bv_mode or bv_days) and bv_lock != "true":
+        errs.append("MINIO_BILLING_VAULT_RETENTION_MODE/DAYS require MINIO_BILLING_VAULT_OBJECT_LOCK=true")
+    if bool(bv_mode) != bool(bv_days):
+        errs.append("MINIO_BILLING_VAULT_RETENTION_MODE and MINIO_BILLING_VAULT_RETENTION_DAYS must be set together (or both empty)")
+    if bv_lock == "true" and R["MINIO_BILLING_VAULT_VERSIONING"] != "true":
+        errs.append("MINIO_BILLING_VAULT_OBJECT_LOCK=true requires MINIO_BILLING_VAULT_VERSIONING=true")
+    enabled_providers = [p.strip() for p in R["BILLING_PROVIDERS_ENABLED"].split(",") if p.strip()]
+    if R["BILLING_ACTIVE_PROVIDER"] not in enabled_providers:
+        errs.append(
+            f"BILLING_ACTIVE_PROVIDER ({R['BILLING_ACTIVE_PROVIDER']}) must be included in BILLING_PROVIDERS_ENABLED ({R['BILLING_PROVIDERS_ENABLED']})"
+        )
+    if strict:
+        if R["BILLING_ACTIVE_PROVIDER"] == "mock" or "mock" in enabled_providers:
+            errs.append("BILLING_ACTIVE_PROVIDER / BILLING_PROVIDERS_ENABLED must not include 'mock' in --strict-deploy")
+        if bv_lock != "true" or bv_mode != "COMPLIANCE":
+            notes.append(
+                f"MINIO_BILLING_VAULT_OBJECT_LOCK={bv_lock}, MINIO_BILLING_VAULT_RETENTION_MODE={bv_mode!r}: "
+                "production 10-year fiscal invoice immutability (Code de commerce Art. L123-22) recommends OBJECT_LOCK=true and RETENTION_MODE=COMPLIANCE"
+            )
     dc_index = int(R["DC_INDEX"])
     dc_min, dc_max = dc_index * 128, dc_index * 128 + 127
     ranges = []
@@ -662,8 +702,8 @@ def resolve(path, strict=False):
     if R["API_SERVER_ROLE"] == "api_node" and R["API_WORKER_INGEST_CAPABLE"] != "false":
         errs.append("API_SERVER_ROLE=api_node must set API_WORKER_INGEST_CAPABLE=false so worker-ingest targets dedicated worker pods only")
     if R["API_SERVER_ROLE"] == "api_node" and worker_replicas < 1:
-        if int(R["WATERMARK_MIN_REPLICAS"]) >= 1:
-            errs.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0 leaves Service/worker-ingest with zero endpoints while watermark is enabled")
+        if int(R["WATERMARK_MIN_REPLICAS"]) >= 1 or int(R["PAYMENT_MIN_REPLICAS"]) >= 1:
+            errs.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0 leaves Service/worker-ingest and Service/payment-ingest with zero endpoints while watermark/payment are enabled")
         else:
             notes.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0: no Write-Behind workers will run in this cluster")
     if strict:

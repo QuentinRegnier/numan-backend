@@ -1,0 +1,9 @@
+{{ define "content" }}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#FAF7F2;">Ton accès Numan arrive bientôt à expiration ({{ .PeriodEndUTC }}).</div>
+<h1 style="margin:0 0 14px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-0.4px;color:#22252A;">Ton accès se termine bientôt</h1>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Ta formule <strong>{{ .PlanLabel }}</strong> arrivera à son terme le <strong>{{ .PeriodEndUTC }}</strong> car {{ .ReasonSummary }}.</p>
+<p style="margin:0 0 16px 0;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:25px;color:#4A4E55;">Aucun prélèvement automatique ne sera effectué. Si tu souhaites continuer à profiter de tes avantages sans interruption, tu peux renouveler ton accès à tout moment.</p>
+{{ if .SettingsURL }}
+<p style="margin:0;"><a href="{{ .SettingsURL }}" style="display:inline-block;padding:12px 20px;background-color:#22252A;color:#FFFFFF;text-decoration:none;border-radius:8px;font-family:'Poppins','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;">Gérer mon abonnement</a></p>
+{{ end }}
+{{ end }}

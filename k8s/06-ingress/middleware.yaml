@@ -129,3 +129,17 @@ spec:
   ipAllowList:
     sourceRange:
       - "${ADMIN_WIREGUARD_SUBNET}"
+---
+# Strip untrusted client-supplied GeoIP headers at the cluster edge so VAT country detection
+# cannot be spoofed via X-GeoIP-Country on public API requests.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-untrusted-geoip
+  namespace: numan
+  labels:
+    app.kubernetes.io/part-of: numan
+spec:
+  headers:
+    customRequestHeaders:
+      X-GeoIP-Country: ""

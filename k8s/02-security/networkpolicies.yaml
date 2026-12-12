@@ -7,10 +7,12 @@
 # and prove it with scripts/verify.sh (negative test: an unlabeled pod must NOT reach postgres).
 #
 # Pod access labels used below (set on pod templates):
-#   numan.io/uses-postgres | uses-mongo | uses-redis | uses-minio-hot | uses-minio-cold  -> may reach that datastore
-#   numan.io/egress-internet                                                              -> may reach the Internet on TCP/443
-#   numan.io/exposed-via-traefik                                                           -> may receive traffic from Traefik
-#   numan.io/exposes-internal-metrics                                                      -> may receive TCP/9090 from K8s API proxy / private cluster monitoring
+#   numan.io/uses-postgres | uses-mongo | uses-redis | uses-minio-hot | uses-minio-cold   -> may reach that datastore
+#   numan.io/uses-minio-legal-vault | uses-minio-billing-vault                            -> isolated WORM vaults
+#   numan.io/uses-payment | uses-payment-ingest | uses-worker-ingest                      -> internal service-to-service
+#   numan.io/egress-internet | egress-psp-https | egress-internet-smtp                    -> controlled external egress
+#   numan.io/exposed-via-traefik                                                          -> may receive traffic from Traefik
+#   numan.io/exposes-internal-metrics                                                     -> may receive TCP/9090 from K8s API proxy / private cluster monitoring
 #
 # NOT covered (add if you need them): scraping by a monitoring stack (needs an ingress rule from its
 # namespace), IPv6 egress, outbound ports other than 443 for api/worker (e.g. SMTP) - the legacy
@@ -99,6 +101,92 @@ spec:
   podSelector:
     matchLabels:
       numan.io/uses-worker-ingest: "true"
+      numan.io/datacenter: "${DC_ID}"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              numan.io/worker-ingest-capable: "true"
+              numan.io/datacenter: "${DC_ID}"
+      ports:
+        - {protocol: TCP, port: 8081}
+---
+# Payment service ingress: Traefik (public PSP webhooks /webhooks/payment -> 8080)
+# AND internal server workloads labeled numan.io/uses-payment=true (Direction-1 commands -> 8080).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-payment
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: payment
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - podSelector:
+            matchLabels:
+              numan.io/uses-payment: "true"
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-payment
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/uses-payment: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: payment
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# Local-datacenter payment -> payment-ingest (Direction-2 canonical webhooks, TCP/8081 ONLY; NEVER routed via Traefik).
+# Enforces same-datacenter locality via numan.io/datacenter=${DC_ID} on both source and destination.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-payment-ingest
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/worker-ingest-capable: "true"
+      numan.io/datacenter: "${DC_ID}"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: payment
+              numan.io/datacenter: "${DC_ID}"
+      ports:
+        - {protocol: TCP, port: 8081}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-payment-ingest
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/uses-payment-ingest: "true"
       numan.io/datacenter: "${DC_ID}"
   policyTypes: [Egress]
   egress:
@@ -530,6 +618,44 @@ spec:
       ports:
         - {protocol: TCP, port: 9000}
 ---
+# Datastore access: minio-billing-vault:9000 (10-year WORM invoice/credit-note archive — strictly restricted;
+# ONLY api, worker, scheduler, minio-billing-vault-init, and backup-minio-billing-vault; NEVER payment or watermark)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-minio-billing-vault
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: minio-billing-vault
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              numan.io/uses-minio-billing-vault: "true"
+      ports:
+        - {protocol: TCP, port: 9000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-minio-billing-vault
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/uses-minio-billing-vault: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: minio-billing-vault
+      ports:
+        - {protocol: TCP, port: 9000}
+---
 # -------------------------------------------------------------------------
 # Datastore access: maddy:2525 (MTA Interne)
 # -------------------------------------------------------------------------
@@ -622,6 +748,44 @@ spec:
               - 192.168.0.0/16
               - 169.254.0.0/16
               - 100.64.0.0/10
+      ports:
+        - {protocol: TCP, port: 443}
+---
+# Outbound PSP HTTPS egress (TCP/443 ONLY) for standalone Deployment/payment pods (numan.io/egress-psp-https=true).
+# Blocks RFC1918 (10/8, 172.16/12, 192.168/16), link-local/cloud metadata (169.254/16), CGNAT/WireGuard (100.64/10),
+# and loopback (127/8) CIDRs so compromised payment pods cannot reach cluster services, node APIs, or internal peers.
+#
+# ARCHITECTURAL LIMITATION (L3/L4 vs L7 FQDN ENFORCEMENT):
+#   Standard Kubernetes networking.k8s.io/v1 NetworkPolicy operates strictly at L3/L4 (IP CIDRs + TCP/UDP ports)
+#   and CANNOT enforce FQDN allowlists (api.gocardless.com, api.mollie.com, payport.novalnet.de) natively because
+#   PSP API endpoints sit behind dynamic CDN/anycast IP pools.
+#   In production, pair this baseline policy with ONE of the following L7/DNS-aware controls:
+#     1. Cilium CNI with a `CiliumNetworkPolicy` specifying `toFQDNs` (DNS-aware eBPF enforcement restricted
+#        exclusively to `api.gocardless.com`, `api-sandbox.gocardless.com`, `api.mollie.com`, `payport.novalnet.de`), OR
+#     2. A dedicated HTTPS egress-proxy firewall (Envoy/Squid with SNI/CONNECT domain allowlist) where
+#        Deployment/payment egress is restricted strictly to the proxy ClusterIP and direct 0.0.0.0/0 is removed.
+#   See docs/architecture/09-european-payment-platform.md for the reference CiliumNetworkPolicy & egress-proxy specs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-psp-https
+  namespace: numan
+spec:
+  podSelector:
+    matchLabels:
+      numan.io/egress-psp-https: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
       ports:
         - {protocol: TCP, port: 443}
 ---

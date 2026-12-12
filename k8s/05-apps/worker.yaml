@@ -65,6 +65,47 @@ spec:
   ports:
     - {name: worker-ingest, port: 8081, targetPort: worker-ingest}
 ---
+# Internal ClusterIP Service for payment-to-server canonical webhook ingestion (:8081).
+# NEVER routed through public Traefik Ingress; selects ONLY worker-capable pods in THIS datacenter
+# (worker StatefulSet in distributed/HA profiles, or monolith API StatefulSet in all-in-one profiles).
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-ingest
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: payment-ingest
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: payment-ingest
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    numan.io/worker-ingest-capable: "true"
+    numan.io/datacenter: "${DC_ID}"
+  ports:
+    - {name: payment-ingest, port: 8081, targetPort: worker-ingest}
+---
+# Explicit per-datacenter ClusterIP Service alias guaranteeing same-datacenter locality for payment webhooks
+# (e.g. Paris payment pod -> payment-ingest-fr-par:8081 ONLY).
+apiVersion: v1
+kind: Service
+metadata:
+  name: "payment-ingest-${DC_ID}"
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: payment-ingest
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: payment-ingest
+    numan.io/datacenter: "${DC_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    numan.io/worker-ingest-capable: "true"
+    numan.io/datacenter: "${DC_ID}"
+  ports:
+    - {name: payment-ingest, port: 8081, targetPort: worker-ingest}
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -105,6 +146,8 @@ spec:
         numan.io/uses-minio-hot: "true"
         numan.io/uses-minio-cold: "true"
         numan.io/uses-minio-legal-vault: "true"
+        numan.io/uses-minio-billing-vault: "true"
+        numan.io/uses-payment: "true"
         numan.io/egress-internet: "true"
         numan.io/uses-smtp: "true"
     spec:
@@ -228,6 +271,15 @@ spec:
               valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEY_ID}}
             - name: WATERMARK_WORKER_INGEST_KEYS
               valueFrom: {secretKeyRef: {name: numan-watermark-ingest-secrets, key: WATERMARK_WORKER_INGEST_KEYS}}
+            # ---- European Payment Platform internal HMAC v1 credentials (NEVER PSP or IBAN secrets!) ----
+            # Direction-1 (worker -> payment commands)
+            - name: PAYMENT_CMD_HMAC_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: numan-payment-cmd-hmac-secrets, key: PAYMENT_CMD_HMAC_ACTIVE_KEY_ID}}
+            - name: PAYMENT_CMD_HMAC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-payment-cmd-hmac-secrets, key: PAYMENT_CMD_HMAC_KEYS}}
+            # Direction-2 (payment -> worker canonical webhook ingest verification)
+            - name: PAYMENT_INGEST_HMAC_KEYS
+              valueFrom: {secretKeyRef: {name: numan-payment-ingest-hmac-secrets, key: PAYMENT_INGEST_HMAC_KEYS}}
             # ---- SMTP (Email) ----
             - name: SMTP_HOST
               valueFrom: { configMapKeyRef: { name: numan-config, key: SMTP_HOST } }
@@ -268,6 +320,15 @@ spec:
               valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_WRITER_ACCESS_KEY}}
             - name: MINIO_LEGAL_VAULT_SECRET_KEY
               valueFrom: {secretKeyRef: {name: minio-legal-vault-users, key: LEGAL_VAULT_WRITER_SECRET_KEY}}
+            # ---- S3 (billing-vault): 10-year WORM invoice/credit-note archive (Put/Get/Retention ONLY, NO Delete) ----
+            - name: MINIO_BILLING_VAULT_ENDPOINT
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_BILLING_VAULT_ENDPOINT}}
+            - name: MINIO_BILLING_VAULT_BUCKET_NAME
+              valueFrom: {configMapKeyRef: {name: numan-config, key: MINIO_BILLING_VAULT_BUCKET_NAME}}
+            - name: MINIO_BILLING_VAULT_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_APP_ACCESS_KEY}}
+            - name: MINIO_BILLING_VAULT_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: minio-billing-vault-users, key: BILLING_VAULT_APP_SECRET_KEY}}
             # ---- CNIL / LCEN Compliance Vault encryption keys ----
             - name: COMPLIANCE_VAULT_ENCRYPTION_KEY
               valueFrom: {secretKeyRef: {name: compliance-vault-secrets, key: COMPLIANCE_VAULT_ENCRYPTION_KEY}}
