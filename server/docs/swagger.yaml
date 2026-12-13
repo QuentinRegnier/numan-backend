@@ -1786,6 +1786,8 @@ definitions:
         items:
           type: string
         type: array
+      password_hash:
+        type: string
       session_count:
         type: integer
       two_factor_method:
@@ -20744,6 +20746,123 @@ paths:
       summary: Synchroniser la télémétrie client/serveur
       tags:
       - sync
+  /users/me:
+    delete:
+      consumes:
+      - application/json
+      description: "Initie la procédure de suppression définitive du compte de l'utilisateur
+        authentifié (RGPD Art. 17 / LCEN Décret n° 2021-1362) via `DELETE /users/me`
+        ou `POST /users/me/delete-request`.\n\n**Authentication & Authorization:**\n-
+        Authentication requirements: Route sécurisée nécessitant un token JWT valide,
+        une signature HMAC (`X-Signature`, `X-Timestamp`) et soumise au `RateLimiter`
+        global.\n- Required permissions or roles: Utilisateur authentifié agissant
+        exclusivement sur son propre compte. L'identifiant utilisateur est extrait
+        uniquement du contexte JWT via `pkg.GetUserIDFromContext` (aucun `user_id`
+        n'est accepté dans l'URL ou le body JSON).\n\n**Execution Workflow:**\n1.
+        **Extraction et validation des entrées :**\n- Extraction de l'identité de
+        l'appelant via `pkg.GetUserIDFromContext`.\n- Binding JSON vers `gdpr_models.DeleteAccountRequestInput`
+        et validation métier (`input.Validate()` : présence d'une preuve de ré-authentification
+        `password_hash` ou `two_factor_code`, `acknowledge_dm_retention == true`,
+        longueur de `reason <= 500`).\n2. **Chargement L3 et ré-authentification forte
+        :**\n- Chargement de la source de vérité utilisateur en PostgreSQL (`postgres.FuncLoadUser`).\n-
+        Vérification de `password_hash` ou vérification cryptographique du `two_factor_code`
+        via `two_factor_service.VerifyUserTwoFactorCode` (TOTP RFC 6238 avec anti-rejeu
+        90s ou OTP email L1).\n3. **Création de la demande d'effacement RGPD :**\n-
+        Calcul de l'empreinte déterministe HMAC-SHA256 de l'email (`compliance_service.LoadVaultCryptoFromEnv`)
+        afin de ne stocker aucun email en clair dans `compliance.erasure_requests`.\n-
+        Calcul de la fenêtre de grâce dynamique (`variables.AccountDeletionGracePeriod`
+        : état `GRACE_PERIOD` si > 0, `REQUESTED` immédiat si 0s) et insertion atomique
+        (`postgres.FuncCreateErasureRequest`).\n4. **Isolement immédiat, journalisation
+        LCEN et notification :**\n- Désactivation immédiate du compte (`postgres.FuncSetUserDeactivated`),
+        révocation de toutes les sessions L3 (`postgres.FuncDeleteAllUserSessionsPG`)
+        et purge complète L1 + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`).\n-
+        Enregistrement asynchrone de l'événement technique LCEN (`LCENActionAccountClose`)
+        et envoi de l'e-mail de confirmation RGPD (`gdpr_deletion_requested`).\n-
+        Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou validation échouée:**\n-
+        Trigger: JSON invalide, absence simultanée de `password_hash` et `two_factor_code`,
+        `acknowledge_dm_retention` à `false`, ou `reason` dépassant 500 caractères.\n-
+        Execution stage: Binding GIN du handler et `DeleteAccountRequestInput.Validate()`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E0
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Authentification
+        manquante ou ré-authentification refusée:**\n- Trigger: Contexte JWT absent/invalide,
+        `password_hash` incorrect, ou `two_factor_code` fourni alors que la 2FA n'est
+        pas activée sur le compte.\n- Execution stage: `pkg.GetUserIDFromContext`
+        ou contrôle de ré-authentification dans `RequestAccountDeletionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n-
+        **[numan_error.CodeTwoFactorInvalid] Code 2FA invalide, expiré ou déjà consommé:**\n-
+        Trigger: Code TOTP invalide/rejoué ou code OTP email L1 invalide/expiré. Aucune
+        demande d'effacement n'est créée, le compte reste actif et les sessions ne
+        sont pas révoquées.\n- Execution stage: `two_factor_service.VerifyUserTwoFactorCode`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E1
+        **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Utilisateur introuvable:**\n-
+        Trigger: Aucun enregistrement correspondant à l'identifiant du JWT dans `auth.users`.\n-
+        Execution stage: `postgres.FuncLoadUser` dans `RequestAccountDeletionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeNotFound`\n\n\U0001F7E3
+        **409 Conflict:**\n\n- **[numan_error.CodeErasureAlreadyPending] Demande d'effacement
+        déjà en cours:**\n- Trigger: Une demande de suppression active existe déjà
+        pour cet utilisateur (contrainte unique sur `compliance.erasure_requests`).\n-
+        Execution stage: `postgres.FuncCreateErasureRequest`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeErasureAlreadyPending`\n\n⚫ **500 Internal Server
+        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeCacheError]
+        Erreur d'infrastructure inattendue:**\n- Trigger: Échec critique de chargement
+        de la clé cryptographique du coffre LCEN, indisponibilité PostgreSQL ou erreur
+        Redis L1 lors du contrôle anti-rejeu TOTP.\n- Execution stage: Exécution du
+        service métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError` / `numan_error.CodeCacheError`"
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Paramètres de demande de suppression
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_gdpr_models.DeleteAccountRequestOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized / Invalid 2FA Code
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: User Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "409":
+          description: Erasure Already Pending
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Demander la suppression définitive de son compte (RGPD Art. 17)
+      tags:
+      - gdpr
   /users/me/cancel-deletion:
     post:
       consumes:
@@ -20802,11 +20921,67 @@ paths:
     post:
       consumes:
       - application/json
-      description: Valide la ré-authentification (mot de passe ou 2FA) et la confirmation
-        de transparence DM/LCEN, crée une demande d'effacement avec période de grâce
-        dynamique (`variables.AccountDeletionGracePeriod`), révoque immédiatement
-        toutes les sessions (L1 + L3 + WebSocket), désactive le compte et envoie l'e-mail
-        de confirmation RGPD.
+      description: "Initie la procédure de suppression définitive du compte de l'utilisateur
+        authentifié (RGPD Art. 17 / LCEN Décret n° 2021-1362) via `DELETE /users/me`
+        ou `POST /users/me/delete-request`.\n\n**Authentication & Authorization:**\n-
+        Authentication requirements: Route sécurisée nécessitant un token JWT valide,
+        une signature HMAC (`X-Signature`, `X-Timestamp`) et soumise au `RateLimiter`
+        global.\n- Required permissions or roles: Utilisateur authentifié agissant
+        exclusivement sur son propre compte. L'identifiant utilisateur est extrait
+        uniquement du contexte JWT via `pkg.GetUserIDFromContext` (aucun `user_id`
+        n'est accepté dans l'URL ou le body JSON).\n\n**Execution Workflow:**\n1.
+        **Extraction et validation des entrées :**\n- Extraction de l'identité de
+        l'appelant via `pkg.GetUserIDFromContext`.\n- Binding JSON vers `gdpr_models.DeleteAccountRequestInput`
+        et validation métier (`input.Validate()` : présence d'une preuve de ré-authentification
+        `password_hash` ou `two_factor_code`, `acknowledge_dm_retention == true`,
+        longueur de `reason <= 500`).\n2. **Chargement L3 et ré-authentification forte
+        :**\n- Chargement de la source de vérité utilisateur en PostgreSQL (`postgres.FuncLoadUser`).\n-
+        Vérification de `password_hash` ou vérification cryptographique du `two_factor_code`
+        via `two_factor_service.VerifyUserTwoFactorCode` (TOTP RFC 6238 avec anti-rejeu
+        90s ou OTP email L1).\n3. **Création de la demande d'effacement RGPD :**\n-
+        Calcul de l'empreinte déterministe HMAC-SHA256 de l'email (`compliance_service.LoadVaultCryptoFromEnv`)
+        afin de ne stocker aucun email en clair dans `compliance.erasure_requests`.\n-
+        Calcul de la fenêtre de grâce dynamique (`variables.AccountDeletionGracePeriod`
+        : état `GRACE_PERIOD` si > 0, `REQUESTED` immédiat si 0s) et insertion atomique
+        (`postgres.FuncCreateErasureRequest`).\n4. **Isolement immédiat, journalisation
+        LCEN et notification :**\n- Désactivation immédiate du compte (`postgres.FuncSetUserDeactivated`),
+        révocation de toutes les sessions L3 (`postgres.FuncDeleteAllUserSessionsPG`)
+        et purge complète L1 + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`).\n-
+        Enregistrement asynchrone de l'événement technique LCEN (`LCENActionAccountClose`)
+        et envoi de l'e-mail de confirmation RGPD (`gdpr_deletion_requested`).\n-
+        Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou validation échouée:**\n-
+        Trigger: JSON invalide, absence simultanée de `password_hash` et `two_factor_code`,
+        `acknowledge_dm_retention` à `false`, ou `reason` dépassant 500 caractères.\n-
+        Execution stage: Binding GIN du handler et `DeleteAccountRequestInput.Validate()`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E0
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Authentification
+        manquante ou ré-authentification refusée:**\n- Trigger: Contexte JWT absent/invalide,
+        `password_hash` incorrect, ou `two_factor_code` fourni alors que la 2FA n'est
+        pas activée sur le compte.\n- Execution stage: `pkg.GetUserIDFromContext`
+        ou contrôle de ré-authentification dans `RequestAccountDeletionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n-
+        **[numan_error.CodeTwoFactorInvalid] Code 2FA invalide, expiré ou déjà consommé:**\n-
+        Trigger: Code TOTP invalide/rejoué ou code OTP email L1 invalide/expiré. Aucune
+        demande d'effacement n'est créée, le compte reste actif et les sessions ne
+        sont pas révoquées.\n- Execution stage: `two_factor_service.VerifyUserTwoFactorCode`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E1
+        **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Utilisateur introuvable:**\n-
+        Trigger: Aucun enregistrement correspondant à l'identifiant du JWT dans `auth.users`.\n-
+        Execution stage: `postgres.FuncLoadUser` dans `RequestAccountDeletionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeNotFound`\n\n\U0001F7E3
+        **409 Conflict:**\n\n- **[numan_error.CodeErasureAlreadyPending] Demande d'effacement
+        déjà en cours:**\n- Trigger: Une demande de suppression active existe déjà
+        pour cet utilisateur (contrainte unique sur `compliance.erasure_requests`).\n-
+        Execution stage: `postgres.FuncCreateErasureRequest`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeErasureAlreadyPending`\n\n⚫ **500 Internal Server
+        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeCacheError]
+        Erreur d'infrastructure inattendue:**\n- Trigger: Échec critique de chargement
+        de la clé cryptographique du coffre LCEN, indisponibilité PostgreSQL ou erreur
+        Redis L1 lors du contrôle anti-rejeu TOTP.\n- Execution stage: Exécution du
+        service métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError` / `numan_error.CodeCacheError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -20841,7 +21016,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "401":
-          description: Unauthorized
+          description: Unauthorized / Invalid 2FA Code
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "404":

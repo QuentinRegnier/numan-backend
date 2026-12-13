@@ -216,6 +216,7 @@ func ExecuteAccountErasureSaga(
 		recipientEmail := prog.Email
 		// Clear PII from progress/report JSON stored in compliance.erasure_requests before final COMPLETED seal
 		prog.Email = ""
+		prog.Username = ""
 		if err := checkpoint(compliance_models.ErasureStateCompleted, "", completedAt); err != nil {
 			metrics.Default().RecordErasureSagaRun(compliance_models.ErasureStatePurgingL1, "error")
 			return req, err
@@ -301,6 +302,7 @@ func runStageVaultIdentityAndLegalHolds(
 		accMeta := compliance_models.AccountMetaVaultPayload{
 			UserID:       userPayload.ID,
 			Username:     userPayload.Username,
+			PasswordHash: userPayload.PasswordHash,
 			CreatedAt:    userPayload.CreatedAt,
 			SessionCount: len(sessions),
 			DeviceIDs:    deviceIDs,

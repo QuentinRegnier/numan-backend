@@ -38,7 +38,7 @@ var (
 	// --- Archivage Intermédiaire & Obligations Légales (LCEN / DSA / Sécurité) ---
 	LCENActivityLogRetention            = 365 * 24 * time.Hour
 	LCENAccountMetaRetention            = 365 * 24 * time.Hour
-	LCENCivilIdentityRetention          = 5 * 365 * 24 * time.Hour
+	LCENCivilIdentityRetention          = 365 * 24 * time.Hour
 	DSAModerationActiveRetention        = 180 * 24 * time.Hour
 	ModerationProbativeArchiveRetention = 3 * 365 * 24 * time.Hour
 	IllicitContentVaultRetention        = 180 * 24 * time.Hour

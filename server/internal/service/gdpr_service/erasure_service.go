@@ -16,6 +16,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/email_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/two_factor_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -45,13 +46,18 @@ func RequestAccountDeletionService(
 		return gdpr_models.DeleteAccountRequestOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
 	}
 
-	// 2. Re-authentication check (password hash match or 2FA verification)
+	// 2. Re-authentication check (password hash match or cryptographic 2FA verification)
 	if input.PasswordHash != "" {
 		if strings.TrimSpace(userPayload.PasswordHash) != strings.TrimSpace(input.PasswordHash) {
 			return gdpr_models.DeleteAccountRequestOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Mot de passe incorrect pour la confirmation de suppression.", nil)
 		}
-	} else if input.TwoFactorCode == "" || !userPayload.TwoFactorEnabled {
-		return gdpr_models.DeleteAccountRequestOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Ré-authentification invalide.", nil)
+	} else {
+		if !userPayload.TwoFactorEnabled {
+			return gdpr_models.DeleteAccountRequestOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Ré-authentification invalide.", nil)
+		}
+		if err2FA := two_factor_service.VerifyUserTwoFactorCode(ctx, userPayload, input.TwoFactorCode); err2FA != nil {
+			return gdpr_models.DeleteAccountRequestOutput{}, err2FA
+		}
 	}
 
 	// 3. Deterministic HMAC-SHA256 email hash for vault/erasure correlation (no plaintext email in erasure_requests)

@@ -67,7 +67,7 @@ func TestRetentionVariables_DefaultsAndRegistryRegistration(t *testing.T) {
 	assert.False(t, S3EnablePrefixSweepOnAccountDelete, "must default to false to avoid paid Scaleway S3 ListObjects calls")
 	assert.Equal(t, 365*24*time.Hour, LCENActivityLogRetention)
 	assert.Equal(t, 365*24*time.Hour, LCENAccountMetaRetention)
-	assert.Equal(t, 5*365*24*time.Hour, LCENCivilIdentityRetention)
+	assert.Equal(t, 365*24*time.Hour, LCENCivilIdentityRetention)
 	assert.Equal(t, 180*24*time.Hour, DSAModerationActiveRetention)
 	assert.Equal(t, 3*365*24*time.Hour, ModerationProbativeArchiveRetention)
 	assert.Equal(t, 180*24*time.Hour, IllicitContentVaultRetention)

@@ -2,16 +2,26 @@ package gdpr_service_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"database/sql/driver"
+	"encoding/base32"
+	"encoding/binary"
+	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/gdpr_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/gdpr_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -19,7 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func mockUserRows(userID int64, username, email, pwHash string) driver.Rows {
+func mockUserRowsWith2FA(userID int64, username, email, pwHash string, twoFAEnabled bool, twoFAMethod int, totpSecret string) driver.Rows {
 	now := time.Now().UTC()
 	cols := []string{
 		"id", "username", "email", "email_verified", "phone", "phone_verified",
@@ -29,14 +39,40 @@ func mockUserRows(userID int64, username, email, pwHash string) driver.Rows {
 		"two_factor_enabled", "two_factor_method", "totp_secret",
 		"trust_score", "last_infraction_at",
 	}
+	var secretVal driver.Value
+	if totpSecret != "" {
+		secretVal = totpSecret
+	}
 	return test.NewMockRows(cols, [][]driver.Value{{
 		userID, username, email, true, "+33600000000", true,
 		pwHash, "Alice", "Dupont", "1995-01-01T00:00:00Z", int64(1), "bio",
 		nil, int64(0), "Paris", "", "", []byte("{}"),
 		false, false, nil, nil, now, now,
-		false, int64(0), nil,
+		twoFAEnabled, int64(twoFAMethod), secretVal,
 		float64(0.9), int64(0),
 	}})
+}
+
+func generateTestTOTPCode(t *testing.T, base32Secret string, now time.Time) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(base32Secret))
+	require.NoError(t, err)
+	counter := uint64(now.UTC().Unix() / 30)
+	buf := make([]byte, 8)
+	binary.BigEndian.PutUint64(buf, counter)
+	mac := hmac.New(sha1.New, key)
+	mac.Write(buf)
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 0x0f
+	binCode := (int(sum[offset])&0x7f)<<24 |
+		(int(sum[offset+1])&0xff)<<16 |
+		(int(sum[offset+2])&0xff)<<8 |
+		(int(sum[offset+3]) & 0xff)
+	return fmt.Sprintf("%06d", binCode%1000000)
+}
+
+func mockUserRows(userID int64, username, email, pwHash string) driver.Rows {
+	return mockUserRowsWith2FA(userID, username, email, pwHash, false, 0, "")
 }
 
 func TestRequestAccountDeletionService_GraceAndImmediateAndErrors(t *testing.T) {
@@ -124,6 +160,133 @@ func TestRequestAccountDeletionService_GraceAndImmediateAndErrors(t *testing.T) 
 		assert.Equal(t, compliance_models.ErasureStateRequested, out.State)
 		assert.True(t, out.Immediate)
 		assert.Equal(t, out.RequestedAt, out.GraceUntilMs)
+	})
+
+	t.Run("2FA re-auth rejects wrong TOTP code with 401 and no side effects", func(t *testing.T) {
+		totpSecret, errSec := security.GenerateTOTPSecret()
+		require.NoError(t, errSec)
+		var sawWrite bool
+		test.SetupMockDB(t,
+			func(query string, args []driver.NamedValue) (driver.Rows, error) {
+				if strings.Contains(query, "auth.func_load_user") {
+					return mockUserRowsWith2FA(42, "alice", "alice@numan.test", "correct-hash", true, variables.TwoFactorBitTOTP, totpSecret), nil
+				}
+				return test.NewMockRows(nil, nil), nil
+			},
+			func(query string, args []driver.NamedValue) (driver.Result, error) {
+				sawWrite = true
+				return driver.RowsAffected(1), nil
+			},
+		)
+
+		_, err := gdpr_service.RequestAccountDeletionService(ctx, 42, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          "000000",
+			AcknowledgeDMRetention: true,
+		})
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusUnauthorized, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeTwoFactorInvalid, appErr.Code)
+		assert.False(t, sawWrite, "must not create erasure request, deactivate account, or revoke sessions on invalid 2FA code")
+	})
+
+	t.Run("2FA re-auth succeeds with valid TOTP code and blocks replay", func(t *testing.T) {
+		totpSecret, errSec := security.GenerateTOTPSecret()
+		require.NoError(t, errSec)
+		validCode := generateTestTOTPCode(t, totpSecret, domain.NowTime())
+
+		test.SetupMockDB(t,
+			func(query string, args []driver.NamedValue) (driver.Rows, error) {
+				if strings.Contains(query, "auth.func_load_user") {
+					return mockUserRowsWith2FA(43, "bob", "bob@numan.test", "correct-hash", true, variables.TwoFactorBitTOTP, totpSecret), nil
+				}
+				return test.NewMockRows(nil, nil), nil
+			},
+			func(query string, args []driver.NamedValue) (driver.Result, error) {
+				return driver.RowsAffected(1), nil
+			},
+		)
+
+		out, err := gdpr_service.RequestAccountDeletionService(ctx, 43, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          validCode,
+			AcknowledgeDMRetention: true,
+		})
+		require.NoError(t, err)
+		assert.Greater(t, out.RequestID, int64(0))
+
+		// Replaying the exact same TOTP code must be rejected with 401
+		_, errReplay := gdpr_service.RequestAccountDeletionService(ctx, 43, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          validCode,
+			AcknowledgeDMRetention: true,
+		})
+		require.Error(t, errReplay)
+		appErr, ok := numan_error.AsAppError(errReplay)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusUnauthorized, appErr.HTTPStatus)
+	})
+
+	t.Run("2FA re-auth verifies L1 email OTP code", func(t *testing.T) {
+		const uid int64 = 44
+		rawCode, codeHash, errOTP := security.GenerateEmailOTP()
+		require.NoError(t, errOTP)
+		require.NoError(t, cache_service.SavePreAuthSession(ctx, auth_models.PreAuthSession{
+			Token:     strconv.FormatInt(uid, 10),
+			Flow:      "reauth",
+			UserID:    uid,
+			Method:    variables.TwoFactorMethodEmail,
+			CodeHash:  codeHash,
+			CreatedAt: domain.NowMillis(),
+		}))
+
+		test.SetupMockDB(t,
+			func(query string, args []driver.NamedValue) (driver.Rows, error) {
+				if strings.Contains(query, "auth.func_load_user") {
+					return mockUserRowsWith2FA(uid, "carol", "carol@numan.test", "correct-hash", true, variables.TwoFactorBitEmail, ""), nil
+				}
+				return test.NewMockRows(nil, nil), nil
+			},
+			func(query string, args []driver.NamedValue) (driver.Result, error) {
+				return driver.RowsAffected(1), nil
+			},
+		)
+
+		// Wrong code -> 401
+		_, errWrong := gdpr_service.RequestAccountDeletionService(ctx, uid, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          "999999",
+			AcknowledgeDMRetention: true,
+		})
+		require.Error(t, errWrong)
+		appErr, ok := numan_error.AsAppError(errWrong)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusUnauthorized, appErr.HTTPStatus)
+
+		// Valid code -> 200
+		out, errOK := gdpr_service.RequestAccountDeletionService(ctx, uid, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          rawCode,
+			AcknowledgeDMRetention: true,
+		})
+		require.NoError(t, errOK)
+		assert.Greater(t, out.RequestID, int64(0))
+	})
+
+	t.Run("rejects 2FA code with 401 when user has TwoFactorEnabled == false", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			if strings.Contains(query, "auth.func_load_user") {
+				return mockUserRowsWith2FA(45, "dave", "dave@numan.test", "correct-hash", false, 0, ""), nil
+			}
+			return test.NewMockRows(nil, nil), nil
+		}, nil)
+
+		_, err := gdpr_service.RequestAccountDeletionService(ctx, 45, gdpr_models.DeleteAccountRequestInput{
+			TwoFactorCode:          "123456",
+			AcknowledgeDMRetention: true,
+		})
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusUnauthorized, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeUnauthorized, appErr.Code)
 	})
 }
 

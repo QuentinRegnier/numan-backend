@@ -212,8 +212,16 @@ func TestFuncUserMediaAndMessagingAndChunkedL3Purge(t *testing.T) {
 		assert.Equal(t, int64(3), res.OwnershipsTransferred)
 	})
 
-	t.Run("FuncPurgeUserL3DataChunked deletes user tables including stegano_bans when enabled", func(t *testing.T) {
-		var sawDeleteUsers, sawDeleteStegano bool
+	t.Run("FuncPurgeUserL3DataChunked deletes user tables including reposts, banned_devices, banned_certifications, and stegano_bans", func(t *testing.T) {
+		var (
+			sawDeleteUsers           bool
+			sawDeleteStegano         bool
+			sawDeleteReposts         bool
+			sawDeleteExpiredDevices  bool
+			sawDecoupleActiveDevices bool
+			sawDeleteExpiredCerts    bool
+			sawDecoupleActiveCerts   bool
+		)
 		test.SetupMockDB(t,
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				if strings.Contains(query, "SELECT id FROM content.posts") {
@@ -222,11 +230,21 @@ func TestFuncUserMediaAndMessagingAndChunkedL3Purge(t *testing.T) {
 				return test.NewMockRows(nil, nil), nil
 			},
 			func(query string, args []driver.NamedValue) (driver.Result, error) {
-				if strings.Contains(query, "DELETE FROM auth.users") {
+				switch {
+				case strings.Contains(query, "DELETE FROM auth.users"):
 					sawDeleteUsers = true
-				}
-				if strings.Contains(query, "DELETE FROM moderation.stegano_bans") {
+				case strings.Contains(query, "DELETE FROM moderation.stegano_bans"):
 					sawDeleteStegano = true
+				case strings.Contains(query, "DELETE FROM content.reposts"):
+					sawDeleteReposts = true
+				case strings.Contains(query, "DELETE FROM moderation.banned_devices"):
+					sawDeleteExpiredDevices = true
+				case strings.Contains(query, "UPDATE moderation.banned_devices SET user_id = 0"):
+					sawDecoupleActiveDevices = true
+				case strings.Contains(query, "DELETE FROM moderation.banned_certifications"):
+					sawDeleteExpiredCerts = true
+				case strings.Contains(query, "UPDATE moderation.banned_certifications SET user_id = 0"):
+					sawDecoupleActiveCerts = true
 				}
 				return driver.RowsAffected(1), nil
 			},
@@ -237,6 +255,11 @@ func TestFuncUserMediaAndMessagingAndChunkedL3Purge(t *testing.T) {
 		assert.True(t, done)
 		assert.True(t, sawDeleteUsers)
 		assert.True(t, sawDeleteStegano)
+		assert.True(t, sawDeleteReposts)
+		assert.True(t, sawDeleteExpiredDevices)
+		assert.True(t, sawDecoupleActiveDevices)
+		assert.True(t, sawDeleteExpiredCerts)
+		assert.True(t, sawDecoupleActiveCerts)
 		assert.Equal(t, []int64{9001}, postIDs)
 		assert.Greater(t, deleted, int64(0))
 	})

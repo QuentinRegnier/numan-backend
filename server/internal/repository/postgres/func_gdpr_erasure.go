@@ -455,6 +455,7 @@ func FuncPurgeUserL3DataChunked(ctx context.Context, userID int64, batchSize int
 		{"relations", `DELETE FROM auth.relations WHERE ctid IN (SELECT ctid FROM auth.relations WHERE primary_id = $1 OR secondary_id = $1 LIMIT $2)`},
 		{"likes", `DELETE FROM content.likes WHERE ctid IN (SELECT ctid FROM content.likes WHERE user_id = $1 LIMIT $2)`},
 		{"saved", `DELETE FROM content.saved WHERE ctid IN (SELECT ctid FROM content.saved WHERE user_id = $1 LIMIT $2)`},
+		{"reposts", `DELETE FROM content.reposts WHERE ctid IN (SELECT ctid FROM content.reposts WHERE user_id = $1 LIMIT $2)`},
 		{"poi_reviews", `DELETE FROM content.poi_reviews WHERE ctid IN (SELECT ctid FROM content.poi_reviews WHERE user_id = $1 LIMIT $2)`},
 		{"comments", `DELETE FROM content.comments WHERE ctid IN (SELECT ctid FROM content.comments WHERE user_id = $1 LIMIT $2)`},
 		{"posts", `DELETE FROM content.posts WHERE id IN (SELECT id FROM content.posts WHERE user_id = $1 LIMIT $2)`},
@@ -478,11 +479,18 @@ func FuncPurgeUserL3DataChunked(ctx context.Context, userID int64, batchSize int
 		return deletedRows, postIDs, false, nil
 	}
 
-	// Final direct tables + auth.users
+	// Final direct tables + anti-ban-evasion decoupling + auth.users
+	// For moderation.banned_devices and moderation.banned_certifications (user_id bigint NOT NULL, no FK):
+	// expired entries are physically deleted, while still-active bans are decoupled (user_id = 0)
+	// under RGPD Art. 17 §3.e so hashed anti-evasion blocklists remain enforceable without linking to the erased account.
 	directQueries := []string{
 		`DELETE FROM auth.sessions WHERE user_id = $1`,
 		`DELETE FROM auth.user_passkeys WHERE user_id = $1`,
 		`DELETE FROM auth.user_settings WHERE user_id = $1`,
+		`DELETE FROM moderation.banned_devices WHERE user_id = $1 AND expires_at IS NOT NULL AND expires_at <= util.now_ms()`,
+		`UPDATE moderation.banned_devices SET user_id = 0 WHERE user_id = $1`,
+		`DELETE FROM moderation.banned_certifications WHERE user_id = $1 AND expires_at IS NOT NULL AND expires_at <= util.now_ms()`,
+		`UPDATE moderation.banned_certifications SET user_id = 0 WHERE user_id = $1`,
 	}
 	if deleteSteganoBan {
 		directQueries = append(directQueries, `DELETE FROM moderation.stegano_bans WHERE user_id = $1`)

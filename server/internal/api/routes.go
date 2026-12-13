@@ -121,6 +121,7 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.DELETE("/auth/passkeys", two_factor_handlers.DeletePasskeyHandler)
 
 	// --- RGPD / Effacement de compte (Art. 17) ---
+	secured.DELETE("/users/me", gdpr_handlers.RequestAccountDeletionHandler)
 	secured.POST("/users/me/delete-request", gdpr_handlers.RequestAccountDeletionHandler)
 	secured.POST("/users/me/cancel-deletion", gdpr_handlers.CancelAccountDeletionHandler)
 	secured.GET("/users/me/deletion-status", gdpr_handlers.GetDeletionStatusHandler)

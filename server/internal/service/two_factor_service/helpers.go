@@ -2,7 +2,10 @@ package two_factor_service
 
 import (
 	"context"
+	"crypto/hmac"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -407,4 +410,47 @@ func methodToBit(method int) int {
 	default:
 		return 0
 	}
+}
+
+// VerifyUserTwoFactorCode effectue une vérification cryptographique d'un code 2FA
+// (TOTP RFC 6238 avec anti-rejeu ou OTP email stocké en L1) pour un utilisateur déjà authentifié.
+func VerifyUserTwoFactorCode(ctx context.Context, userPayload auth_models.UserPayload, rawCode string) error {
+	code := strings.TrimSpace(rawCode)
+	if !userPayload.TwoFactorEnabled || code == "" {
+		return numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Ré-authentification 2FA requise.", nil)
+	}
+
+	// 1. Vérification TOTP RFC 6238 + protection anti-rejeu 90s
+	if userPayload.TwoFactorMethod&variables.TwoFactorBitTOTP != 0 && userPayload.TOTPSecret != "" {
+		if security.VerifyTOTP(userPayload.TOTPSecret, code, domain.NowTime()) {
+			isFresh, errReplay := cache_service.ConsumeTOTPCode(ctx, userPayload.ID, code)
+			if errReplay != nil {
+				return errReplay
+			}
+			if !isFresh {
+				return numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Ce code TOTP a déjà été utilisé. Attendez le prochain cycle de 30 secondes.", nil)
+			}
+			return nil
+		}
+	}
+
+	// 2. Vérification OTP Email stocké dans Redis L1 (PreAuth keyed by userID)
+	if userPayload.TwoFactorMethod&variables.TwoFactorBitEmail != 0 {
+		preAuthKey := strconv.FormatInt(userPayload.ID, 10)
+		session, errPreAuth := cache_service.GetPreAuthSession(ctx, preAuthKey)
+		if errPreAuth == nil && session.UserID == userPayload.ID && session.CodeHash != "" {
+			expectedHash := security.HashEmailOTP(code)
+			if hmac.Equal([]byte(session.CodeHash), []byte(expectedHash)) {
+				if errDel := cache_service.DeletePreAuthSession(ctx, session.Token); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_email_reauth_preauth_delete_failed")
+				}
+				return nil
+			}
+			if errInc := cache_service.IncrementPreAuthAttempts(ctx, session); errInc != nil {
+				numan_log.Warn(ctx).Err(errInc).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_email_reauth_attempts_increment_failed")
+			}
+		}
+	}
+
+	return numan_error.NewUnauthorized(numan_error.CodeTwoFactorInvalid, "Code 2FA invalide ou expiré.", nil)
 }

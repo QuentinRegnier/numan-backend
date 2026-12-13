@@ -7,12 +7,14 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/gdpr_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/gdpr_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +36,8 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 	require.NoError(t, repoRedis.Users.SetPrimitive(ctx, int64(42), "alice-cached"))
 
 	var statesSeen []string
+	var capturedAccountMetaEnc []byte
+	var capturedAccExpires, capturedCivilExpires int64
 	mediaListedOnce := false
 
 	test.SetupMockDB(t,
@@ -63,6 +67,17 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 			return test.NewMockRows(nil, nil), nil
 		},
 		func(query string, args []driver.NamedValue) (driver.Result, error) {
+			if strings.Contains(query, "INSERT INTO compliance.lcen_identity_vault") && len(args) >= 8 {
+				if b, ok := args[3].Value.([]byte); ok {
+					capturedAccountMetaEnc = append([]byte(nil), b...)
+				}
+				if v, ok := args[6].Value.(int64); ok {
+					capturedAccExpires = v
+				}
+				if v, ok := args[7].Value.(int64); ok {
+					capturedCivilExpires = v
+				}
+			}
 			if strings.Contains(query, "UPDATE compliance.erasure_requests") && len(args) >= 2 {
 				if st, ok := args[1].Value.(string); ok {
 					statesSeen = append(statesSeen, st)
@@ -98,11 +113,24 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 		compliance_models.ErasureStateCompleted,
 	}, statesSeen)
 
-	// Verify PII email was scrubbed from final report_json before sealing COMPLETED
+	// Verify PII email and username were scrubbed from final report_json before sealing COMPLETED
 	var finalProg gdpr_models.ErasureSagaProgress
 	require.NoError(t, json.Unmarshal(finalReq.ReportJSON, &finalProg))
 	assert.Empty(t, finalProg.Email, "PII email must be cleared from report_json upon COMPLETED")
+	assert.Empty(t, finalProg.Username, "PII username must be cleared from report_json upon COMPLETED")
+	assert.NotContains(t, string(finalReq.ReportJSON), "alice")
+	assert.NotContains(t, string(finalReq.ReportJSON), "alice@numan.test")
 	assert.Equal(t, int64(1), finalProg.MediaPurged)
+
+	// Verify LCEN vault compliance (Décret n° 2021-1362): 1-year civil retention + PasswordHash sealed in AccountMetaVaultPayload
+	assert.Equal(t, 365*24*time.Hour, variables.LCENCivilIdentityRetention)
+	assert.Equal(t, capturedAccExpires, capturedCivilExpires, "civil_expires_at must equal account_expires_at (1 year)")
+	require.NotEmpty(t, capturedAccountMetaEnc)
+	vc, errCrypto := compliance_service.LoadVaultCryptoFromEnv(ctx)
+	require.NoError(t, errCrypto)
+	var decryptedMeta compliance_models.AccountMetaVaultPayload
+	require.NoError(t, vc.DecryptJSON(capturedAccountMetaEnc, &decryptedMeta))
+	assert.Equal(t, "pw", decryptedMeta.PasswordHash, "AccountMetaVaultPayload must include PasswordHash")
 
 	// Verify physical deletion on MinIO hot for legacy media ONLY, shared blob preserved for 2-phase blob GC,
 	// + STRICT ZERO ListObjects calls (Scaleway S3 cost rule)

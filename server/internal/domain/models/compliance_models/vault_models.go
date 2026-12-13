@@ -52,7 +52,7 @@ const (
 	ErasureStateFailed           = "FAILED"
 )
 
-// CivilIdentityVaultPayload is encrypted with AES-256-GCM into compliance.lcen_identity_vault.civil_identity_enc (5-year statutory retention).
+// CivilIdentityVaultPayload is encrypted with AES-256-GCM into compliance.lcen_identity_vault.civil_identity_enc (1-year statutory retention, Décret n° 2021-1362).
 type CivilIdentityVaultPayload struct {
 	UserID    int64  `json:"user_id"`
 	FirstName string `json:"first_name"`
@@ -74,6 +74,7 @@ func (p *CivilIdentityVaultPayload) Validate() error {
 type AccountMetaVaultPayload struct {
 	UserID          int64    `json:"user_id"`
 	Username        string   `json:"username"`
+	PasswordHash    string   `json:"password_hash,omitempty"`
 	CreatedAt       int64    `json:"created_at"`
 	TwoFactorMethod string   `json:"two_factor_method,omitempty"`
 	SessionCount    int      `json:"session_count"`
