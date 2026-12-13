@@ -17,6 +17,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/report_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
@@ -63,6 +64,8 @@ func getMapper(entity redis.EntityType) entityMapper {
 		return &likeMapper{}
 	case redis.EntitySaved:
 		return &savedMapper{}
+	case redis.EntityRepost:
+		return &repostMapper{}
 	case redis.EntityMessage:
 		return &messageMapper{}
 	case redis.EntityMessageReaction:
@@ -426,7 +429,7 @@ func (m *postMapper) Columns() []string {
 	return []string{
 		"id", "user_id", "content", "hashtags", "indirect_hashtags", "identifiers", "media_ids",
 		"visibility", "priority_level", "location", "like_count",
-		"comment_count", "view_count", "report_count", "has_media",
+		"comment_count", "view_count", "repost_count", "report_count", "has_media",
 		"vector", "vector_version", "lang", "telemetry_dwell_sum", "telemetry_dwell_sq",
 		"telemetry_clicks", "created_at", "updated_at",
 	}
@@ -464,7 +467,7 @@ func (m *postMapper) ToRow(data any) ([]any, error) {
 	return []any{
 		p.ID, p.UserID, contentDB, pq.Array(p.Hashtags), pq.Array(p.IndirectHashtags), pq.Array(p.Identifiers), pq.Array(p.MediaIDs),
 		p.Visibility, p.PriorityLevel, locationDB, p.LikeCount, p.CommentCount,
-		p.ViewCount, p.ReportCount, p.HasMedia, vectorDB, p.VectorVersion, p.Lang, p.TelemetryDwellSum,
+		p.ViewCount, p.RepostCount, p.ReportCount, p.HasMedia, vectorDB, p.VectorVersion, p.Lang, p.TelemetryDwellSum,
 		p.TelemetryDwellSq, p.TelemetryClicks, p.CreatedAt, p.UpdatedAt,
 	}, nil
 }
@@ -574,7 +577,7 @@ type commentMapper struct{}
 func (m *commentMapper) TableName() string { return "content.comments" }
 
 func (m *commentMapper) Columns() []string {
-	return []string{"id", "post_id", "user_id", "content", "visibility", "like_count", "score", "created_at", "updated_at"}
+	return []string{"id", "post_id", "user_id", "content", "visibility", "like_count", "score", "via_repost_id", "created_at", "updated_at"}
 }
 
 func (m *commentMapper) ToRow(data any) ([]any, error) {
@@ -589,8 +592,13 @@ func (m *commentMapper) ToRow(data any) ([]any, error) {
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "CommentMapper : Échec de la désérialisation", err)
 	}
 
+	var viaRepostDB any
+	if c.ViaRepostID != nil && *c.ViaRepostID > 0 {
+		viaRepostDB = *c.ViaRepostID
+	}
+
 	// ── ÉTAPE 2 : FORMATAGE DE LA LIGNE SQL ─────────────────────────────────
-	return []any{c.ID, c.PostID, c.UserID, c.Content, c.Visibility, c.LikeCount, c.Score, c.CreatedAt, c.UpdatedAt}, nil
+	return []any{c.ID, c.PostID, c.UserID, c.Content, c.Visibility, c.LikeCount, c.Score, viaRepostDB, c.CreatedAt, c.UpdatedAt}, nil
 }
 
 func (m *commentMapper) BuildUpdateQuery(t string) string {
@@ -604,17 +612,18 @@ type likeMapper struct{}
 
 // likeWorkerPayload définit la structure allégée attendue par le Worker pour l'entité Like.
 type likeWorkerPayload struct {
-	ID         int64  `json:"id"`
-	TargetType int    `json:"target_type"`
-	TargetID   int64  `json:"target_id"`
-	UserID     int64  `json:"user_id"`
-	CreatedAt  string `json:"created_at"`
+	ID          int64  `json:"id"`
+	TargetType  int    `json:"target_type"`
+	TargetID    int64  `json:"target_id"`
+	UserID      int64  `json:"user_id"`
+	ViaRepostID *int64 `json:"via_repost_id,omitempty"`
+	CreatedAt   string `json:"created_at"`
 }
 
 func (m *likeMapper) TableName() string { return "content.likes" }
 
 func (m *likeMapper) Columns() []string {
-	return []string{"id", "target_type", "target_id", "user_id", "created_at"}
+	return []string{"id", "target_type", "target_id", "user_id", "via_repost_id", "created_at"}
 }
 
 func (m *likeMapper) ToRow(data any) ([]any, error) {
@@ -629,8 +638,13 @@ func (m *likeMapper) ToRow(data any) ([]any, error) {
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "LikeMapper : Échec de la désérialisation", err)
 	}
 
+	var viaRepostDB any
+	if l.ViaRepostID != nil && *l.ViaRepostID > 0 {
+		viaRepostDB = *l.ViaRepostID
+	}
+
 	// ── ÉTAPE 2 : FORMATAGE DE LA LIGNE SQL ─────────────────────────────────
-	return []any{l.ID, l.TargetType, l.TargetID, l.UserID, l.CreatedAt}, nil
+	return []any{l.ID, l.TargetType, l.TargetID, l.UserID, viaRepostDB, l.CreatedAt}, nil
 }
 
 func (m *likeMapper) BuildUpdateQuery(_ string) string {
@@ -666,6 +680,40 @@ func (m *savedMapper) ToRow(data any) ([]any, error) {
 
 func (m *savedMapper) BuildUpdateQuery(_ string) string {
 	return "" // Pas de mise à jour pour un Favori (Insert ou Delete uniquement)
+}
+
+// ============================================================================
+// MAPPER : REPUBLICATIONS (content.reposts)
+// ============================================================================
+type repostMapper struct{}
+
+func (m *repostMapper) TableName() string { return "content.reposts" }
+
+func (m *repostMapper) Columns() []string {
+	return []string{"id", "user_id", "original_post_id", "created_at", "deleted_at"}
+}
+
+func (m *repostMapper) ToRow(data any) ([]any, error) {
+	jsonBytes, err := json.Marshal(data)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "RepostMapper : Échec de la sérialisation", err)
+	}
+
+	var r repost_models.RepostPayload
+	if err := json.Unmarshal(jsonBytes, &r); err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "RepostMapper : Échec de la désérialisation", err)
+	}
+
+	var deletedAtDB any
+	if r.DeletedAt != nil {
+		deletedAtDB = *r.DeletedAt
+	}
+
+	return []any{r.ID, r.UserID, r.OriginalPostID, r.CreatedAt, deletedAtDB}, nil
+}
+
+func (m *repostMapper) BuildUpdateQuery(_ string) string {
+	return "" // Pas d'update direct : création via COPY IN, annulation via func_soft_delete_repost
 }
 
 // ############################################################################

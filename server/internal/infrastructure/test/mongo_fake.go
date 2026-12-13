@@ -28,6 +28,7 @@ func ResetCollections() func() {
 	origMessages := mongo.Messages
 	origMessageReactions := mongo.MessageReactions
 	origSaved := mongo.Saved
+	origReposts := mongo.Reposts
 	origPasskeys := mongo.Passkeys
 	origNotifications := mongo.Notifications
 	origUserRecoSkips := mongo.UserRecoSkips
@@ -48,6 +49,7 @@ func ResetCollections() func() {
 		mongo.Messages = origMessages
 		mongo.MessageReactions = origMessageReactions
 		mongo.Saved = origSaved
+		mongo.Reposts = origReposts
 		mongo.Passkeys = origPasskeys
 		mongo.Notifications = origNotifications
 		mongo.UserRecoSkips = origUserRecoSkips

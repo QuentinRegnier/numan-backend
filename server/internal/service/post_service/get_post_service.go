@@ -142,6 +142,7 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 			AuthorAvatar:   resolvedAuthorAvatar,
 			Media:          signedMediaViews,
 			Comments:       topCommentsList,
+			IsReposted:     cache_service.HasUserReposted(ctx, requestedPostID, callerID),
 		})
 	}
 

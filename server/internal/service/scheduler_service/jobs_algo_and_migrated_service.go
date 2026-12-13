@@ -143,6 +143,7 @@ func registerCategoryCAlgoAndMigratedJobs(eng *Engine) {
 				worker.RunLikeCleanupCycle,
 				worker.RunReactionCleanupCycle,
 				worker.RunSavedCleanupCycle,
+				worker.RunRepostCleanupCycle,
 			}
 			cp.ItemsTotal = int64(len(steps))
 			for idx, fn := range steps {

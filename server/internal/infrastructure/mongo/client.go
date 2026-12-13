@@ -305,6 +305,7 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	messages := db.Collection("messaging.messages")
 	messageReactions := db.Collection("messaging.message_reactions")
 	saved := db.Collection("content.saved")
+	reposts := db.Collection("content.reposts")
 	notifications := db.Collection("activity.notifications")
 	userRecoSkips := db.Collection(variables.MongoCollUserRecoSkips)
 
@@ -376,9 +377,19 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		Options: options.Index().SetUnique(true),
 	})
 
+	_, err18 := reposts.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "user_id", Value: 1}, {Key: "original_post_id", Value: 1}},
+			Options: options.Index().SetUnique(true),
+		},
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "original_post_id", Value: 1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
+	})
+
 	slidingCollections := []*mongo.Collection{
 		users, userSettings, sessions, relations, posts, comments,
-		likes, media, conversations, members, messages, messageReactions, saved, userPasskeys, articles, billingEntitlements,
+		likes, media, conversations, members, messages, messageReactions, saved, reposts, userPasskeys, articles, billingEntitlements,
 	}
 
 	var ttlErrs []error
@@ -389,5 +400,5 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, err17, numan_error.Join(ttlErrs...))
+	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, err17, err18, numan_error.Join(ttlErrs...))
 }

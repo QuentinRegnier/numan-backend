@@ -30,6 +30,8 @@ var (
 	Members               *Collection
 	Relations             *Collection
 	Saved                 *Collection // ZSET des favoris de l'utilisateur
+	RepostObjects         *Collection // OBJECT (MsgPack) des alias de republications (résolution anti-chaîne O(1))
+	UserRepostsIndex      *Collection // ZSET des republications d'un utilisateur (onglet Reposts du profil)
 	PostComments          *Collection // ZSET des commentaires d'un post
 	UserTimeline          *Collection // ZSET de la timeline d'un utilisateur
 	NotificationsObj      *Collection
@@ -85,8 +87,10 @@ var (
 	AuthorPostWindows    *Collection // ZSET glissant 24h des publications par auteur (anti-flood)
 
 	// --- FAMILLE 6 : INTERACTIONS & IDEMPOTENCE (Tier 1 Core) ---
-	PostLikesSet    *Collection // SET d'idempotence des likes de posts (LongTTL 30j + réhydratation L2/L3)
-	CommentLikesSet *Collection // SET d'idempotence des likes de commentaires (LongTTL 30j + réhydratation L2/L3)
+	PostLikesSet      *Collection // SET d'idempotence des likes de posts (LongTTL 30j + réhydratation L2/L3)
+	CommentLikesSet   *Collection // SET d'idempotence des likes de commentaires (LongTTL 30j + réhydratation L2/L3)
+	PostRepostsSet    *Collection // SET d'idempotence des republications par post (LongTTL 30j + réhydratation L2/L3)
+	PostVIPRepostTags *Collection // SET des user_id VIP ayant injecté user:<B_id> sur un post (purge propre)
 
 	// --- FAMILLE 7 : MESSAGERIE & SYNCHRONISATION INBOX (Tier 1 Core) ---
 	ConvParticipants  *Collection
@@ -178,6 +182,8 @@ func InitCacheDatabase() {
 	Members = newObjectCollection("object_cache:member", variables.StandardTTL)
 	Relations = newObjectCollection("object_cache:rel", variables.StandardTTL)
 	Saved = newObjectCollection("object_cache:saved:zset", variables.StandardTTL)
+	RepostObjects = newObjectCollection("object_cache:repost", variables.StandardTTL)
+	UserRepostsIndex = newObjectCollection("user_cache:reposts:zset", variables.StandardTTL)
 	PostComments = newObjectCollection("object:comments:zset", variables.StandardTTL)
 	UserTimeline = newObjectCollection("user_cache:posts:zset", variables.StandardTTL)
 	NotificationsObj = newObjectCollection("object_cache:notification", variables.StandardTTL)
@@ -235,6 +241,8 @@ func InitCacheDatabase() {
 	// --- FAMILLE 6 : INTERACTIONS & IDEMPOTENCE (Tier 1 Core) ---
 	PostLikesSet = newCoreCollection("post:likes_set", variables.LongTTL)
 	CommentLikesSet = newCoreCollection("comment:likes_set", variables.LongTTL)
+	PostRepostsSet = newCoreCollection("post:reposts_set", variables.LongTTL)
+	PostVIPRepostTags = newCoreCollection("post:vip_repost_tags", variables.LongTTL)
 
 	// --- FAMILLE 7 : MESSAGERIE & SYNCHRONISATION INBOX (Tier 1 Core) ---
 	ConvParticipants = newCoreCollection("conv:participants", variables.NoTTL)
@@ -317,7 +325,7 @@ func RefreshStandardTTL(newTTL time.Duration) {
 	collections := []*Collection{
 		// Famille 1 : OBJECT Cache (20 collections)
 		Users, UserSettings, Posts, Comments, Media, MediaBlobs, MediaBlobBySHA256, Messages, Conversations,
-		Members, Relations, Saved, PostComments, UserTimeline, NotificationsObj,
+		Members, Relations, Saved, RepostObjects, UserRepostsIndex, PostComments, UserTimeline, NotificationsObj,
 		MessageReactionCounts, MessageUserReactions, POIReviews, POIReviewsByPOI,
 		POIReviewUserIndex,
 		// Famille 2 : Auth & Sessions (3 collections)

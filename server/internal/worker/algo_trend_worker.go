@@ -124,7 +124,7 @@ func processHashtagTrendsForLang(ctx context.Context, lang int, now time.Time, d
 		// Tags directs (100% du score)
 		for _, rawTag := range p.Hashtags {
 			tag := service.ResolveCanonicalTag(ctx, rawTag, lang)
-			if tag == "" || strings.HasPrefix(tag, variables.AuthorTagPrefix) {
+			if tag == "" || strings.HasPrefix(tag, variables.AuthorTagPrefix) || strings.HasPrefix(tag, variables.VIPRepostTagPrefix) {
 				continue
 			}
 			if postScoresByTag[tag] == nil {
@@ -138,7 +138,7 @@ func processHashtagTrendsForLang(ctx context.Context, lang int, now time.Time, d
 		// Tags indirects issus des commentaires (pondération 0.65)
 		for _, rawTag := range p.IndirectHashtags {
 			tag := service.ResolveCanonicalTag(ctx, rawTag, lang)
-			if tag == "" || strings.HasPrefix(tag, variables.AuthorTagPrefix) {
+			if tag == "" || strings.HasPrefix(tag, variables.AuthorTagPrefix) || strings.HasPrefix(tag, variables.VIPRepostTagPrefix) {
 				continue
 			}
 			if postScoresByTag[tag] == nil {

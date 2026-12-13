@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -151,8 +152,10 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 	// 1.5 OPTIMISATION "JUSTIN BIEBER" : Injection des auteurs SUIVIS PAR l'utilisateur (out:1 / out:2)
 	if followedIDs, errRel := cache_service.GetSpeedFollowingIndex(ctx, userID); errRel == nil && len(followedIDs) > 0 {
 		for _, followedID := range followedIDs {
-			vipTag := fmt.Sprintf("user_%d", followedID)
+			vipTag := fmt.Sprintf("%s%d", variables.AuthorTagPrefix, followedID)
 			userTelemetryMap[vipTag] = 1.0 // Poids maximum pour les créateurs choisis
+			vipRepostTag := fmt.Sprintf("%s%d", variables.VIPRepostTagPrefix, followedID)
+			userTelemetryMap[vipRepostTag] = 1.0 // Fan-out-on-Read des republications VIP (user:<B_id>)
 		}
 	}
 
@@ -186,8 +189,9 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 
 		finalTagCloud[coreTag] += personalAffinity * 1.0 * tagBoost
 
-		// Gain CPU : On ne fait pas d'expansion de graphe sur les tags d'auteurs
-		if len(coreTag) > 5 && coreTag[:5] == "user_" {
+		// Gain CPU : On ne fait pas d'expansion de graphe sur les tags techniques d'auteurs ou de reposts VIP
+		if (len(coreTag) > 5 && coreTag[:5] == variables.AuthorTagPrefix) ||
+			(len(coreTag) > len(variables.VIPRepostTagPrefix) && coreTag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix) {
 			continue
 		}
 
@@ -297,7 +301,22 @@ func fillBasket(ctx context.Context, userID int64, basket *candidateBasket, quot
 				targetForThisTag = 1
 			}
 
+			prevLen := basket.size()
 			addedCount := fetchTagCandidatesForLang(ctx, userID, basket, resolvedLang, tag, currentDateStr, yesterdayDateStr, currentWeekStr, targetForThisTag)
+			if addedCount > 0 && len(tag) > len(variables.VIPRepostTagPrefix) && tag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix {
+				if vipActorID, errParse := strconv.ParseInt(tag[len(variables.VIPRepostTagPrefix):], 10, 64); errParse == nil && vipActorID > 0 {
+					nowMs := domain.NowMillis()
+					basket.mutex.RLock()
+					newItems := make([]int64, 0, addedCount)
+					for idx := prevLen; idx < len(basket.Items); idx++ {
+						newItems = append(newItems, basket.Items[idx].PostID)
+					}
+					basket.mutex.RUnlock()
+					for _, pid := range newItems {
+						basket.mergeRepostContext(pid, 0, vipActorID, nowMs)
+					}
+				}
+			}
 			successfullyAddedFromTags += addedCount
 		}
 
@@ -308,7 +327,8 @@ func fillBasket(ctx context.Context, userID int64, basket *candidateBasket, quot
 		// EXPANSION DYNAMIQUE (1-Hop dans la langue cible)
 		newDiscoveredTags := make(map[string]float64)
 		for tag, weight := range workingTagCloud {
-			if len(tag) > 5 && tag[:5] == "user_" {
+			if (len(tag) > 5 && tag[:5] == variables.AuthorTagPrefix) ||
+				(len(tag) > len(variables.VIPRepostTagPrefix) && tag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix) {
 				continue
 			}
 			neighborTags := cache_service.GetRelatedTagsLazy(ctx, tag, resolvedLang)

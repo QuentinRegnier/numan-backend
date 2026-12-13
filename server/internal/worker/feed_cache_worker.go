@@ -2,12 +2,15 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/feed_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
@@ -142,6 +145,12 @@ func formatMailboxMember(postID, authorID int64) string {
 	return strconv.FormatInt(postID, 10)
 }
 
+// formatMailboxRepostMember encode une entrée légère de republication dans FeedsMailbox :
+// "{originalPostID}:r:{repostID}:{actorID}".
+func formatMailboxRepostMember(postID, repostID, actorID int64) string {
+	return fmt.Sprintf("%d:r:%d:%d", postID, repostID, actorID)
+}
+
 // isAuthorFanOutThrottled vérifie si un auteur a déjà atteint son quota quotidien de Fan-Out
 // sur une fenêtre glissante de 24h (variables.FanOutMaxPostsPerAuthorPerDay).
 func isAuthorFanOutThrottled(ctx context.Context, authorID, postID int64) bool {
@@ -254,6 +263,117 @@ func handleSocialFanOut(ctx context.Context, events []redis.AsyncEvent) {
 				continue
 			}
 			recordAuthorFanOut(ctx, authorID, postID)
+		} else if evt.Type == redis.EntityRepost && evt.Action == redis.ActionCreate {
+			handleRepostFanOutCreate(ctx, evt)
+		} else if evt.Type == redis.EntityRepost && evt.Action == redis.ActionDelete {
+			handleRepostFanOutDelete(ctx, evt)
 		}
 	}
+}
+
+// handleRepostFanOutCreate applique le routage hybride des republications :
+// - Comptes classiques (< FanOutVIPThreshold) : Fan-out-on-Write dans FeedsMailbox.
+// - Comptes célébrités (>= FanOutVIPThreshold) : Fan-out-on-Read via injection du tag `user:<B_id>`.
+func handleRepostFanOutCreate(ctx context.Context, evt redis.AsyncEvent) {
+	jsonBytes, errMarshal := json.Marshal(evt.Payload)
+	if errMarshal != nil {
+		numan_log.Warn(ctx).Err(errMarshal).Worker("feed_fanout").Msg("repost_fanout_marshal_failed")
+		return
+	}
+	var rp repost_models.RepostPayload
+	if errUnmarshal := json.Unmarshal(jsonBytes, &rp); errUnmarshal != nil {
+		numan_log.Warn(ctx).Err(errUnmarshal).Worker("feed_fanout").Msg("repost_fanout_unmarshal_failed")
+		return
+	}
+	if rp.OriginalPostID <= 0 || rp.UserID <= 0 {
+		return
+	}
+
+	p, errFallback := getPostWithFallback(ctx, rp.OriginalPostID)
+	if errFallback != nil || p.Visibility != variables.PostVisibilityAll {
+		return
+	}
+
+	actorID := rp.UserID
+	followerCount := cache_service.GetFollowerCount(ctx, actorID)
+
+	// Bascule célébrité (Fan-out-on-Read >= FanOutVIPThreshold)
+	if followerCount >= variables.FanOutVIPThreshold {
+		if errTag := cache_service.InjectVIPRepostTag(ctx, p, actorID, rp.CreatedAt); errTag != nil {
+			numan_log.Warn(ctx).Err(errTag).Worker("feed_fanout").PostID(rp.OriginalPostID).Int64("repost_id", rp.ID).Int64("actor_id", actorID).Bool("is_vip", true).Msg("repost_vip_tag_inject_failed")
+			return
+		}
+		numan_log.Info(ctx).
+			Worker("feed_fanout").
+			Action(numan_log.ActionFanOut).
+			PostID(rp.OriginalPostID).
+			Int64("repost_id", rp.ID).
+			Int64("actor_id", actorID).
+			Bool("is_vip", true).
+			Int64("follower_count", followerCount).
+			Msg("repost_vip_tag_injected")
+		return
+	}
+
+	// Compte classique (< FanOutVIPThreshold) : Fan-out-on-Write dans FeedsMailbox
+	if isAuthorFanOutThrottled(ctx, actorID, rp.OriginalPostID) {
+		numan_log.Info(ctx).
+			Worker("feed_fanout").
+			PostID(rp.OriginalPostID).
+			Int64("repost_id", rp.ID).
+			Int64("actor_id", actorID).
+			Bool("is_vip", false).
+			Int("max_per_day", variables.FanOutMaxPostsPerAuthorPerDay).
+			Msg("repost_fanout_skipped_actor_throttled")
+		return
+	}
+
+	targetIDs, errGraph := cache_service.GetSpeedRelationsIndex(ctx, actorID)
+	if errGraph != nil {
+		numan_log.Warn(ctx).Err(errGraph).Worker("feed_fanout").Dep(numan_log.DepRedis).PostID(rp.OriginalPostID).Int64("actor_id", actorID).Msg("repost_fanout_social_graph_read_failed")
+		return
+	}
+	if len(targetIDs) == 0 {
+		return
+	}
+
+	ts := rp.CreatedAt
+	if ts <= 0 {
+		ts = domain.NowMillis()
+	}
+	member := formatMailboxRepostMember(rp.OriginalPostID, rp.ID, actorID)
+	if errPipe := redis.FeedsMailbox.ZAddAndTrimBatch(ctx, targetIDs, float64(ts), member, int64(variables.FanOutRetentionLimit)); errPipe != nil {
+		numan_log.Error(ctx).Err(errPipe).Worker("feed_fanout").Dep(numan_log.DepRedis).PostID(rp.OriginalPostID).Int64("repost_id", rp.ID).Count(len(targetIDs)).Msg("repost_fanout_mailbox_pipeline_failed")
+		return
+	}
+	recordAuthorFanOut(ctx, actorID, rp.OriginalPostID)
+	numan_log.Info(ctx).
+		Worker("feed_fanout").
+		Action(numan_log.ActionFanOut).
+		PostID(rp.OriginalPostID).
+		Int64("repost_id", rp.ID).
+		Int64("actor_id", actorID).
+		Bool("is_vip", false).
+		Count(len(targetIDs)).
+		Msg("repost_mailbox_fanout_dispatched")
+}
+
+// handleRepostFanOutDelete retire proprement le tag VIP `user:<B_id>` lors de l'annulation d'un repost.
+func handleRepostFanOutDelete(ctx context.Context, evt redis.AsyncEvent) {
+	jsonBytes, errMarshal := json.Marshal(evt.Payload)
+	if errMarshal != nil {
+		return
+	}
+	var rp repost_models.RepostPayload
+	if errUnmarshal := json.Unmarshal(jsonBytes, &rp); errUnmarshal != nil {
+		return
+	}
+	if rp.OriginalPostID <= 0 || rp.UserID <= 0 {
+		return
+	}
+	if p, err := getPostWithFallback(ctx, rp.OriginalPostID); err == nil && p.ID > 0 {
+		_ = cache_service.RemoveVIPRepostTag(ctx, p, rp.UserID)
+		return
+	}
+	_ = cache_service.RemoveVIPRepostTag(ctx, post_models.PostPayload{ID: rp.OriginalPostID}, rp.UserID)
 }

@@ -12,13 +12,15 @@ import (
 
 // interaction représente un micro-événement (Réaction, Non-lu ou Avis/Note POI).
 type interaction struct {
-	ActorID     int64
-	TargetID    int64
-	Type        string
-	Timestamp   int64
-	Emoji       string // Spécifique pour les réactions ("❤️", "😂")
-	Delta       int    // Direction du compteur (+1, -1, ou delta net d'avis)
-	RatingDelta int64  // Delta cumulé de note (spécifique pour poi_review)
+	ActorID         int64
+	TargetID        int64
+	Type            string
+	Timestamp       int64
+	Emoji           string // Spécifique pour les réactions ("❤️", "😂")
+	Delta           int    // Direction du compteur (+1, -1, ou delta net d'avis)
+	RatingDelta     int64  // Delta cumulé de note (spécifique pour poi_review)
+	ViaRepostID     int64  // Attribution analytique (via_repost_id > 0)
+	InteractionKind string // "like", "comment", "view"
 }
 
 // Canal asynchrone bufferisé global pour absorber les pics de charge (Backpressure)
@@ -86,6 +88,27 @@ func RegisterPOIReview(poiID int64, ratingDelta int64, reviewCountDelta int) {
 	}
 }
 
+// RegisterRepostAttribution enregistre une attribution analytique (like, commentaire, vue)
+// effectuée via une republication (via_repost_id) dans le tampon asynchrone d'interactions.
+func RegisterRepostAttribution(repostID, postID, actorID int64, interactionKind string) {
+	if repostID <= 0 || postID <= 0 || interactionKind == "" {
+		return
+	}
+	select {
+	case interactionChan <- interaction{
+		ActorID:         actorID,
+		TargetID:        postID,
+		Type:            "repost_attribution",
+		ViaRepostID:     repostID,
+		InteractionKind: interactionKind,
+		Delta:           1,
+		Timestamp:       domain.TimeToMillis(domain.NowTime()),
+	}:
+	default:
+		numan_log.Warn(context.Background()).Worker("interaction").PostID(postID).Int64("repost_id", repostID).Str("kind", interactionKind).Msg("interaction_buffer_full_repost_attribution_dropped")
+	}
+}
+
 // flushInteractionsPeriodically est la boucle infinie qui consomme le tampon RAM
 // et envoie des paquets agrégés vers la file Redis.
 func flushInteractionsPeriodically() {
@@ -127,6 +150,7 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 	// ── ÉTAPE 1 : AGRÉGATION MATHÉMATIQUE EN RAM (RÉDUCTION DES I/O) ────────
 	reactionsToAdd := make(map[int64]map[string]int) // Map tridimensionnelle: msgID -> emoji -> delta
 	poiCounterDeltas := make(map[int64]poiCounterDelta)
+	repostAttrCounts := make(map[int64]map[string]int) // repostID -> kind -> count
 
 	for _, item := range batch {
 		switch item.Type {
@@ -142,7 +166,22 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 				d.reviewCount += item.Delta
 				poiCounterDeltas[item.TargetID] = d
 			}
+		case "repost_attribution":
+			if item.ViaRepostID > 0 && item.InteractionKind != "" {
+				if repostAttrCounts[item.ViaRepostID] == nil {
+					repostAttrCounts[item.ViaRepostID] = make(map[string]int)
+				}
+				repostAttrCounts[item.ViaRepostID][item.InteractionKind] += item.Delta
+			}
 		}
+	}
+
+	for repostID, kinds := range repostAttrCounts {
+		numan_log.Info(ctx).
+			Worker("interaction").
+			Int64("repost_id", repostID).
+			Interface("attributed_interactions", kinds).
+			Msg("repost_analytical_attribution_flushed")
 	}
 
 	var eventsToQueue []redis.AsyncEvent

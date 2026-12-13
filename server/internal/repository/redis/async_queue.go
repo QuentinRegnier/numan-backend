@@ -50,6 +50,7 @@ const (
 	EntityReport             EntityType = "Reports"
 	EntityTelemetry          EntityType = "Telemetry"
 	EntitySaved              EntityType = "Saved"
+	EntityRepost             EntityType = "Reposts"
 	EntityPasskey            EntityType = "Passkeys"
 	EntityNotification       EntityType = "Notifications"
 	EntityPOI                EntityType = "POIs"

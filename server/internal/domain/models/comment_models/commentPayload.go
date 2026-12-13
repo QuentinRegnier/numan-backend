@@ -9,15 +9,16 @@ import (
 
 // Structure interne correspondant exactement au schéma Postgres content.comments
 type CommentPayload struct {
-	ID         int64  `json:"id"`
-	PostID     int64  `json:"post_id"`
-	UserID     int64  `json:"user_id"`
-	Content    string `json:"content"`
-	Visibility int    `json:"visibility"`
-	LikeCount  int    `json:"like_count" bson:"like_count"` // <-- Ligne à ajouter
-	Score      int    `json:"score" bson:"score"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
+	ID          int64  `json:"id"`
+	PostID      int64  `json:"post_id"`
+	UserID      int64  `json:"user_id"`
+	Content     string `json:"content"`
+	Visibility  int    `json:"visibility"`
+	LikeCount   int    `json:"like_count" bson:"like_count"` // <-- Ligne à ajouter
+	Score       int    `json:"score" bson:"score"`
+	ViaRepostID *int64 `json:"via_repost_id,omitempty" bson:"via_repost_id,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 // Validate vérifie les invariants métier d'un CommentPayload avant mise en cache ou persistance.

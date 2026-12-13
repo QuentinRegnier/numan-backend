@@ -36,5 +36,6 @@ type GetPostOutput struct {
 	AuthorAvatar   media_models.MediaView            `json:"author_avatar,omitempty"`   // ✅ NOUVEAU
 	Media          []media_models.MediaView          `json:"media,omitempty"`
 	Comments       []comment_models.GetCommentOutput `json:"comments,omitempty"`
+	IsReposted     bool                              `json:"is_reposted,omitempty"`
 	Error          string                            `json:"numan_error,omitempty"`
 }

@@ -35,6 +35,7 @@ var (
 	Messages            *Collection
 	MessageReactions    *Collection
 	Saved               *Collection
+	Reposts             *Collection
 	Passkeys            *Collection
 	Notifications       *Collection
 	UserRecoSkips       *Collection
@@ -60,6 +61,7 @@ func InitCacheDatabase() {
 	schemaMessages := schemas.MessagesSchema
 	schemaMessageReactions := schemas.MessageReactionsSchema
 	schemaSaved := schemas.SavedSchema
+	schemaReposts := schemas.RepostsSchema
 	schemaPasskeys := schemas.PasskeysSchema
 	schemaNotifications := schemas.NotificationsSchema
 	schemaUserRecoSkips := schemas.UserRecoSkipsSchema
@@ -81,6 +83,7 @@ func InitCacheDatabase() {
 	Messages = newMongoCollection(variables.MongoDatabaseName, "messaging.messages", schemaMessages)
 	MessageReactions = newMongoCollection(variables.MongoDatabaseName, "messaging.message_reactions", schemaMessageReactions)
 	Saved = newMongoCollection(variables.MongoDatabaseName, "content.saved", schemaSaved)
+	Reposts = newMongoCollection(variables.MongoDatabaseName, "content.reposts", schemaReposts)
 	Passkeys = newMongoCollection(variables.MongoDatabaseName, "auth.user_passkeys", schemaPasskeys)
 	Notifications = newMongoCollection(variables.MongoDatabaseName, "activity.notifications", schemaNotifications)
 	UserRecoSkips = newMongoCollection(variables.MongoDatabaseName, variables.MongoCollUserRecoSkips, schemaUserRecoSkips)

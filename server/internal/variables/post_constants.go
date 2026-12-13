@@ -8,6 +8,12 @@ const (
 	// Préfixe utilisé pour tagger automatiquement l'auteur dans ses propres publications
 	AuthorTagPrefix = "user_"
 
+	// Préfixe utilisé pour injecter dynamiquement un tag technique d'identité célébrité lors d'un repost VIP (Fan-out-on-Read)
+	VIPRepostTagPrefix = "user:"
+
+	// Marqueur sentinelle indiquant qu'un utilisateur n'a aucune republication (anti-Cache Penetration)
+	UserRepostsEmptyMarker = "-1"
+
 	// Niveaux de permissions pour les identifications (tags) et mentions
 	TagPermissionEveryone  = 0
 	TagPermissionFollowers = 1

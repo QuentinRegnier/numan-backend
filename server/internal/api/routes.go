@@ -25,6 +25,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/profile_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/relation_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/report_handlers"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/repost_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/saved_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/search_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/security_handlers"
@@ -176,6 +177,11 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.POST("/saved/get", saved_handlers.GetSavedPostsHandler)   //
 	secured.POST("/saved/set", saved_handlers.SavePostHandler)        //
 	secured.DELETE("/saved/delete", saved_handlers.UnsavePostHandler) //
+
+	// Reposts (Republications — alias légers, POST JSON uniquement)
+	secured.POST("/repost/set", repost_handlers.CreateRepostHandler)
+	secured.POST("/repost/delete", repost_handlers.DeleteRepostHandler)
+	secured.POST("/repost/user/get", repost_handlers.GetUserRepostsHandler)
 
 	// --- Reglage ---
 	secured.PUT("/settings/profile/update", user_settings_handlers.UpdateProfileHandler)             //

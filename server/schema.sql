@@ -195,6 +195,7 @@ CREATE TABLE content.posts (
     like_count          integer  NOT NULL DEFAULT 0,
     comment_count       integer  NOT NULL DEFAULT 0,
     view_count          integer  NOT NULL DEFAULT 0,
+    repost_count        integer  NOT NULL DEFAULT 0 CHECK (repost_count >= 0),
     report_count        integer  NOT NULL DEFAULT 0,
     has_media           boolean  NOT NULL DEFAULT false,
     vector              real[],
@@ -215,10 +216,11 @@ CREATE TABLE content.comments (
     user_id     bigint  NOT NULL,
     content     text    NOT NULL,
     visibility  integer NOT NULL DEFAULT 0,
-    like_count  integer NOT NULL DEFAULT 0,
-    score       integer NOT NULL DEFAULT 0,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    like_count    integer NOT NULL DEFAULT 0,
+    score         integer NOT NULL DEFAULT 0,
+    via_repost_id bigint,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    updated_at    timestamptz NOT NULL DEFAULT now()
 ) WITH (fillfactor = 85, autovacuum_vacuum_scale_factor = 0.05);
 
 /* content.media_blobs — physical content-addressed S3 blobs (SHA-256 deduplication).
@@ -288,9 +290,10 @@ CREATE TABLE content.media (
 CREATE TABLE content.likes (
     id           bigint   NOT NULL,
     target_type  smallint NOT NULL,
-    target_id    bigint   NOT NULL,
-    user_id      bigint   NOT NULL,
-    created_at   timestamptz NOT NULL DEFAULT now()
+    target_id     bigint   NOT NULL,
+    user_id       bigint   NOT NULL,
+    via_repost_id bigint,
+    created_at    timestamptz NOT NULL DEFAULT now()
 );
 
 /* content.saved — bookmarks. */
@@ -299,6 +302,15 @@ CREATE TABLE content.saved (
     user_id    bigint NOT NULL,
     post_id    bigint NOT NULL,
     created_at bigint NOT NULL DEFAULT util.now_ms()
+);
+
+/* content.reposts — pure lightweight alias pointers to root original posts (no content duplication, no chains). */
+CREATE TABLE content.reposts (
+    id               bigint NOT NULL,
+    user_id          bigint NOT NULL,
+    original_post_id bigint NOT NULL,
+    created_at       bigint NOT NULL DEFAULT util.now_ms(),
+    deleted_at       bigint
 );
 
 /* content.tags — canonical hashtag registry (worker inserts (slug,is_community) ON CONFLICT DO NOTHING). */
@@ -520,6 +532,9 @@ ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_user_id_post_id_key UNIQUE (user_id, post_id);
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.saved       ADD CONSTRAINT saved_post_id_fkey FOREIGN KEY (post_id) REFERENCES content.posts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY content.reposts     ADD CONSTRAINT reposts_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY content.reposts     ADD CONSTRAINT reposts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY content.reposts     ADD CONSTRAINT reposts_original_post_id_fkey FOREIGN KEY (original_post_id) REFERENCES content.posts(id) ON DELETE CASCADE;
 -- messaging
 ALTER TABLE ONLY messaging.conversations ADD CONSTRAINT conversations_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY messaging.conversations ADD CONSTRAINT conversations_last_message_id_key UNIQUE (last_message_id);
@@ -586,6 +601,10 @@ CREATE INDEX idx_likes_user           ON content.likes (user_id, target_type, cr
 -- saved: newest-first pages + reverse lookup (also serves the FK cascade from posts)
 CREATE INDEX idx_saved_user_created ON content.saved (user_id, created_at DESC, id DESC);
 CREATE INDEX idx_saved_post         ON content.saved (post_id);
+-- reposts: active idempotency constraint + profile timeline + post reverse lookup
+CREATE UNIQUE INDEX uq_reposts_user_post_active ON content.reposts (user_id, original_post_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_reposts_user_created           ON content.reposts (user_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_reposts_post_active            ON content.reposts (original_post_id) WHERE deleted_at IS NULL;
 -- media_blobs: 2-phase GC scan (active=1, pending_delete=2, purging=3)
 CREATE INDEX idx_media_blobs_gc   ON content.media_blobs (storage_status, grace_until, purge_claimed_at) WHERE storage_status IN (1, 2, 3);
 -- media_visual_index: status/backlog scans & sha256 lookup
@@ -644,7 +663,7 @@ CREATE INDEX idx_banned_certifications_expires ON moderation.banned_certificatio
    the Go `Scan` calls depend on, so each shape is defined once)
    ============================================================================= */
 
-/* content.posts_l3 — the 23-column shape of calls.go:scanPosts (ORDER IS THE CONTRACT).
+/* content.posts_l3 — the 24-column shape of calls.go:scanPosts (ORDER IS THE CONTRACT).
    created_at/updated_at are epoch-ms int64 (PostPayload), content is never NULL (Go scans into string). */
 CREATE VIEW content.posts_l3 AS
 SELECT p.id, p.user_id, COALESCE(p.content, '')::text AS content,
@@ -654,7 +673,7 @@ SELECT p.id, p.user_id, COALESCE(p.content, '')::text AS content,
        p.like_count, p.comment_count, p.view_count, p.report_count, p.has_media,
        p.vector, p.vector_version,
        p.telemetry_dwell_sum, p.telemetry_dwell_sq, p.telemetry_clicks,
-       p.lang
+       p.lang, p.repost_count
 FROM content.posts p;
 
 /* auth.users_l3 — the 24-column shape scanned by func_load_user.go.
@@ -1850,6 +1869,60 @@ CREATE FUNCTION content.func_increment_post_view(p_post_id bigint, p_delta integ
 LANGUAGE sql AS $$ UPDATE content.posts SET view_count = GREATEST(0, view_count + p_delta) WHERE id = p_post_id $$;
 CREATE FUNCTION content.func_increment_post_report(p_post_id bigint, p_delta integer) RETURNS void
 LANGUAGE sql AS $$ UPDATE content.posts SET report_count = GREATEST(0, report_count + p_delta) WHERE id = p_post_id $$;
+CREATE FUNCTION content.func_increment_post_repost(p_post_id bigint, p_delta integer) RETURNS void
+LANGUAGE sql AS $$ UPDATE content.posts SET repost_count = GREATEST(0, repost_count + p_delta) WHERE id = p_post_id $$;
+
+-- Reposts CRUD & query functions (pure alias pointers, zero COUNT(*))
+CREATE FUNCTION content.func_get_repost_by_id(p_repost_id bigint)
+RETURNS TABLE(id bigint, user_id bigint, original_post_id bigint, created_at bigint, deleted_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT r.id, r.user_id, r.original_post_id, r.created_at, r.deleted_at
+    FROM content.reposts r
+    WHERE r.id = p_repost_id
+    LIMIT 1
+$$;
+
+CREATE FUNCTION content.func_get_user_repost_for_post(p_user_id bigint, p_original_post_id bigint)
+RETURNS TABLE(id bigint, user_id bigint, original_post_id bigint, created_at bigint, deleted_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT r.id, r.user_id, r.original_post_id, r.created_at, r.deleted_at
+    FROM content.reposts r
+    WHERE r.user_id = p_user_id
+      AND r.original_post_id = p_original_post_id
+      AND r.deleted_at IS NULL
+    LIMIT 1
+$$;
+
+CREATE FUNCTION content.func_load_user_reposts_keyset(p_user_id bigint, p_limit integer, p_offset integer)
+RETURNS TABLE(id bigint, user_id bigint, original_post_id bigint, created_at bigint, deleted_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT r.id, r.user_id, r.original_post_id, r.created_at, r.deleted_at
+    FROM content.reposts r
+    WHERE r.user_id = p_user_id
+      AND r.deleted_at IS NULL
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT p_limit OFFSET p_offset
+$$;
+
+CREATE FUNCTION content.func_load_post_reposters(p_original_post_id bigint, p_limit integer)
+RETURNS TABLE(user_id bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT r.user_id
+    FROM content.reposts r
+    WHERE r.original_post_id = p_original_post_id
+      AND r.deleted_at IS NULL
+    ORDER BY r.created_at DESC
+    LIMIT p_limit
+$$;
+
+CREATE FUNCTION content.func_soft_delete_repost(p_user_id bigint, p_original_post_id bigint, p_deleted_at bigint) RETURNS void
+LANGUAGE sql AS $$
+    UPDATE content.reposts
+    SET deleted_at = p_deleted_at
+    WHERE user_id = p_user_id
+      AND original_post_id = p_original_post_id
+      AND deleted_at IS NULL
+$$;
 CREATE FUNCTION content.func_increment_post_telemetry(p_post_id bigint, p_dwell_sum double precision,
                                                       p_dwell_sq double precision, p_clicks integer) RETURNS void
 LANGUAGE sql AS $$
@@ -1944,6 +2017,21 @@ LANGUAGE sql AS $$
         DELETE FROM content.saved s USING content.posts p WHERE s.post_id = p.id AND p.visibility < 0
         RETURNING s.post_id)
     SELECT DISTINCT d.post_id FROM del d
+$$;
+
+-- Asynchronous orphan repost cleanup: soft-deletes active reposts whose parent post is deleted, moderated, or non-public.
+CREATE FUNCTION content.func_delete_orphan_reposts() RETURNS TABLE(repost_id bigint, user_id bigint, original_post_id bigint)
+LANGUAGE sql AS $$
+    WITH del AS (
+        UPDATE content.reposts r
+        SET deleted_at = util.now_ms()
+        FROM content.posts p
+        WHERE r.original_post_id = p.id
+          AND r.deleted_at IS NULL
+          AND p.visibility <> 0
+        RETURNING r.id, r.user_id, r.original_post_id
+    )
+    SELECT d.id, d.user_id, d.original_post_id FROM del d
 $$;
 
 /* 2-phase anti-orphan S3 media purge:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 )
 
@@ -13,9 +14,10 @@ import (
 
 // feedData contient la graine et la liste des IDs ordonnés pour une lettre donnée (A, B ou C).
 type feedData struct {
-	Seed    int64   `json:"seed" msgpack:"seed"`
-	PostIDs []int64 `json:"post_ids" msgpack:"post_ids"` // Liste finale ordonnée par la caissière
-	Fused   bool    `json:"fused" msgpack:"fused"`       // Indique si le panier a déjà fusionné avec ses voisins
+	Seed           int64                                 `json:"seed" msgpack:"seed"`
+	PostIDs        []int64                               `json:"post_ids" msgpack:"post_ids"` // Liste finale ordonnée par la caissière
+	RepostContexts map[int64]repost_models.RepostContext `json:"repost_contexts,omitempty" msgpack:"repost_contexts,omitempty"`
+	Fused          bool                                  `json:"fused" msgpack:"fused"` // Indique si le panier a déjà fusionné avec ses voisins
 }
 
 // feedState est la structure interne stockée physiquement dans Redis.

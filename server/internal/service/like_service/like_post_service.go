@@ -77,11 +77,12 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 	// ── ÉTAPE 3 : DÉLÉGATION DE LA PERSISTANCE AUX WORKERS ──────────────────
 
 	likeRecordPayload := like_models.LikePayload{
-		ID:         pkg.GenerateID(),
-		TargetType: variables.LikeTargetTypePost,
-		TargetID:   input.PostID,
-		UserID:     callerID,
-		CreatedAt:  domain.NowTime().Format(time.RFC3339),
+		ID:          pkg.SafeGenerateID(),
+		TargetType:  variables.LikeTargetTypePost,
+		TargetID:    input.PostID,
+		UserID:      callerID,
+		ViaRepostID: input.ViaRepostID,
+		CreatedAt:   domain.NowTime().Format(time.RFC3339),
 	}
 
 	if err := likeRecordPayload.Validate(); err != nil {

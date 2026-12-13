@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -90,6 +91,7 @@ type candidateBasket struct {
 	mutex            sync.RWMutex
 	UniquePostIDsMap map[int64]struct{} // Set pour dédoublonnage en O(1)
 	Items            []basketItem
+	RepostContexts   map[int64]*repost_models.RepostContext // Attribution agrégée par post_id
 	Capacity         int
 	IsFull           bool
 
@@ -116,12 +118,78 @@ func newCandidateBasket(capacity int, seed int64) *candidateBasket {
 	return &candidateBasket{
 		UniquePostIDsMap: make(map[int64]struct{}, capacity),
 		Items:            make([]basketItem, 0, capacity),
+		RepostContexts:   make(map[int64]*repost_models.RepostContext),
 		Capacity:         capacity,
 		IsFull:           false,
 		Seed:             seed,
 		RandomGen:        randomGen,
 		Personality:      personality,
 	}
+}
+
+// mergeRepostContext agrège l'attribution multi-acteurs d'une republication sur le post_id original.
+func (basket *candidateBasket) mergeRepostContext(postID, repostID, actorID, repostedAt int64) {
+	if basket == nil || postID <= 0 || actorID <= 0 {
+		return
+	}
+	basket.mutex.Lock()
+	defer basket.mutex.Unlock()
+	if basket.RepostContexts == nil {
+		basket.RepostContexts = make(map[int64]*repost_models.RepostContext)
+	}
+	existing, exists := basket.RepostContexts[postID]
+	if !exists || existing == nil {
+		basket.RepostContexts[postID] = &repost_models.RepostContext{
+			RepostID:          repostID,
+			RepostedByUserIDs: []int64{actorID},
+			RepostedAt:        repostedAt,
+		}
+		return
+	}
+	alreadyListed := false
+	for _, uid := range existing.RepostedByUserIDs {
+		if uid == actorID {
+			alreadyListed = true
+			break
+		}
+	}
+	if !alreadyListed {
+		existing.RepostedByUserIDs = append(existing.RepostedByUserIDs, actorID)
+	}
+	if repostedAt > existing.RepostedAt {
+		existing.RepostedAt = repostedAt
+		if repostID > 0 {
+			existing.RepostID = repostID
+		}
+	} else if existing.RepostID == 0 && repostID > 0 {
+		existing.RepostID = repostID
+	}
+}
+
+// snapshotRepostContexts retourne une copie valeur de la map des contextes de republication.
+func (basket *candidateBasket) snapshotRepostContexts() map[int64]repost_models.RepostContext {
+	if basket == nil {
+		return nil
+	}
+	basket.mutex.RLock()
+	defer basket.mutex.RUnlock()
+	if len(basket.RepostContexts) == 0 {
+		return nil
+	}
+	out := make(map[int64]repost_models.RepostContext, len(basket.RepostContexts))
+	for pid, rc := range basket.RepostContexts {
+		if rc == nil {
+			continue
+		}
+		actors := make([]int64, len(rc.RepostedByUserIDs))
+		copy(actors, rc.RepostedByUserIDs)
+		out[pid] = repost_models.RepostContext{
+			RepostID:          rc.RepostID,
+			RepostedByUserIDs: actors,
+			RepostedAt:        rc.RepostedAt,
+		}
+	}
+	return out
 }
 
 // Add tente d'insérer un post dans le panier (Dédoublonnage O(1) + Cuckoo Filter)
@@ -265,29 +333,41 @@ func newFeedBaskets(capacity int, seedA, seedB, seedC int64) *feedBaskets {
 	}
 }
 
-// parseMailboxMember décode un membre stocké dans FeedsMailbox.
-// Supporte le format enrichi "{postID}:{authorID}" ainsi que le format legacy "{postID}".
-func parseMailboxMember(raw string) (postID int64, authorID int64, ok bool) {
+// parseMailboxMemberFull décode un membre de FeedsMailbox avec métadonnées de republication optionnelles.
+// Supporte les formats "{postID}:r:{repostID}:{actorID}", "{postID}:{authorID}" et legacy "{postID}".
+func parseMailboxMemberFull(raw string) (postID int64, actorID int64, repostID int64, isRepost bool, ok bool) {
 	if raw == "" {
-		return 0, 0, false
+		return 0, 0, 0, false, false
 	}
-	if idx := strings.IndexByte(raw, ':'); idx >= 0 {
-		pid, errPost := strconv.ParseInt(raw[:idx], 10, 64)
-		if errPost != nil || pid <= 0 {
-			return 0, 0, false
+	parts := strings.Split(raw, ":")
+	if len(parts) == 4 && parts[1] == "r" {
+		pid, errPost := strconv.ParseInt(parts[0], 10, 64)
+		rid, errRep := strconv.ParseInt(parts[2], 10, 64)
+		aid, errActor := strconv.ParseInt(parts[3], 10, 64)
+		if errPost != nil || pid <= 0 || errRep != nil || rid <= 0 || errActor != nil || aid <= 0 {
+			return 0, 0, 0, false, false
 		}
-		aid, errAuthor := strconv.ParseInt(raw[idx+1:], 10, 64)
+		return pid, aid, rid, true, true
+	}
+	if len(parts) == 2 {
+		pid, errPost := strconv.ParseInt(parts[0], 10, 64)
+		if errPost != nil || pid <= 0 {
+			return 0, 0, 0, false, false
+		}
+		aid, errAuthor := strconv.ParseInt(parts[1], 10, 64)
 		if errAuthor != nil || aid < 0 {
 			aid = 0
 		}
-		return pid, aid, true
+		return pid, aid, 0, false, true
 	}
-
-	pid, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || pid <= 0 {
-		return 0, 0, false
+	if len(parts) == 1 {
+		pid, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || pid <= 0 {
+			return 0, 0, 0, false, false
+		}
+		return pid, 0, 0, false, true
 	}
-	return pid, 0, true
+	return 0, 0, 0, false, false
 }
 
 // loadSocialMailbox lit le ZSET préparé par le Worker asynchrone et injecte les posts sociaux
@@ -304,29 +384,41 @@ func loadSocialMailboxIntoBaskets(ctx context.Context, userID int64, socialQuota
 		return 0, nil
 	}
 
-	rawMembers, err := redis.FeedsMailbox.ZRevRange(ctx, userID, 0, -1)
+	zMembers, err := redis.FeedsMailbox.ZRevRangeWithScores(ctx, userID, 0, -1)
 	if err != nil {
 		return 0, err
 	}
-	if len(rawMembers) == 0 {
+	if len(zMembers) == 0 {
 		return 0, nil
 	}
 
 	maxPerAuthor := variables.MailboxMaxPostsPerAuthor
 	authorCounts := make(map[int64]int)
 	seenInBatch := make(map[int64]struct{}, socialQuota)
-	membersToRemove := make([]any, 0, len(rawMembers))
+	membersToRemove := make([]any, 0, len(zMembers))
 	addedCount := 0
 
-	for _, rawMember := range rawMembers {
-		postID, authorID, ok := parseMailboxMember(rawMember)
+	for _, zEntry := range zMembers {
+		rawMember, okStr := zEntry.Member.(string)
+		if !okStr {
+			continue
+		}
+		repostedAt := int64(zEntry.Score)
+		postID, authorID, repostID, isRepost, ok := parseMailboxMemberFull(rawMember)
 		if !ok {
 			membersToRemove = append(membersToRemove, rawMember)
 			continue
 		}
 
-		// Dédoublonnage intra-mailbox (ex. transition format legacy -> "postID:authorID")
+		// Dédoublonnage strict sur post_id + agrégation multi-acteurs des republications (B1, B2, ...)
 		if _, dup := seenInBatch[postID]; dup {
+			if isRepost && authorID > 0 {
+				for _, target := range targets {
+					if target != nil {
+						target.mergeRepostContext(postID, repostID, authorID, repostedAt)
+					}
+				}
+			}
 			membersToRemove = append(membersToRemove, rawMember)
 			continue
 		}
@@ -356,6 +448,9 @@ func loadSocialMailboxIntoBaskets(ctx context.Context, userID int64, socialQuota
 		for _, target := range targets {
 			if target != nil && target.addWithoutSeenCheck(postID, originSocial) {
 				insertedAny = true
+				if isRepost && authorID > 0 {
+					target.mergeRepostContext(postID, repostID, authorID, repostedAt)
+				}
 			}
 		}
 

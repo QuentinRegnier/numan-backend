@@ -112,6 +112,7 @@ const (
 	CodeUnauthorized            = "UNAUTHORIZED"
 	CodeInvalidPayload          = "INVALID_PAYLOAD"
 	CodeConflict                = "RESOURCE_CONFLICT"
+	CodeAlreadyReposted         = "ALREADY_REPOSTED"
 	CodeTooManyRequests         = "TOO_MANY_REQUESTS"
 	CodePayloadTooLarge         = "PAYLOAD_TOO_LARGE"
 	CodeServiceUnavailable      = "SERVICE_UNAVAILABLE"

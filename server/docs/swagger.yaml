@@ -1609,6 +1609,8 @@ definitions:
         type: string
       user_id:
         type: integer
+      via_repost_id:
+        type: integer
       visibility:
         type: integer
     type: object
@@ -1618,6 +1620,8 @@ definitions:
         maxLength: 2200
         type: string
       post_id:
+        type: integer
+      via_repost_id:
         type: integer
     required:
     - content
@@ -2239,6 +2243,13 @@ definitions:
       inbox_update_at:
         type: integer
     type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.FeedItem:
+    properties:
+      post:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput'
+      repost_context:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.RepostContext'
+    type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.GetFeedInput:
     properties:
       force:
@@ -2257,9 +2268,9 @@ definitions:
         description: Le nouveau curseur du client
         type: integer
       posts:
-        description: La donnée riche (Hydratée, signée, filtrée)
+        description: La donnée riche (Hydratée, signée, filtrée, avec repost_context)
         items:
-          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput'
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_feed_models.FeedItem'
         type: array
       status:
         description: Message de confirmation
@@ -2700,6 +2711,8 @@ definitions:
         - unlike
         type: string
       post_id:
+        type: integer
+      via_repost_id:
         type: integer
     required:
     - action
@@ -4147,6 +4160,8 @@ definitions:
         type: array
       data:
         $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.PostPayload'
+      is_reposted:
+        type: boolean
       media:
         items:
           $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.MediaView'
@@ -4212,6 +4227,8 @@ definitions:
           type: integer
         type: array
       priority_level:
+        type: integer
+      repost_count:
         type: integer
       telemetry_clicks:
         type: integer
@@ -4476,6 +4493,71 @@ definitions:
         type: integer
       updated_at:
         type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.CreateRepostInput:
+    properties:
+      post_id:
+        type: integer
+    required:
+    - post_id
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.CreateRepostOutput:
+    properties:
+      created_at:
+        type: integer
+      original_post_id:
+        type: integer
+      repost_id:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.DeleteRepostInput:
+    properties:
+      post_id:
+        type: integer
+    required:
+    - post_id
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.GetUserRepostsInput:
+    properties:
+      force:
+        type: boolean
+      limit:
+        type: integer
+      offset:
+        type: integer
+      user_id:
+        type: integer
+    required:
+    - user_id
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.GetUserRepostsOutput:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.ProfileRepostItem'
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.ProfileRepostItem:
+    properties:
+      original_post_id:
+        type: integer
+      post:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_post_models.GetPostOutput'
+      repost_id:
+        type: integer
+      reposted_at:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.RepostContext:
+    properties:
+      repost_id:
+        type: integer
+      reposted_at:
+        type: integer
+      reposted_by_user_ids:
+        items:
+          type: integer
+        type: array
     type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_saved_models.GetSavedInput:
     properties:
@@ -4862,6 +4944,8 @@ definitions:
       profile_visit:
         description: 'NOUVEAU: Clic sur l''avatar de l''auteur'
         type: boolean
+      via_repost_id:
+        type: integer
     type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_two_factor_models.ConfirmTwoFactorSetupInput:
     properties:
@@ -18921,6 +19005,177 @@ paths:
       summary: Load Reports (Mock)
       tags:
       - admin
+  /repost/delete:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Supprime (soft-delete asynchrone L3, suppression L2/L1) une republication de l'utilisateur courant.
+        Accepte aussi bien l'ID du post original que l'ID du repost. Opération idempotente sans compteur négatif.
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Identifiant du post (ou repost) à annuler
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.DeleteRepostInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Annuler une republication (Unrepost)
+      tags:
+      - reposts
+  /repost/set:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Crée un alias léger de republication pointant vers la publication originale racine (règle anti-chaîne).
+        Si l'utilisateur passe l'ID d'une republication existante, celle-ci est résolue automatiquement vers le post racine.
+        L'opération est idempotente par couple (user_id, original_post_id) et renvoie 409 ALREADY_REPOSTED en cas de doublon.
+
+        **Authentication & Authorization:**
+        - Route sécurisée (JWT + HMAC + RateLimiter + MaxBodySize).
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Identifiant du post (ou repost) à republier
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.CreateRepostInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.CreateRepostOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden (Private Post)
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "409":
+          description: Already Reposted
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Republier une publication (Repost)
+      tags:
+      - reposts
+  /repost/user/get:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Retourne la liste paginée des republications d'un utilisateur depuis l'index dédié `user_reposts_index` (L1 -> L2 -> L3),
+        avec filtrage strict à la lecture (posts supprimés, privés, modérés ou auteurs bloqués ignorés silencieusement).
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Paramètres de pagination du profil cible
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.GetUserRepostsInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_repost_models.GetUserRepostsOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Lister les republications d'un profil (onglet Reposts)
+      tags:
+      - reposts
   /restriction:
     post:
       consumes:

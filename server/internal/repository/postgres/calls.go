@@ -28,6 +28,7 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 		)
 	}
 	hasLangCol := len(cols) >= 23
+	hasRepostCountCol := len(cols) >= 24
 
 	posts := make([]post_models.PostPayload, 0)
 	for rows.Next() {
@@ -60,6 +61,9 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 		}
 		if hasLangCol {
 			scanDest = append(scanDest, &p.Lang)
+		}
+		if hasRepostCountCol {
+			scanDest = append(scanDest, &p.RepostCount)
 		}
 
 		err := rows.Scan(scanDest...)

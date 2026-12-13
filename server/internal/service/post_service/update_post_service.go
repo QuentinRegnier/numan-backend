@@ -95,6 +95,9 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 		if postPayload.Visibility != variables.PostVisibilityAll || oldPostSnapshot.Lang != postPayload.Lang || !equalStringSlices(oldPostSnapshot.Hashtags, postPayload.Hashtags) {
 			cache_service.EvictPostFromPublicTrends(ctx, oldPostSnapshot)
 		}
+		if postPayload.Visibility != variables.PostVisibilityAll {
+			cache_service.PurgeVIPRepostTagsForPost(ctx, oldPostSnapshot)
+		}
 	}
 
 	// ── ÉTAPE 5 : SAUVEGARDE ET DÉLÉGATION AUX WORKERS BATCH ────────────────

@@ -121,6 +121,7 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	delObj(repoRedis.FeedsObject, userID)
 	delObj(repoRedis.FeedsPersonalized, userID)
 	delObj(repoRedis.FeedsMailbox, userID)
+	delObj(repoRedis.UserRepostsIndex, userID)
 	delObj(repoRedis.FeedSchedule, userID)
 	delObj(repoRedis.CuckooSeen, userID)
 
@@ -143,6 +144,8 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 		pidStr := strconv.FormatInt(pid, 10)
 		delObj(repoRedis.Posts, pid)
 		delObj(repoRedis.PostComments, pid)
+		delObj(repoRedis.PostRepostsSet, pid)
+		delObj(repoRedis.PostVIPRepostTags, pid)
 		delObj(repoRedis.ContentVectors, pid)
 		if repoRedis.RankedPosts != nil && repoRedis.RankedPosts.IsReady() {
 			recordErr("ranked_posts_likes_zrem", repoRedis.RankedPosts.ZRem(ctx, "likes", pidStr))

@@ -75,6 +75,7 @@ func flushPostgres(ctx context.Context, events []redis.AsyncEvent) {
 		redis.EntityPost,
 		redis.EntityComment,
 		redis.EntityLike,
+		redis.EntityRepost,
 		redis.EntityMediaBlob,
 		redis.EntityMedia,
 		redis.EntityArticle,
@@ -900,6 +901,55 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		return nil
 	}
 
+	// ── CAS SPÉCIAL : REPUBLICATIONS (Soft-Delete Clé Composite) ────────────
+	if entity == redis.EntityRepost {
+		tx, errTx := postgres.WriteDB().BeginTx(ctx, nil)
+		if errTx != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec démarrage transaction Repost Delete", errTx)
+		}
+
+		stmt, errStmt := tx.Prepare("SELECT content.func_soft_delete_repost($1, $2, $3)")
+		if errStmt != nil {
+			rollbackTx(ctx, tx, "Repost Delete")
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement Repost Delete", errStmt)
+		}
+		defer func(stmt *sql.Stmt) {
+			if errClose := stmt.Close(); errClose != nil {
+				numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("delete_repost").Msg("postgres_stmt_close_failed")
+			}
+		}(stmt)
+
+		for _, e := range events {
+			jsonBytes, errMarshal := json.Marshal(e.Payload)
+			if errMarshal != nil {
+				rollbackTx(ctx, tx, "Repost Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Repost Delete : Échec sérialisation payload", errMarshal)
+			}
+			var r struct {
+				UserID         int64  `json:"user_id"`
+				OriginalPostID int64  `json:"original_post_id"`
+				DeletedAt      *int64 `json:"deleted_at"`
+			}
+			if errUnmarshal := json.Unmarshal(jsonBytes, &r); errUnmarshal != nil {
+				rollbackTx(ctx, tx, "Repost Delete")
+				return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Repost Delete : Échec désérialisation payload", errUnmarshal)
+			}
+			deletedAt := domain.NowMillis()
+			if r.DeletedAt != nil && *r.DeletedAt > 0 {
+				deletedAt = *r.DeletedAt
+			}
+			if _, errExec := stmt.Exec(r.UserID, r.OriginalPostID, deletedAt); errExec != nil {
+				rollbackTx(ctx, tx, "Repost Delete")
+				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution Repost Soft Delete", errExec)
+			}
+		}
+
+		if errCommit := tx.Commit(); errCommit != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Commit Repost Delete", errCommit)
+		}
+		return nil
+	}
+
 	// ── CAS SPÉCIAL : FAVORIS (Clé Composite) ───────────────────────────────
 	if entity == redis.EntitySaved {
 		tx, errTx := postgres.WriteDB().BeginTx(ctx, nil)
@@ -1065,7 +1115,7 @@ func bulkHardDeletePostgres(ctx context.Context, entity redis.EntityType, events
 
 	// Les tables de jointure à clé composite sont déjà supprimées physiquement par bulkDeletePostgres.
 	switch entity {
-	case redis.EntityLike, redis.EntityRelation, redis.EntityMessageReaction, redis.EntitySaved:
+	case redis.EntityLike, redis.EntityRelation, redis.EntityMessageReaction, redis.EntitySaved, redis.EntityRepost:
 		return bulkDeletePostgres(ctx, entity, events)
 	}
 
@@ -1155,6 +1205,7 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 	likeDeltas := make(map[int64]int)
 	commentDeltas := make(map[int64]int)
 	viewDeltas := make(map[int64]int)
+	repostDeltas := make(map[int64]int)
 	commentLikeDeltas := make(map[int64]int)
 
 	// ISOLATION DES MÉTRIQUES DE MODÉRATION
@@ -1189,25 +1240,45 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 				continue
 			}
 			var p struct {
-				TargetType int   `json:"target_type"`
-				TargetID   int64 `json:"target_id"`
+				TargetType  int    `json:"target_type"`
+				TargetID    int64  `json:"target_id"`
+				UserID      int64  `json:"user_id"`
+				ViaRepostID *int64 `json:"via_repost_id"`
 			}
 			if err := json.Unmarshal(jsonBytes, &p); err == nil {
 				if p.TargetType == 0 && p.TargetID != 0 {
 					likeDeltas[p.TargetID] += delta
+					if delta > 0 && p.ViaRepostID != nil && *p.ViaRepostID > 0 {
+						RegisterRepostAttribution(*p.ViaRepostID, p.TargetID, p.UserID, "like")
+					}
 				} else if p.TargetType == 1 && p.TargetID != 0 {
 					commentLikeDeltas[p.TargetID] += delta
 				}
+			}
+		} else if e.Type == redis.EntityRepost {
+			if delta == 0 {
+				continue
+			}
+			var p struct {
+				OriginalPostID int64 `json:"original_post_id"`
+			}
+			if err := json.Unmarshal(jsonBytes, &p); err == nil && p.OriginalPostID != 0 {
+				repostDeltas[p.OriginalPostID] += delta
 			}
 		} else if e.Type == redis.EntityComment {
 			if delta == 0 {
 				continue
 			}
 			var p struct {
-				PostID int64 `json:"post_id"`
+				PostID      int64  `json:"post_id"`
+				UserID      int64  `json:"user_id"`
+				ViaRepostID *int64 `json:"via_repost_id"`
 			}
 			if err := json.Unmarshal(jsonBytes, &p); err == nil && p.PostID != 0 {
 				commentDeltas[p.PostID] += delta
+				if delta > 0 && p.ViaRepostID != nil && *p.ViaRepostID > 0 {
+					RegisterRepostAttribution(*p.ViaRepostID, p.PostID, p.UserID, "comment")
+				}
 			}
 		} else if e.Type == redis.EntityView {
 			if e.Action != redis.ActionCreate {
@@ -1273,6 +1344,9 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 				}
 
 				telemetryClicks[t.PostID] += clicks
+				if t.ViaRepostID != nil && *t.ViaRepostID > 0 {
+					RegisterRepostAttribution(*t.ViaRepostID, t.PostID, 0, "view")
+				}
 			}
 		} else if e.Type == redis.EntityMessage && e.Action == redis.ActionBuild {
 			var p struct {
@@ -1303,6 +1377,14 @@ func updateCountersPostgres(ctx context.Context, events []redis.AsyncEvent) {
 	}
 
 	// B. Exécution vers Procédures Stockées PostgreSQL (Cold Storage L3)
+	for id, delta := range repostDeltas {
+		if delta == 0 {
+			continue
+		}
+		if _, err := postgres.WriteDB().ExecContext(ctx, "SELECT content.func_increment_post_repost($1, $2)", id, delta); err != nil {
+			numan_log.Error(ctx).Err(err).Worker("postgres_batch").Dep(numan_log.DepPostgres).PostID(id).Int("delta", delta).Msg("postgres_increment_post_repost_failed")
+		}
+	}
 	for id, delta := range likeDeltas {
 		if delta == 0 {
 			continue

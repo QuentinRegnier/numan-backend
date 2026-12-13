@@ -55,15 +55,16 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	initialScore := priorityLevel * variables.CommentPriorityMultiplier // Remplace le '10000' magique
 
 	commentPayload := comment_models.CommentPayload{
-		ID:         pkg.GenerateID(),
-		PostID:     input.PostID,
-		UserID:     callerID,
-		Content:    cleanContent,
-		Visibility: 0,
-		LikeCount:  0,
-		Score:      initialScore,
-		CreatedAt:  currentTime,
-		UpdatedAt:  currentTime,
+		ID:          pkg.SafeGenerateID(),
+		PostID:      input.PostID,
+		UserID:      callerID,
+		Content:     cleanContent,
+		Visibility:  0,
+		LikeCount:   0,
+		Score:       initialScore,
+		ViaRepostID: input.ViaRepostID,
+		CreatedAt:   currentTime,
+		UpdatedAt:   currentTime,
 	}
 
 	if err := commentPayload.Validate(); err != nil {

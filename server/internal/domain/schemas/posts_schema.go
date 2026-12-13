@@ -17,6 +17,7 @@ var PostsSchema = map[string]reflect.Kind{
 	"like_count":          reflect.Int,
 	"comment_count":       reflect.Int,
 	"view_count":          reflect.Int,
+	"repost_count":        reflect.Int,
 	"report_count":        reflect.Int,
 	"has_media":           reflect.Bool,
 	"ia_score_max":        reflect.Float64,

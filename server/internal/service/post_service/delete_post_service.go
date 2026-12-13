@@ -56,6 +56,7 @@ func DeletePost(ctx context.Context, callerID int64, input post_models.DeletePos
 		numan_log.Warn(ctx).Err(errVec).Dep(numan_log.DepRedis).PostID(input.PostID).Msg("post_delete_lsh_vectors_purge_failed")
 	}
 	cache_service.EvictPostFromPublicTrends(ctx, postPayload)
+	cache_service.PurgeVIPRepostTagsForPost(ctx, postPayload)
 
 	// E. Purge absolue des Médias associés en RAM (Eux ne sont pas requis en Tombstone)
 	for _, mediaID := range postPayload.MediaIDs {

@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/feed_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
@@ -18,7 +19,7 @@ import (
 )
 
 // GetFeed orchestre la distribution, la rotation (A/B/C), l'élargissement et l'hydratation des posts.
-func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput) ([]post_models.GetPostOutput, int, string, error) {
+func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput) ([]feed_models.FeedItem, int, string, error) {
 	if err := input.Validate(); err != nil {
 		// Error already wrapped by feed_models.GetFeedInput.Validate; propagate it without wrapping again.
 		return nil, 0, "", err
@@ -87,7 +88,8 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	}
 
 	// ── ÉTAPE 4 : Boucle d'hydratation sécurisée (Remplissage strict) ─────
-	var hydratedFeed []post_models.GetPostOutput
+	var hydratedFeed []feed_models.FeedItem
+	seenFeedPostIDs := make(map[int64]struct{}, variables.FeedPageSize)
 	missingPostsCount := variables.FeedPageSize
 	currentScrollIndex := input.LastSeenIndex
 
@@ -95,18 +97,27 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		refreshOptions.LastSeenIndex = currentScrollIndex
 		refreshOptions.FetchCount = missingPostsCount
 
-		// Extraction via les Tampons Tournants A/B/C
-		fetchedIDs, err := algorithm_service.HandlePullToRefresh(ctx, refreshOptions)
+		// Extraction via les Tampons Tournants A/B/C (avec contexte de republication)
+		fetchedCandidates, err := algorithm_service.HandlePullToRefreshWithContext(ctx, refreshOptions)
 		// Empêche le déclenchement répété du mode Force lors des itérations suivantes de la boucle d'hydratation
 		if refreshOptions.IsForce {
 			refreshOptions.IsForce = false
 			currentScrollIndex = 0
 		}
-		if err != nil || len(fetchedIDs) == 0 {
+		if err != nil || len(fetchedCandidates) == 0 {
 			break // ZSET épuisé, on arrête l'hydratation
 		}
 
-		// Hydratation riche (Média HMAC, Commentaires, Pseudos, Visibilité)
+		fetchedIDs := make([]int64, 0, len(fetchedCandidates))
+		repostCtxByPostID := make(map[int64]*repost_models.RepostContext)
+		for _, cand := range fetchedCandidates {
+			fetchedIDs = append(fetchedIDs, cand.PostID)
+			if cand.RepostContext != nil {
+				repostCtxByPostID[cand.PostID] = cand.RepostContext
+			}
+		}
+
+		// Hydratation riche (Média HMAC, Commentaires, Pseudos, Visibilité, IsReposted)
 		richPostsData, err := post_service.GetPosts(ctx, callerID, post_models.GetPostInput{
 			PostIDs: fetchedIDs,
 		})
@@ -115,20 +126,38 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 			return nil, 0, "", err
 		}
 
-		// Filtrage absolu des trous de visibilité (Soft Deletes)
+		// Filtrage absolu des trous de visibilité (Soft Deletes, posts privés/bloqués sur repost) et déduplication
 		for _, postView := range richPostsData {
-			if postView.Error == "" && postView.Data.ID != 0 {
-				hydratedFeed = append(hydratedFeed, postView)
+			if postView.Error != "" || postView.Data.ID == 0 {
+				continue
 			}
+			if _, dup := seenFeedPostIDs[postView.PostID]; dup {
+				continue
+			}
+			// Blocage bidirectionnel lecteur -> auteur original
+			if postView.Data.UserID != callerID &&
+				cache_service.RelationValue(ctx, callerID, postView.Data.UserID) == variables.RelationStateBlocked {
+				continue
+			}
+			rc := repostCtxByPostID[postView.PostID]
+			// Un post issu d'un repost ne doit jamais être exposé s'il n'est plus public
+			if rc != nil && postView.Data.Visibility != variables.PostVisibilityAll {
+				continue
+			}
+			seenFeedPostIDs[postView.PostID] = struct{}{}
+			hydratedFeed = append(hydratedFeed, feed_models.FeedItem{
+				Post:          postView,
+				RepostContext: rc,
+			})
 		}
 
-		currentScrollIndex += len(fetchedIDs)
+		currentScrollIndex += len(fetchedCandidates)
 		missingPostsCount = variables.FeedPageSize - len(hydratedFeed)
 	}
 
 	// ── ÉTAPE 5 : Rendu Client ────────────────────────────────────────────
 	if len(hydratedFeed) == 0 {
-		return []post_models.GetPostOutput{}, input.LastSeenIndex, "A", numan_error.NewNotFound(numan_error.CodeNotFound, "Aucun post disponible ou visible.", nil)
+		return []feed_models.FeedItem{}, input.LastSeenIndex, "A", numan_error.NewNotFound(numan_error.CodeNotFound, "Aucun post disponible ou visible.", nil)
 	}
 
 	// Récupération de la lettre du tampon actif (A, B ou C) pour le debug client

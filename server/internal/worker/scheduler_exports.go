@@ -43,6 +43,11 @@ func RunSavedCleanupCycle(ctx context.Context) {
 	processSavedCleanup(ctx)
 }
 
+// RunRepostCleanupCycle exécute une passe de purge asynchrone des republications orphelines (L3 -> L2 -> L1 + tags VIP).
+func RunRepostCleanupCycle(ctx context.Context) {
+	processRepostCleanup(ctx)
+}
+
 // RunRedisOrphanCleanupCycle exécute un cycle complet du Redis Orphan Cleaner (SCAN + L3 Postgres + UNLINK)
 // piloté par l'Activity-Aware Job Scheduler (respecte le mode Dry-Run dynamique et la préemption trickle).
 func RunRedisOrphanCleanupCycle(ctx context.Context, onProgress func(keysScanned int64) error) (RedisOrphanCleanupSummary, error) {

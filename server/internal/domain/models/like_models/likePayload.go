@@ -6,11 +6,12 @@ import (
 )
 
 type LikePayload struct {
-	ID         int64  `json:"id"`
-	TargetType int    `json:"target_type"`
-	TargetID   int64  `json:"target_id"` // Remplace post_id pour la généricité
-	UserID     int64  `json:"user_id"`
-	CreatedAt  string `json:"created_at"`
+	ID          int64  `json:"id"`
+	TargetType  int    `json:"target_type"`
+	TargetID    int64  `json:"target_id"` // Remplace post_id pour la généricité
+	UserID      int64  `json:"user_id"`
+	ViaRepostID *int64 `json:"via_repost_id,omitempty" bson:"via_repost_id,omitempty"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // Validate vérifie l'intégrité d'un LikePayload avant persistance.
@@ -29,6 +30,9 @@ func (p *LikePayload) Validate() error {
 	}
 	if p.UserID <= 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
+	}
+	if p.ViaRepostID != nil && *p.ViaRepostID <= 0 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de republication (via_repost_id) doit être strictement positif.", nil)
 	}
 	return nil
 }

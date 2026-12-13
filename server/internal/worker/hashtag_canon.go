@@ -126,7 +126,7 @@ func processTagListForCanon(ctx context.Context, tags []string, lang int) {
 	// qui partagent exactement la même racine Snowball dans la langue cible.
 	blocks := make(map[string][]string)
 	for _, t := range tags {
-		if len(t) < variables.HashtagCanonMinLength || strings.HasPrefix(t, variables.AuthorTagPrefix) {
+		if len(t) < variables.HashtagCanonMinLength || strings.HasPrefix(t, variables.AuthorTagPrefix) || strings.HasPrefix(t, variables.VIPRepostTagPrefix) {
 			continue
 		}
 		stem := service.StemHashtagWithLang(t, lang)

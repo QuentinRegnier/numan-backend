@@ -40,6 +40,7 @@ func FuncPurgeUserFromAllL2Collections(ctx context.Context, userID int64) (int64
 	deleteFrom(Likes, bson.M{"user_id": userID}, "content.likes")
 	deleteFrom(Media, bson.M{"owner_id": userID}, "content.media")
 	deleteFrom(Saved, bson.M{"user_id": userID}, "content.saved")
+	deleteFrom(Reposts, bson.M{"user_id": userID}, "content.reposts")
 
 	// 3. Messaging memberships & reactions (dissociate kept messages instead of destroying third-party chats)
 	deleteFrom(Members, bson.M{"user_id": userID}, "messaging.members")

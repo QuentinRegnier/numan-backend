@@ -112,8 +112,8 @@ func GetTagFromKeywordWithLang(ctx context.Context, userInput string, lang int, 
 	}
 	normLang := variables.NormalizeLangForCache(lang)
 
-	// Les auto-tags auteurs ("user_123") ne doivent jamais polluer le dictionnaire public de hashtags
-	if strings.HasPrefix(cleanInput, variables.AuthorTagPrefix) {
+	// Les auto-tags auteurs ("user_123") et tags VIP repost ("user:123") ne doivent jamais polluer le dictionnaire public de hashtags
+	if strings.HasPrefix(cleanInput, variables.AuthorTagPrefix) || strings.HasPrefix(cleanInput, variables.VIPRepostTagPrefix) {
 		return cleanInput, true
 	}
 

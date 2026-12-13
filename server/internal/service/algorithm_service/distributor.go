@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -25,8 +26,84 @@ type RefreshOptions struct {
 // # LE DISTRIBUTEUR (Gestion des Tampons Tournants et du Scroll)
 // ############################################################################
 
+// FeedCandidateResult associe un post_id sélectionné par l'algorithme à son éventuel contexte de republication.
+type FeedCandidateResult struct {
+	PostID        int64
+	RepostContext *repost_models.RepostContext
+}
+
+func mergeFeedRepostContexts(dst map[int64]repost_models.RepostContext, src map[int64]repost_models.RepostContext) map[int64]repost_models.RepostContext {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[int64]repost_models.RepostContext, len(src))
+	}
+	for pid, rc := range src {
+		existing, exists := dst[pid]
+		if !exists {
+			actors := make([]int64, len(rc.RepostedByUserIDs))
+			copy(actors, rc.RepostedByUserIDs)
+			dst[pid] = repost_models.RepostContext{
+				RepostID:          rc.RepostID,
+				RepostedByUserIDs: actors,
+				RepostedAt:        rc.RepostedAt,
+			}
+			continue
+		}
+		for _, aid := range rc.RepostedByUserIDs {
+			found := false
+			for _, cur := range existing.RepostedByUserIDs {
+				if cur == aid {
+					found = true
+					break
+				}
+			}
+			if !found {
+				existing.RepostedByUserIDs = append(existing.RepostedByUserIDs, aid)
+			}
+		}
+		if rc.RepostedAt > existing.RepostedAt {
+			existing.RepostedAt = rc.RepostedAt
+			if rc.RepostID > 0 {
+				existing.RepostID = rc.RepostID
+			}
+		}
+		dst[pid] = existing
+	}
+	return dst
+}
+
+func buildFeedCandidateResults(ids []int64, contexts map[int64]repost_models.RepostContext) []FeedCandidateResult {
+	res := make([]FeedCandidateResult, 0, len(ids))
+	for _, pid := range ids {
+		item := FeedCandidateResult{PostID: pid}
+		if contexts != nil {
+			if rc, ok := contexts[pid]; ok && len(rc.RepostedByUserIDs) > 0 {
+				rcCopy := rc
+				item.RepostContext = &rcCopy
+			}
+		}
+		res = append(res, item)
+	}
+	return res
+}
+
 // HandlePullToRefresh gère la consommation du flux, la rotation des paniers et l'amnésie algorithmique.
 func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, error) {
+	results, err := HandlePullToRefreshWithContext(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(results))
+	for _, r := range results {
+		ids = append(ids, r.PostID)
+	}
+	return ids, nil
+}
+
+// HandlePullToRefreshWithContext retourne les candidats du Feed enrichis de leur éventuel repost_context.
+func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([]FeedCandidateResult, error) {
 
 	// 1. Chargement ou Initialisation de l'état en RAM
 	feedState, err := GetUserFeedState(ctx, opts.UserID)
@@ -114,6 +191,9 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 
 				updatedFeedData := feedState.Feeds[feedKey]
 				updatedFeedData.PostIDs = scoredIDs
+				if b != nil {
+					updatedFeedData.RepostContexts = b.snapshotRepostContexts()
+				}
 				feedState.Feeds[feedKey] = updatedFeedData
 			}
 
@@ -146,7 +226,7 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 	// SCENARIO 1 : Le buffer actuel contient assez de posts pour satisfaire la demande client
 	if remainingPosts >= opts.FetchCount && opts.FetchCount > 0 {
 		endIndex := opts.LastSeenIndex + opts.FetchCount
-		return activeFeedData.PostIDs[opts.LastSeenIndex:endIndex], nil
+		return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:endIndex], activeFeedData.RepostContexts), nil
 	}
 
 	// SCENARIO 2 & 3 : Le buffer est presque vide, il faut l'étendre
@@ -162,6 +242,7 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 		// SCENARIO 2 (FUSION) : On recycle le travail en attente des paniers voisins (B et C)
 		for feedName, fData := range feedState.Feeds {
 			if feedName != feedState.ActiveFeed {
+				activeFeedData.RepostContexts = mergeFeedRepostContexts(activeFeedData.RepostContexts, fData.RepostContexts)
 				for _, candidateID := range fData.PostIDs {
 					if _, alreadyExists := alreadyInActiveFeedMap[candidateID]; !alreadyExists {
 						extendedCandidateIDs = append(extendedCandidateIDs, candidateID)
@@ -180,6 +261,9 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 			return nil, err
 		}
 
+		if extendedBasket != nil {
+			activeFeedData.RepostContexts = mergeFeedRepostContexts(activeFeedData.RepostContexts, extendedBasket.snapshotRepostContexts())
+		}
 		for _, item := range extendedBasket.Items {
 			if _, alreadyExists := alreadyInActiveFeedMap[item.PostID]; !alreadyExists {
 				extendedCandidateIDs = append(extendedCandidateIDs, item.PostID)
@@ -211,7 +295,7 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 
 	// Sécurité absolue (ex: base de données vide au lancement du projet)
 	if newTotalPostsInActiveFeed == 0 {
-		return []int64{}, nil
+		return []FeedCandidateResult{}, nil
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────────
@@ -244,6 +328,7 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 				rotOpts.BypassCache = true
 				if rotScored, errScore := buildPersonalizedFeed(ctx, rotOpts); errScore == nil {
 					rotatedData.PostIDs = rotScored
+					rotatedData.RepostContexts = rotatedBasket.snapshotRepostContexts()
 					feedState.Feeds[feedState.ActiveFeed] = rotatedData
 				}
 			}
@@ -255,12 +340,13 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 		}
 
 		// On pioche instantanément le haut du nouveau panier
-		rotatedFeedIDs := feedState.Feeds[feedState.ActiveFeed].PostIDs
+		rotatedFeedData := feedState.Feeds[feedState.ActiveFeed]
+		rotatedFeedIDs := rotatedFeedData.PostIDs
 		rotatedEndIndex := opts.FetchCount
 		if rotatedEndIndex > len(rotatedFeedIDs) {
 			rotatedEndIndex = len(rotatedFeedIDs)
 		}
-		return rotatedFeedIDs[0:rotatedEndIndex], nil
+		return buildFeedCandidateResults(rotatedFeedIDs[0:rotatedEndIndex], rotatedFeedData.RepostContexts), nil
 	}
 
 	// Renvoi classique du bloc paginé
@@ -269,5 +355,5 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 		finalEndIndex = newTotalPostsInActiveFeed // Prévention Out-Of-Bounds
 	}
 
-	return activeFeedData.PostIDs[opts.LastSeenIndex:finalEndIndex], nil
+	return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:finalEndIndex], activeFeedData.RepostContexts), nil
 }

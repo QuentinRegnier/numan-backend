@@ -9,6 +9,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_recommendation_models"
@@ -95,6 +96,8 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			c = mongo.MessageReactions
 		case redis.EntitySaved:
 			c = mongo.Saved
+		case redis.EntityRepost:
+			c = mongo.Reposts
 		case redis.EntityNotification:
 			c = mongo.Notifications
 		case redis.EntityPasskey:
@@ -250,6 +253,11 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Saved.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_saved_failed")
 						}
 					}
+					if mongo.Reposts != nil && mongo.Reposts.DB != nil {
+						if _, errDel := mongo.Reposts.DB.Collection(mongo.Reposts.Name).DeleteMany(ctx, bson.M{"original_post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Reposts.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_reposts_failed")
+						}
+					}
 					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
 						if _, errDel := mongo.Media.DB.Collection(mongo.Media.Name).DeleteMany(ctx, bson.M{"id": bson.M{"$in": post.MediaIDs}}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Media.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_cascade_delete_media_failed")
@@ -326,6 +334,21 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					models = append(models, libMongo.NewDeleteOneModel().
 						SetFilter(bson.M{"user_id": sav.UserID, "post_id": sav.PostID}))
 
+				} else if entity == redis.EntityRepost {
+					jsonBytes, errMarshal := json.Marshal(e.Payload)
+					if errMarshal != nil {
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_repost_json_marshal_failed")
+						continue
+					}
+					var rep repost_models.RepostPayload
+					if errUnmarshal := json.Unmarshal(jsonBytes, &rep); errUnmarshal != nil {
+						numan_log.Error(ctx).Err(errUnmarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_repost_json_unmarshal_failed")
+						continue
+					}
+
+					models = append(models, libMongo.NewDeleteOneModel().
+						SetFilter(bson.M{"user_id": rep.UserID, "original_post_id": rep.OriginalPostID}))
+
 				} else {
 					// Hard Delete Standard
 					models = append(models, libMongo.NewDeleteOneModel().
@@ -359,6 +382,11 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					if mongo.Saved != nil && mongo.Saved.DB != nil {
 						if _, errDel := mongo.Saved.DB.Collection(mongo.Saved.Name).DeleteMany(ctx, bson.M{"post_id": e.ID}); errDel != nil {
 							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Saved.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_saved_failed")
+						}
+					}
+					if mongo.Reposts != nil && mongo.Reposts.DB != nil {
+						if _, errDel := mongo.Reposts.DB.Collection(mongo.Reposts.Name).DeleteMany(ctx, bson.M{"original_post_id": e.ID}); errDel != nil {
+							numan_log.Error(ctx).Err(errDel).Worker("mongo_batch").Dep(numan_log.DepMongo).Collection(mongo.Reposts.Name).PostID(e.ID).Action(numan_log.ActionDelete).Msg("mongo_hard_delete_cascade_reposts_failed")
 						}
 					}
 					if mongo.Media != nil && mongo.Media.DB != nil && len(post.MediaIDs) > 0 {
@@ -407,6 +435,14 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 						}
 					}
 
+				} else if entity == redis.EntityRepost {
+					if jsonBytes, errMarshal := json.Marshal(e.Payload); errMarshal == nil {
+						var rep repost_models.RepostPayload
+						if errUnmarshal := json.Unmarshal(jsonBytes, &rep); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"user_id": rep.UserID, "original_post_id": rep.OriginalPostID}))
+						}
+					}
+
 				} else {
 					models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"id": e.ID}))
 				}
@@ -439,6 +475,7 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 	commentLikeDeltas := make(map[int64]int)
 	commentDeltas := make(map[int64]int)
 	viewDeltas := make(map[int64]int)
+	repostDeltas := make(map[int64]int)
 
 	// ISOLATION DES MÉTRIQUES DE MODÉRATION
 	postReportDeltas := make(map[int64]int)
@@ -478,6 +515,13 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 				} else if p.TargetType == 1 {
 					commentLikeDeltas[p.TargetID] += delta
 				}
+			}
+		} else if e.Type == redis.EntityRepost {
+			var p struct {
+				OriginalPostID int64 `json:"original_post_id"`
+			}
+			if err := json.Unmarshal(jsonBytes, &p); err == nil && p.OriginalPostID != 0 {
+				repostDeltas[p.OriginalPostID] += delta
 			}
 		} else if e.Type == redis.EntityComment {
 			var p struct {
@@ -579,6 +623,11 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 	for id, delta := range viewDeltas {
 		if delta != 0 {
 			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"view_count": delta}, "$set": bson.M{"last_use": now}}))
+		}
+	}
+	for id, delta := range repostDeltas {
+		if delta != 0 {
+			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"repost_count": delta}, "$set": bson.M{"last_use": now}}))
 		}
 	}
 

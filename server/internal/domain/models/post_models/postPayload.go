@@ -23,6 +23,7 @@ type PostPayload struct {
 	LikeCount         int       `bson:"like_count" json:"like_count" msgpack:"like_count"`
 	CommentCount      int       `bson:"comment_count" json:"comment_count" msgpack:"comment_count"`
 	ViewCount         int       `bson:"view_count" json:"view_count" msgpack:"view_count"`
+	RepostCount       int       `bson:"repost_count" json:"repost_count" msgpack:"repost_count"`
 	ReportCount       int       `bson:"report_count" json:"-" msgpack:"report_count"`
 	HasMedia          bool      `bson:"has_media" json:"has_media" msgpack:"has_media"`
 	IAScoreMax        float64   `bson:"ia_score_max" json:"ia_score_max" msgpack:"ia_score_max"` // MAX(P_ia) des 1 à 4 images
@@ -60,7 +61,7 @@ func (p *PostPayload) Validate() error {
 	if !variables.IsValidPostLanguage(p.Lang) {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le code de langue de la publication est invalide.", nil)
 	}
-	if p.LikeCount < 0 || p.CommentCount < 0 || p.ViewCount < 0 || p.ReportCount < 0 || p.TelemetryClicks < 0 {
+	if p.LikeCount < 0 || p.CommentCount < 0 || p.ViewCount < 0 || p.RepostCount < 0 || p.ReportCount < 0 || p.TelemetryClicks < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Les compteurs d'une publication ne peuvent pas être négatifs.", nil)
 	}
 	if math.IsNaN(p.IAScoreMax) || math.IsInf(p.IAScoreMax, 0) || p.IAScoreMax < 0.0 || p.IAScoreMax > 1.0 {
