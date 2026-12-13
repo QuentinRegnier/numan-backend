@@ -12,6 +12,7 @@ import (
 type MediaPayload struct {
 	ID          int64   `json:"id" bson:"id" msgpack:"id"`
 	OwnerID     int64   `json:"owner_id" bson:"owner_id" msgpack:"owner_id"`
+	BlobID      int64   `json:"blob_id,omitempty" bson:"blob_id" msgpack:"blob_id"`
 	StoragePath string  `json:"storage_path" bson:"storage_path" msgpack:"storage_path"`
 	Visibility  int     `json:"visibility" bson:"visibility" msgpack:"visibility"`
 	IAScore     float64 `json:"ia_score" bson:"ia_score" msgpack:"ia_score"` // Probabilité NSFWJS Porn [0.0, 1.0]
@@ -29,6 +30,9 @@ func (p *MediaPayload) Validate() error {
 	}
 	if p.OwnerID <= 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant du propriétaire du média doit être strictement positif.", nil)
+	}
+	if p.BlobID < 0 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant du blob média ne peut pas être négatif.", nil)
 	}
 	if strings.TrimSpace(p.StoragePath) == "" {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le chemin de stockage du média est obligatoire.", nil)

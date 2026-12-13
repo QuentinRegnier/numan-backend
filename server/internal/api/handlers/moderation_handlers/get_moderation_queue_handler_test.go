@@ -62,7 +62,7 @@ func TestGetModerationQueueHandler(t *testing.T) {
 		return r
 	}
 
-	mediaCols := []string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"}
+	mediaCols := []string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"}
 	reportCols := []string{
 		"id", "reporter_id", "report_origin", "target_type", "target_ids",
 		"target_owner_id", "author_trust_score", "ia_score_max", "accumulated_report_score", "report_count",
@@ -73,7 +73,7 @@ func TestGetModerationQueueHandler(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "moderation.func_load_quarantined_media_paginated") {
 				return test.NewMockRows(mediaCols, [][]driver.Value{
-					{int64(70), int64(10), "uploads/quarantine.avif", int64(2), now, now},
+					{int64(70), int64(10), int64(0), "uploads/quarantine.avif", int64(2), now, now},
 				}), nil
 			}
 			if strings.Contains(query, "moderation.func_load_pending_reports_paginated") {

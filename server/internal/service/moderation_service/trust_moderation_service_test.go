@@ -41,8 +41,8 @@ func TestReviewQuarantineMedia_ApproveAndReject(t *testing.T) {
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		if strings.Contains(query, "content.get_media") {
 			return test.NewMockRows(
-				[]string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"},
-				[][]driver.Value{{int64(50), int64(10), "uploads/pic.avif", int64(2), now, now}},
+				[]string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"},
+				[][]driver.Value{{int64(50), int64(10), int64(0), "uploads/pic.avif", int64(2), now, now}},
 			), nil
 		}
 		return test.NewMockRows([]string{}, nil), nil

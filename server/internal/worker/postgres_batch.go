@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/map_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/watermark_models"
@@ -74,6 +75,7 @@ func flushPostgres(ctx context.Context, events []redis.AsyncEvent) {
 		redis.EntityPost,
 		redis.EntityComment,
 		redis.EntityLike,
+		redis.EntityMediaBlob,
 		redis.EntityMedia,
 		redis.EntityArticle,
 		redis.EntityPOI,
@@ -299,6 +301,9 @@ func bulkInsertPostgres(ctx context.Context, entity redis.EntityType, events []r
 	}
 	if entity == redis.EntityWatermarkDelivery {
 		return handleWatermarkDeliveryRenderUpdates(ctx, events)
+	}
+	if entity == redis.EntityMediaBlob {
+		return handleMediaBlobUpsert(ctx, events)
 	}
 
 	mapper := getMapper(entity)
@@ -581,6 +586,75 @@ func handleWatermarkDeliveryRenderUpdates(ctx context.Context, events []redis.As
 	return nil
 }
 
+// handleMediaBlobUpsert persiste en lot les blobs physiques de manière idempotente (ON CONFLICT (sha256)).
+func handleMediaBlobUpsert(ctx context.Context, events []redis.AsyncEvent) error {
+	dedup := make(map[string]media_models.MediaBlobPayload, len(events))
+	orderedKeys := make([]string, 0, len(events))
+
+	for _, e := range events {
+		jsonBytes, err := json.Marshal(e.Payload)
+		if err != nil {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MediaBlob Upsert : Échec sérialisation payload", err)
+		}
+		var b media_models.MediaBlobPayload
+		if err := json.Unmarshal(jsonBytes, &b); err != nil {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MediaBlob Upsert : Échec désérialisation payload", err)
+		}
+		if b.ID <= 0 {
+			b.ID = e.ID
+		}
+		if errVal := b.Validate(); errVal != nil {
+			return errVal
+		}
+		if _, exists := dedup[b.SHA256]; !exists {
+			orderedKeys = append(orderedKeys, b.SHA256)
+		}
+		dedup[b.SHA256] = b
+	}
+
+	tx, errTx := postgres.WriteDB().BeginTx(ctx, nil)
+	if errTx != nil {
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec démarrage transaction MediaBlob Upsert", errTx)
+	}
+
+	stmt, errStmt := tx.Prepare("SELECT content.func_upsert_media_blob($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)")
+	if errStmt != nil {
+		rollbackTx(ctx, tx, "MediaBlob Upsert")
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec préparation statement MediaBlob Upsert", errStmt)
+	}
+	defer func(stmt *sql.Stmt) {
+		if errClose := stmt.Close(); errClose != nil {
+			numan_log.Error(ctx).Err(errClose).Worker("postgres_batch").Dep(numan_log.DepPostgres).Operation("media_blob_upsert").Msg("postgres_stmt_close_failed")
+		}
+	}(stmt)
+
+	for _, sha := range orderedKeys {
+		b := dedup[sha]
+		if _, errExec := stmt.Exec(
+			b.ID,
+			b.SHA256,
+			b.StoragePath,
+			b.SizeBytes,
+			b.Format,
+			b.Width,
+			b.Height,
+			b.StorageStatus,
+			b.RefCount,
+			b.GraceUntil,
+			b.CreatedAt,
+			b.UpdatedAt,
+		); errExec != nil {
+			rollbackTx(ctx, tx, "MediaBlob Upsert")
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec exécution MediaBlob Upsert", errExec)
+		}
+	}
+
+	if errCommit := tx.Commit(); errCommit != nil {
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Commit MediaBlob Upsert", errCommit)
+	}
+	return nil
+}
+
 // ============================================================================
 // 2. BULK UPDATE (Table Temporaire + COPY IN + UPDATE FROM)
 // ============================================================================
@@ -596,6 +670,9 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 	}
 	if entity == redis.EntityWatermarkDelivery {
 		return handleWatermarkDeliveryRenderUpdates(ctx, events)
+	}
+	if entity == redis.EntityMediaBlob {
+		return handleMediaBlobUpsert(ctx, events)
 	}
 
 	mapper := getMapper(entity)

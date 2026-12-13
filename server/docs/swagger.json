@@ -2522,6 +2522,367 @@
                 }
             }
         },
+        "/admin/media/visual-search": {
+            "post": {
+                "description": "Crée une session de recherche visuelle persistée (`search_id`), recherche les copies exactes et dérivés (incluant médias soft-deleted -1, rejetés -2 et en quarantaine 2), classe les résultats en 3 niveaux (`strong_match`, `probable_match`, `review_required`) et journalise l'accès dans `compliance.vault_access_audit`.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Lancer une recherche de filiation visuelle administrateur (SHA-256 + PDQ + ORB + RANSAC)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cvotre_jwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature HMAC de la requête",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timestamp Unix de la requête",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Source et paramètres de recherche visuelle",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.StartVisualSearchInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Source Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/media/visual-search/{search_id}/expand": {
+            "post": {
+                "description": "Réutilise les empreintes source déjà calculées de la session `search_id` pour élargir la recherche avec filtres (`exact`, `perceptual`, `local`, `geometric_strong`, `review_required`) et vérification géométrique RANSAC renforcée.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Élargir une session de recherche visuelle existante (100 -\u003e 500 -\u003e 1000+)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cvotre_jwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature HMAC de la requête",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timestamp Unix de la requête",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Identifiant de session de recherche visuelle",
+                        "name": "search_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Paramètres d'élargissement et filtres",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.ExpandVisualSearchInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Session Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/media/visual-search/{search_id}/moderate": {
+            "post": {
+                "description": "Applique une action humaine par lot (`quarantine`, `reject`, `soft_delete` — jamais de suppression physique automatique), évince le cache L1 et journalise obligatoirement la décision dans `compliance.vault_access_audit`.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Appliquer une décision de modération groupée sur des correspondances visuelles vérifiées",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cvotre_jwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature HMAC de la requête",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timestamp Unix de la requête",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Identifiant de session de recherche visuelle",
+                        "name": "search_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Sélection des médias et décision de modération",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesOutput"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Session Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/media/visual-search/{search_id}/preserve": {
+            "post": {
+                "description": "Étape (3) strictement séparée de la découverte et de la modération : copie les binaires sélectionnés dans `minio-legal-vault`, crée un gel judiciaire explicite (`moderation.legal_holds`), associe les journaux LCEN et journalise dans `compliance.vault_access_audit`.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Sceller des correspondances visuelles dans le Legal Vault (réquisitions judiciaires LCEN / DSA / PHAROS)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003cvotre_jwt\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature HMAC de la requête",
+                        "name": "X-Signature",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timestamp Unix de la requête",
+                        "name": "X-Timestamp",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Identifiant de session de recherche visuelle",
+                        "name": "search_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Médias sélectionnés et référence judiciaire",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesOutput"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid Payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/moderation/audit/resolve": {
             "post": {
                 "description": "Permet exclusivement à un Administrateur (Grade 4) de statuer sur le Super-Report d'audit déclenché automatiquement au 3ème blâme cumulé par un utilisateur. La décision arbitrale tranche entre la validation des blâmes (`validate`) ou leur révocation (`revoke`). La validation prononce un bannissement définitif (Hard Ban) et gratifie les modérateurs ayant instruit les blâmes (+0.02 de $T_{\\text{mod}}$). La révocation réhabilite l'utilisateur cible (bonus de contestation `successful_appeal` à +0.08, suppression des blâmes injustifiés) et applique une pénalité sévère (-0.25) aux seuls modérateurs des blâmes révoqués, avec rétrogradation automatique au rang standard si leur fiabilité tombe sous 0.50.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Route sécurisée. Requiert un JWT valide et une signature HMAC valide.\n- Required permissions or roles: Le requérant doit posséder strictement le grade Administrateur (`UserGradeAdmin = 4`).\n- Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware, JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.\n\n**Request Contract:**\n- Required fields: `report_id` (int64), `decision` (`\"validate\"` ou `\"revoke\"`), et `rationale` (string non vide) dans `moderation_models.ResolveAdminAuditInput`.\n- Optional fields: `revoked_blame_report_ids` ([]int64, liste des identifiants des blâmes spécifiques à révoquer en cas de pardon partiel).\n- Validation rules: `report_id` \u003e 0 et `decision` strictement restreinte à `\"validate\"` ou `\"revoke\"`.\n\n**Execution Workflow:**\n1. Extraction de l'identité de l'administrateur (`callerID`) et de son grade depuis le contexte Gin.\n2. Contrôle d'accès strict : vérifie que `user_grade == UserGradeAdmin` (4). Rejet 403 immédiat sinon.\n3. Validation et parsing de la charge utile JSON (`c.ShouldBindJSON`).\n4. Récupération du ticket dans le cache Redis L1 (`cache_service.GetModerationTicket`).\n5. Contrôle d'état : vérifie que le ticket est un audit d'escalade en attente (`ReportStateEscalated = 4` et `escalation_type == \"blame_quota_audit\"`).\n6. Retrait du ticket de la file d'attente administrative (`ModerationQueueAdmin`).\n7. Traitement selon la décision :\n- **Si `validate`** :\na. Exécution du Hard Ban définitif sur la cible (`ExecuteAdminHardBanService`).\nb. Gratification réputationnelle (+0.02) de l'ensemble des modérateurs (proposants et validateurs) ayant instruit les blâmes.\nc. Clôture avec statut `blames_validated_fatal_ban`.\n- **Si `revoke`** :\na. Détermination du sous-ensemble de blâmes révoqués (total ou partiel via `RevokedBlameReportIDs`).\nb. Réajustement immédiat de l'historique et du compteur de blâmes de la cible (`targetStats.BlameCount`).\nc. Émission d'un bonus `TrustTriggerSuccessfulAppeal` (+0.08) au profit de l'utilisateur cible réhabilité.\nd. Application d'une pénalité de -0.25 sur le score de fiabilité $T_{\\text{mod}}$ des modérateurs associés aux seuls blâmes annulés.\ne. Si le score d'un modérateur tombe sous 0.50 (`ModTrustRevocationThreshold`), rétrogradation automatique immédiate au rang Utilisateur (`UserGradeUser = 0`) et purge du cache SPEED L1.\nf. Clôture avec statut `blames_revoked_pardon`.\n8. Sauvegarde du ticket au statut clos (`ReportStateClosed = -1`) et archivage PostgreSQL L3 (`postgres.FuncArchiveClosedReport`).\n9. Suppression du ticket de la RAM Redis.\n10. Renvoi du DTO de confirmation `moderation_models.ResolveAdminAuditOutput`.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response body: JSON `moderation_models.ResolveAdminAuditOutput` récapitulant la cible bannie, les modérateurs récompensés, pénalisés ou rétrogradés.\n- Persistence guarantees: Archivage PostgreSQL ACID et synchronisation atomique des réputations modérateurs en RAM et base de données.\n- Side effects: Exécution du Hard Ban ou réhabilitation de la cible avec ajustement disciplinaire des modérateurs fautifs.\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request:**\n\n- **[INVALID_PAYLOAD] Malformed JSON payload or invalid decision:**\n- Trigger: Décision absente ou différente de `\"validate\"` / `\"revoke\"`, ou ticket non configuré pour un audit de quota.\n- Execution stage: Validation du corps de requête (`c.ShouldBindJSON`) ou vérification du type d'escalade.\n- Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`.\n\n🔐 **401 Unauthorized:**\n\n- **[UNAUTHORIZED] Missing or expired JWT:**\n- Trigger: Jeton d'authentification absent, expiré ou corrompu.\n- Execution stage: Extraction du contexte (`pkg.GetUserIDFromContext`).\n- Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`.\n\n⛔ **403 Forbidden:**\n\n- **[FORBIDDEN_ACCESS] Administrator privileges required:**\n- Trigger: L'utilisateur ne possède pas le grade Administrateur (4).\n- Execution stage: Contrôle des privilèges administratifs.\n- Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`.\n\n🟠 **404 Not Found:**\n\n- **[RESOURCE_NOT_FOUND] Ticket not found:**\n- Trigger: L'identifiant `report_id` n'existe pas dans le cache.\n- Execution stage: Recherche du ticket (`cache_service.GetModerationTicket`).\n- Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeNotFound`.\n\n⚫ **500 Internal Server Error:**\n\n- **[INTERNAL_SERVER_ERROR] Hard ban execution or database archiving failure:**\n- Trigger: Échec lors de la révocation des sessions, de l'archivage SQL ou de la mise à jour des statistiques de modération.\n- Execution stage: Exécution de la résolution d'audit.\n- Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`.",
@@ -10152,7 +10513,7 @@
         },
         "/media/upload": {
             "post": {
-                "description": "Téléverse une image depuis un flux `multipart/form-data`, vérifie sa conformité (pixels, taille max), la décode, la redimensionne homothétiquement, l'encode en format AVIF optimisé, et l'uploade vers le stockage objet MinIO/S3.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Route sécurisée (Token JWT requis).\n\n**Request Contract:**\n- Required fields: Un fichier image fourni via form-data sous le nom `file`.\n- Validation rules: Le fichier doit être lisible, sa résolution totale (Largeur x Hauteur) ne doit pas dépasser le `MediaMaxPixels` autorisé.\n\n**Execution Workflow:**\n1. **Extraction de la Requête** : Récupération du `callerID` et extraction du fichier binaire envoyé sous la clé form `file`.\n2. **Analyse Image \u0026 Dimensionnement** : Ouverture en flux pour décoder la config (`image.DecodeConfig`) et vérifier la limite de pixels (Rejet avec code `PAYLOAD_TOO_LARGE` si dépassée). Réinitialisation de la tête de lecture.\n3. **Décodage \u0026 Conversion AVIF (CPU Heavy)** : Décodage complet. Redimensionnement (via filtre de Lanczos) si la largeur excède `MediaMaxWidth`. Encodage final de la matrice en format `.avif`.\n4. **Upload S3 / MinIO** : Transfert synchrone du fichier compilé vers le bucket configuré sur un chemin unique rattaché à l'utilisateur `users/{ID}/media/{UUID}.avif`.\n5. **Mise en Base** : L'ID est généré, le fichier en mémoire RAM L1 est provisionné en Out-Of-Band (`Visibility: false`, c'est-à-dire attente d'association à un post/profil). Déclenchement de la persistance asynchrone (Write-Behind) Redis. Un mécanisme de Rollback supprime le fichier du S3 si l'enregistrement Redis échoue.\n6. **Réponse** : Retour au client du MediaID généré.\n\n**Success Behavior:**\n- HTTP status: 202 Accepted\n- Response body: `media_models.UploadMediaOutput` contenant le nouvel identifiant `MediaID`.\n- Side effects: Création de fichier sur l'Object Storage, ajout du payload MediaPayload non visible au ZSET Redis/Cache.\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request — Erreurs de Fichier ou Modèle**\n- **[MISSING_FILE] Fichier manquant:**\n- **Trigger:** Aucune donnée multipart trouvée pour le champ nommé `file`.\n- **Execution stage:** Extraction depuis le contexte GIN (`c.FormFile(\"file\")`).\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeMissingFile` (Littéral exact renvoyé dans le champ JSON `code`).\n- **[FILE_READ_ERROR] Impossible de lire le fichier:**\n- **Trigger:** Le fichier a bien été transmis mais ne peut pas être ouvert.\n- **Execution stage:** Fonction `fileHeader.Open()`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeFileReadError` (Littéral exact renvoyé dans le champ JSON `code`).\n- **[INVALID_PAYLOAD] Fichier non image ou corrompu:**\n- **Trigger:** La configuration de l'image n'a pas pu être décodée, format non pris en charge ou corruption.\n- **Execution stage:** `image.DecodeConfig` dans le service `UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeInvalidPayload` (renvoyé dans le champ JSON `code`).\n- **[PAYLOAD_TOO_LARGE] Résolution excessive:**\n- **Trigger:** La taille en pixels excède la constante `variables.MediaMaxPixels`.\n- **Execution stage:** Après décodage config dans le service `UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodePayloadTooLarge` (renvoyé dans le champ JSON `code`).\n\n🟠 **401 Unauthorized — Authentification échouée**\n- **Trigger:** Le token JWT est absent, invalide ou expiré.\n- **Execution stage:** Middleware d'authentification ou `pkg.GetUserIDFromContext`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeUnauthorized` (renvoyé dans le champ JSON `code`).\n\n⚫ **500 Internal Server Error — Erreur inattendue (Décodage, S3, Base)**\n- **Trigger:** Impossible d'encoder l'AVIF, échec d'upload vers MinIO, échec de réinitialisation du flux, ou échec final d'EnqueueDB.\n- **Execution stage:** Processus `media_service.UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeInternalError` (renvoyé dans le champ JSON `code`).",
+                "description": "Téléverse une image depuis un flux `multipart/form-data`, vérifie sa conformité (pixels, taille max), la décode, la redimensionne homothétiquement, l'encode en format AVIF optimisé, et l'uploade vers le stockage objet MinIO/S3.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Route sécurisée (Token JWT requis).\n\n**Request Contract:**\n- Required fields: Un fichier image fourni via form-data sous le nom `file`.\n- Validation rules: Le fichier doit être lisible, sa résolution totale (Largeur x Hauteur) ne doit pas dépasser le `MediaMaxPixels` autorisé.\n\n**Execution Workflow:**\n1. **Extraction de la Requête** : Récupération du `callerID` et extraction du fichier binaire envoyé sous la clé form `file`.\n2. **Analyse Image \u0026 Dimensionnement** : Ouverture en flux pour décoder la config (`image.DecodeConfig`) et vérifier la limite de pixels (Rejet avec code `PAYLOAD_TOO_LARGE` si dépassée). Réinitialisation de la tête de lecture.\n3. **Décodage \u0026 Conversion AVIF (CPU Heavy)** : Décodage complet. Redimensionnement (via filtre de Lanczos) si la largeur excède `MediaMaxWidth`. Encodage final de la matrice en format `.avif`.\n4. **Déduplication SHA-256 \u0026 Upload S3 / MinIO** : Calcul du SHA-256 sur le flux AVIF final, résolution/création idempotente du blob physique (`content.media_blobs`) et transfert vers le bucket configuré sous le chemin déterministe `blobs/v1/{aa}/{bb}/{sha256}.avif` uniquement si le blob n'existe pas encore.\n5. **Mise en Base** : L'ID est généré, le fichier en mémoire RAM L1 est provisionné en Out-Of-Band (`Visibility: false`, c'est-à-dire attente d'association à un post/profil). Déclenchement de la persistance asynchrone (Write-Behind) Redis. Un mécanisme de Rollback supprime le fichier du S3 si l'enregistrement Redis échoue.\n6. **Réponse** : Retour au client du MediaID généré.\n\n**Success Behavior:**\n- HTTP status: 202 Accepted\n- Response body: `media_models.UploadMediaOutput` contenant le nouvel identifiant `MediaID`.\n- Side effects: Création de fichier sur l'Object Storage, ajout du payload MediaPayload non visible au ZSET Redis/Cache.\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request — Erreurs de Fichier ou Modèle**\n- **[MISSING_FILE] Fichier manquant:**\n- **Trigger:** Aucune donnée multipart trouvée pour le champ nommé `file`.\n- **Execution stage:** Extraction depuis le contexte GIN (`c.FormFile(\"file\")`).\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeMissingFile` (Littéral exact renvoyé dans le champ JSON `code`).\n- **[FILE_READ_ERROR] Impossible de lire le fichier:**\n- **Trigger:** Le fichier a bien été transmis mais ne peut pas être ouvert.\n- **Execution stage:** Fonction `fileHeader.Open()`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeFileReadError` (Littéral exact renvoyé dans le champ JSON `code`).\n- **[INVALID_PAYLOAD] Fichier non image ou corrompu:**\n- **Trigger:** La configuration de l'image n'a pas pu être décodée, format non pris en charge ou corruption.\n- **Execution stage:** `image.DecodeConfig` dans le service `UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeInvalidPayload` (renvoyé dans le champ JSON `code`).\n- **[PAYLOAD_TOO_LARGE] Résolution excessive:**\n- **Trigger:** La taille en pixels excède la constante `variables.MediaMaxPixels`.\n- **Execution stage:** Après décodage config dans le service `UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodePayloadTooLarge` (renvoyé dans le champ JSON `code`).\n\n🟠 **401 Unauthorized — Authentification échouée**\n- **Trigger:** Le token JWT est absent, invalide ou expiré.\n- **Execution stage:** Middleware d'authentification ou `pkg.GetUserIDFromContext`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeUnauthorized` (renvoyé dans le champ JSON `code`).\n\n⚫ **500 Internal Server Error — Erreur inattendue (Décodage, S3, Base)**\n- **Trigger:** Impossible d'encoder l'AVIF, échec d'upload vers MinIO, échec de réinitialisation du flux, ou échec final d'EnqueueDB.\n- **Execution stage:** Processus `media_service.UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeInternalError` (renvoyé dans le champ JSON `code`).",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -13692,6 +14053,9 @@
                 },
                 "timestamp_ms": {
                     "type": "integer"
+                },
+                "vision_indexing": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionIndexingDebtSnapshot"
                 }
             }
         },
@@ -21507,6 +21871,345 @@
                     "type": "string"
                 },
                 "value": {}
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesInput": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "quarantine | reject | soft_delete",
+                    "type": "string"
+                },
+                "legal_basis_ref": {
+                    "type": "string"
+                },
+                "media_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesOutput": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "audited_at_ms": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerationItemResult"
+                    }
+                },
+                "operation_id": {
+                    "type": "integer"
+                },
+                "search_id": {
+                    "type": "integer"
+                },
+                "updated": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerationItemResult": {
+            "type": "object",
+            "properties": {
+                "media_id": {
+                    "type": "integer"
+                },
+                "new_visibility": {
+                    "type": "integer"
+                },
+                "old_visibility": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.ExpandVisualSearchInput": {
+            "type": "object",
+            "properties": {
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "run_ransac": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesInput": {
+            "type": "object",
+            "properties": {
+                "case_ref": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "integer"
+                },
+                "include_lcen_logs": {
+                    "type": "boolean"
+                },
+                "media_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesOutput": {
+            "type": "object",
+            "properties": {
+                "case_ref": {
+                    "type": "string"
+                },
+                "evidentiary_note": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreservedMediaEvidence"
+                    }
+                },
+                "legal_hold_id": {
+                    "type": "integer"
+                },
+                "preserved_at_ms": {
+                    "type": "integer"
+                },
+                "search_id": {
+                    "type": "integer"
+                },
+                "vault_media_paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreservedMediaEvidence": {
+            "type": "object",
+            "properties": {
+                "blob_id": {
+                    "type": "integer"
+                },
+                "lcen_logs_count": {
+                    "type": "integer"
+                },
+                "media_id": {
+                    "type": "integer"
+                },
+                "owner_id": {
+                    "type": "integer"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "vault_path": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.StartVisualSearchInput": {
+            "type": "object",
+            "properties": {
+                "blob_id": {
+                    "type": "integer"
+                },
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "media_id": {
+                    "type": "integer"
+                },
+                "run_ransac": {
+                    "type": "boolean"
+                },
+                "storage_path": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt": {
+            "type": "object",
+            "properties": {
+                "backlog_count": {
+                    "type": "integer"
+                },
+                "oldest_age_ms": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionIndexingDebtSnapshot": {
+            "type": "object",
+            "properties": {
+                "indexed_orb_count": {
+                    "type": "integer"
+                },
+                "indexed_pdq_count": {
+                    "type": "integer"
+                },
+                "observed_at_ms": {
+                    "type": "integer"
+                },
+                "orb": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt"
+                },
+                "pdq": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt"
+                },
+                "quarantined_count": {
+                    "type": "integer"
+                },
+                "sha256": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualMatchEvidence": {
+            "type": "object",
+            "properties": {
+                "exact_sha256_match": {
+                    "type": "boolean"
+                },
+                "homography_score": {
+                    "type": "number"
+                },
+                "homography_valid": {
+                    "type": "boolean"
+                },
+                "orb_matched_points": {
+                    "type": "integer"
+                },
+                "pdq_hamming_distance": {
+                    "description": "-1 si non évalué",
+                    "type": "integer"
+                },
+                "ransac_inlier_ratio": {
+                    "type": "number"
+                },
+                "ransac_inliers": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchMatchItem": {
+            "type": "object",
+            "properties": {
+                "blob_id": {
+                    "type": "integer"
+                },
+                "confidence_tier": {
+                    "description": "strong_match | probable_match | review_required",
+                    "type": "string"
+                },
+                "conversation_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "created_at": {
+                    "type": "integer"
+                },
+                "evidence": {
+                    "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualMatchEvidence"
+                },
+                "lineage_score": {
+                    "description": "Score normalisé 0.0..1.0 combinant SHA-256 + PDQ + ORB + RANSAC",
+                    "type": "number"
+                },
+                "match_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "media_id": {
+                    "type": "integer"
+                },
+                "owner_id": {
+                    "type": "integer"
+                },
+                "post_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "thumbnail_url": {
+                    "type": "string"
+                },
+                "visibility": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "probable_count": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchMatchItem"
+                    }
+                },
+                "review_count": {
+                    "type": "integer"
+                },
+                "search_id": {
+                    "type": "integer"
+                },
+                "source_blob_id": {
+                    "type": "integer"
+                },
+                "source_media_id": {
+                    "type": "integer"
+                },
+                "source_sha256": {
+                    "type": "string"
+                },
+                "strong_count": {
+                    "type": "integer"
+                },
+                "total_matches": {
+                    "type": "integer"
+                },
+                "visual_lineage_note": {
+                    "type": "string"
+                }
             }
         },
         "github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse": {

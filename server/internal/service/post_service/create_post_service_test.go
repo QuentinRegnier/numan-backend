@@ -192,8 +192,8 @@ func TestCreatePost_Wiring_ModeratorValidationGrantsBonusAndExitsQuarantine(t *t
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		if strings.Contains(query, "content.get_media") {
 			return test.NewMockRows(
-				[]string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"},
-				[][]driver.Value{{mediaID1, userID, "uploads/pic1.avif", int64(2), now, now}},
+				[]string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"},
+				[][]driver.Value{{mediaID1, userID, int64(0), "uploads/pic1.avif", int64(2), now, now}},
 			), nil
 		}
 		if strings.Contains(query, "func_apply_trust_score_delta") {
@@ -281,8 +281,8 @@ func TestOnboarding_FourValidationsStepToExit(t *testing.T) {
 				}
 			}
 			return test.NewMockRows(
-				[]string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"},
-				[][]driver.Value{{requestedMediaID, onboardingUserID, "uploads/pic.avif", int64(2), now, now}},
+				[]string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"},
+				[][]driver.Value{{requestedMediaID, onboardingUserID, int64(0), "uploads/pic.avif", int64(2), now, now}},
 			), nil
 		}
 		if strings.Contains(query, "func_apply_trust_score_delta") {

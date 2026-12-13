@@ -10,9 +10,10 @@ import (
 	"github.com/lib/pq"
 )
 
-// ClaimedMediaItem représente un média revendiqué en Phase 1 (bail L3) pour destruction physique S3.
+// ClaimedMediaItem représente un média revendiqué en Phase 1 (bail L3) pour destruction physique S3 ou découplage blob.
 type ClaimedMediaItem struct {
 	ID          int64
+	BlobID      int64
 	StoragePath string
 }
 
@@ -43,7 +44,7 @@ func FuncClaimMediaForHardDelete(
 		limit = 200
 	}
 
-	query := `SELECT id, storage_path FROM content.func_claim_media_for_hard_delete($1, $2, $3, $4, $5, $6, $7)`
+	query := `SELECT id, blob_id, storage_path FROM content.func_claim_media_for_hard_delete($1, $2, $3, $4, $5, $6, $7)`
 	rows, err := postgres.WriteDB().QueryContext(
 		ctx,
 		query,
@@ -72,7 +73,7 @@ func FuncClaimMediaForHardDelete(
 	results := make([]ClaimedMediaItem, 0)
 	for rows.Next() {
 		var r ClaimedMediaItem
-		if errScan := rows.Scan(&r.ID, &r.StoragePath); errScan != nil {
+		if errScan := rows.Scan(&r.ID, &r.BlobID, &r.StoragePath); errScan != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,

@@ -3,7 +3,9 @@ package media_service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"image"
 	"image/gif"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -22,6 +25,10 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/minio"
+	infraPostgres "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
@@ -99,53 +106,86 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 		return numan_error.NewInternal(errEncode)
 	}
 
-	// ── ÉTAPE 3 : UPLOAD SÉCURISÉ VERS OBJECT STORAGE (MINIO/S3) ────────────
+	// ── ÉTAPE 3 : SHA-256, RÉSOLUTION/DÉDUPLICATION BLOB & UPLOAD S3 ────────
 
 	if minio.MinioClient == nil {
 		return numan_error.NewInternal(numan_error.New("minio client is not initialized"))
 	}
 
-	uniqueFileName := fmt.Sprintf("%s.avif", uuid.New().String())
-	storagePath := fmt.Sprintf("users/%d/media/%s", ownerID, uniqueFileName)
+	finalBytes := avifBuffer.Bytes()
+	sum := sha256.Sum256(finalBytes)
+	sha256Hex := hex.EncodeToString(sum[:])
+	storagePath, errPath := media_models.BuildBlobStoragePath(sha256Hex, "avif")
+	if errPath != nil {
+		return errPath
+	}
+
+	finalBounds := decodedImage.Bounds()
+	finalWidth := finalBounds.Dx()
+	finalHeight := finalBounds.Dy()
+	if finalWidth <= 0 {
+		finalWidth = imageConfig.Width
+	}
+	if finalHeight <= 0 {
+		finalHeight = imageConfig.Height
+	}
 
 	bucketName := os.Getenv("MINIO_BUCKET_NAME")
 	if bucketName == "" {
-		bucketName = "numan-bucket"
+		bucketName = variables.DefaultPrivateBucketName
 	}
 
-	_, errUpload := minio.MinioClient.PutObject(
-		context.Background(),
-		bucketName,
-		storagePath,
-		&avifBuffer,
-		int64(avifBuffer.Len()),
-		miniogo.PutObjectOptions{
-			ContentType: "image/avif",
-		},
-	)
+	ctx := numan_log.WithUserID(context.Background(), ownerID)
+	nowMs := domain.TimeToMillis(domain.NowTime())
 
-	if errUpload != nil {
-		return numan_error.NewInternal(errUpload)
+	blob, uploadedToS3, createdInL1Only, errBlob := resolveOrCreateMediaBlob(
+		ctx,
+		bucketName,
+		sha256Hex,
+		storagePath,
+		finalBytes,
+		"avif",
+		finalWidth,
+		finalHeight,
+		nowMs,
+	)
+	if errBlob != nil {
+		return errBlob
+	}
+
+	rollbackUpload := func() {
+		if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mediaID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mediaID).Msg("media_upload_cache_rollback_failed")
+		}
+		if createdInL1Only {
+			if errDelBlob := object_cache_service.DeleteMediaBlobFromObjectCache(ctx, blob.ID, blob.SHA256); errDelBlob != nil {
+				numan_log.Warn(ctx).Err(errDelBlob).Dep(numan_log.DepRedis).Int64("blob_id", blob.ID).Msg("media_upload_blob_cache_rollback_failed")
+			}
+		}
+		// ROLLBACK S3 : uniquement si ce téléversement est celui qui vient de créer l'objet S3
+		// (ne jamais supprimer un blob déjà partagé par un autre média).
+		if uploadedToS3 {
+			if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, blob.StoragePath, miniogo.RemoveObjectOptions{}); errRm != nil {
+				numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", blob.StoragePath).MediaID(mediaID).Msg("media_upload_s3_rollback_failed")
+			}
+		}
 	}
 
 	// ── ÉTAPE 4 : CRÉATION DU MODÈLE MÉTIER ET MISE EN CACHE L1 ─────────────
 
-	currentTime := domain.NowTime()
 	mediaPayload := media_models.MediaPayload{
 		ID:          mediaID,
 		OwnerID:     ownerID,
-		StoragePath: storagePath,
+		BlobID:      blob.ID,
+		StoragePath: blob.StoragePath,
 		Visibility:  initialVisibility, // 0=Pending, 1=Public, 2=Quarantaine
 		IAScore:     iaScore,
-		CreatedAt:   domain.TimeToMillis(currentTime),
-		UpdatedAt:   domain.TimeToMillis(currentTime),
+		CreatedAt:   nowMs,
+		UpdatedAt:   nowMs,
 	}
 
-	ctx := numan_log.WithUserID(context.Background(), ownerID)
 	if err := mediaPayload.Validate(); err != nil {
-		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("media_upload_s3_rollback_failed")
-		}
+		rollbackUpload()
 		// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
 		return err
 	}
@@ -156,14 +196,16 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ET ROLLBACK ─────────
 
-	errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll)
-
-	if errQueue != nil {
-		// ROLLBACK : On supprime le fichier orphelin sur le S3 si la BDD n'a pas pu être notifiée
-		if errRm := minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{}); errRm != nil {
-			numan_log.Warn(ctx).Err(errRm).Dep(numan_log.DepMinIO).Bucket(bucketName).Str("path", storagePath).MediaID(mediaID).Msg("media_upload_s3_rollback_failed")
+	if createdInL1Only {
+		if errBlobQueue := redis.EnqueueDB(ctx, blob.ID, blob.ID, redis.EntityMediaBlob, redis.ActionCreate, blob, redis.TargetAll); errBlobQueue != nil {
+			rollbackUpload()
+			return errBlobQueue
 		}
+	}
 
+	errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionCreate, mediaPayload, redis.TargetAll)
+	if errQueue != nil {
+		rollbackUpload()
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
 	}
@@ -171,9 +213,204 @@ func UploadMediaWithStatusAndIAScore(fileStream io.ReadSeeker, ownerID int64, me
 
 	numan_log.Info(ctx).
 		MediaID(mediaID).
+		Int64("blob_id", blob.ID).
+		Bool("deduplicated", !uploadedToS3).
 		Int("visibility", initialVisibility).
 		Msg("media_uploaded")
 
+	return nil
+}
+
+// resolveOrCreateMediaBlob résout ou crée un blob physique dédupliqué (L1 -> L2 -> L3 + verrou court SHA-256),
+// garantissant un upload S3 idempotent unique et un blob_id canonique sous concurrence.
+func resolveOrCreateMediaBlob(
+	ctx context.Context,
+	bucketName string,
+	sha256Hex string,
+	storagePath string,
+	payloadBytes []byte,
+	format string,
+	width int,
+	height int,
+	nowMs int64,
+) (blob media_models.MediaBlobPayload, uploadedToS3 bool, createdInL1Only bool, err error) {
+	// 1. Vérification rapide cascade L1 -> L2 -> L3 (zéro PutObject si déjà actif)
+	if existing, found := lookupActiveMediaBlobCascade(ctx, sha256Hex); found {
+		if infraPostgres.WriteDB() != nil {
+			res, errRes := postgres.FuncResolveOrCreateMediaBlob(ctx, existing)
+			if errRes != nil {
+				return media_models.MediaBlobPayload{}, false, false, errRes
+			}
+			existing = res.Blob
+			if res.WasCreated || res.PrevStorageStatus == variables.MediaBlobStatusPurging {
+				if errPut := putMediaBlobToS3(ctx, bucketName, existing.StoragePath, payloadBytes, format); errPut != nil {
+					return media_models.MediaBlobPayload{}, false, false, errPut
+				}
+				uploadedToS3 = true
+			}
+			_ = object_cache_service.SetMediaBlobInObjectCache(ctx, existing)
+			if errQ := redis.EnqueueDB(ctx, existing.ID, existing.ID, redis.EntityMediaBlob, redis.ActionUpdate, existing, redis.TargetMongo); errQ != nil {
+				numan_log.Warn(ctx).Err(errQ).Dep(numan_log.DepRedis).Int64("blob_id", existing.ID).Msg("media_blob_mongo_sync_enqueue_failed")
+			}
+		}
+		return existing, uploadedToS3, false, nil
+	}
+
+	// 2. Coordination courte inter-goroutines / inter-pods sur le SHA-256
+	lockAcquired, _ := object_cache_service.AcquireMediaBlobUploadLock(ctx, sha256Hex, 10*time.Second)
+	if lockAcquired {
+		defer func() {
+			if errRel := object_cache_service.ReleaseMediaBlobUploadLock(ctx, sha256Hex); errRel != nil {
+				numan_log.Warn(ctx).Err(errRel).Dep(numan_log.DepRedis).Str("sha256", sha256Hex).Msg("media_blob_upload_lock_release_failed")
+			}
+		}()
+	} else {
+		// Un autre uploader traite probablement exactement ce SHA-256 : courte attente puis re-check L1/L2/L3.
+		for attempt := 0; attempt < 10; attempt++ {
+			select {
+			case <-ctx.Done():
+				return media_models.MediaBlobPayload{}, false, false, numan_error.NewInternal(ctx.Err())
+			case <-time.After(15 * time.Millisecond):
+			}
+			if existing, found := lookupActiveMediaBlobCascade(ctx, sha256Hex); found {
+				if infraPostgres.WriteDB() != nil {
+					res, errRes := postgres.FuncResolveOrCreateMediaBlob(ctx, existing)
+					if errRes != nil {
+						return media_models.MediaBlobPayload{}, false, false, errRes
+					}
+					existing = res.Blob
+					if res.WasCreated || res.PrevStorageStatus == variables.MediaBlobStatusPurging {
+						if errPut := putMediaBlobToS3(ctx, bucketName, existing.StoragePath, payloadBytes, format); errPut != nil {
+							return media_models.MediaBlobPayload{}, false, false, errPut
+						}
+						uploadedToS3 = true
+					}
+					_ = object_cache_service.SetMediaBlobInObjectCache(ctx, existing)
+				}
+				return existing, uploadedToS3, false, nil
+			}
+		}
+	}
+
+	// Re-check après acquisition du verrou (double-checked locking)
+	if existing, found := lookupActiveMediaBlobCascade(ctx, sha256Hex); found {
+		if infraPostgres.WriteDB() != nil {
+			res, errRes := postgres.FuncResolveOrCreateMediaBlob(ctx, existing)
+			if errRes != nil {
+				return media_models.MediaBlobPayload{}, false, false, errRes
+			}
+			existing = res.Blob
+			if res.WasCreated || res.PrevStorageStatus == variables.MediaBlobStatusPurging {
+				if errPut := putMediaBlobToS3(ctx, bucketName, existing.StoragePath, payloadBytes, format); errPut != nil {
+					return media_models.MediaBlobPayload{}, false, false, errPut
+				}
+				uploadedToS3 = true
+			}
+			_ = object_cache_service.SetMediaBlobInObjectCache(ctx, existing)
+		}
+		return existing, uploadedToS3, false, nil
+	}
+
+	// 3. Upload S3 idempotent sous clé adressée par contenu (blobs/v1/<aa>/<bb>/<sha256>.avif)
+	if errPut := putMediaBlobToS3(ctx, bucketName, storagePath, payloadBytes, format); errPut != nil {
+		return media_models.MediaBlobPayload{}, false, false, errPut
+	}
+	uploadedToS3 = true
+
+	candidate := media_models.MediaBlobPayload{
+		ID:            pkg.SafeGenerateID(),
+		SHA256:        sha256Hex,
+		StoragePath:   storagePath,
+		SizeBytes:     int64(len(payloadBytes)),
+		Format:        format,
+		Width:         width,
+		Height:        height,
+		StorageStatus: variables.MediaBlobStatusActive,
+		RefCount:      1,
+		CreatedAt:     nowMs,
+		UpdatedAt:     nowMs,
+	}
+	if errVal := candidate.Validate(); errVal != nil {
+		_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
+		return media_models.MediaBlobPayload{}, false, false, errVal
+	}
+
+	// 4. Enregistrement autoritaire L3 PostgreSQL (si initialisé) pour obtenir le blob_id canonique unique
+	if infraPostgres.WriteDB() != nil {
+		res, errRes := postgres.FuncResolveOrCreateMediaBlob(ctx, candidate)
+		if errRes != nil {
+			_ = minio.MinioClient.RemoveObject(ctx, bucketName, storagePath, miniogo.RemoveObjectOptions{})
+			return media_models.MediaBlobPayload{}, false, false, errRes
+		}
+		// Si un autre pod avait déjà créé le blob entre-temps, ne pas supprimer S3 en cas de rollback ultérieur.
+		if !res.WasCreated && res.PrevStorageStatus != variables.MediaBlobStatusPurging {
+			uploadedToS3 = false
+		}
+		if errCache := object_cache_service.SetMediaBlobInObjectCache(ctx, res.Blob); errCache != nil {
+			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64("blob_id", res.Blob.ID).Msg("media_blob_cache_set_failed")
+		}
+		// Réplication asynchrone vers MongoDB L2 uniquement (L3 déjà persisté atomiquement)
+		if errQ := redis.EnqueueDB(ctx, res.Blob.ID, res.Blob.ID, redis.EntityMediaBlob, redis.ActionCreate, res.Blob, redis.TargetMongo); errQ != nil {
+			numan_log.Warn(ctx).Err(errQ).Dep(numan_log.DepRedis).Int64("blob_id", res.Blob.ID).Msg("media_blob_mongo_enqueue_failed")
+		}
+		return res.Blob, uploadedToS3, false, nil
+	}
+
+	// 5. Fallback L1 + Write-Behind (mode sans L3 initialisé, ex. tests unitaires isolés L1+MinIO)
+	claimed, existingID, errClaim := object_cache_service.ClaimMediaBlobSHA256InObjectCache(ctx, sha256Hex, candidate.ID)
+	if errClaim == nil && !claimed && existingID > 0 {
+		if existingBlob, errGet := object_cache_service.GetMediaBlobFromObjectCache(ctx, existingID); errGet == nil && existingBlob.ID > 0 {
+			return existingBlob, false, false, nil
+		}
+		candidate.ID = existingID
+	}
+	if errCache := object_cache_service.SetMediaBlobInObjectCache(ctx, candidate); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64("blob_id", candidate.ID).Msg("media_blob_cache_set_failed")
+	}
+	return candidate, uploadedToS3, true, nil
+}
+
+// lookupActiveMediaBlobCascade recherche un blob actif par SHA-256 en cascade L1 -> L2 -> L3 avec réhydratation L1.
+func lookupActiveMediaBlobCascade(ctx context.Context, sha256Hex string) (media_models.MediaBlobPayload, bool) {
+	// L1 Redis
+	if b, err := object_cache_service.GetMediaBlobBySHA256FromObjectCache(ctx, sha256Hex); err == nil && b.ID > 0 && b.StorageStatus == variables.MediaBlobStatusActive {
+		return b, true
+	}
+	// L2 MongoDB
+	if mongo.MediaBlobs != nil {
+		if b, err := mongo.MongoGetMediaBlobBySHA256(ctx, sha256Hex); err == nil && b.ID > 0 && b.StorageStatus == variables.MediaBlobStatusActive {
+			_ = object_cache_service.SetMediaBlobInObjectCache(ctx, b)
+			return b, true
+		}
+	}
+	// L3 PostgreSQL
+	if infraPostgres.ReadDB() != nil {
+		if b, err := postgres.FuncGetMediaBlobBySHA256(ctx, sha256Hex); err == nil && b.ID > 0 && b.StorageStatus == variables.MediaBlobStatusActive {
+			_ = object_cache_service.SetMediaBlobInObjectCache(ctx, b)
+			return b, true
+		}
+	}
+	return media_models.MediaBlobPayload{}, false
+}
+
+func putMediaBlobToS3(ctx context.Context, bucketName, storagePath string, payloadBytes []byte, format string) error {
+	contentType := "image/avif"
+	if format != "" && format != "avif" {
+		contentType = "image/" + format
+	}
+	_, errUpload := minio.MinioClient.PutObject(
+		ctx,
+		bucketName,
+		storagePath,
+		bytes.NewReader(payloadBytes),
+		int64(len(payloadBytes)),
+		miniogo.PutObjectOptions{
+			ContentType: contentType,
+		},
+	)
+	if errUpload != nil {
+		return numan_error.NewInternal(errUpload)
+	}
 	return nil
 }
 

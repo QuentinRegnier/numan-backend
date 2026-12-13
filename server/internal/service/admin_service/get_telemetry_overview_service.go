@@ -7,7 +7,9 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/infra_telemetry_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/vision_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -37,6 +39,14 @@ func GetTelemetryOverviewService(ctx context.Context, callerID int64, adminGrade
 	}
 	if snap == nil {
 		return nil, numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeServiceUnavailable, "Aucun snapshot de télémétrie disponible pour ce datacenter.", nil)
+	}
+
+	if snap.VisionIndexing == nil {
+		if debtSnap := metrics.Default().VisionIndexingDebtSnapshot(); debtSnap != nil {
+			snap.VisionIndexing = debtSnap
+		} else if debt, errDebt := vision_service.RefreshVisionIndexingDebt(ctx); errDebt == nil && debt.ObservedAtMs > 0 {
+			snap.VisionIndexing = &debt
+		}
 	}
 
 	numan_log.Info(ctx).

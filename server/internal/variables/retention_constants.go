@@ -45,9 +45,12 @@ var (
 	VaultAccessAuditRetention           = 365 * 24 * time.Hour
 	SteganoBanRetention                 = 3 * 365 * 24 * time.Hour
 
-	// --- Résilience Protocole 2-Phase S3 ---
-	MediaHardDeleteLeaseDuration = 15 * time.Minute
-	MediaHardDeleteBatchSize     = 200
+	// --- Résilience Protocole 2-Phase S3 (Media & Blobs physiques) ---
+	MediaHardDeleteLeaseDuration     = 15 * time.Minute
+	MediaHardDeleteBatchSize         = 200
+	MediaBlobGracePeriod             = 24 * time.Hour
+	MediaBlobHardDeleteLeaseDuration = 15 * time.Minute
+	MediaBlobHardDeleteBatchSize     = 200
 )
 
 // CutoffMillis calcule le timestamp Unix ms de coupure pour une durée de rétention donnée.

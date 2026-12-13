@@ -386,6 +386,9 @@ func init() {
 
 	registerDuration("MediaHardDeleteLeaseDuration", "retention", &MediaHardDeleteLeaseDuration, positiveDuration, nil)
 	registerInt("MediaHardDeleteBatchSize", "retention", &MediaHardDeleteBatchSize, positiveInt)
+	registerDuration("MediaBlobGracePeriod", "retention", &MediaBlobGracePeriod, nonNegativeDuration, nil)
+	registerDuration("MediaBlobHardDeleteLeaseDuration", "retention", &MediaBlobHardDeleteLeaseDuration, positiveDuration, nil)
+	registerInt("MediaBlobHardDeleteBatchSize", "retention", &MediaBlobHardDeleteBatchSize, positiveInt)
 
 	// 25. billing_constants.go (European Payment Platform, VAT/OSS, FX & Subscription dynamic policy)
 	boundedGraceDuration := func(d time.Duration) error {
@@ -444,4 +447,33 @@ func init() {
 		}
 		return nil
 	})
+
+	// 26. vision_constants.go (Indexation visuelle PDQ/ORB/RANSAC & calibration empirique)
+	registerString("VisionAlgoVersion", "vision", &VisionAlgoVersion, nonEmptyString)
+	registerInt("VisionIndexMaxRetries", "vision", &VisionIndexMaxRetries, positiveInt)
+	registerInt("VisionBackfillBatchSize", "vision", &VisionBackfillBatchSize, positiveInt)
+	registerInt("VisionPDQBatchSize", "vision", &VisionPDQBatchSize, positiveInt)
+	registerInt("VisionORBBatchSize", "vision", &VisionORBBatchSize, positiveInt)
+	registerInt("VisionRebuildBatchSize", "vision", &VisionRebuildBatchSize, positiveInt)
+	registerInt("VisionIntegrityBatchSize", "vision", &VisionIntegrityBatchSize, positiveInt)
+	registerInt("VisionPDQStrongThreshold", "vision", &VisionPDQStrongThreshold, func(v int) error {
+		if v < 0 || v > 256 {
+			return numan_error.New("la distance de Hamming PDQ doit être comprise entre 0 et 256")
+		}
+		return nil
+	})
+	registerInt("VisionPDQProbableThreshold", "vision", &VisionPDQProbableThreshold, func(v int) error {
+		if v < 0 || v > 256 {
+			return numan_error.New("la distance de Hamming PDQ doit être comprise entre 0 et 256")
+		}
+		return nil
+	})
+	registerInt("VisionORBMaxKeypoints", "vision", &VisionORBMaxKeypoints, positiveInt)
+	registerFloat64("VisionORBLoweRatio", "vision", &VisionORBLoweRatio, unitRatioFloat)
+	registerInt("VisionRANSACMinInliersStrong", "vision", &VisionRANSACMinInliersStrong, positiveInt)
+	registerInt("VisionRANSACMinInliersProbable", "vision", &VisionRANSACMinInliersProbable, positiveInt)
+	registerInt("VisionORBMinMatchedPointsProbable", "vision", &VisionORBMinMatchedPointsProbable, positiveInt)
+	registerInt("VisionORBMinMatchedPointsReview", "vision", &VisionORBMinMatchedPointsReview, positiveInt)
+	registerFloat64("VisionRANSACReprojThreshold", "vision", &VisionRANSACReprojThreshold, positiveFloat)
+	registerInt("VisionRANSACMaxCandidates", "vision", &VisionRANSACMaxCandidates, positiveInt)
 }

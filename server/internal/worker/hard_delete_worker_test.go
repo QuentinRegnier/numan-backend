@@ -198,10 +198,10 @@ func TestProcessMediaCleanup_TwoPhaseAntiOrphanAndPartialS3Failure(t *testing.T)
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		if strings.Contains(query, "content.func_claim_media_for_hard_delete") {
 			claimCalled = true
-			return test.NewMockRows([]string{"id", "storage_path"}, [][]driver.Value{
-				{int64(101), "users/7/ok.avif"},
-				{int64(202), "users/7/fail.avif"},
-				{int64(303), "maps/protected.pmtiles"},
+			return test.NewMockRows([]string{"id", "blob_id", "storage_path"}, [][]driver.Value{
+				{int64(101), int64(0), "users/7/ok.avif"},
+				{int64(202), int64(0), "users/7/fail.avif"},
+				{int64(303), int64(0), "maps/protected.pmtiles"},
 			}), nil
 		}
 		if strings.Contains(query, "content.func_confirm_media_hard_delete") {

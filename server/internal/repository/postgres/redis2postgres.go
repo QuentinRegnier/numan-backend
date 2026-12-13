@@ -31,6 +31,8 @@ func redis2Postgres(entity redis.EntityType) (postgresTarget, error) {
 		return postgresTarget{Schema: "content", Table: "likes"}, nil
 	case redis.EntityMedia:
 		return postgresTarget{Schema: "content", Table: "media"}, nil
+	case redis.EntityMediaBlob:
+		return postgresTarget{Schema: "content", Table: "media_blobs"}, nil
 	case redis.EntityConversation:
 		return postgresTarget{Schema: "messaging", Table: "conversations"}, nil
 	case redis.EntityMembers:

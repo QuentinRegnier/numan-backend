@@ -25,7 +25,7 @@ func TestFuncClaimMediaForHardDelete(t *testing.T) {
 		test.AssertDatabaseError_Postgres(t, err)
 	})
 
-	cols := []string{"id", "storage_path"}
+	cols := []string{"id", "blob_id", "storage_path"}
 
 	t.Run("claims_eligible_media_with_dynamic_cutoffs", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -39,8 +39,8 @@ func TestFuncClaimMediaForHardDelete(t *testing.T) {
 			assert.Equal(t, int64(6000), args[5].Value)
 			assert.Equal(t, int64(150), args[6].Value)
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(10), "users/1/orphan1.avif"},
-				{int64(20), "users/1/orphan2.avif"},
+				{int64(10), int64(0), "users/1/orphan1.avif"},
+				{int64(20), int64(501), "blobs/v1/aa/bb/hash.avif"},
 			}), nil
 		}, nil)
 
@@ -48,8 +48,10 @@ func TestFuncClaimMediaForHardDelete(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 		assert.Equal(t, int64(10), results[0].ID)
+		assert.Equal(t, int64(0), results[0].BlobID)
 		assert.Equal(t, "users/1/orphan1.avif", results[0].StoragePath)
 		assert.Equal(t, int64(20), results[1].ID)
+		assert.Equal(t, int64(501), results[1].BlobID)
 	})
 
 	t.Run("handles_empty_results", func(t *testing.T) {
@@ -75,7 +77,7 @@ func TestFuncClaimMediaForHardDelete(t *testing.T) {
 
 	t.Run("handles_row_iteration_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(10), "users/1/orphan.avif"}}, numan_error.New("iter err")), nil
+			return test.NewMockRowsWithErr(cols, [][]driver.Value{{int64(10), int64(0), "users/1/orphan.avif"}}, numan_error.New("iter err")), nil
 		}, nil)
 
 		results, err := FuncClaimMediaForHardDelete(ctx, 1000, 900, 1000, 800, 700, 500, 50)

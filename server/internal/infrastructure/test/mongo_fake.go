@@ -22,6 +22,7 @@ func ResetCollections() func() {
 	origComments := mongo.Comments
 	origLikes := mongo.Likes
 	origMedia := mongo.Media
+	origMediaBlobs := mongo.MediaBlobs
 	origConversations := mongo.Conversations
 	origMembers := mongo.Members
 	origMessages := mongo.Messages
@@ -41,6 +42,7 @@ func ResetCollections() func() {
 		mongo.Comments = origComments
 		mongo.Likes = origLikes
 		mongo.Media = origMedia
+		mongo.MediaBlobs = origMediaBlobs
 		mongo.Conversations = origConversations
 		mongo.Members = origMembers
 		mongo.Messages = origMessages

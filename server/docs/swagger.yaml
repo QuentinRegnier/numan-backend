@@ -125,6 +125,8 @@ definitions:
         type: boolean
       timestamp_ms:
         type: integer
+      vision_indexing:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionIndexingDebtSnapshot'
     type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_admin_models.PauseSchedulerInput:
     properties:
@@ -5364,6 +5366,229 @@ definitions:
         type: string
       value: {}
     type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesInput:
+    properties:
+      action:
+        description: quarantine | reject | soft_delete
+        type: string
+      legal_basis_ref:
+        type: string
+      media_ids:
+        items:
+          type: integer
+        type: array
+      reason:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesOutput:
+    properties:
+      action:
+        type: string
+      audited_at_ms:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerationItemResult'
+        type: array
+      operation_id:
+        type: integer
+      search_id:
+        type: integer
+      updated:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerationItemResult:
+    properties:
+      media_id:
+        type: integer
+      new_visibility:
+        type: integer
+      old_visibility:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.ExpandVisualSearchInput:
+    properties:
+      filters:
+        items:
+          type: string
+        type: array
+      limit:
+        type: integer
+      run_ransac:
+        type: boolean
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesInput:
+    properties:
+      case_ref:
+        type: string
+      expires_at:
+        type: integer
+      include_lcen_logs:
+        type: boolean
+      media_ids:
+        items:
+          type: integer
+        type: array
+      reason:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesOutput:
+    properties:
+      case_ref:
+        type: string
+      evidentiary_note:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreservedMediaEvidence'
+        type: array
+      legal_hold_id:
+        type: integer
+      preserved_at_ms:
+        type: integer
+      search_id:
+        type: integer
+      vault_media_paths:
+        items:
+          type: string
+        type: array
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreservedMediaEvidence:
+    properties:
+      blob_id:
+        type: integer
+      lcen_logs_count:
+        type: integer
+      media_id:
+        type: integer
+      owner_id:
+        type: integer
+      sha256:
+        type: string
+      vault_path:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.StartVisualSearchInput:
+    properties:
+      blob_id:
+        type: integer
+      filters:
+        items:
+          type: string
+        type: array
+      limit:
+        type: integer
+      media_id:
+        type: integer
+      run_ransac:
+        type: boolean
+      storage_path:
+        type: string
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt:
+    properties:
+      backlog_count:
+        type: integer
+      oldest_age_ms:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionIndexingDebtSnapshot:
+    properties:
+      indexed_orb_count:
+        type: integer
+      indexed_pdq_count:
+        type: integer
+      observed_at_ms:
+        type: integer
+      orb:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt'
+      pdq:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt'
+      quarantined_count:
+        type: integer
+      sha256:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisionFamilyDebt'
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualMatchEvidence:
+    properties:
+      exact_sha256_match:
+        type: boolean
+      homography_score:
+        type: number
+      homography_valid:
+        type: boolean
+      orb_matched_points:
+        type: integer
+      pdq_hamming_distance:
+        description: -1 si non évalué
+        type: integer
+      ransac_inlier_ratio:
+        type: number
+      ransac_inliers:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchMatchItem:
+    properties:
+      blob_id:
+        type: integer
+      confidence_tier:
+        description: strong_match | probable_match | review_required
+        type: string
+      conversation_ids:
+        items:
+          type: integer
+        type: array
+      created_at:
+        type: integer
+      evidence:
+        $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualMatchEvidence'
+      lineage_score:
+        description: Score normalisé 0.0..1.0 combinant SHA-256 + PDQ + ORB + RANSAC
+        type: number
+      match_types:
+        items:
+          type: string
+        type: array
+      media_id:
+        type: integer
+      owner_id:
+        type: integer
+      post_ids:
+        items:
+          type: integer
+        type: array
+      thumbnail_url:
+        type: string
+      visibility:
+        type: integer
+    type: object
+  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput:
+    properties:
+      limit:
+        type: integer
+      probable_count:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchMatchItem'
+        type: array
+      review_count:
+        type: integer
+      search_id:
+        type: integer
+      source_blob_id:
+        type: integer
+      source_media_id:
+        type: integer
+      source_sha256:
+        type: string
+      strong_count:
+        type: integer
+      total_matches:
+        type: integer
+      visual_lineage_note:
+        type: string
+    type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse:
     properties:
       code:
@@ -8004,6 +8229,263 @@ paths:
       tags:
       - admin
       - map
+  /admin/media/visual-search:
+    post:
+      consumes:
+      - application/json
+      description: Crée une session de recherche visuelle persistée (`search_id`),
+        recherche les copies exactes et dérivés (incluant médias soft-deleted -1,
+        rejetés -2 et en quarantaine 2), classe les résultats en 3 niveaux (`strong_match`,
+        `probable_match`, `review_required`) et journalise l'accès dans `compliance.vault_access_audit`.
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Source et paramètres de recherche visuelle
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.StartVisualSearchInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Source Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Lancer une recherche de filiation visuelle administrateur (SHA-256
+        + PDQ + ORB + RANSAC)
+      tags:
+      - admin
+  /admin/media/visual-search/{search_id}/expand:
+    post:
+      consumes:
+      - application/json
+      description: Réutilise les empreintes source déjà calculées de la session `search_id`
+        pour élargir la recherche avec filtres (`exact`, `perceptual`, `local`, `geometric_strong`,
+        `review_required`) et vérification géométrique RANSAC renforcée.
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Identifiant de session de recherche visuelle
+        in: path
+        name: search_id
+        required: true
+        type: integer
+      - description: Paramètres d'élargissement et filtres
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.ExpandVisualSearchInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.VisualSearchOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Session Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Élargir une session de recherche visuelle existante (100 -> 500 ->
+        1000+)
+      tags:
+      - admin
+  /admin/media/visual-search/{search_id}/moderate:
+    post:
+      consumes:
+      - application/json
+      description: Applique une action humaine par lot (`quarantine`, `reject`, `soft_delete`
+        — jamais de suppression physique automatique), évince le cache L1 et journalise
+        obligatoirement la décision dans `compliance.vault_access_audit`.
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Identifiant de session de recherche visuelle
+        in: path
+        name: search_id
+        required: true
+        type: integer
+      - description: Sélection des médias et décision de modération
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.BulkModerateVisualMatchesOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Session Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Appliquer une décision de modération groupée sur des correspondances
+        visuelles vérifiées
+      tags:
+      - admin
+  /admin/media/visual-search/{search_id}/preserve:
+    post:
+      consumes:
+      - application/json
+      description: 'Étape (3) strictement séparée de la découverte et de la modération
+        : copie les binaires sélectionnés dans `minio-legal-vault`, crée un gel judiciaire
+        explicite (`moderation.legal_holds`), associe les journaux LCEN et journalise
+        dans `compliance.vault_access_audit`.'
+      parameters:
+      - description: Bearer <votre_jwt>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Signature HMAC de la requête
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Timestamp Unix de la requête
+        in: header
+        name: X-Timestamp
+        required: true
+        type: string
+      - description: Identifiant de session de recherche visuelle
+        in: path
+        name: search_id
+        required: true
+        type: integer
+      - description: Médias sélectionnés et référence judiciaire
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_vision_models.PreserveVisualMatchesOutput'
+        "400":
+          description: Invalid Payload
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+      summary: Sceller des correspondances visuelles dans le Legal Vault (réquisitions
+        judiciaires LCEN / DSA / PHAROS)
+      tags:
+      - admin
   /admin/moderation/audit/resolve:
     post:
       consumes:
@@ -16876,17 +17358,19 @@ paths:
         la limite de pixels (Rejet avec code `PAYLOAD_TOO_LARGE` si dépassée). Réinitialisation
         de la tête de lecture.\n3. **Décodage & Conversion AVIF (CPU Heavy)** : Décodage
         complet. Redimensionnement (via filtre de Lanczos) si la largeur excède `MediaMaxWidth`.
-        Encodage final de la matrice en format `.avif`.\n4. **Upload S3 / MinIO**
-        : Transfert synchrone du fichier compilé vers le bucket configuré sur un chemin
-        unique rattaché à l'utilisateur `users/{ID}/media/{UUID}.avif`.\n5. **Mise
-        en Base** : L'ID est généré, le fichier en mémoire RAM L1 est provisionné
-        en Out-Of-Band (`Visibility: false`, c'est-à-dire attente d'association à
-        un post/profil). Déclenchement de la persistance asynchrone (Write-Behind)
-        Redis. Un mécanisme de Rollback supprime le fichier du S3 si l'enregistrement
-        Redis échoue.\n6. **Réponse** : Retour au client du MediaID généré.\n\n**Success
-        Behavior:**\n- HTTP status: 202 Accepted\n- Response body: `media_models.UploadMediaOutput`
-        contenant le nouvel identifiant `MediaID`.\n- Side effects: Création de fichier
-        sur l'Object Storage, ajout du payload MediaPayload non visible au ZSET Redis/Cache.\n\n**Error
+        Encodage final de la matrice en format `.avif`.\n4. **Déduplication SHA-256
+        & Upload S3 / MinIO** : Calcul du SHA-256 sur le flux AVIF final, résolution/création
+        idempotente du blob physique (`content.media_blobs`) et transfert vers le
+        bucket configuré sous le chemin déterministe `blobs/v1/{aa}/{bb}/{sha256}.avif`
+        uniquement si le blob n'existe pas encore.\n5. **Mise en Base** : L'ID est
+        généré, le fichier en mémoire RAM L1 est provisionné en Out-Of-Band (`Visibility:
+        false`, c'est-à-dire attente d'association à un post/profil). Déclenchement
+        de la persistance asynchrone (Write-Behind) Redis. Un mécanisme de Rollback
+        supprime le fichier du S3 si l'enregistrement Redis échoue.\n6. **Réponse**
+        : Retour au client du MediaID généré.\n\n**Success Behavior:**\n- HTTP status:
+        202 Accepted\n- Response body: `media_models.UploadMediaOutput` contenant
+        le nouvel identifiant `MediaID`.\n- Side effects: Création de fichier sur
+        l'Object Storage, ajout du payload MediaPayload non visible au ZSET Redis/Cache.\n\n**Error
         Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request — Erreurs
         de Fichier ou Modèle**\n- **[MISSING_FILE] Fichier manquant:**\n- **Trigger:**
         Aucune donnée multipart trouvée pour le champ nommé `file`.\n- **Execution

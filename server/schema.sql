@@ -221,11 +221,59 @@ CREATE TABLE content.comments (
     updated_at  timestamptz NOT NULL DEFAULT now()
 ) WITH (fillfactor = 85, autovacuum_vacuum_scale_factor = 0.05);
 
-/* content.media — registry only (files live in S3/MinIO).
+/* content.media_blobs — physical content-addressed S3 blobs (SHA-256 deduplication).
+   storage_status: 1 = active, 2 = pending_delete (grace_until), 3 = purging (2-phase S3 lease), 4 = archived.
+   ref_count is indicative only (stats) and MUST NEVER be used as the source of truth for deletion. */
+CREATE TABLE content.media_blobs (
+   id               bigint   NOT NULL,
+   sha256           char(64) NOT NULL,
+   storage_path     text     NOT NULL,
+   size_bytes       bigint   NOT NULL,
+   format           text     NOT NULL,
+   width            integer  NOT NULL,
+   height           integer  NOT NULL,
+   storage_status   smallint NOT NULL DEFAULT 1,
+   ref_count        bigint   NOT NULL DEFAULT 0,
+   grace_until      bigint,
+   purge_claimed_at bigint,
+   created_at       bigint   NOT NULL DEFAULT util.now_ms(),
+   updated_at       bigint   NOT NULL DEFAULT util.now_ms(),
+   CONSTRAINT media_blobs_sha256_hex_chk CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+   CONSTRAINT media_blobs_size_pos_chk   CHECK (size_bytes > 0),
+   CONSTRAINT media_blobs_dims_pos_chk   CHECK (width > 0 AND height > 0),
+   CONSTRAINT media_blobs_status_chk     CHECK (storage_status IN (1, 2, 3, 4)),
+   CONSTRAINT media_blobs_ref_nonneg_chk CHECK (ref_count >= 0)
+);
+
+/* content.media_visual_index — perceptual & geometric visual fingerprints indexed by physical blob_id.
+   index_status: 0 = pending, 1 = indexed, 2 = failed (retryable), 3 = quarantined (retry_count >= max). */
+CREATE TABLE content.media_visual_index (
+   blob_id             bigint   NOT NULL,
+   sha256              char(64) NOT NULL,
+   pdq_hash            bytea,
+   pdq_quality         smallint,
+   algo_version        text     NOT NULL DEFAULT 'pdq-v1',
+   index_status        smallint NOT NULL DEFAULT 0,
+   orb_keypoints_count integer  NOT NULL DEFAULT 0,
+   orb_feature_path    text,
+   retry_count         smallint NOT NULL DEFAULT 0,
+   last_error          text,
+   indexed_at          bigint,
+   updated_at          bigint   NOT NULL DEFAULT util.now_ms(),
+   CONSTRAINT media_visual_index_sha256_hex_chk CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+   CONSTRAINT media_visual_index_pdq_len_chk    CHECK (pdq_hash IS NULL OR octet_length(pdq_hash) = 32),
+   CONSTRAINT media_visual_index_pdq_qual_chk   CHECK (pdq_quality IS NULL OR (pdq_quality >= 0 AND pdq_quality <= 100)),
+   CONSTRAINT media_visual_index_status_chk     CHECK (index_status IN (0, 1, 2, 3)),
+   CONSTRAINT media_visual_index_orb_kpts_chk   CHECK (orb_keypoints_count >= 0),
+   CONSTRAINT media_visual_index_retry_chk      CHECK (retry_count >= 0)
+);
+
+/* content.media — logical media registry (multiple logical media rows may reference a single physical media_blobs row).
    visibility states: -3 pending hard delete (2-phase S3 lease), -2 rejected/moderated, -1 soft-deleted, 0 pending upload, 1 public/active, 2 quarantine (under review). */
 CREATE TABLE content.media (
    id               bigint           NOT NULL,
    owner_id         bigint,
+   blob_id          bigint,
    storage_path     text,
    visibility       smallint         NOT NULL DEFAULT 0,
    ia_score         double precision NOT NULL DEFAULT 0.0,
@@ -392,6 +440,23 @@ CREATE TABLE moderation.legal_holds (
     released_at       bigint,
     created_at        bigint   NOT NULL DEFAULT util.now_ms()
 );
+
+/* moderation.visual_search_sessions — sessions de recherche visuelle admin à la demande (Phase 4). */
+CREATE TABLE moderation.visual_search_sessions (
+    search_id               bigint   PRIMARY KEY,
+    admin_user_id           bigint   NOT NULL,
+    source_media_id         bigint,
+    source_blob_id          bigint,
+    source_storage_path     text     NOT NULL,
+    source_sha256           char(64) NOT NULL,
+    source_pdq_hash         bytea,
+    source_orb_feature_path text,
+    current_limit           integer  NOT NULL DEFAULT 100,
+    status                  smallint NOT NULL DEFAULT 1,
+    created_at              bigint   NOT NULL DEFAULT util.now_ms(),
+    updated_at              bigint   NOT NULL DEFAULT util.now_ms(),
+    expires_at              bigint   NOT NULL
+);
 /* =============================================================================
    SECTION 4 — PRIMARY KEYS, UNIQUE & FOREIGN KEYS  (unchanged guarantees vs v1)
    Every UNIQUE the workers rely on for ON CONFLICT / idempotency is preserved:
@@ -419,8 +484,13 @@ ALTER TABLE ONLY content.posts       ADD CONSTRAINT posts_user_id_fkey FOREIGN K
 ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES content.posts(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.comments    ADD CONSTRAINT comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY content.media_blobs ADD CONSTRAINT media_blobs_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY content.media_blobs ADD CONSTRAINT media_blobs_sha256_key UNIQUE (sha256);
+ALTER TABLE ONLY content.media_visual_index ADD CONSTRAINT media_visual_index_pkey PRIMARY KEY (blob_id);
+ALTER TABLE ONLY content.media_visual_index ADD CONSTRAINT media_visual_index_blob_id_fkey FOREIGN KEY (blob_id) REFERENCES content.media_blobs(id) ON DELETE CASCADE;
 ALTER TABLE ONLY content.media       ADD CONSTRAINT media_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.media       ADD CONSTRAINT media_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE ONLY content.media       ADD CONSTRAINT media_blob_id_fkey FOREIGN KEY (blob_id) REFERENCES content.media_blobs(id) ON DELETE RESTRICT;
 ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_target_type_target_id_user_id_key UNIQUE (target_type, target_id, user_id);
 ALTER TABLE ONLY content.likes       ADD CONSTRAINT likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
@@ -494,8 +564,17 @@ CREATE INDEX idx_likes_user           ON content.likes (user_id, target_type, cr
 -- saved: newest-first pages + reverse lookup (also serves the FK cascade from posts)
 CREATE INDEX idx_saved_user_created ON content.saved (user_id, created_at DESC, id DESC);
 CREATE INDEX idx_saved_post         ON content.saved (post_id);
+-- media_blobs: 2-phase GC scan (active=1, pending_delete=2, purging=3)
+CREATE INDEX idx_media_blobs_gc   ON content.media_blobs (storage_status, grace_until, purge_claimed_at) WHERE storage_status IN (1, 2, 3);
+-- media_visual_index: status/backlog scans & sha256 lookup
+CREATE INDEX idx_media_visual_index_status      ON content.media_visual_index (index_status, updated_at ASC);
+CREATE INDEX idx_media_visual_index_pdq_pending ON content.media_visual_index (blob_id) WHERE pdq_hash IS NULL AND index_status IN (0, 2);
+CREATE INDEX idx_media_visual_index_orb_pending ON content.media_visual_index (blob_id) WHERE orb_feature_path IS NULL AND index_status IN (0, 2);
+CREATE INDEX idx_media_visual_index_sha256      ON content.media_visual_index (sha256);
 -- media: FK support + 2-phase GC candidate scan (pending_hard_delete=-3, rejected=-2, soft-deleted=-1, pending=0) + quarantine queue index (visibility=2)
-CREATE INDEX idx_media_owner      ON content.media (owner_id);
+CREATE INDEX idx_media_owner        ON content.media (owner_id);
+CREATE INDEX idx_media_blob_id      ON content.media (blob_id) WHERE blob_id IS NOT NULL;
+CREATE INDEX idx_media_storage_path ON content.media (storage_path) WHERE storage_path IS NOT NULL;
 CREATE INDEX idx_media_gc         ON content.media (visibility, updated_at, purge_claimed_at) WHERE visibility IN (-3, -2, -1, 0);
 CREATE INDEX idx_media_quarantine ON content.media (created_at ASC, id ASC) WHERE visibility = 2;
 
@@ -531,6 +610,7 @@ CREATE INDEX idx_reports_pending_priority ON moderation.reports (importance DESC
 CREATE UNIQUE INDEX idx_legal_holds_active_target ON moderation.legal_holds (target_type, target_id) WHERE released_at IS NULL;
 CREATE INDEX idx_legal_holds_active_post ON moderation.legal_holds (post_id) WHERE released_at IS NULL AND post_id IS NOT NULL;
 CREATE INDEX idx_legal_holds_expires ON moderation.legal_holds (expires_at) WHERE released_at IS NULL AND expires_at IS NOT NULL;
+CREATE INDEX idx_visual_search_sessions_admin ON moderation.visual_search_sessions (admin_user_id, created_at DESC);
 CREATE INDEX idx_stegano_bans_expires ON moderation.stegano_bans (expires_at) WHERE expires_at IS NOT NULL;
 /* =============================================================================
    SECTION 6 — ROW-SHAPE VIEWS (internal; single source of the column lists that
@@ -1123,16 +1203,565 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 /* ---------------------------------------------------------------------------
-   7.5 CONTENT — media
+   7.5 CONTENT — media & physical media_blobs
    --------------------------------------------------------------------------- */
--- name kept from v1 (content.get_media). storage_path NULL -> '' because Go scans it into string.
+-- name kept from v1 (content.get_media). blob_id NULL -> 0 and storage_path NULL -> '' for non-pointer Go Scans.
 CREATE FUNCTION content.get_media(p_media_id bigint)
-RETURNS TABLE(id bigint, owner_id bigint, storage_path text, visibility smallint, ia_score double precision,
+RETURNS TABLE(id bigint, owner_id bigint, blob_id bigint, storage_path text, visibility smallint, ia_score double precision,
               created_at bigint, updated_at bigint)
 LANGUAGE sql STABLE AS $$
-    SELECT m.id, m.owner_id, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
+    SELECT m.id, m.owner_id, COALESCE(m.blob_id, 0)::bigint, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
     FROM content.media m
     WHERE m.id = p_media_id
+$$;
+
+CREATE FUNCTION content.func_get_media_blob_by_id(p_blob_id bigint)
+RETURNS TABLE(id bigint, sha256 text, storage_path text, size_bytes bigint, format text,
+              width integer, height integer, storage_status smallint, ref_count bigint,
+              grace_until bigint, purge_claimed_at bigint, created_at bigint, updated_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, trim(b.sha256)::text, b.storage_path, b.size_bytes, b.format,
+           b.width, b.height, b.storage_status, b.ref_count,
+           COALESCE(b.grace_until, 0)::bigint, COALESCE(b.purge_claimed_at, 0)::bigint,
+           b.created_at, b.updated_at
+    FROM content.media_blobs b
+    WHERE b.id = p_blob_id
+$$;
+
+CREATE FUNCTION content.func_get_media_blob_by_sha256(p_sha256 text)
+RETURNS TABLE(id bigint, sha256 text, storage_path text, size_bytes bigint, format text,
+              width integer, height integer, storage_status smallint, ref_count bigint,
+              grace_until bigint, purge_claimed_at bigint, created_at bigint, updated_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, trim(b.sha256)::text, b.storage_path, b.size_bytes, b.format,
+           b.width, b.height, b.storage_status, b.ref_count,
+           COALESCE(b.grace_until, 0)::bigint, COALESCE(b.purge_claimed_at, 0)::bigint,
+           b.created_at, b.updated_at
+    FROM content.media_blobs b
+    WHERE b.sha256 = lower(trim(p_sha256))::char(64)
+$$;
+
+-- Atomic, concurrency-safe blob resolution/creation by SHA-256.
+-- Always returns the single canonical blob id across concurrent uploaders and reactivates
+-- any blob previously marked pending_delete (2) or purging (3) back to active (1).
+CREATE FUNCTION content.func_resolve_or_create_media_blob(
+    p_id           bigint,
+    p_sha256       text,
+    p_storage_path text,
+    p_size_bytes   bigint,
+    p_format       text,
+    p_width        integer,
+    p_height       integer,
+    p_now_ms       bigint
+) RETURNS TABLE(
+    id                  bigint,
+    sha256              text,
+    storage_path        text,
+    size_bytes          bigint,
+    format              text,
+    width               integer,
+    height              integer,
+    storage_status      smallint,
+    ref_count           bigint,
+    grace_until         bigint,
+    purge_claimed_at    bigint,
+    created_at          bigint,
+    updated_at          bigint,
+    was_created         boolean,
+    prev_storage_status smallint
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_sha        char(64) := lower(trim(p_sha256))::char(64);
+    v_row        content.media_blobs%ROWTYPE;
+    v_prev_stat  smallint := 0;
+BEGIN
+    INSERT INTO content.media_blobs (
+        id, sha256, storage_path, size_bytes, format, width, height,
+        storage_status, ref_count, grace_until, purge_claimed_at, created_at, updated_at
+    ) VALUES (
+        p_id, v_sha, p_storage_path, p_size_bytes, p_format, p_width, p_height,
+        1, 1, NULL, NULL, p_now_ms, p_now_ms
+    )
+    ON CONFLICT (sha256) DO NOTHING
+    RETURNING * INTO v_row;
+
+    IF FOUND THEN
+        RETURN QUERY
+        SELECT v_row.id, trim(v_row.sha256)::text, v_row.storage_path, v_row.size_bytes, v_row.format,
+               v_row.width, v_row.height, v_row.storage_status, v_row.ref_count,
+               COALESCE(v_row.grace_until, 0)::bigint, COALESCE(v_row.purge_claimed_at, 0)::bigint,
+               v_row.created_at, v_row.updated_at, true, 0::smallint;
+        RETURN;
+    END IF;
+
+    SELECT b.* INTO v_row
+    FROM content.media_blobs b
+    WHERE b.sha256 = v_sha
+    FOR UPDATE;
+
+    v_prev_stat := v_row.storage_status;
+
+    UPDATE content.media_blobs b
+    SET storage_status   = 1,
+        grace_until      = NULL,
+        purge_claimed_at = NULL,
+        ref_count        = b.ref_count + 1,
+        updated_at       = GREATEST(b.updated_at, p_now_ms)
+    WHERE b.id = v_row.id
+    RETURNING * INTO v_row;
+
+    RETURN QUERY
+    SELECT v_row.id, trim(v_row.sha256)::text, v_row.storage_path, v_row.size_bytes, v_row.format,
+           v_row.width, v_row.height, v_row.storage_status, v_row.ref_count,
+           COALESCE(v_row.grace_until, 0)::bigint, COALESCE(v_row.purge_claimed_at, 0)::bigint,
+           v_row.created_at, v_row.updated_at, false, v_prev_stat;
+END;
+$$;
+
+-- Idempotent Write-Behind upsert for content.media_blobs (postgres_batch.go / DLQ replay).
+CREATE FUNCTION content.func_upsert_media_blob(
+    p_id             bigint,
+    p_sha256         text,
+    p_storage_path   text,
+    p_size_bytes     bigint,
+    p_format         text,
+    p_width          integer,
+    p_height         integer,
+    p_storage_status smallint,
+    p_ref_count      bigint,
+    p_grace_until    bigint,
+    p_created_at     bigint,
+    p_updated_at     bigint
+) RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO content.media_blobs (
+        id, sha256, storage_path, size_bytes, format, width, height,
+        storage_status, ref_count, grace_until, created_at, updated_at
+    ) VALUES (
+        p_id, lower(trim(p_sha256))::char(64), p_storage_path, p_size_bytes, p_format, p_width, p_height,
+        p_storage_status, GREATEST(p_ref_count, 0), NULLIF(p_grace_until, 0), p_created_at, p_updated_at
+    )
+    ON CONFLICT (sha256) DO UPDATE SET
+        storage_status   = CASE WHEN EXCLUDED.storage_status = 1 THEN 1 ELSE content.media_blobs.storage_status END,
+        grace_until      = CASE WHEN EXCLUDED.storage_status = 1 THEN NULL ELSE content.media_blobs.grace_until END,
+        purge_claimed_at = CASE WHEN EXCLUDED.storage_status = 1 THEN NULL ELSE content.media_blobs.purge_claimed_at END,
+        ref_count        = GREATEST(content.media_blobs.ref_count, EXCLUDED.ref_count),
+        updated_at       = GREATEST(content.media_blobs.updated_at, EXCLUDED.updated_at)
+$$;
+
+-- Phase 2: Historical SHA-256 backfill, PDQ visual indexing, integrity verification, and debt observability.
+CREATE FUNCTION content.func_list_legacy_media_without_blob(
+    p_after_id bigint,
+    p_limit    integer DEFAULT 100
+) RETURNS TABLE(id bigint, owner_id bigint, storage_path text, visibility smallint, created_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT m.id, COALESCE(m.owner_id, 0)::bigint, COALESCE(m.storage_path, ''), m.visibility, m.created_at
+    FROM content.media m
+    WHERE m.blob_id IS NULL
+      AND m.visibility >= 0
+      AND COALESCE(m.storage_path, '') <> ''
+      AND COALESCE(m.storage_path, '') NOT LIKE 'articles/%'
+      AND m.id > p_after_id
+    ORDER BY m.id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500)
+$$;
+
+CREATE FUNCTION content.func_link_media_to_blob(
+    p_media_id     bigint,
+    p_blob_id      bigint,
+    p_storage_path text,
+    p_now_ms       bigint
+) RETURNS boolean
+LANGUAGE plpgsql AS $$
+DECLARE v_updated integer := 0;
+BEGIN
+    UPDATE content.media
+    SET blob_id      = p_blob_id,
+        storage_path = p_storage_path,
+        updated_at   = GREATEST(updated_at, p_now_ms)
+    WHERE id = p_media_id
+      AND blob_id IS NULL;
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    RETURN v_updated > 0;
+END;
+$$;
+
+CREATE FUNCTION content.func_list_blobs_pending_pdq(
+    p_after_blob_id bigint,
+    p_max_retries   smallint DEFAULT 5,
+    p_limit         integer DEFAULT 100
+) RETURNS TABLE(blob_id bigint, sha256 text, storage_path text, format text, retry_count smallint, created_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, trim(b.sha256)::text, b.storage_path, b.format, COALESCE(v.retry_count, 0)::smallint, b.created_at
+    FROM content.media_blobs b
+    LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+    WHERE b.storage_status = 1
+      AND b.id > p_after_blob_id
+      AND (
+          v.blob_id IS NULL
+          OR (v.pdq_hash IS NULL AND v.index_status IN (0, 2) AND v.retry_count < GREATEST(COALESCE(p_max_retries, 5), 1))
+      )
+    ORDER BY b.id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500)
+$$;
+
+CREATE FUNCTION content.func_get_media_visual_index_by_blob(p_blob_id bigint)
+RETURNS TABLE(
+    blob_id             bigint,
+    sha256              text,
+    pdq_hash            bytea,
+    pdq_quality         smallint,
+    algo_version        text,
+    index_status        smallint,
+    orb_keypoints_count integer,
+    orb_feature_path    text,
+    retry_count         smallint,
+    last_error          text,
+    indexed_at          bigint,
+    updated_at          bigint
+)
+LANGUAGE sql STABLE AS $$
+    SELECT v.blob_id, trim(v.sha256)::text, v.pdq_hash, COALESCE(v.pdq_quality, 0)::smallint,
+           v.algo_version, v.index_status, v.orb_keypoints_count, COALESCE(v.orb_feature_path, ''),
+           v.retry_count, COALESCE(v.last_error, ''), COALESCE(v.indexed_at, 0)::bigint, v.updated_at
+    FROM content.media_visual_index v
+    WHERE v.blob_id = p_blob_id
+$$;
+
+CREATE FUNCTION content.func_upsert_media_visual_index_pdq(
+    p_blob_id      bigint,
+    p_sha256       text,
+    p_pdq_hash     bytea,
+    p_pdq_quality  smallint,
+    p_algo_version text,
+    p_now_ms       bigint
+) RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO content.media_visual_index (
+        blob_id, sha256, pdq_hash, pdq_quality, algo_version,
+        index_status, retry_count, last_error, indexed_at, updated_at
+    ) VALUES (
+        p_blob_id, lower(trim(p_sha256))::char(64), p_pdq_hash, p_pdq_quality, p_algo_version,
+        1, 0, NULL, p_now_ms, p_now_ms
+    )
+    ON CONFLICT (blob_id) DO UPDATE SET
+        pdq_hash     = EXCLUDED.pdq_hash,
+        pdq_quality  = EXCLUDED.pdq_quality,
+        algo_version = EXCLUDED.algo_version,
+        index_status = 1,
+        retry_count  = 0,
+        last_error   = NULL,
+        indexed_at   = EXCLUDED.indexed_at,
+        updated_at   = GREATEST(content.media_visual_index.updated_at, EXCLUDED.updated_at)
+$$;
+
+CREATE FUNCTION content.func_record_media_visual_index_failure(
+    p_blob_id      bigint,
+    p_sha256       text,
+    p_algo_version text,
+    p_error        text,
+    p_max_retries  smallint,
+    p_now_ms       bigint
+) RETURNS smallint
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_retry  smallint;
+    v_status smallint;
+    v_cap    smallint := GREATEST(COALESCE(p_max_retries, 5), 1);
+BEGIN
+    INSERT INTO content.media_visual_index (
+        blob_id, sha256, algo_version, index_status, retry_count, last_error, updated_at
+    ) VALUES (
+        p_blob_id, lower(trim(p_sha256))::char(64), p_algo_version,
+        CASE WHEN 1 >= v_cap THEN 3 ELSE 2 END,
+        1, left(COALESCE(p_error, ''), 1024), p_now_ms
+    )
+    ON CONFLICT (blob_id) DO UPDATE SET
+        retry_count  = LEAST(content.media_visual_index.retry_count + 1, 32767)::smallint,
+        index_status = CASE WHEN content.media_visual_index.retry_count + 1 >= v_cap THEN 3 ELSE 2 END,
+        last_error   = left(COALESCE(p_error, ''), 1024),
+        updated_at   = GREATEST(content.media_visual_index.updated_at, p_now_ms)
+    RETURNING retry_count, index_status INTO v_retry, v_status;
+    RETURN v_status;
+END;
+$$;
+
+CREATE FUNCTION content.func_list_active_blobs_for_integrity(
+    p_after_blob_id bigint,
+    p_limit         integer DEFAULT 100
+) RETURNS TABLE(id bigint, sha256 text, storage_path text, size_bytes bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, trim(b.sha256)::text, b.storage_path, b.size_bytes
+    FROM content.media_blobs b
+    WHERE b.storage_status = 1
+      AND b.id > p_after_blob_id
+    ORDER BY b.id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500)
+$$;
+
+CREATE FUNCTION content.func_get_vision_indexing_debt(p_now_ms bigint)
+RETURNS TABLE(
+    sha256_backlog_count    bigint,
+    sha256_oldest_age_ms    bigint,
+    pdq_backlog_count       bigint,
+    pdq_oldest_age_ms       bigint,
+    orb_backlog_count       bigint,
+    orb_oldest_age_ms       bigint,
+    quarantined_count       bigint,
+    indexed_pdq_count       bigint,
+    indexed_orb_count       bigint
+)
+LANGUAGE sql STABLE AS $$
+    SELECT
+        (SELECT count(*)::bigint FROM content.media m
+         WHERE m.blob_id IS NULL AND m.visibility >= 0
+           AND COALESCE(m.storage_path, '') <> ''
+           AND COALESCE(m.storage_path, '') NOT LIKE 'articles/%'),
+        COALESCE((SELECT GREATEST(p_now_ms - min(m.created_at), 0)::bigint FROM content.media m
+         WHERE m.blob_id IS NULL AND m.visibility >= 0
+           AND COALESCE(m.storage_path, '') <> ''
+           AND COALESCE(m.storage_path, '') NOT LIKE 'articles/%'), 0)::bigint,
+        (SELECT count(*)::bigint FROM content.media_blobs b
+         LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+         WHERE b.storage_status = 1
+           AND (v.blob_id IS NULL OR (v.pdq_hash IS NULL AND v.index_status IN (0, 2)))),
+        COALESCE((SELECT GREATEST(p_now_ms - min(b.created_at), 0)::bigint FROM content.media_blobs b
+         LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+         WHERE b.storage_status = 1
+           AND (v.blob_id IS NULL OR (v.pdq_hash IS NULL AND v.index_status IN (0, 2)))), 0)::bigint,
+        (SELECT count(*)::bigint FROM content.media_blobs b
+         LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+         WHERE b.storage_status = 1
+           AND (v.blob_id IS NULL OR ((v.orb_feature_path IS NULL OR v.orb_feature_path = '') AND v.index_status <> 3))),
+        COALESCE((SELECT GREATEST(p_now_ms - min(b.created_at), 0)::bigint FROM content.media_blobs b
+         LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+         WHERE b.storage_status = 1
+           AND (v.blob_id IS NULL OR ((v.orb_feature_path IS NULL OR v.orb_feature_path = '') AND v.index_status <> 3))), 0)::bigint,
+        (SELECT count(*)::bigint FROM content.media_visual_index v WHERE v.index_status = 3),
+        (SELECT count(*)::bigint FROM content.media_visual_index v WHERE v.pdq_hash IS NOT NULL),
+        (SELECT count(*)::bigint FROM content.media_visual_index v WHERE v.orb_feature_path IS NOT NULL AND v.orb_feature_path <> '')
+$$;
+
+CREATE FUNCTION content.func_list_blobs_pending_orb(
+    p_after_blob_id bigint,
+    p_max_retries smallint DEFAULT 5,
+    p_limit integer DEFAULT 100
+)
+RETURNS TABLE(
+    blob_id       bigint,
+    sha256        text,
+    storage_path  text,
+    format        text,
+    retry_count   smallint,
+    created_at    bigint
+)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, b.sha256::text, b.storage_path, b.format, COALESCE(v.retry_count, 0)::smallint, b.created_at
+    FROM content.media_blobs b
+    LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+    WHERE b.storage_status = 1
+      AND b.id > p_after_blob_id
+      AND (
+          v.blob_id IS NULL
+          OR (
+              (v.orb_feature_path IS NULL OR v.orb_feature_path = '')
+              AND v.index_status <> 3
+              AND v.retry_count < GREATEST(COALESCE(p_max_retries, 5), 1)
+          )
+      )
+    ORDER BY b.id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500)
+$$;
+
+CREATE FUNCTION content.func_upsert_media_visual_index_orb(
+    p_blob_id bigint,
+    p_sha256 text,
+    p_orb_keypoints_count integer,
+    p_orb_feature_path text,
+    p_algo_version text,
+    p_now_ms bigint
+) RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO content.media_visual_index (
+        blob_id, sha256, algo_version, index_status,
+        orb_keypoints_count, orb_feature_path, retry_count, last_error, indexed_at, updated_at
+    ) VALUES (
+        p_blob_id, lower(trim(p_sha256)), p_algo_version, 1,
+        GREATEST(COALESCE(p_orb_keypoints_count, 0), 0), p_orb_feature_path, 0, NULL, p_now_ms, p_now_ms
+    )
+    ON CONFLICT (blob_id) DO UPDATE SET
+        sha256              = EXCLUDED.sha256,
+        algo_version        = EXCLUDED.algo_version,
+        index_status        = 1,
+        orb_keypoints_count = EXCLUDED.orb_keypoints_count,
+        orb_feature_path    = EXCLUDED.orb_feature_path,
+        retry_count         = 0,
+        last_error          = NULL,
+        indexed_at          = EXCLUDED.indexed_at,
+        updated_at          = EXCLUDED.updated_at
+$$;
+
+CREATE FUNCTION content.func_list_blobs_for_visual_index_rebuild(
+    p_after_blob_id bigint,
+    p_limit integer DEFAULT 200
+)
+RETURNS TABLE(
+    blob_id             bigint,
+    sha256              text,
+    storage_path        text,
+    orb_feature_path    text,
+    orb_keypoints_count integer
+)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id, b.sha256::text, b.storage_path, COALESCE(v.orb_feature_path, ''), COALESCE(v.orb_keypoints_count, 0)
+    FROM content.media_blobs b
+    LEFT JOIN content.media_visual_index v ON v.blob_id = b.id
+    WHERE b.storage_status = 1
+      AND b.id > p_after_blob_id
+      AND COALESCE(v.index_status, 0) <> 3
+    ORDER BY b.id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 200), 1), 1000)
+$$;
+
+CREATE FUNCTION moderation.func_create_visual_search_session(
+    p_search_id bigint,
+    p_admin_user_id bigint,
+    p_source_media_id bigint,
+    p_source_blob_id bigint,
+    p_source_storage_path text,
+    p_source_sha256 text,
+    p_source_pdq_hash bytea,
+    p_source_orb_feature_path text,
+    p_current_limit integer,
+    p_now_ms bigint,
+    p_expires_at bigint
+) RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO moderation.visual_search_sessions (
+        search_id, admin_user_id, source_media_id, source_blob_id,
+        source_storage_path, source_sha256, source_pdq_hash, source_orb_feature_path,
+        current_limit, status, created_at, updated_at, expires_at
+    ) VALUES (
+        p_search_id, p_admin_user_id, NULLIF(p_source_media_id, 0), NULLIF(p_source_blob_id, 0),
+        p_source_storage_path, lower(trim(p_source_sha256)), p_source_pdq_hash, NULLIF(trim(COALESCE(p_source_orb_feature_path, '')), ''),
+        GREATEST(COALESCE(p_current_limit, 100), 1), 1, p_now_ms, p_now_ms, p_expires_at
+    )
+$$;
+
+CREATE FUNCTION moderation.func_get_visual_search_session(p_search_id bigint)
+RETURNS TABLE(
+    search_id               bigint,
+    admin_user_id           bigint,
+    source_media_id         bigint,
+    source_blob_id          bigint,
+    source_storage_path     text,
+    source_sha256           text,
+    source_pdq_hash         bytea,
+    source_orb_feature_path text,
+    current_limit           integer,
+    status                  smallint,
+    created_at              bigint,
+    updated_at              bigint,
+    expires_at              bigint
+)
+LANGUAGE sql STABLE AS $$
+    SELECT s.search_id, s.admin_user_id, COALESCE(s.source_media_id, 0), COALESCE(s.source_blob_id, 0),
+           s.source_storage_path, s.source_sha256::text, s.source_pdq_hash, COALESCE(s.source_orb_feature_path, ''),
+           s.current_limit, s.status, s.created_at, s.updated_at, s.expires_at
+    FROM moderation.visual_search_sessions s
+    WHERE s.search_id = p_search_id
+$$;
+
+CREATE FUNCTION moderation.func_update_visual_search_session_limit(
+    p_search_id bigint,
+    p_new_limit integer,
+    p_now_ms bigint
+) RETURNS void
+LANGUAGE sql AS $$
+    UPDATE moderation.visual_search_sessions
+    SET current_limit = GREATEST(current_limit, COALESCE(p_new_limit, current_limit)),
+        updated_at    = p_now_ms
+    WHERE search_id = p_search_id
+$$;
+
+CREATE FUNCTION content.func_list_visual_index_pdq_candidates(
+    p_after_blob_id bigint,
+    p_limit integer DEFAULT 1000
+)
+RETURNS TABLE(
+    blob_id             bigint,
+    sha256              text,
+    pdq_hash            bytea,
+    pdq_quality         smallint,
+    orb_feature_path    text,
+    orb_keypoints_count integer
+)
+LANGUAGE sql STABLE AS $$
+    SELECT v.blob_id, v.sha256::text, v.pdq_hash, COALESCE(v.pdq_quality, 0)::smallint,
+           COALESCE(v.orb_feature_path, ''), COALESCE(v.orb_keypoints_count, 0)
+    FROM content.media_visual_index v
+    WHERE v.pdq_hash IS NOT NULL
+      AND v.blob_id > p_after_blob_id
+    ORDER BY v.blob_id ASC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 1000), 1), 5000)
+$$;
+
+CREATE FUNCTION content.func_find_media_occurrences_by_blob_ids(p_blob_ids bigint[])
+RETURNS TABLE(
+    media_id         bigint,
+    blob_id          bigint,
+    owner_id         bigint,
+    storage_path     text,
+    visibility       smallint,
+    created_at       bigint,
+    post_ids         bigint[],
+    conversation_ids bigint[]
+)
+LANGUAGE sql STABLE AS $$
+    SELECT
+        m.id,
+        COALESCE(m.blob_id, 0),
+        m.owner_id,
+        COALESCE(m.storage_path, ''),
+        m.visibility::smallint,
+        m.created_at,
+        COALESCE((SELECT array_agg(DISTINCT p.id) FROM content.posts p WHERE p.media_ids @> ARRAY[m.id]), '{}'::bigint[]),
+        COALESCE((SELECT array_agg(DISTINCT msg.conversation_id) FROM messaging.messages msg
+                  WHERE msg.attachments ? 'media_id' AND msg.attachments -> 'media_id' = to_jsonb(m.id)), '{}'::bigint[])
+    FROM content.media m
+    WHERE m.blob_id = ANY(p_blob_ids)
+    ORDER BY m.created_at DESC, m.id DESC
+$$;
+
+CREATE FUNCTION moderation.func_bulk_update_media_visibility(
+    p_media_ids bigint[],
+    p_new_visibility smallint,
+    p_now_ms bigint
+)
+RETURNS TABLE(
+    media_id       bigint,
+    old_visibility smallint,
+    new_visibility smallint
+)
+LANGUAGE sql AS $$
+    WITH prev AS (
+        SELECT id, visibility::smallint AS old_vis
+        FROM content.media
+        WHERE id = ANY(p_media_ids)
+        FOR UPDATE
+    ),
+    upd AS (
+        UPDATE content.media m
+        SET visibility = p_new_visibility,
+            updated_at = p_now_ms
+        FROM prev
+        WHERE m.id = prev.id
+        RETURNING m.id
+    )
+    SELECT prev.id, prev.old_vis, p_new_visibility
+    FROM prev
+    JOIN upd ON upd.id = prev.id
 $$;
 
 /* ---------------------------------------------------------------------------
@@ -1304,7 +1933,7 @@ CREATE FUNCTION content.func_claim_media_for_hard_delete(
     p_article_pending_cutoff_ms bigint,
     p_lease_cutoff_ms           bigint,
     p_limit                     integer DEFAULT 200
-) RETURNS TABLE(id bigint, storage_path text)
+) RETURNS TABLE(id bigint, blob_id bigint, storage_path text)
 LANGUAGE plpgsql AS $$
 BEGIN
 RETURN QUERY
@@ -1365,9 +1994,9 @@ RETURN QUERY
             purge_claimed_at = p_now_ms
         FROM candidates c
         WHERE m.id = c.id
-        RETURNING m.id, m.storage_path
+        RETURNING m.id, m.blob_id, m.storage_path
     )
-    SELECT cl.id, COALESCE(cl.storage_path, '')::text FROM claimed cl;
+    SELECT cl.id, COALESCE(cl.blob_id, 0)::bigint, COALESCE(cl.storage_path, '')::text FROM claimed cl;
 END;
 $$;
 
@@ -1378,9 +2007,197 @@ BEGIN
     IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
         RETURN 0;
     END IF;
-    DELETE FROM content.media
-    WHERE id = ANY(p_ids)
-      AND visibility = -3;
+    WITH deleted_rows AS (
+        DELETE FROM content.media
+        WHERE id = ANY(p_ids)
+          AND visibility = -3
+        RETURNING id, blob_id
+    ),
+    blob_decrements AS (
+        SELECT blob_id, count(*)::bigint AS cnt
+        FROM deleted_rows
+        WHERE blob_id IS NOT NULL
+        GROUP BY blob_id
+    ),
+    updated_blobs AS (
+        UPDATE content.media_blobs b
+        SET ref_count  = GREATEST(b.ref_count - d.cnt, 0),
+            updated_at = util.now_ms()
+        FROM blob_decrements d
+        WHERE b.id = d.blob_id
+        RETURNING b.id
+    )
+    SELECT count(*)::bigint INTO v_deleted FROM deleted_rows;
+    RETURN v_deleted;
+END;
+$$;
+
+/* 2-phase physical S3 blob garbage collection (strictly decoupled from logical content.media deletion).
+   NEVER trusts ref_count; always verifies NOT EXISTS against content.media, moderation.legal_holds,
+   and compliance.moderation_archive both when marking grace_until and again when claiming purge_claimed_at. */
+CREATE FUNCTION content.func_mark_unreferenced_media_blobs_for_gc(
+    p_now_ms         bigint,
+    p_grace_until_ms bigint,
+    p_limit          integer DEFAULT 200
+) RETURNS TABLE(id bigint, sha256 text)
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- 1. Self-heal any pending_delete (2) blob that regained a real reference during grace_until.
+    UPDATE content.media_blobs b
+    SET storage_status   = 1,
+        grace_until      = NULL,
+        purge_claimed_at = NULL,
+        updated_at       = p_now_ms
+    WHERE b.storage_status = 2
+      AND (
+          EXISTS (SELECT 1 FROM content.media m WHERE m.blob_id = b.id OR m.storage_path = b.storage_path)
+          OR EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND (
+                    (lh.vault_media_paths IS NOT NULL AND lh.vault_media_paths @> ARRAY[b.storage_path])
+                    OR (lh.snapshot_json IS NOT NULL AND (lh.snapshot_json ->> 'blob_id' = b.id::text OR lh.snapshot_json ->> 'storage_path' = b.storage_path))
+                )
+          )
+          OR EXISTS (
+              SELECT 1 FROM compliance.moderation_archive ma
+              WHERE ma.expires_at > p_now_ms
+                AND (
+                    ma.decision_summary_json ->> 'blob_id' = b.id::text
+                    OR ma.decision_summary_json ->> 'storage_path' = b.storage_path
+                )
+          )
+      );
+
+    -- 2. Mark active (1) blobs with zero real references as pending_delete (2) with grace_until.
+    RETURN QUERY
+    WITH candidates AS (
+        SELECT b.id
+        FROM content.media_blobs b
+        WHERE b.storage_status = 1
+          AND NOT EXISTS (SELECT 1 FROM content.media m WHERE m.blob_id = b.id OR m.storage_path = b.storage_path)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND (
+                    (lh.vault_media_paths IS NOT NULL AND lh.vault_media_paths @> ARRAY[b.storage_path])
+                    OR (lh.snapshot_json IS NOT NULL AND (lh.snapshot_json ->> 'blob_id' = b.id::text OR lh.snapshot_json ->> 'storage_path' = b.storage_path))
+                )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM compliance.moderation_archive ma
+              WHERE ma.expires_at > p_now_ms
+                AND (
+                    ma.decision_summary_json ->> 'blob_id' = b.id::text
+                    OR ma.decision_summary_json ->> 'storage_path' = b.storage_path
+                )
+          )
+        ORDER BY b.updated_at ASC, b.id ASC
+        LIMIT GREATEST(COALESCE(p_limit, 200), 1)
+        FOR UPDATE SKIP LOCKED
+    ),
+    marked AS (
+        UPDATE content.media_blobs b
+        SET storage_status   = 2,
+            grace_until      = p_grace_until_ms,
+            purge_claimed_at = NULL,
+            ref_count        = 0,
+            updated_at       = p_now_ms
+        FROM candidates c
+        WHERE b.id = c.id
+        RETURNING b.id, trim(b.sha256)::text AS sha256
+    )
+    SELECT mk.id, mk.sha256 FROM marked mk;
+END;
+$$;
+
+CREATE FUNCTION content.func_claim_media_blobs_for_hard_delete(
+    p_now_ms          bigint,
+    p_lease_cutoff_ms bigint,
+    p_limit           integer DEFAULT 200
+) RETURNS TABLE(id bigint, sha256 text, storage_path text)
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- Second-pass safety check: resurrect any expired candidate that regained a reference before lease claim.
+    UPDATE content.media_blobs b
+    SET storage_status   = 1,
+        grace_until      = NULL,
+        purge_claimed_at = NULL,
+        updated_at       = p_now_ms
+    WHERE b.storage_status IN (2, 3)
+      AND (
+          EXISTS (SELECT 1 FROM content.media m WHERE m.blob_id = b.id OR m.storage_path = b.storage_path)
+          OR EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND (
+                    (lh.vault_media_paths IS NOT NULL AND lh.vault_media_paths @> ARRAY[b.storage_path])
+                    OR (lh.snapshot_json IS NOT NULL AND (lh.snapshot_json ->> 'blob_id' = b.id::text OR lh.snapshot_json ->> 'storage_path' = b.storage_path))
+                )
+          )
+          OR EXISTS (
+              SELECT 1 FROM compliance.moderation_archive ma
+              WHERE ma.expires_at > p_now_ms
+                AND (
+                    ma.decision_summary_json ->> 'blob_id' = b.id::text
+                    OR ma.decision_summary_json ->> 'storage_path' = b.storage_path
+                )
+          )
+      );
+
+    RETURN QUERY
+    WITH candidates AS (
+        SELECT b.id
+        FROM content.media_blobs b
+        WHERE (
+            (b.storage_status = 2 AND b.grace_until IS NOT NULL AND b.grace_until <= p_now_ms)
+            OR (b.storage_status = 3 AND (b.purge_claimed_at IS NULL OR b.purge_claimed_at <= p_lease_cutoff_ms))
+        )
+          AND NOT EXISTS (SELECT 1 FROM content.media m WHERE m.blob_id = b.id OR m.storage_path = b.storage_path)
+          AND NOT EXISTS (
+              SELECT 1 FROM moderation.legal_holds lh
+              WHERE lh.released_at IS NULL
+                AND (
+                    (lh.vault_media_paths IS NOT NULL AND lh.vault_media_paths @> ARRAY[b.storage_path])
+                    OR (lh.snapshot_json IS NOT NULL AND (lh.snapshot_json ->> 'blob_id' = b.id::text OR lh.snapshot_json ->> 'storage_path' = b.storage_path))
+                )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM compliance.moderation_archive ma
+              WHERE ma.expires_at > p_now_ms
+                AND (
+                    ma.decision_summary_json ->> 'blob_id' = b.id::text
+                    OR ma.decision_summary_json ->> 'storage_path' = b.storage_path
+                )
+          )
+        ORDER BY b.storage_status DESC, COALESCE(b.grace_until, 0) ASC, b.id ASC
+        LIMIT GREATEST(COALESCE(p_limit, 200), 1)
+        FOR UPDATE SKIP LOCKED
+    ),
+    claimed AS (
+        UPDATE content.media_blobs b
+        SET storage_status   = 3,
+            purge_claimed_at = p_now_ms,
+            updated_at       = p_now_ms
+        FROM candidates c
+        WHERE b.id = c.id
+        RETURNING b.id, trim(b.sha256)::text AS sha256, b.storage_path
+    )
+    SELECT cl.id, cl.sha256, cl.storage_path FROM claimed cl;
+END;
+$$;
+
+CREATE FUNCTION content.func_confirm_media_blob_hard_delete(p_ids bigint[]) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE v_deleted bigint := 0;
+BEGIN
+    IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN
+        RETURN 0;
+    END IF;
+    DELETE FROM content.media_blobs b
+    WHERE b.id = ANY(p_ids)
+      AND b.storage_status = 3
+      AND NOT EXISTS (SELECT 1 FROM content.media m WHERE m.blob_id = b.id OR m.storage_path = b.storage_path);
     GET DIAGNOSTICS v_deleted = ROW_COUNT;
     RETURN v_deleted;
 END;
@@ -2011,9 +2828,9 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION moderation.func_load_quarantined_media_paginated(p_limit integer, p_offset integer)
-RETURNS TABLE(id bigint, owner_id bigint, storage_path text, visibility smallint, ia_score double precision, created_at bigint, updated_at bigint)
+RETURNS TABLE(id bigint, owner_id bigint, blob_id bigint, storage_path text, visibility smallint, ia_score double precision, created_at bigint, updated_at bigint)
 LANGUAGE sql STABLE AS $$
-    SELECT m.id, m.owner_id, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
+    SELECT m.id, m.owner_id, COALESCE(m.blob_id, 0)::bigint, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
     FROM content.media m
     WHERE m.visibility = 2
     ORDER BY m.ia_score DESC, m.created_at ASC, m.id ASC

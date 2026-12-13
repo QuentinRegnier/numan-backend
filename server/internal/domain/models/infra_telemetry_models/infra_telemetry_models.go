@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/scheduler_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/vision_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 )
 
@@ -229,20 +230,21 @@ type GeoIPBucket struct {
 // CLITelemetrySnapshot est le JSON unifié stocké dans Redis Core (`infra:telemetry:dc:<dc_id>:live`)
 // et redistribué via les 3 canaux (Redis Core, Admin Panel `/admin/telemetry/overview`, `:9090/internal/cli-telemetry`).
 type CLITelemetrySnapshot struct {
-	Datacenter               string                  `json:"datacenter"`
-	TimestampMs              int64                   `json:"timestamp_ms"`
-	DCSaturationRatio        float64                 `json:"dc_saturation_ratio"`
-	DCActivityScore          float64                 `json:"dc_activity_score"`
-	SchedulerRegime          scheduler_models.Regime `json:"scheduler_regime"`
-	OffPeakSaturationWarning bool                    `json:"off_peak_saturation_warning"`
-	Starvation48hWarning     bool                    `json:"starvation_48h_warning"`
-	HourlyBaseline24h        [24]float64             `json:"hourly_baseline_24h"`
-	Scheduler                SchedulerSnapshot       `json:"scheduler"`
-	RedisTiers               Redis3TierSnapshot      `json:"redis_tiers"`
-	Databases                DatabasesSnapshot       `json:"databases"`
-	Servers                  []ServerStressSnapshot  `json:"servers"`
-	GeoIP24h                 GeoIP24hSnapshot        `json:"geoip_24h"`
-	History1m                []HistorySample1m       `json:"history_1m,omitempty"`
+	Datacenter               string                                    `json:"datacenter"`
+	TimestampMs              int64                                     `json:"timestamp_ms"`
+	DCSaturationRatio        float64                                   `json:"dc_saturation_ratio"`
+	DCActivityScore          float64                                   `json:"dc_activity_score"`
+	SchedulerRegime          scheduler_models.Regime                   `json:"scheduler_regime"`
+	OffPeakSaturationWarning bool                                      `json:"off_peak_saturation_warning"`
+	Starvation48hWarning     bool                                      `json:"starvation_48h_warning"`
+	HourlyBaseline24h        [24]float64                               `json:"hourly_baseline_24h"`
+	Scheduler                SchedulerSnapshot                         `json:"scheduler"`
+	RedisTiers               Redis3TierSnapshot                        `json:"redis_tiers"`
+	Databases                DatabasesSnapshot                         `json:"databases"`
+	Servers                  []ServerStressSnapshot                    `json:"servers"`
+	GeoIP24h                 GeoIP24hSnapshot                          `json:"geoip_24h"`
+	VisionIndexing           *vision_models.VisionIndexingDebtSnapshot `json:"vision_indexing,omitempty"`
+	History1m                []HistorySample1m                         `json:"history_1m,omitempty"`
 }
 
 // Validate vérifie l'intégrité du snapshot télémétrie datacenter.

@@ -28,6 +28,8 @@ func redis2Mongo(entity redis.EntityType) (*Collection, error) {
 		coll = Likes
 	case redis.EntityMedia:
 		coll = Media
+	case redis.EntityMediaBlob:
+		coll = MediaBlobs
 	case redis.EntityConversation:
 		coll = Conversations
 	case redis.EntityMembers:

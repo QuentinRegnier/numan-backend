@@ -283,6 +283,12 @@ func SetupRESTRoutes(r *gin.Engine) {
 	adminGroup.GET("/moderation/delegation-switch", admin_handlers.GetDelegationSwitchHandler)
 	adminGroup.POST("/moderation/delegation-switch", admin_handlers.SetDelegationSwitchHandler)
 
+	// Recherche de filiation visuelle & modération groupée (SHA-256 + PDQ + ORB + RANSAC)
+	adminGroup.POST("/media/visual-search", admin_handlers.StartVisualSearchHandler)
+	adminGroup.POST("/media/visual-search/:search_id/expand", admin_handlers.ExpandVisualSearchHandler)
+	adminGroup.POST("/media/visual-search/:search_id/moderate", admin_handlers.BulkModerateVisualMatchesHandler)
+	adminGroup.POST("/media/visual-search/:search_id/preserve", admin_handlers.PreserveVisualMatchesHandler)
+
 	// --- Admin RGPD / Legal Hold (Coffre-Fort Judiciaire & LCEN) ---
 	adminGroup.POST("/gdpr/legal-hold", admin_handlers.CreateLegalHoldHandler)
 	adminGroup.POST("/gdpr/legal-hold/release", admin_handlers.ReleaseLegalHoldHandler)

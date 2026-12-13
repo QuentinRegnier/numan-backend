@@ -55,6 +55,8 @@ func getMapper(entity redis.EntityType) entityMapper {
 		return &postMapper{}
 	case redis.EntityComment:
 		return &commentMapper{}
+	case redis.EntityMediaBlob:
+		return &mediaBlobMapper{}
 	case redis.EntityMedia:
 		return &mediaMapper{}
 	case redis.EntityLike:
@@ -472,6 +474,45 @@ func (m *postMapper) BuildUpdateQuery(tempTable string) string {
 }
 
 // ============================================================================
+// ============================================================================
+// MAPPER : BLOBS PHYSIQUES MÉDIA (content.media_blobs)
+// ============================================================================
+type mediaBlobMapper struct{}
+
+func (m *mediaBlobMapper) TableName() string { return "content.media_blobs" }
+
+func (m *mediaBlobMapper) Columns() []string {
+	return []string{
+		"id", "sha256", "storage_path", "size_bytes", "format",
+		"width", "height", "storage_status", "ref_count", "grace_until",
+		"created_at", "updated_at",
+	}
+}
+
+func (m *mediaBlobMapper) ToRow(data any) ([]any, error) {
+	jsonBytes, err := json.Marshal(data)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MediaBlobMapper : Échec de la sérialisation", err)
+	}
+	var b media_models.MediaBlobPayload
+	if err := json.Unmarshal(jsonBytes, &b); err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "MediaBlobMapper : Échec de la désérialisation", err)
+	}
+	var graceDB any
+	if b.GraceUntil > 0 {
+		graceDB = b.GraceUntil
+	}
+	return []any{
+		b.ID, strings.ToLower(strings.TrimSpace(b.SHA256)), b.StoragePath, b.SizeBytes, b.Format,
+		b.Width, b.Height, b.StorageStatus, b.RefCount, graceDB, b.CreatedAt, b.UpdatedAt,
+	}, nil
+}
+
+func (m *mediaBlobMapper) BuildUpdateQuery(tempTable string) string {
+	return buildGenericUpdateQuery(m.TableName(), tempTable, m.Columns())
+}
+
+// ============================================================================
 // MAPPER : MÉDIAS (content.media)
 // ============================================================================
 type mediaMapper struct{}
@@ -479,7 +520,7 @@ type mediaMapper struct{}
 func (m *mediaMapper) TableName() string { return "content.media" }
 
 func (m *mediaMapper) Columns() []string {
-	return []string{"id", "owner_id", "storage_path", "visibility", "ia_score", "created_at", "updated_at"}
+	return []string{"id", "owner_id", "blob_id", "storage_path", "visibility", "ia_score", "created_at", "updated_at"}
 }
 
 func (m *mediaMapper) ToRow(data any) ([]any, error) {
@@ -495,6 +536,10 @@ func (m *mediaMapper) ToRow(data any) ([]any, error) {
 	}
 
 	// ── ÉTAPE 2 : TRANSLATION DES VALEURS NULLES ────────────────────────────
+	var blobDB any
+	if med.BlobID > 0 {
+		blobDB = med.BlobID
+	}
 	var storageDB any = med.StoragePath
 	if med.StoragePath == "" {
 		storageDB = nil
@@ -502,12 +547,23 @@ func (m *mediaMapper) ToRow(data any) ([]any, error) {
 
 	// ── ÉTAPE 3 : FORMATAGE DE LA LIGNE SQL ─────────────────────────────────
 	return []any{
-		med.ID, med.OwnerID, storageDB, med.Visibility, med.IAScore, med.CreatedAt, med.UpdatedAt,
+		med.ID, med.OwnerID, blobDB, storageDB, med.Visibility, med.IAScore, med.CreatedAt, med.UpdatedAt,
 	}, nil
 }
 
 func (m *mediaMapper) BuildUpdateQuery(tempTable string) string {
-	return buildGenericUpdateQuery(m.TableName(), tempTable, m.Columns())
+	// Préserve owner_id, blob_id et storage_path existants lors d'un update partiel (ex. rejet de modération).
+	return fmt.Sprintf(`
+		UPDATE content.media AS t
+		SET owner_id     = CASE WHEN tmp.owner_id > 0 THEN tmp.owner_id ELSE t.owner_id END,
+		    blob_id      = COALESCE(tmp.blob_id, t.blob_id),
+		    storage_path = COALESCE(tmp.storage_path, t.storage_path),
+		    visibility   = tmp.visibility,
+		    ia_score     = tmp.ia_score,
+		    updated_at   = GREATEST(t.updated_at, tmp.updated_at)
+		FROM %s AS tmp
+		WHERE t.id = tmp.id
+	`, tempTable)
 }
 
 // ============================================================================

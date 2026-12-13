@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -371,20 +372,28 @@ func runStagePurgeMedia(
 
 		paths := make([]string, 0, len(items))
 		pathToIDs := make(map[string][]int64, len(items))
-		var emptyPathIDs []int64
+		var immediateConfirmIDs []int64
 
 		for _, it := range items {
-			if it.StoragePath == "" {
-				emptyPathIDs = append(emptyPathIDs, it.ID)
+			cleanPath := strings.TrimPrefix(strings.TrimSpace(it.StoragePath), "/")
+			// Ne JAMAIS supprimer directement un blob physique dédupliqué (`BlobID > 0` ou `blobs/v1/`) sur S3 :
+			// un autre utilisateur ou un legal_hold peut encore le référencer. Seule la ligne logique content.media
+			// est supprimée ici ; le GC 2-phase `media_blob_cleanup` détruira le blob S3 lorsqu'il sera réellement orphelin.
+			if cleanPath == "" || it.BlobID > 0 || strings.HasPrefix(cleanPath, variables.MediaBlobsStoragePrefix) {
+				immediateConfirmIDs = append(immediateConfirmIDs, it.ID)
 				continue
 			}
 			paths = append(paths, it.StoragePath)
 			pathToIDs[it.StoragePath] = append(pathToIDs[it.StoragePath], it.ID)
 		}
 
-		succeededPaths, failedPaths := media_service.RemovePhysicalMediaBatch(ctx, paths)
+		var succeededPaths []string
+		var failedPaths map[string]error
+		if len(paths) > 0 {
+			succeededPaths, failedPaths = media_service.RemovePhysicalMediaBatch(ctx, paths)
+		}
 
-		confirmedIDs := append([]int64(nil), emptyPathIDs...)
+		confirmedIDs := append([]int64(nil), immediateConfirmIDs...)
 		for _, p := range succeededPaths {
 			confirmedIDs = append(confirmedIDs, pathToIDs[p]...)
 		}

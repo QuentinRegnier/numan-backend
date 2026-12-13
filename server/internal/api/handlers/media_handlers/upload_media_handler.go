@@ -31,7 +31,7 @@ import (
 // @Description  1. **Extraction de la Requête** : Récupération du `callerID` et extraction du fichier binaire envoyé sous la clé form `file`.
 // @Description  2. **Analyse Image & Dimensionnement** : Ouverture en flux pour décoder la config (`image.DecodeConfig`) et vérifier la limite de pixels (Rejet avec code `PAYLOAD_TOO_LARGE` si dépassée). Réinitialisation de la tête de lecture.
 // @Description  3. **Décodage & Conversion AVIF (CPU Heavy)** : Décodage complet. Redimensionnement (via filtre de Lanczos) si la largeur excède `MediaMaxWidth`. Encodage final de la matrice en format `.avif`.
-// @Description  4. **Upload S3 / MinIO** : Transfert synchrone du fichier compilé vers le bucket configuré sur un chemin unique rattaché à l'utilisateur `users/{ID}/media/{UUID}.avif`.
+// @Description  4. **Déduplication SHA-256 & Upload S3 / MinIO** : Calcul du SHA-256 sur le flux AVIF final, résolution/création idempotente du blob physique (`content.media_blobs`) et transfert vers le bucket configuré sous le chemin déterministe `blobs/v1/{aa}/{bb}/{sha256}.avif` uniquement si le blob n'existe pas encore.
 // @Description  5. **Mise en Base** : L'ID est généré, le fichier en mémoire RAM L1 est provisionné en Out-Of-Band (`Visibility: false`, c'est-à-dire attente d'association à un post/profil). Déclenchement de la persistance asynchrone (Write-Behind) Redis. Un mécanisme de Rollback supprime le fichier du S3 si l'enregistrement Redis échoue.
 // @Description  6. **Réponse** : Retour au client du MediaID généré.
 // @Description

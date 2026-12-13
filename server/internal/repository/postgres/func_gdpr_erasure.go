@@ -15,6 +15,7 @@ import (
 // UserMediaErasureItem represents one media row belonging to a user eligible for S3 + SQL erasure.
 type UserMediaErasureItem struct {
 	ID          int64
+	BlobID      int64
 	StoragePath string
 }
 
@@ -278,7 +279,7 @@ func FuncListUserMediaForErasure(ctx context.Context, userID int64, purgeDMMedia
 		limit = 250
 	}
 	rows, err := db.QueryContext(ctx,
-		`SELECT m.id, COALESCE(m.storage_path, '')
+		`SELECT m.id, COALESCE(m.blob_id, 0), COALESCE(m.storage_path, '')
 		 FROM content.media m
 		 WHERE m.owner_id = $1
 		   AND NOT EXISTS (
@@ -308,7 +309,7 @@ func FuncListUserMediaForErasure(ctx context.Context, userID int64, purgeDMMedia
 	var items []UserMediaErasureItem
 	for rows.Next() {
 		var it UserMediaErasureItem
-		if scanErr := rows.Scan(&it.ID, &it.StoragePath); scanErr != nil {
+		if scanErr := rows.Scan(&it.ID, &it.BlobID, &it.StoragePath); scanErr != nil {
 			return nil, complianceDBError("erreur scan média utilisateur RGPD", scanErr)
 		}
 		items = append(items, it)

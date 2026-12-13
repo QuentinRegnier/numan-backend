@@ -48,6 +48,9 @@ type Server struct {
 	paymentProc    PaymentWebhookProcessor
 	paymentKeys    map[string][]byte // kid -> dedicated Direction-2 payment-ingest secret
 	paymentMounted bool
+	visionProc     VisionResultProcessor
+	visionKeys     map[string][]byte // kid -> dedicated vision-worker-ingest secret
+	visionMounted  bool
 	nowFn          func() time.Time
 }
 
@@ -135,6 +138,9 @@ func (s *Server) Handler() *http.ServeMux {
 	if s.paymentMounted {
 		mux.HandleFunc(PathPaymentWebhookIngest, s.handlePaymentWebhookIngest)
 	}
+	if s.visionMounted {
+		mux.HandleFunc(PathVisionIngestResult, s.handleVisionIngestResult)
+	}
 	return mux
 }
 
@@ -149,7 +155,8 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	}
 	watermarkReady := s.svc != nil && len(s.keys) > 0
 	paymentReady := s.paymentProc != nil && len(s.paymentKeys) > 0
-	if (!watermarkReady && !paymentReady) || (s.paymentMounted && !paymentReady) {
+	visionReady := s.visionProc != nil && len(s.visionKeys) > 0
+	if (!watermarkReady && !paymentReady && !visionReady) || (s.paymentMounted && !paymentReady) {
 		writeIngestJSON(r.Context(), w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
 		return
 	}

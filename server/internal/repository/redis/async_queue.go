@@ -40,6 +40,7 @@ const (
 	EntityPost               EntityType = "Posts"
 	EntityComment            EntityType = "Comments"
 	EntityLike               EntityType = "Likes"
+	EntityMediaBlob          EntityType = "MediaBlobs"
 	EntityMedia              EntityType = "Media"
 	EntityConversation       EntityType = "Conversations"
 	EntityMembers            EntityType = "Members"

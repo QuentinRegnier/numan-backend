@@ -303,7 +303,7 @@ func TestTicketLifecycleService_PeerReviewAnonymity(t *testing.T) {
 
 	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		if strings.Contains(query, "moderation.func_load_quarantined_media_paginated") {
-			return test.NewMockRows([]string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"}, nil), nil
+			return test.NewMockRows([]string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"}, nil), nil
 		}
 		if strings.Contains(query, "moderation.func_load_pending_reports_paginated") {
 			return test.NewMockRows([]string{

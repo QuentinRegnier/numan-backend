@@ -18,6 +18,7 @@ func RegisterAllDefaultJobs(eng *Engine) {
 	registerCategoryCAlgoAndMigratedJobs(eng)
 	registerCategoryDComplianceJobs(eng)
 	RegisterBillingJobs(eng)
+	RegisterVisionJobs(eng)
 }
 
 func pauseIfTrickle(ctx context.Context, trickle bool) error {

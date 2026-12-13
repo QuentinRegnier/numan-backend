@@ -20,12 +20,13 @@ func FuncGetMedia(ctx context.Context, mediaID int64) (media_models.MediaPayload
 		)
 	}
 
-	query := `SELECT id, owner_id, storage_path, visibility, created_at, updated_at FROM content.get_media($1)`
+	query := `SELECT id, owner_id, blob_id, storage_path, visibility, created_at, updated_at FROM content.get_media($1)`
 
 	var m media_models.MediaPayload
 	err := postgres.ReadDB().QueryRowContext(ctx, query, mediaID).Scan(
 		&m.ID,
 		&m.OwnerID,
+		&m.BlobID,
 		&m.StoragePath,
 		&m.Visibility,
 		&m.CreatedAt,

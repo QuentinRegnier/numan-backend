@@ -28,8 +28,9 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 	variables.S3EnablePrefixSweepOnAccountDelete = false
 	t.Cleanup(func() { variables.S3EnablePrefixSweepOnAccountDelete = origSweep })
 
-	// Seed user media on minio-hot and user profile in Redis L1
+	// Seed user legacy media + shared deduplicated blob on minio-hot and user profile in Redis L1
 	pools.Hot.SeedObject(variables.DefaultPrivateBucketName, "users/42/photo1.avif", []byte("img-bytes"))
+	pools.Hot.SeedObject(variables.DefaultPrivateBucketName, "blobs/v1/aa/bb/shared.avif", []byte("shared-blob-bytes"))
 	require.NoError(t, repoRedis.Users.SetPrimitive(ctx, int64(42), "alice-cached"))
 
 	var statesSeen []string
@@ -40,12 +41,15 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 			switch {
 			case strings.Contains(query, "auth.func_load_user"):
 				return mockUserRows(42, "alice", "alice@numan.test", "pw"), nil
-			case strings.Contains(query, "SELECT m.id, COALESCE(m.storage_path"):
+			case strings.Contains(query, "SELECT m.id, COALESCE(m.blob_id"):
 				if !mediaListedOnce {
 					mediaListedOnce = true
-					return test.NewMockRows([]string{"id", "storage_path"}, [][]driver.Value{{int64(501), "users/42/photo1.avif"}}), nil
+					return test.NewMockRows([]string{"id", "blob_id", "storage_path"}, [][]driver.Value{
+						{int64(501), int64(0), "users/42/photo1.avif"},
+						{int64(502), int64(9001), "blobs/v1/aa/bb/shared.avif"},
+					}), nil
 				}
-				return test.NewMockRows([]string{"id", "storage_path"}, nil), nil
+				return test.NewMockRows([]string{"id", "blob_id", "storage_path"}, nil), nil
 			case strings.Contains(query, "SELECT id, target_type, target_id"):
 				return test.NewMockRows(
 					[]string{"id", "target_type", "target_id", "post_id", "reason", "case_ref", "created_by", "snapshot_json", "vault_media_paths", "expires_at", "released_at", "created_at"},
@@ -100,8 +104,10 @@ func TestExecuteAccountErasureSaga_FullEndToEndAndZeroS3ListCalls(t *testing.T) 
 	assert.Empty(t, finalProg.Email, "PII email must be cleared from report_json upon COMPLETED")
 	assert.Equal(t, int64(1), finalProg.MediaPurged)
 
-	// Verify physical deletion on MinIO hot + STRICT ZERO ListObjects calls (Scaleway S3 cost rule)
+	// Verify physical deletion on MinIO hot for legacy media ONLY, shared blob preserved for 2-phase blob GC,
+	// + STRICT ZERO ListObjects calls (Scaleway S3 cost rule)
 	assert.False(t, pools.Hot.HasObject(variables.DefaultPrivateBucketName, "users/42/photo1.avif"))
+	assert.True(t, pools.Hot.HasObject(variables.DefaultPrivateBucketName, "blobs/v1/aa/bb/shared.avif"), "shared deduplicated blob must NOT be deleted directly during GDPR account erasure")
 	assert.Equal(t, int64(0), pools.Hot.ListCalls.Load(), "S3EnablePrefixSweepOnAccountDelete=false must issue ZERO ListObjects calls")
 	assert.Equal(t, int64(0), pools.LegalVault.ListCalls.Load())
 

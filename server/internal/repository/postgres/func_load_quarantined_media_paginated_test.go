@@ -16,7 +16,7 @@ import (
 func TestFuncLoadQuarantinedMediaPaginated(t *testing.T) {
 	ctx := context.Background()
 	now := domain.NowMillis()
-	cols := []string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"}
+	cols := []string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"}
 
 	t.Run("handles_uninitialized_database", func(t *testing.T) {
 		orig := infradb.PostgresDB
@@ -35,8 +35,8 @@ func TestFuncLoadQuarantinedMediaPaginated(t *testing.T) {
 			assert.Equal(t, int64(10), args[0].Value)
 			assert.Equal(t, int64(0), args[1].Value)
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(90), int64(10), "uploads/q1.avif", int64(2), now, now},
-				{int64(91), int64(11), "uploads/q2.avif", int64(2), now, now},
+				{int64(90), int64(10), int64(501), "uploads/q1.avif", int64(2), now, now},
+				{int64(91), int64(11), int64(0), "uploads/q2.avif", int64(2), now, now},
 			}), nil
 		}, nil)
 
@@ -73,7 +73,7 @@ func TestFuncLoadQuarantinedMediaPaginated(t *testing.T) {
 	t.Run("handles_row_iteration_error", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRowsWithErr(cols, [][]driver.Value{
-				{int64(90), int64(10), "uploads/q1.avif", int64(2), now, now},
+				{int64(90), int64(10), int64(0), "uploads/q1.avif", int64(2), now, now},
 			}, numan_error.New("iteration failed")), nil
 		}, nil)
 

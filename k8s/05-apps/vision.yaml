@@ -1,0 +1,165 @@
+# =============================================================================
+# Isolated C++ Vision Worker (serverless/vision) — Meta PDQ + OpenCV ORB/RANSAC + Faiss NVMe
+#
+# Security & Isolation (mirrors k8s/05-apps/watermark.yaml):
+#   - ZERO access to PostgreSQL, MongoDB, Redis, JWT, HMAC_SECRET, or Legal Vault.
+#   - Read-only credentials to minio-hot (plus optional ORB archive backup prefix).
+#   - Dedicated HMAC keys (VISION_WORKER_SIGNING_KEYS / VISION_WORKER_INGEST_KEYS).
+#   - ClusterIP Service ONLY — NEVER exposed via Traefik Ingress.
+#   - Local NVMe PVC for active binary ORB/Faiss index (reconstructible from S3).
+# =============================================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: numan-vision-nvme-pvc
+  namespace: numan
+  labels:
+    app: numan-vision-worker
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nvme-vision
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: numan-vision-worker
+  namespace: numan
+  labels:
+    app: numan-vision-worker
+    tier: vision
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: numan-vision-worker
+  template:
+    metadata:
+      labels:
+        app: numan-vision-worker
+        tier: vision
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8090"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vision-worker
+          image: ghcr.io/quentinregnier/numan-vision-worker:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8090
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8090"
+            - name: NVME_INDEX_DIR
+              value: "/var/lib/numan-vision"
+            - name: VISION_INDEX_BACKEND
+              value: "faiss"
+            - name: VISION_ORB_MAX_KEYPOINTS
+              value: "1000"
+            - name: VISION_ORB_LOWE_RATIO
+              value: "0.75"
+            - name: VISION_RANSAC_REPROJ_THRESHOLD
+              value: "5.0"
+            - name: WORKER_INGEST_URL
+              value: "http://numan-worker-ingest:8081"
+            - name: MINIO_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: numan-vision-config
+                  key: MINIO_ENDPOINT
+            - name: MINIO_BUCKET_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: numan-vision-config
+                  key: MINIO_BUCKET_NAME
+            - name: MINIO_USE_SSL
+              valueFrom:
+                configMapKeyRef:
+                  name: numan-vision-config
+                  key: MINIO_USE_SSL
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: numan-vision-minio-ro
+                  key: MINIO_ACCESS_KEY
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: numan-vision-minio-ro
+                  key: MINIO_SECRET_KEY
+            - name: VISION_WORKER_SIGNING_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: numan-vision-hmac
+                  key: VISION_WORKER_SIGNING_KEYS
+            - name: VISION_WORKER_INGEST_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: numan-vision-hmac
+                  key: VISION_WORKER_INGEST_KEYS
+          resources:
+            requests:
+              cpu: "1000m"
+              memory: "2Gi"
+            limits:
+              cpu: "4000m"
+              memory: "8Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: nvme-index
+              mountPath: /var/lib/numan-vision
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: nvme-index
+          persistentVolumeClaim:
+            claimName: numan-vision-nvme-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: numan-vision-worker
+  namespace: numan
+  labels:
+    app: numan-vision-worker
+spec:
+  type: ClusterIP
+  selector:
+    app: numan-vision-worker
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+      protocol: TCP

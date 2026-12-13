@@ -31,6 +31,8 @@ func TestCollectionsTTLRegistryAndRefreshStandardTTL(t *testing.T) {
 		{"Posts", repoRedis.Posts, variables.StandardTTL, true},
 		{"Comments", repoRedis.Comments, variables.StandardTTL, true},
 		{"Media", repoRedis.Media, variables.StandardTTL, true},
+		{"MediaBlobs", repoRedis.MediaBlobs, variables.StandardTTL, true},
+		{"MediaBlobBySHA256", repoRedis.MediaBlobBySHA256, variables.StandardTTL, true},
 		{"Messages", repoRedis.Messages, variables.StandardTTL, true},
 		{"Conversations", repoRedis.Conversations, variables.StandardTTL, true},
 		{"Members", repoRedis.Members, variables.StandardTTL, true},
@@ -151,7 +153,7 @@ func TestCollectionsTTLRegistryAndRefreshStandardTTL(t *testing.T) {
 		{"DynamicVariablesSync", repoRedis.DynamicVariablesSync, variables.UltraShortTTL, false},
 	}
 
-	require.Len(t, specs, 101, "all 101 Redis collections must be covered")
+	require.Len(t, specs, 103, "all 103 Redis collections must be covered")
 
 	for _, s := range specs {
 		require.NotNil(t, s.col, "collection %s must be initialized", s.name)
@@ -174,7 +176,7 @@ func TestCollectionsTTLRegistryAndRefreshStandardTTL(t *testing.T) {
 			assert.Equal(t, s.expectedTTL, s.col.DefaultTTL, "RefreshStandardTTL must NOT modify %s", s.name)
 		}
 	}
-	assert.Equal(t, 35, standardCount)
+	assert.Equal(t, 37, standardCount)
 }
 
 // TestCollectionsHasNoHardcodedDurationLiterals garantit qu'aucun littéral time.Second /

@@ -23,6 +23,11 @@ func RunMediaCleanupCycle(ctx context.Context) {
 	processMediaCleanup(ctx)
 }
 
+// RunMediaBlobCleanupCycle exécute une passe du GC 2-phase des blobs physiques dédupliqués (L3 -> S3/MinIO -> L1/L2).
+func RunMediaBlobCleanupCycle(ctx context.Context) {
+	processMediaBlobCleanup(ctx)
+}
+
 // RunLikeCleanupCycle exécute une passe de purge des likes orphelins (L3 -> L2).
 func RunLikeCleanupCycle(ctx context.Context) {
 	processLikeCleanup(ctx)

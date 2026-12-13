@@ -23,6 +23,8 @@ var (
 	Posts                 *Collection
 	Comments              *Collection
 	Media                 *Collection
+	MediaBlobs            *Collection // OBJECT (MsgPack) des blobs physiques dédupliqués (par blob_id)
+	MediaBlobBySHA256     *Collection // Index secondaire (sha256 -> blob_id)
 	Messages              *Collection
 	Conversations         *Collection
 	Members               *Collection
@@ -167,6 +169,8 @@ func InitCacheDatabase() {
 	Posts = newObjectCollection("object_cache:post_service", variables.StandardTTL)
 	Comments = newObjectCollection("object_cache:comment", variables.StandardTTL)
 	Media = newObjectCollection("object_cache:media", variables.StandardTTL)
+	MediaBlobs = newObjectCollection("object_cache:media_blob", variables.StandardTTL)
+	MediaBlobBySHA256 = newObjectCollection("index:media_blob:sha256", variables.StandardTTL)
 	Messages = newObjectCollection("object_cache:msg", variables.StandardTTL)
 	Conversations = newObjectCollection("object_cache:conv", variables.StandardTTL)
 	Members = newObjectCollection("object_cache:member", variables.StandardTTL)
@@ -307,8 +311,8 @@ func InitCacheDatabase() {
 // indexées sur StandardTTL lorsqu'un administrateur modifie StandardTTL à chaud.
 func RefreshStandardTTL(newTTL time.Duration) {
 	collections := []*Collection{
-		// Famille 1 : OBJECT Cache (18 collections)
-		Users, UserSettings, Posts, Comments, Media, Messages, Conversations,
+		// Famille 1 : OBJECT Cache (20 collections)
+		Users, UserSettings, Posts, Comments, Media, MediaBlobs, MediaBlobBySHA256, Messages, Conversations,
 		Members, Relations, Saved, PostComments, UserTimeline, NotificationsObj,
 		MessageReactionCounts, MessageUserReactions, POIReviews, POIReviewsByPOI,
 		POIReviewUserIndex,

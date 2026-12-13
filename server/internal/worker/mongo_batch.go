@@ -83,6 +83,8 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			c = mongo.Likes
 		case redis.EntityMedia:
 			c = mongo.Media
+		case redis.EntityMediaBlob:
+			c = mongo.MediaBlobs
 		case redis.EntityConversation:
 			c = mongo.Conversations
 		case redis.EntityMembers:
@@ -157,6 +159,12 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 							"message_id": doc["message_id"],
 							"user_id":    doc["user_id"],
 						}).
+						SetUpdate(bson.M{"$set": doc}).
+						SetUpsert(true))
+				} else if entity == redis.EntityMediaBlob {
+					// UPSERT idempotent par sha256 pour les blobs physiques dédupliqués
+					models = append(models, libMongo.NewUpdateOneModel().
+						SetFilter(bson.M{"sha256": doc["sha256"]}).
 						SetUpdate(bson.M{"$set": doc}).
 						SetUpsert(true))
 				} else {

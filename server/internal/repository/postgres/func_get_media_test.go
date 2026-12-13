@@ -26,7 +26,7 @@ func TestFuncGetMedia(t *testing.T) {
 		test.AssertDatabaseError_Postgres(t, err)
 	})
 
-	cols := []string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"}
+	cols := []string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"}
 	now := domain.NowMillis()
 
 	t.Run("returns_media_successfully", func(t *testing.T) {
@@ -35,7 +35,7 @@ func TestFuncGetMedia(t *testing.T) {
 			require.Len(t, args, 1)
 			assert.Equal(t, int64(42), args[0].Value)
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(42), int64(10), "uploads/photo.jpg", int64(1), now, now},
+				{int64(42), int64(10), int64(7001), "uploads/photo.jpg", int64(1), now, now},
 			}), nil
 		}, nil)
 
@@ -43,6 +43,7 @@ func TestFuncGetMedia(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(42), m.ID)
 		assert.Equal(t, int64(10), m.OwnerID)
+		assert.Equal(t, int64(7001), m.BlobID)
 		assert.Equal(t, "uploads/photo.jpg", m.StoragePath)
 		assert.Equal(t, 1, int(m.Visibility))
 	})
@@ -50,7 +51,7 @@ func TestFuncGetMedia(t *testing.T) {
 	t.Run("returns_quarantined_media_for_service_inspection", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(42), int64(10), "uploads/photo.jpg", int64(2), now, now},
+				{int64(42), int64(10), int64(0), "uploads/photo.jpg", int64(2), now, now},
 			}), nil
 		}, nil)
 
@@ -62,7 +63,7 @@ func TestFuncGetMedia(t *testing.T) {
 	t.Run("handles_soft_deleted_media", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(42), int64(10), "uploads/photo.jpg", int64(-1), now, now},
+				{int64(42), int64(10), int64(0), "uploads/photo.jpg", int64(-1), now, now},
 			}), nil
 		}, nil)
 
@@ -74,7 +75,7 @@ func TestFuncGetMedia(t *testing.T) {
 	t.Run("handles_rejected_moderated_media", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(42), int64(10), "uploads/photo.jpg", int64(-2), now, now},
+				{int64(42), int64(10), int64(0), "uploads/photo.jpg", int64(-2), now, now},
 			}), nil
 		}, nil)
 

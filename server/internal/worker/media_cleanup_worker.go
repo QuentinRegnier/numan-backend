@@ -62,7 +62,10 @@ func processMediaCleanup(ctx context.Context) {
 
 	numan_log.Info(ctx).Worker("media_cleanup").Dep(numan_log.DepPostgres).Count(len(claimed)).Msg("media_cleanup_claimed")
 
-	// ── ÉTAPE 2 : DESTRUCTION PHYSIQUE EN LOT SUR MINIO HOT (RemoveObjects) ──
+	// ── ÉTAPE 2 : DISSOCIATION BLOB vs DESTRUCTION S3 LEGACY (RemoveObjects) ──
+	// Les médias liés à un blob physique dédupliqué (BlobID > 0 ou préfixe blobs/v1/)
+	// NE suppriment JAMAIS l'objet S3 ici : leur destruction physique est déléguée au GC
+	// 2-phase dédié (`media_blob_cleanup`) après période de grâce et double vérification SQL.
 	pathsToDelete := make([]string, 0, len(claimed))
 	confirmedIDs := make([]int64, 0, len(claimed))
 	itemsWithPath := make([]postgres.ClaimedMediaItem, 0, len(claimed))
@@ -71,6 +74,11 @@ func processMediaCleanup(ctx context.Context) {
 		cleanPath := strings.TrimPrefix(strings.TrimSpace(item.StoragePath), "/")
 		if cleanPath == "" {
 			// Aucun objet S3 associé : éligible immédiatement à la confirmation SQL
+			confirmedIDs = append(confirmedIDs, item.ID)
+			continue
+		}
+		if item.BlobID > 0 || strings.HasPrefix(cleanPath, variables.MediaBlobsStoragePrefix) {
+			// Blob physique partagé : on confirme uniquement la suppression logique content.media (L3/L1/L2)
 			confirmedIDs = append(confirmedIDs, item.ID)
 			continue
 		}
@@ -85,6 +93,7 @@ func processMediaCleanup(ctx context.Context) {
 		pathsToDelete = append(pathsToDelete, cleanPath)
 		itemsWithPath = append(itemsWithPath, postgres.ClaimedMediaItem{
 			ID:          item.ID,
+			BlobID:      item.BlobID,
 			StoragePath: cleanPath,
 		})
 	}

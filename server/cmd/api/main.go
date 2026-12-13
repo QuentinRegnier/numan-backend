@@ -41,6 +41,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/infra_telemetry_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/scheduler_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/variables_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/vision_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/watermark_ingest_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/QuentinRegnier/numan-backend/server/internal/worker"
@@ -476,6 +477,14 @@ func main() {
 				Msg("payment_ingest_keys_unconfigured")
 		}
 		ingestHandler.WithPaymentIngest(billingSvc, paymentIngestKeys)
+		visionIngestKeys := worker_ingest.LoadVisionIngestKeysFromEnv()
+		if len(visionIngestKeys) == 0 {
+			numan_log.Warn(ctx).
+				Datacenter(datacenter).
+				Str("worker_ingest_port", ingestPort).
+				Msg("vision_ingest_keys_unconfigured")
+		}
+		ingestHandler.WithVisionIngest(vision_service.NewIngestProcessor(), visionIngestKeys)
 		workerIngestSrv = worker_ingest.NewHTTPServer(ingestPort, ingestHandler.Handler())
 		go func() {
 			numan_log.Info(ctx).

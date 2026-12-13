@@ -61,7 +61,7 @@ func TestReviewQuarantineHandler(t *testing.T) {
 		return r
 	}
 
-	mediaCols := []string{"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at"}
+	mediaCols := []string{"id", "owner_id", "blob_id", "storage_path", "visibility", "created_at", "updated_at"}
 	postCols := []string{
 		"id", "user_id", "content", "hashtags", "indirect_hashtags", "identifiers",
 		"media_ids", "visibility", "priority_level", "location", "created_at", "updated_at",
@@ -73,7 +73,7 @@ func TestReviewQuarantineHandler(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "content.get_media") {
 				return test.NewMockRows(mediaCols, [][]driver.Value{
-					{int64(70), int64(10), "uploads/test.avif", int64(2), now, now},
+					{int64(70), int64(10), int64(0), "uploads/test.avif", int64(2), now, now},
 				}), nil
 			}
 			if strings.Contains(query, "content.func_load_posts") {
@@ -108,7 +108,7 @@ func TestReviewQuarantineHandler(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "content.get_media") {
 				return test.NewMockRows(mediaCols, [][]driver.Value{
-					{int64(71), int64(10), "uploads/minor.avif", int64(2), now, now},
+					{int64(71), int64(10), int64(0), "uploads/minor.avif", int64(2), now, now},
 				}), nil
 			}
 			return test.NewMockRows([]string{}, nil), nil
@@ -134,7 +134,7 @@ func TestReviewQuarantineHandler(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			if strings.Contains(query, "content.get_media") {
 				return test.NewMockRows(mediaCols, [][]driver.Value{
-					{int64(72), int64(10), "uploads/major.avif", int64(2), now, now},
+					{int64(72), int64(10), int64(0), "uploads/major.avif", int64(2), now, now},
 				}), nil
 			}
 			return test.NewMockRows([]string{}, nil), nil

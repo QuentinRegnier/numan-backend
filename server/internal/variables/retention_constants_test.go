@@ -44,6 +44,9 @@ func TestRetentionVariables_DefaultsAndRegistryRegistration(t *testing.T) {
 		"SteganoBanRetention",
 		"MediaHardDeleteLeaseDuration",
 		"MediaHardDeleteBatchSize",
+		"MediaBlobGracePeriod",
+		"MediaBlobHardDeleteLeaseDuration",
+		"MediaBlobHardDeleteBatchSize",
 	}
 
 	for _, name := range expectedVars {
@@ -72,6 +75,9 @@ func TestRetentionVariables_DefaultsAndRegistryRegistration(t *testing.T) {
 	assert.Equal(t, 3*365*24*time.Hour, SteganoBanRetention)
 	assert.Equal(t, 15*time.Minute, MediaHardDeleteLeaseDuration)
 	assert.Equal(t, 200, MediaHardDeleteBatchSize)
+	assert.Equal(t, 24*time.Hour, MediaBlobGracePeriod)
+	assert.Equal(t, 15*time.Minute, MediaBlobHardDeleteLeaseDuration)
+	assert.Equal(t, 200, MediaBlobHardDeleteBatchSize)
 }
 
 func TestRetentionVariables_ZeroDurationImmediatePurgeAndHotReload(t *testing.T) {

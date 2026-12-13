@@ -14,6 +14,19 @@ const (
 )
 
 // ============================================================================
+// ÉTATS DES BLOBS PHYSIQUES (content.media_blobs — ÉNUMÉRATIONS IMMUABLES)
+// ============================================================================
+
+const (
+	MediaBlobStatusActive        int16 = 1 // Blob actif et disponible sur S3 Hot
+	MediaBlobStatusPendingDelete int16 = 2 // Candidat à la suppression (période de grâce grace_until)
+	MediaBlobStatusPurging       int16 = 3 // En cours de purge S3 (bail 2-phase purge_claimed_at)
+	MediaBlobStatusArchived      int16 = 4 // Archivé hors Hot (Cold / archive)
+
+	MediaBlobsStoragePrefix = "blobs/v1/"
+)
+
+// ============================================================================
 // PARAMÈTRES DYNAMIQUES DU DOMAINE MÉDIA
 // ============================================================================
 

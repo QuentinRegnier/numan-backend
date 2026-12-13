@@ -160,9 +160,9 @@ func TestFuncUserMediaAndMessagingAndChunkedL3Purge(t *testing.T) {
 		test.SetupMockDB(t,
 			func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				if strings.Contains(query, "FROM content.media") {
-					return test.NewMockRows([]string{"id", "storage_path"}, [][]driver.Value{
-						{int64(501), "users/42/avatar.avif"},
-						{int64(502), "users/42/post.avif"},
+					return test.NewMockRows([]string{"id", "blob_id", "storage_path"}, [][]driver.Value{
+						{int64(501), int64(0), "users/42/avatar.avif"},
+						{int64(502), int64(9001), "blobs/v1/aa/bb/hash.avif"},
 					}), nil
 				}
 				return test.NewMockRows(nil, nil), nil

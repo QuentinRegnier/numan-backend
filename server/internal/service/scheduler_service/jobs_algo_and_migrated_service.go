@@ -139,6 +139,7 @@ func registerCategoryCAlgoAndMigratedJobs(eng *Engine) {
 		Fn: func(ctx context.Context, cp scheduler_models.JobCheckpoint, trickle bool) (scheduler_models.JobCheckpoint, bool, error) {
 			steps := []func(context.Context){
 				worker.RunMediaCleanupCycle,
+				worker.RunMediaBlobCleanupCycle,
 				worker.RunLikeCleanupCycle,
 				worker.RunReactionCleanupCycle,
 				worker.RunSavedCleanupCycle,

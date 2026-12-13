@@ -46,6 +46,7 @@ type Registry struct {
 	compliance      *complianceMetricsState
 	watermarkIngest *watermarkIngestMetricsState
 	billing         *billingMetricsState
+	vision          *visionMetricsState
 }
 
 var defaultRegistry = NewRegistry()
@@ -60,6 +61,7 @@ func NewRegistry() *Registry {
 		compliance:      newComplianceMetricsState(),
 		watermarkIngest: newWatermarkIngestMetricsState(),
 		billing:         newBillingMetricsState(),
+		vision:          newVisionMetricsState(),
 	}
 }
 
@@ -335,6 +337,7 @@ func (r *Registry) Render(ctx context.Context) string {
 	r.renderComplianceMetrics(&b)
 	r.renderWatermarkIngestMetrics(&b)
 	r.renderBillingMetrics(&b)
+	r.renderVisionMetrics(&b)
 
 	return b.String()
 }

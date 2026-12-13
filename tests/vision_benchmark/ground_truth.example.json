@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "description": "Exemple optionnel de vérité terrain explicite (prioritaire sur <source_id>__<variante>). Copiez vers ground_truth.json si besoin.",
+  "groups": [
+    {
+      "group_id": "img_001",
+      "original": "corpus/00_originals/img_001.jpg",
+      "variants": [
+        {
+          "path": "corpus/01_compression/img_001__jpeg_q20.jpg",
+          "family": "01_compression",
+          "label": "JPEG qualité 20"
+        },
+        {
+          "path": "corpus/05_screen_capture_and_photo/img_001__photo_ecran_iphone.jpg",
+          "family": "05_screen_capture_and_photo",
+          "label": "Photo d'écran prise au téléphone avec léger biais"
+        },
+        {
+          "path": "corpus/06_blur_noise_glare_moire/img_001__flou_gaussien.jpg",
+          "family": "06_blur_noise_glare_moire",
+          "label": "Flou prononcé"
+        },
+        {
+          "path": "corpus/07_combined/img_001__photo_ecran_crop_flou.jpg",
+          "family": "07_combined",
+          "label": "Photo d'écran + recadrage + flou"
+        }
+      ]
+    }
+  ],
+  "hard_negatives": [
+    {
+      "path": "corpus/99_hard_negatives/neg_001__meme_paysage_autre_photo.jpg",
+      "near_group_id": "img_001",
+      "label": "Autre photo du même sujet/lieu — NE DOIT PAS matcher img_001"
+    }
+  ]
+}

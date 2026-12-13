@@ -29,6 +29,7 @@ var (
 	Comments            *Collection
 	Likes               *Collection
 	Media               *Collection
+	MediaBlobs          *Collection
 	Conversations       *Collection
 	Members             *Collection
 	Messages            *Collection
@@ -53,6 +54,7 @@ func InitCacheDatabase() {
 	schemaComments := schemas.CommentsSchema
 	schemaLikes := schemas.LikesSchema
 	schemaMedia := schemas.MediaSchema
+	schemaMediaBlobs := schemas.MediaBlobSchema
 	schemaConversations := schemas.ConversationsSchema
 	schemaMembers := schemas.MembersSchema
 	schemaMessages := schemas.MessagesSchema
@@ -73,6 +75,7 @@ func InitCacheDatabase() {
 	Comments = newMongoCollection(variables.MongoDatabaseName, "content.comments", schemaComments)
 	Likes = newMongoCollection(variables.MongoDatabaseName, "content.likes", schemaLikes)
 	Media = newMongoCollection(variables.MongoDatabaseName, "content.media", schemaMedia)
+	MediaBlobs = newMongoCollection(variables.MongoDatabaseName, "content.media_blobs", schemaMediaBlobs)
 	Conversations = newMongoCollection(variables.MongoDatabaseName, "messaging.conversations", schemaConversations)
 	Members = newMongoCollection(variables.MongoDatabaseName, "messaging.members", schemaMembers)
 	Messages = newMongoCollection(variables.MongoDatabaseName, "messaging.messages", schemaMessages)
