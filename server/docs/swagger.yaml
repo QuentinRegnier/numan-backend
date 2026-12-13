@@ -494,6 +494,15 @@ definitions:
       birthdate:
         example: "25121990"
         type: string
+      device_attestation_key_id:
+        example: app-attest-key-id-base64
+        type: string
+      device_attestation_token:
+        example: eyJhbGciOiJSUzI1NiIs...
+        type: string
+      device_check_token:
+        example: apple-devicecheck-ephemeral-token
+        type: string
       device_info:
         type: object
       display_and_content:
@@ -516,6 +525,9 @@ definitions:
         - 2
         example: 1
         type: integer
+      hardware_id_hash:
+        example: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        type: string
       last_name:
         example: Doe
         maxLength: 50
@@ -532,6 +544,13 @@ definitions:
         type: string
       phone:
         example: "+33612345678"
+        type: string
+      platform:
+        enum:
+        - ios
+        - android
+        - web
+        example: ios
         type: string
       privacy:
         $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings'
@@ -666,6 +685,8 @@ definitions:
     type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_badge_models.BadgeMetadata:
     properties:
+      cert_hash:
+        type: string
       expires_at:
         type: string
       issued_at:
@@ -19915,25 +19936,27 @@ paths:
         (min 8 chars), `birthdate` (8 chars, numérique), `firebase_installation_id`.\n-
         Optional fields: `first_name`, `last_name`, `gender` (0, 1 ou 2), `bio`, `location`,
         `school`, `work`, `device_info`, `profile_picture_id` (média préalablement
-        uploadé), ainsi que les paramètres optionnels `display_and_content`, `privacy`
-        et `notifications`.\n- Validation rules: L'âge calculé depuis la date de naissance
-        doit être compris entre 13 et 120 ans. Le binding GIN valide les contraintes
-        de taille.\n\n**Execution Workflow:**\n1. Validation du JSON entrant (`c.ShouldBindJSON`).\n2.
-        Vérification d'unicité sur le `username`, `email`, et `phone` (Interrogation
-        de la base).\n3. Validation des contraintes métier sur la date de naissance
-        et le genre.\n4. Si fourni, validation et activation du média correspondant
-        au `profile_picture_id`.\n5. Génération asynchrone des identifiants métier
-        (User, Profil, Settings, Session) via un générateur Snowflake.\n6. Mise en
-        cache immédiate (L1 RAM) et marquage de la timeline comme vide pour initialiser
-        le compte.\n7. File d'attente (Write-Behind vers Redis) pour la persistance
-        asynchrone dans MongoDB (L2) et PostgreSQL (L3) des 4 entités créées.\n8.
-        Génération du `MasterToken` et `JWT` cryptographiques liant l'appareil.\n\n**Success
-        Behavior:**\n- HTTP status: 200 OK\n- Response body: `auth_models.SignUpResponse`
-        renvoyant le UserID, les tokens d'authentification, le message de succès,
-        l'avatar généré, et la structure de télémétrie par défaut.\n- Persistence
-        guarantees: Délégation intégrale via Write-Behind Redis. L'utilisateur est
-        utilisable en mémoire mais sa persistance définitive est asynchrone.\n- Side
-        effects: Activation du média de profil, initialisation du cache Timeline,
+        uploadé), `platform` (`ios`, `android`, `web`), `device_attestation_token`
+        (Apple App Attest ou Google Play Integrity), `device_attestation_key_id`,
+        `device_check_token` (Apple DeviceCheck), `hardware_id_hash`, ainsi que les
+        paramètres optionnels `display_and_content`, `privacy` et `notifications`.\n-
+        Validation rules: L'âge calculé depuis la date de naissance doit être compris
+        entre 13 et 120 ans. Le binding GIN valide les contraintes de taille.\n\n**Execution
+        Workflow:**\n1. Validation du JSON entrant (`c.ShouldBindJSON`).\n2. Vérification
+        d'unicité sur le `username`, `email`, et `phone` (Interrogation de la base).\n3.
+        Validation des contraintes métier sur la date de naissance et le genre.\n4.
+        Si fourni, validation et activation du média correspondant au `profile_picture_id`.\n5.
+        Génération asynchrone des identifiants métier (User, Profil, Settings, Session)
+        via un générateur Snowflake.\n6. Mise en cache immédiate (L1 RAM) et marquage
+        de la timeline comme vide pour initialiser le compte.\n7. File d'attente (Write-Behind
+        vers Redis) pour la persistance asynchrone dans MongoDB (L2) et PostgreSQL
+        (L3) des 4 entités créées.\n8. Génération du `MasterToken` et `JWT` cryptographiques
+        liant l'appareil.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response
+        body: `auth_models.SignUpResponse` renvoyant le UserID, les tokens d'authentification,
+        le message de succès, l'avatar généré, et la structure de télémétrie par défaut.\n-
+        Persistence guarantees: Délégation intégrale via Write-Behind Redis. L'utilisateur
+        est utilisable en mémoire mais sa persistance définitive est asynchrone.\n-
+        Side effects: Activation du média de profil, initialisation du cache Timeline,
         file d'attente remplie.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
         **400 Bad Request:**\n\n- **[INVALID_PAYLOAD] Invalid validation rules:**\n-
         Trigger: Le corps JSON manque de champs obligatoires, une contrainte (taille,
@@ -19969,7 +19992,11 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_auth_models.SignUpResponse'
         "400":
-          description: Invalid Payload or Age Restriction
+          description: Invalid Payload, Disposable Email, or Age Restriction
+          schema:
+            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
+        "403":
+          description: Forbidden (Hard Ban Evasion or Device Attestation Failed)
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "409":

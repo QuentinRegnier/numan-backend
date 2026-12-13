@@ -16,6 +16,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/anti_ban_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/attestation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
@@ -36,7 +38,42 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		return auth_models.SignUpResponse{}, err
 	}
 
-	// ── ÉTAPE 1 : RÈGLES MÉTIER ET VÉRIFICATIONS D'UNICITÉ ─────────────────
+	// ── ÉTAPE 1 : CONTRÔLES ANTI-RÉINSCRIPTION (HARD BAN) & ATTESTATION ────
+
+	emailHash := security.HashCanonicalEmail(input.Email)
+	phoneHash := security.HashPhoneE164(input.Phone)
+	deviceHash := security.HashDeviceToken(input.FirebaseInstallationID)
+
+	if cache_service.IsEmailHashBannedCascade(ctx, emailHash) {
+		numan_log.Warn(ctx).Str("signal", "email_hash").Msg("signup_blocked_hard_ban_evasion")
+		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée avec ces informations.", nil)
+	}
+	if cache_service.IsPhoneHashBannedCascade(ctx, phoneHash) {
+		numan_log.Warn(ctx).Str("signal", "phone_hash").Msg("signup_blocked_hard_ban_evasion")
+		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée avec ces informations.", nil)
+	}
+	if cache_service.IsDeviceHashBannedCascade(ctx, variables.BannedDeviceTypeFirebase, deviceHash) {
+		numan_log.Warn(ctx).Str("signal", "firebase_installation_id").Msg("signup_blocked_hard_ban_evasion")
+		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée depuis cet appareil.", nil)
+	}
+
+	attRes, errAtt := attestation_service.VerifySignupAttestation(ctx, attestation_service.AttestationRequest{
+		Platform:               input.Platform,
+		AppAttestToken:         input.DeviceAttestationToken,
+		AppAttestKeyID:         input.DeviceAttestationKeyID,
+		DeviceCheckToken:       input.DeviceCheckToken,
+		PlayIntegrityToken:     input.DeviceAttestationToken,
+		WebTurnstileToken:      input.DeviceAttestationToken,
+		RemoteIP:               ipAddress,
+		HardwareIDHash:         input.HardwareIDHash,
+		FirebaseInstallationID: input.FirebaseInstallationID,
+	})
+	if errAtt != nil {
+		// Error already wrapped by attestation_service.VerifySignupAttestation; propagate it without wrapping again.
+		return auth_models.SignUpResponse{}, errAtt
+	}
+
+	// ── ÉTAPE 1b : RÈGLES MÉTIER ET VÉRIFICATIONS D'UNICITÉ ────────────────
 
 	if service.IsUnique(ctx, redis.EntityUser, "username", input.Username) == 0 {
 		return auth_models.SignUpResponse{}, numan_error.NewConflict(numan_error.CodeConflict, "Ce nom d'utilisateur est déjà pris.", nil)
@@ -87,6 +124,13 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		}
 	}
 
+	// Évaluation silencieuse du risque réseau/comportemental (sans blocage IP sec ni indice à l'attaquant)
+	riskAssessment := anti_ban_service.EvaluateSignupRisk(ctx, newUserID, ipAddress, input, attRes)
+	initialTrustScore := variables.TrustScoreInitial
+	if riskAssessment.ShouldSilentQuarantine {
+		initialTrustScore = variables.TrustScoreSilentQuarantine
+	}
+
 	// A. Hydratation du Payload Utilisateur Principal
 	userPayload := auth_models.UserPayload{
 		ID:                      newUserID,
@@ -109,7 +153,7 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		Badges:                  auth_models.UserBadges{},
 		Desactivated:            false,
 		Banned:                  false,
-		TrustScore:              variables.TrustScoreInitial,
+		TrustScore:              initialTrustScore,
 		ModeratorTrustScore:     variables.ModTrustInitial,
 		BlameCount:              0,
 		QuarantinePostsApproved: 0,
@@ -218,6 +262,19 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity("user_settings", settingsID).Action(numan_log.ActionCreate).Msg("signup_user_settings_enqueue_failed")
 	}
 	compliance_service.RecordLCENEvent(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
+
+	if riskAssessment.ShouldSilentQuarantine {
+		anti_ban_service.RaiseModerationEvasionAlert(ctx, newUserID, riskAssessment.RiskScore, riskAssessment.Signals, "silent_quarantine_on_signup")
+	}
+
+	if input.ProfilePictureID > 0 {
+		go func(targetUserID, avatarMediaID int64) {
+			bgCtx := numan_log.DetachContext(ctx)
+			if _, errMatch := anti_ban_service.CheckMediaAgainstBannedUsers(bgCtx, targetUserID, avatarMediaID); errMatch != nil {
+				numan_log.Warn(bgCtx).Err(errMatch).Int64(numan_log.LogKeyUserID, targetUserID).MediaID(avatarMediaID).Msg("signup_avatar_phash_check_failed")
+			}
+		}(newUserID, input.ProfilePictureID)
+	}
 
 	// ── ÉTAPE 5 : CUCKOO FILTERS (Prévention O(1) de l'unicité en RAM) ─────
 

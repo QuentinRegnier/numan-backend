@@ -33,6 +33,11 @@ type SignUpInput struct {
 	Notifications          user_settings_models.NotificationSettings      `json:"notifications" binding:"omitempty"`
 	ProfilePictureID       int64                                          `json:"profile_picture_id" binding:"omitempty"`
 	TwoFactorMethod        int                                            `json:"two_factor_method" binding:"omitempty,oneof=0 1 2 3"` // 0: Aucun, 1: Email, 2: TOTP, 3: Passkey
+	Platform               string                                         `json:"platform,omitempty" binding:"omitempty,oneof=ios android web" example:"ios"`
+	DeviceAttestationToken string                                         `json:"device_attestation_token,omitempty" example:"eyJhbGciOiJSUzI1NiIs..."`
+	DeviceAttestationKeyID string                                         `json:"device_attestation_key_id,omitempty" example:"app-attest-key-id-base64"`
+	DeviceCheckToken       string                                         `json:"device_check_token,omitempty" example:"apple-devicecheck-ephemeral-token"`
+	HardwareIDHash         string                                         `json:"hardware_id_hash,omitempty" example:"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"`
 }
 
 // Validate vérifie l'ensemble des invariants d'inscription utilisateur.
@@ -45,6 +50,9 @@ func (p *SignUpInput) Validate() error {
 	}
 	if !isValidEmail(p.Email) {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'adresse email est invalide.", nil)
+	}
+	if domain.IsDisposableEmailDomain(p.Email) {
+		return numan_error.NewBadRequest(numan_error.CodeDisposableEmailBlocked, "Les adresses email jetables ou temporaires ne sont pas autorisées.", nil)
 	}
 	if !isValidE164(p.Phone) {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le numéro de téléphone doit respecter le format E.164.", nil)
@@ -98,6 +106,25 @@ func (p *SignUpInput) Validate() error {
 	}
 	if p.ProfilePictureID < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de la photo de profil ne peut pas être négatif.", nil)
+	}
+	if p.Platform != "" {
+		switch strings.ToLower(strings.TrimSpace(p.Platform)) {
+		case variables.PlatformIOS, variables.PlatformAndroid, variables.PlatformWeb:
+		default:
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La plateforme client est invalide (attendu: ios, android ou web).", nil)
+		}
+	}
+	if len(p.DeviceAttestationToken) > 16384 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le jeton d'attestation matérielle dépasse la taille maximale autorisée.", nil)
+	}
+	if len(p.DeviceAttestationKeyID) > 512 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de clé d'attestation dépasse la taille maximale autorisée.", nil)
+	}
+	if len(p.DeviceCheckToken) > 8192 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le jeton DeviceCheck dépasse la taille maximale autorisée.", nil)
+	}
+	if len(p.HardwareIDHash) > 128 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'empreinte matérielle dépasse la taille maximale autorisée.", nil)
 	}
 	switch p.TwoFactorMethod {
 	case variables.TwoFactorMethodNone, variables.TwoFactorMethodEmail, variables.TwoFactorMethodTOTP, variables.TwoFactorMethodPasskey:

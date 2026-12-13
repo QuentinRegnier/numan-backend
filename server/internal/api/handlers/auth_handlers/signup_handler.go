@@ -20,7 +20,7 @@ import (
 // @Description
 // @Description  **Request Contract:**
 // @Description  - Required fields: `username` (3-30 chars, alphanum), `email` (format email), `phone` (format E.164), `password_hash` (min 8 chars), `birthdate` (8 chars, numérique), `firebase_installation_id`.
-// @Description  - Optional fields: `first_name`, `last_name`, `gender` (0, 1 ou 2), `bio`, `location`, `school`, `work`, `device_info`, `profile_picture_id` (média préalablement uploadé), ainsi que les paramètres optionnels `display_and_content`, `privacy` et `notifications`.
+// @Description  - Optional fields: `first_name`, `last_name`, `gender` (0, 1 ou 2), `bio`, `location`, `school`, `work`, `device_info`, `profile_picture_id` (média préalablement uploadé), `platform` (`ios`, `android`, `web`), `device_attestation_token` (Apple App Attest ou Google Play Integrity), `device_attestation_key_id`, `device_check_token` (Apple DeviceCheck), `hardware_id_hash`, ainsi que les paramètres optionnels `display_and_content`, `privacy` et `notifications`.
 // @Description  - Validation rules: L'âge calculé depuis la date de naissance doit être compris entre 13 et 120 ans. Le binding GIN valide les contraintes de taille.
 // @Description
 // @Description  **Execution Workflow:**
@@ -72,7 +72,8 @@ import (
 // @Produce      json
 // @Param        input         body   auth_models.SignUpInput true "Données d'inscription de l'utilisateur"
 // @Success      200  {object}  auth_models.SignUpResponse
-// @Failure      400  {object}  numan_error.PublicErrorResponse "Invalid Payload or Age Restriction"
+// @Failure      400  {object}  numan_error.PublicErrorResponse "Invalid Payload, Disposable Email, or Age Restriction"
+// @Failure      403  {object}  numan_error.PublicErrorResponse "Forbidden (Hard Ban Evasion or Device Attestation Failed)"
 // @Failure      409  {object}  numan_error.PublicErrorResponse "Conflict (Username, Email, Phone taken)"
 // @Failure      500  {object}  numan_error.PublicErrorResponse "Internal Server Error"
 // @Router       /signup [post]

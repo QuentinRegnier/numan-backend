@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/anti_ban_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -55,16 +56,9 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 		}
 	}
 
-	// 3. Enregistrement du bannissement stéganographique (O(1) Redis + Table PostgreSQL)
+	// 3. Enregistrement complet anti-réinscription (SteganoBan + email_hash/phone_hash + appareils + certifications + DeviceCheck)
 	steganoMember := fmt.Sprintf("%d", input.TargetUserID)
-	if redis.SteganoBanlist != nil {
-		if errSAdd := redis.SteganoBanlist.SAdd(ctx, "global", steganoMember); errSAdd != nil {
-			numan_log.Warn(ctx).Err(errSAdd).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("hard_ban_stegano_cache_register_failed")
-		}
-	}
-	if errSteganoPG := postgres.FuncRegisterSteganoBan(ctx, input.TargetUserID, steganoMember, input.Reason, input.ReportID); errSteganoPG != nil {
-		numan_log.Warn(ctx).Err(errSteganoPG).Dep(numan_log.DepPostgres).TargetUserID(input.TargetUserID).Msg("hard_ban_stegano_postgres_register_failed")
-	}
+	anti_ban_service.EnforceAntiEvasionOnHardBan(ctx, input.TargetUserID, steganoMember, input.Reason, input.ReportID, sessions)
 
 	// 4. Publication de l'événement majeur dans le Worker de réputation
 	if errTrust := PublishTrustScoreEvent(ctx, input.TargetUserID, variables.TrustTriggerMajorInfraction, input.TargetUserID, input.Reason); errTrust != nil {

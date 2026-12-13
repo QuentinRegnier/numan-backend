@@ -118,13 +118,15 @@ var (
 	UserPublicComms       *Collection // SET  user:public_comms:{user_id}
 
 	// --- FAMILLE 10 : MODÉRATION, TRUST SCORE & CARTE DISCOVERY (Tier 1 Core) ---
-	ReportAggregators     *Collection // OBJECT (MsgPack) accumulateur mathématique de signalement par cible
-	SteganoBanlist        *Collection // SET global des identifiants stéganographiques bannis
-	ModerationQueues      *Collection // ZSETs des files de modération ("active", "peer_review", "final_vote", "admin")
-	ModerationExpirations *Collection // ZSETs des échéances temporelles ("locks" 48h, "waiting_info" 7j)
-	ModerationTickets     *Collection // OBJECT (MsgPack) état de cycle de vie des tickets de modération
-	ModeratorStats        *Collection // OBJECT (MsgPack) profil de fiabilité modérateur (T_mod, blâmes, audits)
-	POIsGeo               *Collection // GEO / ZSET spatial global des Points d'Intérêt (TTL 0)
+	ReportAggregators           *Collection // OBJECT (MsgPack) accumulateur mathématique de signalement par cible
+	SteganoBanlist              *Collection // SET global des identifiants stéganographiques bannis
+	BanEvasionIdentityBlacklist *Collection // SETs O(1) anti-réinscription (email, phone, device, hardware, cert, recent_ban_subnet)
+	SignupRiskVelocity          *Collection // ZSETs glissants de vélocité d'inscription par sous-réseau / UserAgentHash
+	ModerationQueues            *Collection // ZSETs des files de modération ("active", "peer_review", "final_vote", "admin")
+	ModerationExpirations       *Collection // ZSETs des échéances temporelles ("locks" 48h, "waiting_info" 7j)
+	ModerationTickets           *Collection // OBJECT (MsgPack) état de cycle de vie des tickets de modération
+	ModeratorStats              *Collection // OBJECT (MsgPack) profil de fiabilité modérateur (T_mod, blâmes, audits)
+	POIsGeo                     *Collection // GEO / ZSET spatial global des Points d'Intérêt (TTL 0)
 
 	// --- FAMILLE 11 : TÉLÉMÉTRIE, SYSTÈME, QUEUES & SCHEDULER (Tier 1 Core) ---
 	TelemetryProfiles *Collection
@@ -266,6 +268,8 @@ func InitCacheDatabase() {
 	// --- FAMILLE 10 : MODÉRATION, TRUST SCORE & CARTE DISCOVERY (Tier 1 Core) ---
 	ReportAggregators = newCoreCollection("moderation:report_agg", variables.StandardTTL)
 	SteganoBanlist = newCoreCollection("moderation:stegano_banlist", variables.NoTTL)
+	BanEvasionIdentityBlacklist = newCoreCollection("moderation:ban_evasion:identity", variables.NoTTL)
+	SignupRiskVelocity = newCoreCollection("moderation:signup_velocity", variables.ShortTTL)
 	ModerationQueues = newCoreCollection("moderation:queue", variables.NoTTL)
 	ModerationExpirations = newCoreCollection("moderation:expirations", variables.NoTTL)
 	ModerationTickets = newCoreCollection("moderation:ticket", variables.NoTTL)

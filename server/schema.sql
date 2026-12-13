@@ -425,6 +425,28 @@ CREATE TABLE moderation.stegano_bans (
     CONSTRAINT stegano_bans_pkey PRIMARY KEY (user_id)
 );
 
+/* moderation.banned_devices — identifiants d'appareils bannis (Firebase Installation ID / hardware tokens) avec expiration RGPD. */
+CREATE TABLE moderation.banned_devices (
+    device_hash    text   NOT NULL,
+    device_type    text   NOT NULL DEFAULT 'firebase_installation_id',
+    user_id        bigint NOT NULL,
+    reason         text   NOT NULL DEFAULT '',
+    expires_at     bigint,
+    created_at     bigint NOT NULL DEFAULT util.now_ms(),
+    CONSTRAINT banned_devices_pkey PRIMARY KEY (device_hash, device_type)
+);
+
+/* moderation.banned_certifications — empreintes HMAC(prestataire, certification_id) liées à des comptes hard-bannis. */
+CREATE TABLE moderation.banned_certifications (
+    cert_hash      text   NOT NULL,
+    user_id        bigint NOT NULL,
+    provider       text   NOT NULL DEFAULT '',
+    reason         text   NOT NULL DEFAULT '',
+    expires_at     bigint,
+    created_at     bigint NOT NULL DEFAULT util.now_ms(),
+    CONSTRAINT banned_certifications_pkey PRIMARY KEY (cert_hash)
+);
+
 /* moderation.legal_holds — gels judiciaires et préservations LCEN art. 6 VI (polymorphique, sans ON DELETE CASCADE). */
 CREATE TABLE moderation.legal_holds (
     id                bigint   PRIMARY KEY,
@@ -612,6 +634,11 @@ CREATE INDEX idx_legal_holds_active_post ON moderation.legal_holds (post_id) WHE
 CREATE INDEX idx_legal_holds_expires ON moderation.legal_holds (expires_at) WHERE released_at IS NULL AND expires_at IS NOT NULL;
 CREATE INDEX idx_visual_search_sessions_admin ON moderation.visual_search_sessions (admin_user_id, created_at DESC);
 CREATE INDEX idx_stegano_bans_expires ON moderation.stegano_bans (expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX idx_stegano_bans_email_hash ON moderation.stegano_bans (email_hash) WHERE email_hash IS NOT NULL;
+CREATE INDEX idx_stegano_bans_phone_hash ON moderation.stegano_bans (phone_hash) WHERE phone_hash IS NOT NULL;
+CREATE INDEX idx_banned_devices_user_id ON moderation.banned_devices (user_id);
+CREATE INDEX idx_banned_devices_expires ON moderation.banned_devices (expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX idx_banned_certifications_expires ON moderation.banned_certifications (expires_at) WHERE expires_at IS NOT NULL;
 /* =============================================================================
    SECTION 6 — ROW-SHAPE VIEWS (internal; single source of the column lists that
    the Go `Scan` calls depend on, so each shape is defined once)
@@ -2825,6 +2852,143 @@ CREATE FUNCTION moderation.func_is_stegano_banned(p_user_id bigint)
 RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT EXISTS(SELECT 1 FROM moderation.stegano_bans b WHERE b.user_id = p_user_id)
+$$;
+
+CREATE FUNCTION moderation.func_is_identity_banned(p_email_hash text, p_phone_hash text, p_now_ms bigint)
+RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS(
+        SELECT 1
+        FROM moderation.stegano_bans b
+        WHERE (b.expires_at IS NULL OR b.expires_at > p_now_ms)
+          AND (
+              (p_email_hash IS NOT NULL AND p_email_hash <> '' AND b.email_hash = p_email_hash)
+              OR
+              (p_phone_hash IS NOT NULL AND p_phone_hash <> '' AND b.phone_hash = p_phone_hash)
+          )
+    )
+$$;
+
+CREATE FUNCTION moderation.func_register_banned_device(
+    p_device_hash text,
+    p_device_type text,
+    p_user_id bigint,
+    p_reason text,
+    p_expires_at bigint DEFAULT NULL
+)
+RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO moderation.banned_devices (device_hash, device_type, user_id, reason, expires_at, created_at)
+    VALUES (p_device_hash, COALESCE(NULLIF(p_device_type, ''), 'firebase_installation_id'), p_user_id, COALESCE(p_reason, ''), p_expires_at, util.now_ms())
+    ON CONFLICT (device_hash, device_type) DO UPDATE
+      SET user_id    = EXCLUDED.user_id,
+          reason     = EXCLUDED.reason,
+          expires_at = COALESCE(EXCLUDED.expires_at, moderation.banned_devices.expires_at),
+          created_at = EXCLUDED.created_at
+$$;
+
+CREATE FUNCTION moderation.func_is_device_banned(p_device_hash text, p_device_type text, p_now_ms bigint)
+RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS(
+        SELECT 1
+        FROM moderation.banned_devices d
+        WHERE d.device_hash = p_device_hash
+          AND d.device_type = COALESCE(NULLIF(p_device_type, ''), 'firebase_installation_id')
+          AND (d.expires_at IS NULL OR d.expires_at > p_now_ms)
+    )
+$$;
+
+CREATE FUNCTION moderation.func_purge_expired_banned_devices(p_now_ms bigint, p_limit integer DEFAULT 1000)
+RETURNS TABLE(device_hash text, device_type text)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 1000;
+    END IF;
+    RETURN QUERY
+    WITH doomed AS (
+        SELECT d.device_hash, d.device_type
+        FROM moderation.banned_devices d
+        WHERE d.expires_at IS NOT NULL
+          AND d.expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    DELETE FROM moderation.banned_devices d
+    USING doomed x
+    WHERE d.device_hash = x.device_hash AND d.device_type = x.device_type
+    RETURNING d.device_hash, d.device_type;
+END;
+$$;
+
+CREATE FUNCTION moderation.func_register_banned_certification(
+    p_cert_hash text,
+    p_user_id bigint,
+    p_provider text,
+    p_reason text,
+    p_expires_at bigint DEFAULT NULL
+)
+RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO moderation.banned_certifications (cert_hash, user_id, provider, reason, expires_at, created_at)
+    VALUES (p_cert_hash, p_user_id, COALESCE(p_provider, ''), COALESCE(p_reason, ''), p_expires_at, util.now_ms())
+    ON CONFLICT (cert_hash) DO UPDATE
+      SET user_id    = EXCLUDED.user_id,
+          provider   = COALESCE(NULLIF(EXCLUDED.provider, ''), moderation.banned_certifications.provider),
+          reason     = EXCLUDED.reason,
+          expires_at = COALESCE(EXCLUDED.expires_at, moderation.banned_certifications.expires_at),
+          created_at = EXCLUDED.created_at
+$$;
+
+CREATE FUNCTION moderation.func_is_certification_banned(p_cert_hash text, p_now_ms bigint)
+RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS(
+        SELECT 1
+        FROM moderation.banned_certifications c
+        WHERE c.cert_hash = p_cert_hash
+          AND (c.expires_at IS NULL OR c.expires_at > p_now_ms)
+    )
+$$;
+
+CREATE FUNCTION moderation.func_purge_expired_banned_certifications(p_now_ms bigint, p_limit integer DEFAULT 1000)
+RETURNS TABLE(cert_hash text)
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 1000;
+    END IF;
+    RETURN QUERY
+    WITH doomed AS (
+        SELECT c.cert_hash
+        FROM moderation.banned_certifications c
+        WHERE c.expires_at IS NOT NULL
+          AND c.expires_at <= p_now_ms
+        LIMIT p_limit
+    )
+    DELETE FROM moderation.banned_certifications c
+    USING doomed x
+    WHERE c.cert_hash = x.cert_hash
+    RETURNING c.cert_hash;
+END;
+$$;
+
+CREATE FUNCTION content.func_list_banned_user_media_pdq(p_after_blob_id bigint, p_limit integer DEFAULT 500)
+RETURNS TABLE(blob_id bigint, owner_id bigint, sha256 text, pdq_hash bytea)
+LANGUAGE sql STABLE AS $$
+    SELECT DISTINCT ON (v.blob_id)
+        v.blob_id,
+        m.owner_id,
+        v.sha256::text,
+        v.pdq_hash
+    FROM content.media_visual_index v
+    INNER JOIN content.media m ON m.blob_id = v.blob_id
+    INNER JOIN moderation.stegano_bans sb ON sb.user_id = m.owner_id
+    WHERE v.blob_id > COALESCE(p_after_blob_id, 0)
+      AND v.pdq_hash IS NOT NULL
+      AND v.index_status = 1
+    ORDER BY v.blob_id ASC
+    LIMIT GREATEST(COALESCE(p_limit, 500), 1)
 $$;
 
 CREATE FUNCTION moderation.func_load_quarantined_media_paginated(p_limit integer, p_offset integer)

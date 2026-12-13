@@ -476,4 +476,39 @@ func init() {
 	registerInt("VisionORBMinMatchedPointsReview", "vision", &VisionORBMinMatchedPointsReview, positiveInt)
 	registerFloat64("VisionRANSACReprojThreshold", "vision", &VisionRANSACReprojThreshold, positiveFloat)
 	registerInt("VisionRANSACMaxCandidates", "vision", &VisionRANSACMaxCandidates, positiveInt)
+
+	// 27. anti_ban_evasion_constants.go (Attestation matérielle mobile, scoring risque & quarantaine silencieuse)
+	registerBool("AttestationEnforcementEnabled", "anti_ban_evasion", &AttestationEnforcementEnabled)
+	registerBool("AttestationRequireIOSAppAttest", "anti_ban_evasion", &AttestationRequireIOSAppAttest)
+	registerBool("AttestationRequireIOSDeviceCheck", "anti_ban_evasion", &AttestationRequireIOSDeviceCheck)
+	registerBool("AttestationRequireAndroidPlayIntegrity", "anti_ban_evasion", &AttestationRequireAndroidPlayIntegrity)
+	registerBool("AttestationAndroidRequireStrong", "anti_ban_evasion", &AttestationAndroidRequireStrong)
+	registerBool("AttestationRequireWebTurnstile", "anti_ban_evasion", &AttestationRequireWebTurnstile)
+	registerDuration("AttestationHTTPTimeout", "anti_ban_evasion", &AttestationHTTPTimeout, positiveDuration, nil)
+
+	registerFloat64("TrustScoreSilentQuarantine", "anti_ban_evasion", &TrustScoreSilentQuarantine, func(v float64) error {
+		if v <= TrustScoreHardBan || v >= TrustThresholdStandard {
+			return numan_error.New("TrustScoreSilentQuarantine doit être strictement compris entre 0.00 et TrustThresholdStandard")
+		}
+		return nil
+	})
+	registerInt("SignupRiskQuarantineThreshold", "anti_ban_evasion", &SignupRiskQuarantineThreshold, positiveInt)
+	registerDuration("SignupVelocityWindow", "anti_ban_evasion", &SignupVelocityWindow, positiveDuration, nil)
+	registerInt("SignupVelocitySubnetThreshold", "anti_ban_evasion", &SignupVelocitySubnetThreshold, positiveInt)
+	registerInt("SignupVelocityUAHashThreshold", "anti_ban_evasion", &SignupVelocityUAHashThreshold, positiveInt)
+	registerDuration("RecentBanSubnetTTL", "anti_ban_evasion", &RecentBanSubnetTTL, positiveDuration, nil)
+	registerInt("BannedMediaPDQHammingThreshold", "anti_ban_evasion", &BannedMediaPDQHammingThreshold, func(v int) error {
+		if v < 0 || v > 256 {
+			return numan_error.New("la distance de Hamming PDQ doit être comprise entre 0 et 256")
+		}
+		return nil
+	})
+	registerInt("BannedMediaPDQScanMaxPages", "anti_ban_evasion", &BannedMediaPDQScanMaxPages, positiveInt)
+	registerInt("BannedMediaPDQScanPageSize", "anti_ban_evasion", &BannedMediaPDQScanPageSize, positiveInt)
+	registerInt("SignupRiskScoreSubnetVelocity", "anti_ban_evasion", &SignupRiskScoreSubnetVelocity, nonNegativeInt)
+	registerInt("SignupRiskScoreUAHashVelocity", "anti_ban_evasion", &SignupRiskScoreUAHashVelocity, nonNegativeInt)
+	registerInt("SignupRiskScoreRecentBanSubnet", "anti_ban_evasion", &SignupRiskScoreRecentBanSubnet, nonNegativeInt)
+	registerInt("SignupRiskScoreSuspiciousDevice", "anti_ban_evasion", &SignupRiskScoreSuspiciousDevice, nonNegativeInt)
+	registerInt("SignupRiskScoreMissingAttestation", "anti_ban_evasion", &SignupRiskScoreMissingAttestation, nonNegativeInt)
+	registerInt("SignupRiskScoreWebNoHardwareAttest", "anti_ban_evasion", &SignupRiskScoreWebNoHardwareAttest, nonNegativeInt)
 }

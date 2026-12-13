@@ -12750,7 +12750,7 @@ const docTemplate = `{
         },
         "/signup": {
             "post": {
-                "description": "Exécute l'inscription complète d'un utilisateur sur la plateforme numan et établit sa première session.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Aucune (Route publique).\n- Required permissions or roles: Aucune.\n- Relevant middleware: MaxBodySize, RateLimiter, CORS, Recovery.\n\n**Request Contract:**\n- Required fields: ` + "`" + `username` + "`" + ` (3-30 chars, alphanum), ` + "`" + `email` + "`" + ` (format email), ` + "`" + `phone` + "`" + ` (format E.164), ` + "`" + `password_hash` + "`" + ` (min 8 chars), ` + "`" + `birthdate` + "`" + ` (8 chars, numérique), ` + "`" + `firebase_installation_id` + "`" + `.\n- Optional fields: ` + "`" + `first_name` + "`" + `, ` + "`" + `last_name` + "`" + `, ` + "`" + `gender` + "`" + ` (0, 1 ou 2), ` + "`" + `bio` + "`" + `, ` + "`" + `location` + "`" + `, ` + "`" + `school` + "`" + `, ` + "`" + `work` + "`" + `, ` + "`" + `device_info` + "`" + `, ` + "`" + `profile_picture_id` + "`" + ` (média préalablement uploadé), ainsi que les paramètres optionnels ` + "`" + `display_and_content` + "`" + `, ` + "`" + `privacy` + "`" + ` et ` + "`" + `notifications` + "`" + `.\n- Validation rules: L'âge calculé depuis la date de naissance doit être compris entre 13 et 120 ans. Le binding GIN valide les contraintes de taille.\n\n**Execution Workflow:**\n1. Validation du JSON entrant (` + "`" + `c.ShouldBindJSON` + "`" + `).\n2. Vérification d'unicité sur le ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, et ` + "`" + `phone` + "`" + ` (Interrogation de la base).\n3. Validation des contraintes métier sur la date de naissance et le genre.\n4. Si fourni, validation et activation du média correspondant au ` + "`" + `profile_picture_id` + "`" + `.\n5. Génération asynchrone des identifiants métier (User, Profil, Settings, Session) via un générateur Snowflake.\n6. Mise en cache immédiate (L1 RAM) et marquage de la timeline comme vide pour initialiser le compte.\n7. File d'attente (Write-Behind vers Redis) pour la persistance asynchrone dans MongoDB (L2) et PostgreSQL (L3) des 4 entités créées.\n8. Génération du ` + "`" + `MasterToken` + "`" + ` et ` + "`" + `JWT` + "`" + ` cryptographiques liant l'appareil.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response body: ` + "`" + `auth_models.SignUpResponse` + "`" + ` renvoyant le UserID, les tokens d'authentification, le message de succès, l'avatar généré, et la structure de télémétrie par défaut.\n- Persistence guarantees: Délégation intégrale via Write-Behind Redis. L'utilisateur est utilisable en mémoire mais sa persistance définitive est asynchrone.\n- Side effects: Activation du média de profil, initialisation du cache Timeline, file d'attente remplie.\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request:**\n\n- **[INVALID_PAYLOAD] Invalid validation rules:**\n- Trigger: Le corps JSON manque de champs obligatoires, une contrainte (taille, âge \u003c 13 ans ou \u003e 120 ans, format de date erroné) n'est pas respectée, ou le média de profil n'est pas activable.\n- Required request/state: Corps de requête invalide ou données incohérentes.\n- Execution stage: Validation GIN ou Validation métier des champs (âge, média).\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- Error code: ` + "`" + `numan_error.CodeInvalidPayload` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).\n\n🟠 **409 Conflict:**\n\n- **[CONFLICT] Resource already exists:**\n- Trigger: Le ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ou ` + "`" + `phone` + "`" + ` existe déjà dans le système.\n- Required request/state: Donnée en doublon.\n- Execution stage: Vérification d'unicité asynchrone L2/L3.\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + ` avec un message désignant le champ en conflit.\n- Error code: ` + "`" + `numan_error.CodeConflict` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).\n\n⚫ **500 Internal Server Error:**\n\n- **[INTERNAL_ERROR] Token Generation failure:**\n- Trigger: Échec du système cryptographique (MasterToken ou JWT).\n- Required request/state: Panne serveur.\n- Execution stage: Génération de tokens post-création.\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- Error code: ` + "`" + `numan_error.CodeInternalError` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).",
+                "description": "Exécute l'inscription complète d'un utilisateur sur la plateforme numan et établit sa première session.\n\n**Authentication \u0026 Authorization:**\n- Authentication requirements: Aucune (Route publique).\n- Required permissions or roles: Aucune.\n- Relevant middleware: MaxBodySize, RateLimiter, CORS, Recovery.\n\n**Request Contract:**\n- Required fields: ` + "`" + `username` + "`" + ` (3-30 chars, alphanum), ` + "`" + `email` + "`" + ` (format email), ` + "`" + `phone` + "`" + ` (format E.164), ` + "`" + `password_hash` + "`" + ` (min 8 chars), ` + "`" + `birthdate` + "`" + ` (8 chars, numérique), ` + "`" + `firebase_installation_id` + "`" + `.\n- Optional fields: ` + "`" + `first_name` + "`" + `, ` + "`" + `last_name` + "`" + `, ` + "`" + `gender` + "`" + ` (0, 1 ou 2), ` + "`" + `bio` + "`" + `, ` + "`" + `location` + "`" + `, ` + "`" + `school` + "`" + `, ` + "`" + `work` + "`" + `, ` + "`" + `device_info` + "`" + `, ` + "`" + `profile_picture_id` + "`" + ` (média préalablement uploadé), ` + "`" + `platform` + "`" + ` (` + "`" + `ios` + "`" + `, ` + "`" + `android` + "`" + `, ` + "`" + `web` + "`" + `), ` + "`" + `device_attestation_token` + "`" + ` (Apple App Attest ou Google Play Integrity), ` + "`" + `device_attestation_key_id` + "`" + `, ` + "`" + `device_check_token` + "`" + ` (Apple DeviceCheck), ` + "`" + `hardware_id_hash` + "`" + `, ainsi que les paramètres optionnels ` + "`" + `display_and_content` + "`" + `, ` + "`" + `privacy` + "`" + ` et ` + "`" + `notifications` + "`" + `.\n- Validation rules: L'âge calculé depuis la date de naissance doit être compris entre 13 et 120 ans. Le binding GIN valide les contraintes de taille.\n\n**Execution Workflow:**\n1. Validation du JSON entrant (` + "`" + `c.ShouldBindJSON` + "`" + `).\n2. Vérification d'unicité sur le ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, et ` + "`" + `phone` + "`" + ` (Interrogation de la base).\n3. Validation des contraintes métier sur la date de naissance et le genre.\n4. Si fourni, validation et activation du média correspondant au ` + "`" + `profile_picture_id` + "`" + `.\n5. Génération asynchrone des identifiants métier (User, Profil, Settings, Session) via un générateur Snowflake.\n6. Mise en cache immédiate (L1 RAM) et marquage de la timeline comme vide pour initialiser le compte.\n7. File d'attente (Write-Behind vers Redis) pour la persistance asynchrone dans MongoDB (L2) et PostgreSQL (L3) des 4 entités créées.\n8. Génération du ` + "`" + `MasterToken` + "`" + ` et ` + "`" + `JWT` + "`" + ` cryptographiques liant l'appareil.\n\n**Success Behavior:**\n- HTTP status: 200 OK\n- Response body: ` + "`" + `auth_models.SignUpResponse` + "`" + ` renvoyant le UserID, les tokens d'authentification, le message de succès, l'avatar généré, et la structure de télémétrie par défaut.\n- Persistence guarantees: Délégation intégrale via Write-Behind Redis. L'utilisateur est utilisable en mémoire mais sa persistance définitive est asynchrone.\n- Side effects: Activation du média de profil, initialisation du cache Timeline, file d'attente remplie.\n\n**Error Responses \u0026 Reproduction Conditions:**\n\n🔴 **400 Bad Request:**\n\n- **[INVALID_PAYLOAD] Invalid validation rules:**\n- Trigger: Le corps JSON manque de champs obligatoires, une contrainte (taille, âge \u003c 13 ans ou \u003e 120 ans, format de date erroné) n'est pas respectée, ou le média de profil n'est pas activable.\n- Required request/state: Corps de requête invalide ou données incohérentes.\n- Execution stage: Validation GIN ou Validation métier des champs (âge, média).\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- Error code: ` + "`" + `numan_error.CodeInvalidPayload` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).\n\n🟠 **409 Conflict:**\n\n- **[CONFLICT] Resource already exists:**\n- Trigger: Le ` + "`" + `username` + "`" + `, ` + "`" + `email` + "`" + `, ou ` + "`" + `phone` + "`" + ` existe déjà dans le système.\n- Required request/state: Donnée en doublon.\n- Execution stage: Vérification d'unicité asynchrone L2/L3.\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + ` avec un message désignant le champ en conflit.\n- Error code: ` + "`" + `numan_error.CodeConflict` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).\n\n⚫ **500 Internal Server Error:**\n\n- **[INTERNAL_ERROR] Token Generation failure:**\n- Trigger: Échec du système cryptographique (MasterToken ou JWT).\n- Required request/state: Panne serveur.\n- Execution stage: Génération de tokens post-création.\n- Response: ` + "`" + `numan_error.PublicErrorResponse` + "`" + `.\n- Error code: ` + "`" + `numan_error.CodeInternalError` + "`" + ` (returned in the ` + "`" + `code` + "`" + ` field of ` + "`" + `numan_error.PublicErrorResponse` + "`" + `).",
                 "consumes": [
                     "application/json"
                 ],
@@ -12780,7 +12780,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid Payload or Age Restriction",
+                        "description": "Invalid Payload, Disposable Email, or Age Restriction",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden (Hard Ban Evasion or Device Attestation Failed)",
                         "schema": {
                             "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse"
                         }
@@ -14621,6 +14627,18 @@ const docTemplate = `{
                     "type": "string",
                     "example": "25121990"
                 },
+                "device_attestation_key_id": {
+                    "type": "string",
+                    "example": "app-attest-key-id-base64"
+                },
+                "device_attestation_token": {
+                    "type": "string",
+                    "example": "eyJhbGciOiJSUzI1NiIs..."
+                },
+                "device_check_token": {
+                    "type": "string",
+                    "example": "apple-devicecheck-ephemeral-token"
+                },
                 "device_info": {
                     "type": "object"
                 },
@@ -14650,6 +14668,10 @@ const docTemplate = `{
                     ],
                     "example": 1
                 },
+                "hardware_id_hash": {
+                    "type": "string",
+                    "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                },
                 "last_name": {
                     "type": "string",
                     "maxLength": 50,
@@ -14671,6 +14693,15 @@ const docTemplate = `{
                 "phone": {
                     "type": "string",
                     "example": "+33612345678"
+                },
+                "platform": {
+                    "type": "string",
+                    "enum": [
+                        "ios",
+                        "android",
+                        "web"
+                    ],
+                    "example": "ios"
                 },
                 "privacy": {
                     "$ref": "#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings"
@@ -14857,6 +14888,9 @@ const docTemplate = `{
         "github_com_QuentinRegnier_numan-backend_server_internal_domain_models_badge_models.BadgeMetadata": {
             "type": "object",
             "properties": {
+                "cert_hash": {
+                    "type": "string"
+                },
                 "expires_at": {
                     "type": "string"
                 },

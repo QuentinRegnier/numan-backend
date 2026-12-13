@@ -12,6 +12,7 @@ import (
 	repoMongo "github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	repoPostgres "github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -174,6 +175,26 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 		}
 	}
 	cp.ItemsDone += int64(len(expiredSteganoUsers))
+
+	// 4b. Purge RGPD des appareils bannis expirés (moderation.banned_devices + SRem Redis L1)
+	if expiredDevices, errDev := repoPostgres.FuncPurgeExpiredBannedDevices(ctx, nowMs, limit); errDev != nil {
+		numan_log.Warn(ctx).Err(errDev).Dep(numan_log.DepPostgres).Job("compliance_vault_expiration_purge").Msg("compliance_banned_devices_purge_failed")
+	} else if len(expiredDevices) > 0 {
+		if errRem := cache_service.RemoveBannedDeviceHashes(ctx, expiredDevices); errRem != nil {
+			numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Job("compliance_vault_expiration_purge").Count(len(expiredDevices)).Msg("compliance_banned_devices_srem_failed")
+		}
+		cp.ItemsDone += int64(len(expiredDevices))
+	}
+
+	// 4c. Purge RGPD des certifications bannies expirées (moderation.banned_certifications + SRem Redis L1)
+	if expiredCerts, errCert := repoPostgres.FuncPurgeExpiredBannedCertifications(ctx, nowMs, limit); errCert != nil {
+		numan_log.Warn(ctx).Err(errCert).Dep(numan_log.DepPostgres).Job("compliance_vault_expiration_purge").Msg("compliance_banned_certifications_purge_failed")
+	} else if len(expiredCerts) > 0 {
+		if errRem := cache_service.RemoveBannedCertificationHashes(ctx, expiredCerts); errRem != nil {
+			numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Job("compliance_vault_expiration_purge").Count(len(expiredCerts)).Msg("compliance_banned_certifications_srem_failed")
+		}
+		cp.ItemsDone += int64(len(expiredCerts))
+	}
 
 	if err := pauseIfTrickle(ctx, trickle); err != nil {
 		return cp, false, err

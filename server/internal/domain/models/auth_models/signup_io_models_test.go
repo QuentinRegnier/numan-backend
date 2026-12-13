@@ -68,6 +68,11 @@ func TestSignUpInput_Validate(t *testing.T) {
 		{"invalid nested privacy visibility", func(p *auth_models.SignUpInput) { p.Privacy.PostVisibilityDefault = 3 }},
 		{"negative profile_picture_id", func(p *auth_models.SignUpInput) { p.ProfilePictureID = -1 }},
 		{"invalid two_factor_method", func(p *auth_models.SignUpInput) { p.TwoFactorMethod = 9 }},
+		{"invalid platform", func(p *auth_models.SignUpInput) { p.Platform = "blackberry" }},
+		{"oversized device_attestation_token", func(p *auth_models.SignUpInput) { p.DeviceAttestationToken = strings.Repeat("a", 16385) }},
+		{"oversized device_attestation_key_id", func(p *auth_models.SignUpInput) { p.DeviceAttestationKeyID = strings.Repeat("k", 513) }},
+		{"oversized device_check_token", func(p *auth_models.SignUpInput) { p.DeviceCheckToken = strings.Repeat("d", 8193) }},
+		{"oversized hardware_id_hash", func(p *auth_models.SignUpInput) { p.HardwareIDHash = strings.Repeat("h", 129) }},
 	}
 
 	for _, tc := range cases {
@@ -77,4 +82,24 @@ func TestSignUpInput_Validate(t *testing.T) {
 			assertBadRequest(t, p.Validate())
 		})
 	}
+
+	t.Run("disposable email domain blocked", func(t *testing.T) {
+		p := valid()
+		p.Email = "burner@yopmail.com"
+		err := p.Validate()
+		require.Error(t, err)
+		var appErr *numan_error.AppError
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeDisposableEmailBlocked, appErr.Code)
+	})
+
+	t.Run("valid mobile attestation fields accepted", func(t *testing.T) {
+		p := valid()
+		p.Platform = "ios"
+		p.DeviceAttestationToken = "base64-app-attest-token"
+		p.DeviceAttestationKeyID = "key-id-123"
+		p.DeviceCheckToken = "device-check-tok"
+		require.NoError(t, p.Validate())
+	})
 }

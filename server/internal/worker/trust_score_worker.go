@@ -15,6 +15,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/anti_ban_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -413,30 +414,7 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 }
 
 func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, change *aggregatedTrustChange) {
-	// A. Bannissement de l'identifiant stéganographique (S3 / Watermark)
-	if change.IsMajorBan {
-		steganoID := fmt.Sprintf("A:%d", userID)
-		if redis.SteganoBanlist != nil {
-			if errAdd := redis.SteganoBanlist.SAdd(ctx, "global", fmt.Sprintf("%d", userID)); errAdd != nil {
-				numan_log.Error(ctx).Err(errAdd).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_stegano_banlist_add_failed")
-			}
-		}
-		if infraPostgres.WriteDB() != nil {
-			reason := change.BanReason
-			if reason == "" {
-				reason = "Infraction majeure confirmée (bannissement stéganographique)"
-			}
-			if _, errExec := infraPostgres.WriteDB().ExecContext(
-				ctx,
-				"SELECT moderation.func_register_stegano_ban($1, $2, $3, $4)",
-				userID, steganoID, reason, change.TargetID,
-			); errExec != nil {
-				numan_log.Error(ctx).Err(errExec).Worker("trust_score").Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, userID).Int64("target_id", change.TargetID).Msg("trust_score_stegano_ban_persist_failed")
-			}
-		}
-	}
-
-	// B. Révocation immédiate de toutes les sessions de l'utilisateur (Tombstone L1 + Purge L2/L3)
+	// A. Révocation immédiate de toutes les sessions de l'utilisateur (Tombstone L1 + Purge L2/L3)
 	sessions, errSess := postgres.FuncLoadAllUserSessions(ctx, userID)
 	if errSess != nil {
 		numan_log.Error(ctx).Err(errSess).Worker("trust_score").Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, userID).Msg("trust_score_user_sessions_load_failed")
@@ -455,6 +433,14 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 			}
 		}
 	}
+
+	// B. Bannissement stéganographique + persistance complète anti-réinscription (email_hash, phone_hash, appareils, certifications)
+	reason := change.BanReason
+	if reason == "" {
+		reason = "Infraction majeure confirmée (bannissement stéganographique)"
+	}
+	steganoID := fmt.Sprintf("A:%d", userID)
+	anti_ban_service.EnforceAntiEvasionOnHardBan(ctx, userID, steganoID, reason, change.TargetID, sessions)
 
 	numan_log.Info(ctx).
 		Worker("trust_score").

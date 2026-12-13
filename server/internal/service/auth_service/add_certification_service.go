@@ -10,9 +10,11 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -26,6 +28,14 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 		// Error already wrapped by AddCertificationInput.Validate; propagate it without wrapping again.
 		return auth_models.AddCertificationOutput{}, err
 	}
+
+	// ÉTAPE 0 : CONTRÔLE ANTI BAN-EVASION SUR L'EMPREINTE HMAC DE LA CERTIFICATION
+	certHash := security.HashCertification(input.Prestataire, input.CertificationID)
+	if cache_service.IsCertificationHashBannedCascade(ctx, certHash) {
+		numan_log.Warn(ctx).Int64(numan_log.LogKeyUserID, userID).Str("provider", input.Prestataire).Msg("certification_blocked_hard_ban_evasion")
+		return auth_models.AddCertificationOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Cette certification ne peut pas être associée à ce compte.", nil)
+	}
+
 	// ÉTAPE 1 : SIMULATION DE L'APPEL EXTERNE AU PRESTATAIRE
 	httpStatus, errCall := callFederationAPI(ctx, input.Prestataire, input.CertificationID)
 	if errCall != nil || httpStatus != http.StatusOK {
@@ -62,11 +72,12 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 		}
 	}
 
-	// Certification annuelle : attribution avec validité de 1 an
+	// Certification annuelle : attribution avec validité de 1 an + empreinte HMAC anti ban-evasion
 	expiresAt := now.AddDate(1, 0, 0)
 	userPayload.Badges[badgeName] = auth_models.BadgeMetadata{
 		IssuedAt:  now,
 		ExpiresAt: &expiresAt,
+		CertHash:  certHash,
 	}
 	userPayload.UpdatedAt = domain.NowMillis()
 	if err := userPayload.Validate(); err != nil {

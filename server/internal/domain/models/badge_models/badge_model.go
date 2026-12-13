@@ -14,6 +14,7 @@ import (
 type BadgeMetadata struct {
 	IssuedAt  time.Time  `bson:"issued_at" json:"issued_at" msgpack:"issued_at"`
 	ExpiresAt *time.Time `bson:"expires_at" json:"expires_at" msgpack:"expires_at"`
+	CertHash  string     `bson:"cert_hash,omitempty" json:"cert_hash,omitempty" msgpack:"cert_hash,omitempty"`
 }
 
 // Validate checks temporal integrity of a badge's issuance and optional expiration dates.
