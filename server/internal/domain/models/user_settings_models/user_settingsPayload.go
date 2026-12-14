@@ -92,16 +92,48 @@ func (p *DisplayAndContentSettings) Validate() error {
 }
 
 type UserSettingsPayload struct {
-	ID                 int64                     `json:"id" bson:"id"`
-	UserID             int64                     `json:"user_id" bson:"user_id"`
-	Privacy            PrivacySettings           `json:"privacy" bson:"privacy"`
-	Notifications      NotificationSettings      `json:"notifications" bson:"notifications"`
-	DisplayAndContent  DisplayAndContentSettings `json:"display_and_content" bson:"display_and_content"` // REMPLACE Theme et Language
-	TelemetryVector    []float32                 `json:"telemetry_vector" bson:"telemetry_vector"`
-	TelemetryTags      []string                  `json:"telemetry_tags" bson:"telemetry_tags"`
-	TelemetryTimestamp int64                     `json:"telemetry_timestamp" bson:"telemetry_timestamp"`
-	CreatedAt          int64                     `json:"created_at" bson:"created_at"`
-	UpdatedAt          int64                     `json:"updated_at" bson:"updated_at"`
+	ID                   int64                     `json:"id" bson:"id"`
+	UserID               int64                     `json:"user_id" bson:"user_id"`
+	Privacy              PrivacySettings           `json:"privacy" bson:"privacy"`
+	Notifications        NotificationSettings      `json:"notifications" bson:"notifications"`
+	DisplayAndContent    DisplayAndContentSettings `json:"display_and_content" bson:"display_and_content"` // REMPLACE Theme et Language
+	TelemetryVector      []float32                 `json:"telemetry_vector" bson:"telemetry_vector"`
+	TelemetryTags        []string                  `json:"telemetry_tags" bson:"telemetry_tags"`
+	TelemetryTimestamp   int64                     `json:"telemetry_timestamp" bson:"telemetry_timestamp"`
+	TelemetryLangWeights map[int]float64           `json:"telemetry_lang_weights,omitempty" bson:"telemetry_lang_weights,omitempty"`
+	CreatedAt            int64                     `json:"created_at" bson:"created_at"`
+	UpdatedAt            int64                     `json:"updated_at" bson:"updated_at"`
+}
+
+// DefaultLangWeights initialise la jauge linguistique déterministe au Cold Start :
+// 90% (MultiLangPrimaryDefaultWeight) sur la langue choisie et 10% répartis équitablement
+// sur toutes les autres langues supportées par la plateforme.
+func DefaultLangWeights(primaryLang int) map[int]float64 {
+	normPrimary := variables.NormalizeLangForCache(primaryLang)
+	primaryWeight := variables.MultiLangPrimaryDefaultWeight
+	//noinspection GoBoolExpressions
+	if primaryWeight <= 0 || primaryWeight > 1.0 {
+		primaryWeight = 0.90
+	}
+
+	others := make([]int, 0, len(variables.SupportedLanguageCodes))
+	for _, code := range variables.SupportedLanguageCodes {
+		if code != normPrimary && variables.IsSupportedLanguage(code) {
+			others = append(others, code)
+		}
+	}
+
+	if len(others) == 0 || primaryWeight >= 1.0 {
+		return map[int]float64{normPrimary: 1.0}
+	}
+
+	weights := make(map[int]float64, len(others)+1)
+	weights[normPrimary] = primaryWeight
+	sharePerOther := (1.0 - primaryWeight) / float64(len(others))
+	for _, code := range others {
+		weights[code] = sharePerOther
+	}
+	return weights
 }
 
 // Validate vérifie les invariants métier complets de UserSettingsPayload avant mise en cache ou persistance.
@@ -136,6 +168,14 @@ func (p *UserSettingsPayload) Validate() error {
 	}
 	if p.TelemetryTimestamp < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'horodatage télémétrique ne peut pas être négatif.", nil)
+	}
+	for langCode, weight := range p.TelemetryLangWeights {
+		if !variables.IsSupportedLanguage(langCode) {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La jauge linguistique contient un code langue non supporté.", nil)
+		}
+		if math.IsNaN(weight) || math.IsInf(weight, 0) || weight < 0.0 || weight > 1.0 {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Chaque poids de langue doit être compris entre 0.0 et 1.0.", nil)
+		}
 	}
 	return nil
 }

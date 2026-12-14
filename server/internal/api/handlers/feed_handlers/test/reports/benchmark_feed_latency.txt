@@ -1,0 +1,70 @@
+
+================================================================================
+  BENCHMARK END-TO-END — POST /feed/get (HANDLER -> SERVICE -> ALGO -> JSON)
+  Base L1 : 1 200 posts (600 FR / 300 EN / 300 ES), vecteurs 224D, 50 posts/page
+================================================================================
+
+--------------------------------------------------------------------------------
+  SCÉNARIO 1 — POST /feed/get/force (Tampon A sync + B/C async + 50 posts)
+  Itérations=10 | Posts retournés=50 | Moy=194.73 ms | P50=193.69 ms | P95=231.83 ms | Min=168.02 ms | Max=231.83 ms
+--------------------------------------------------------------------------------
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.11 ms (  0.1%)
+  [2] Algorithme de Recommandation (Distributeur total)   :  150.09 ms ( 77.1%)
+        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :  103.48 ms ( 53.1%)
+        ├─ Caissière (1 appels/req)                      :   46.50 ms ( 23.9%)
+        │    ├─ ZScores S(p,t) (MOST Cache)               :    6.77 ms (  3.5%)
+        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    8.62 ms (  4.4%)
+        │    ├─ Pré-filtrage LSH                          :    0.00 ms (  0.0%)
+        │    ├─ Scoring personnalisé R(u,p)               :    0.32 ms (  0.2%)
+        │    ├─ Matrice de similarité G (n×n)             :    0.00 ms (  0.0%)
+        │    ├─ Sélection diversité MMR                   :   30.70 ms ( 15.8%)
+        │    ├─ Ordonnancement Vague de Dopamine          :    0.01 ms (  0.0%)
+        │    ├─ Saupoudrage Amis directs                  :    0.01 ms (  0.0%)
+        │    └─ Sauvegarde FeedsPersonalized              :    0.07 ms (  0.0%)
+        └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.05 ms (  0.0%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :   27.62 ms ( 14.2%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :   16.91 ms (  8.7%)
+
+--------------------------------------------------------------------------------
+  SCÉNARIO 2 — POST /feed/get (Cache Hit Tampon A + Hydratation 50 posts)
+  Itérations=20 | Posts retournés=50 | Moy=7.66 ms | P50=7.65 ms | P95=8.30 ms | Min=6.92 ms | Max=8.54 ms
+--------------------------------------------------------------------------------
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.10 ms (  1.3%)
+  [2] Algorithme de Recommandation (Distributeur total)   :    0.04 ms (  0.5%)
+        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :    0.00 ms (  0.0%)
+        ├─ Caissière (0 appels/req)                      :    0.00 ms (  0.0%)
+        │    ├─ ZScores S(p,t) (MOST Cache)               :    0.00 ms (  0.0%)
+        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    0.00 ms (  0.0%)
+        │    ├─ Pré-filtrage LSH                          :    0.00 ms (  0.0%)
+        │    ├─ Scoring personnalisé R(u,p)               :    0.00 ms (  0.0%)
+        │    ├─ Matrice de similarité G (n×n)             :    0.00 ms (  0.0%)
+        │    ├─ Sélection diversité MMR                   :    0.00 ms (  0.0%)
+        │    ├─ Ordonnancement Vague de Dopamine          :    0.00 ms (  0.0%)
+        │    ├─ Saupoudrage Amis directs                  :    0.00 ms (  0.0%)
+        │    └─ Sauvegarde FeedsPersonalized              :    0.00 ms (  0.0%)
+        └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.00 ms (  0.0%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :    5.84 ms ( 76.2%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.68 ms ( 22.0%)
+
+--------------------------------------------------------------------------------
+  SCÉNARIO 3 — POST /feed/get (Scroll Page 2 : Fusion/Extension + Hydratation 50 posts)
+  Itérations=10 | Posts retournés=50 | Moy=183.72 ms | P50=166.09 ms | P95=286.37 ms | Min=146.62 ms | Max=286.37 ms
+--------------------------------------------------------------------------------
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.41 ms (  0.2%)
+  [2] Algorithme de Recommandation (Distributeur total)   :  174.66 ms ( 95.1%)
+        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :  127.22 ms ( 69.2%)
+        ├─ Caissière (1 appels/req)                      :   47.05 ms ( 25.6%)
+        │    ├─ ZScores S(p,t) (MOST Cache)               :    6.80 ms (  3.7%)
+        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    9.32 ms (  5.1%)
+        │    ├─ Pré-filtrage LSH                          :    0.00 ms (  0.0%)
+        │    ├─ Scoring personnalisé R(u,p)               :    0.34 ms (  0.2%)
+        │    ├─ Matrice de similarité G (n×n)             :    0.00 ms (  0.0%)
+        │    ├─ Sélection diversité MMR                   :   30.56 ms ( 16.6%)
+        │    ├─ Ordonnancement Vague de Dopamine          :    0.01 ms (  0.0%)
+        │    ├─ Saupoudrage Amis directs                  :    0.01 ms (  0.0%)
+        │    └─ Sauvegarde FeedsPersonalized              :    0.00 ms (  0.0%)
+        └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.00 ms (  0.0%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :    6.86 ms (  3.7%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.79 ms (  1.0%)
+
+================================================================================

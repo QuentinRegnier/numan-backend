@@ -22,7 +22,7 @@ var (
 	TDDWeightComment = 1.5 // w_comment
 	TDDWeightMedia   = 0.3 // w_media — bonus de richesse du contenu
 
-	TDDAlpha = 0.85 // α — exposant sublinéaire (amortit la dominance virale, loi de Zipf)
+	TDDAlpha = 0.70 // α — exposant sublinéaire (amortit la dominance virale, loi de Zipf)
 	TDDBeta  = 1.60 // β — exposant du déclin temporel polynomial
 	TDDTheta = 1.80 // θ — constante de gravité (108 min de période de grâce initiale)
 
@@ -33,14 +33,14 @@ var (
 	TDDPhiGrade = 0.15 // φ_grade — bonus grade auteur
 	TDDGradeMax = 3.0  // g_max — grade maximum (modérateur)
 
-	TDDGammaAuth = 0.50 // γ_auth — taux de pénalité diversité auteur
+	TDDGammaAuth = 0.25 // γ_auth — taux de pénalité diversité auteur (anti-flood sans écraser les créateurs actifs)
 
 	// --- PILIER 3 : SCORE PERSONNALISÉ R(u,p) ---
-	TDDRho  = 0.65 // ρ — poids composante vectorielle vs sociale
-	TDDEta  = 0.20 // η — boost amis directs
+	TDDRho  = 0.78 // ρ — poids composante vectorielle vs sociale
+	TDDEta  = 0.35 // η — boost amis directs
 	TDDEtaP = 0.10 // η_p — poids corrélation de Pearson engagement
 
-	TDDLambdaMMR              = 0.72 // λ_MMR — paramètre de diversité MMR
+	TDDLambdaMMR              = 0.75 // λ_MMR — paramètre de diversité MMR
 	TDDDeltaInvalid           = 0.15 // δ_inval — seuil d'invalidation du cache feed
 	TDDLSHConfidenceThreshold = 0.70
 

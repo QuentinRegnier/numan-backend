@@ -2,9 +2,9 @@ package user_settings_models
 
 // UpdateDisplayInput valide les modifications d'affichage et de contenu
 type UpdateDisplayInput struct {
-	Theme          int  `json:"theme" binding:"omitempty,oneof=0 1 2"`
-	Language       int  `json:"language" binding:"omitempty,min=0"`
-	SafeForCommute bool `json:"safe_for_commute" binding:"omitempty"` // NOUVEAU
+	Theme          int  `json:"theme" binding:"oneof=0 1 2"`
+	Language       int  `json:"language" binding:"min=0"`
+	SafeForCommute bool `json:"safe_for_commute"` // NOUVEAU
 }
 
 // Validate vérifie la validité des paramètres d'affichage et de contenu.

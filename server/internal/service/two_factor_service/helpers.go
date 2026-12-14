@@ -288,16 +288,17 @@ func finalizeSignupAfterTwoFactor(
 	}
 	settingsID := pkg.GenerateID()
 	userSettingsPayload := user_settings_models.UserSettingsPayload{
-		ID:                 settingsID,
-		UserID:             newUserID,
-		Privacy:            input.Privacy,
-		Notifications:      input.Notifications,
-		DisplayAndContent:  input.DisplayAndContent,
-		TelemetryVector:    nil,
-		TelemetryTags:      nil,
-		TelemetryTimestamp: 0,
-		CreatedAt:          domain.TimeToMillis(currentTime),
-		UpdatedAt:          domain.TimeToMillis(currentTime),
+		ID:                   settingsID,
+		UserID:               newUserID,
+		Privacy:              input.Privacy,
+		Notifications:        input.Notifications,
+		DisplayAndContent:    input.DisplayAndContent,
+		TelemetryVector:      nil,
+		TelemetryTags:        nil,
+		TelemetryTimestamp:   0,
+		TelemetryLangWeights: user_settings_models.DefaultLangWeights(input.DisplayAndContent.Language),
+		CreatedAt:            domain.TimeToMillis(currentTime),
+		UpdatedAt:            domain.TimeToMillis(currentTime),
 	}
 
 	if err := userPayload.Validate(); err != nil {

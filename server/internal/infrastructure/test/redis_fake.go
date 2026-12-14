@@ -71,7 +71,7 @@ type FakeRedisServer struct {
 	InfoEvictedKeys    int64
 }
 
-func newFakeRedisServer(t *testing.T) (*FakeRedisServer, *goredis.Client) {
+func newFakeRedisServer(t testing.TB) (*FakeRedisServer, *goredis.Client) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -130,6 +130,12 @@ func newFakeRedisServer(t *testing.T) (*FakeRedisServer, *goredis.Client) {
 }
 
 func SetupTestRedis(t *testing.T) *FakeRedisServer {
+	t.Helper()
+	return SetupTestRedisTB(t)
+}
+
+// SetupTestRedisTB démarre un FakeRedisServer pour *testing.T comme pour *testing.B.
+func SetupTestRedisTB(t testing.TB) *FakeRedisServer {
 	t.Helper()
 	srv, client := newFakeRedisServer(t)
 	infraRedis.Rdb = client

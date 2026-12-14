@@ -28,7 +28,7 @@ func TestFuncLoadUserSettings(t *testing.T) {
 
 	cols := []string{
 		"id", "user_id", "privacy", "notifications", "display_and_content",
-		"telemetry_vector", "telemetry_tags", "telemetry_timestamp",
+		"telemetry_vector", "telemetry_tags", "telemetry_timestamp", "telemetry_lang_weights",
 	}
 	now := domain.NowMillis()
 
@@ -41,7 +41,7 @@ func TestFuncLoadUserSettings(t *testing.T) {
 				{
 					int64(10), int64(1), []byte(`{"profile_visibility":0,"show_online_status":true}`),
 					[]byte(`{"master_push_enabled":true}`), []byte(`{"theme":2}`),
-					"{0.1,0.2}", "{tech,news}", now,
+					"{0.1,0.2}", "{tech,news}", now, []byte(`{"0":0.85,"1":0.15}`),
 				},
 			}), nil
 		}, nil)
@@ -56,6 +56,7 @@ func TestFuncLoadUserSettings(t *testing.T) {
 		assert.Equal(t, 2, s.DisplayAndContent.Theme)
 		assert.Equal(t, []float32{0.1, 0.2}, s.TelemetryVector)
 		assert.Equal(t, []string{"tech", "news"}, s.TelemetryTags)
+		assert.Equal(t, map[int]float64{0: 0.85, 1: 0.15}, s.TelemetryLangWeights)
 	})
 
 	t.Run("handles_no_rows_as_default_settings", func(t *testing.T) {
@@ -71,7 +72,7 @@ func TestFuncLoadUserSettings(t *testing.T) {
 	t.Run("handles_invalid_privacy_json", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(cols, [][]driver.Value{
-				{int64(10), int64(1), []byte("corrupt-json"), nil, nil, "{}", "{}", now},
+				{int64(10), int64(1), []byte("corrupt-json"), nil, nil, "{}", "{}", now, []byte(`{}`)},
 			}), nil
 		}, nil)
 

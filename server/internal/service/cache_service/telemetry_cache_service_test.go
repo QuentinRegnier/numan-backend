@@ -72,8 +72,8 @@ func TestTelemetryCacheService(t *testing.T) {
 
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				return test.NewMockRows(
-					[]string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp"},
-					[][]driver.Value{{int64(2), int64(20), []byte(`{}`), []byte(`{}`), []byte(`{}`), `{0.7,0.8}`, `{cloud}`, int64(777)}},
+					[]string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp", "telemetry_lang_weights"},
+					[][]driver.Value{{int64(2), int64(20), []byte(`{}`), []byte(`{}`), []byte(`{}`), `{0.7,0.8}`, `{cloud}`, int64(777), []byte(`{"0":0.8,"1":0.2}`)}},
 				), nil
 			}, nil)
 
@@ -82,6 +82,7 @@ func TestTelemetryCacheService(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []float32{0.7, 0.8}, got.Vector)
 			assert.Equal(t, []string{"cloud"}, got.TopTags)
+			assert.Equal(t, map[int]float64{0: 0.8, 1: 0.2}, got.LangWeights)
 			time.Sleep(20 * time.Millisecond)
 			srv.SetFailCmd("SET", nil)
 		})

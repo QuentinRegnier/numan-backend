@@ -2,11 +2,13 @@ package auth_models_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -102,4 +104,44 @@ func TestSignUpInput_Validate(t *testing.T) {
 		p.DeviceCheckToken = "device-check-tok"
 		require.NoError(t, p.Validate())
 	})
+}
+
+func TestSignUpInput_GinBindingZeroValues(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	bind := func(body string) (auth_models.SignUpInput, error) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		var in auth_models.SignUpInput
+		err := c.ShouldBindJSON(&in)
+		return in, err
+	}
+
+	in, err := bind(`{
+		"username":"johndoe",
+		"email":"john@numan.com",
+		"phone":"+33612345678",
+		"password_hash":"secretPass123",
+		"birthdate":"25121990",
+		"gender":0,
+		"firebase_installation_id":"fid-123",
+		"two_factor_method":0
+	}`)
+	require.NoError(t, err)
+	assert.Equal(t, 0, in.Gender)
+	assert.Equal(t, 0, in.TwoFactorMethod)
+
+	_, err = bind(`{
+		"username":"johndoe",
+		"email":"john@numan.com",
+		"phone":"+33612345678",
+		"password_hash":"secretPass123",
+		"birthdate":"25121990",
+		"gender":9,
+		"firebase_installation_id":"fid-123",
+		"two_factor_method":0
+	}`)
+	require.Error(t, err)
 }

@@ -215,7 +215,7 @@ func (m *userSettingsMapper) TableName() string { return "auth.user_settings" }
 func (m *userSettingsMapper) Columns() []string {
 	return []string{
 		"id", "user_id", "privacy", "notifications", "display_and_content",
-		"telemetry_vector", "telemetry_tags", "telemetry_timestamp",
+		"telemetry_vector", "telemetry_tags", "telemetry_timestamp", "telemetry_lang_weights",
 		"created_at", "updated_at",
 	}
 }
@@ -262,10 +262,19 @@ func (m *userSettingsMapper) ToRow(data any) ([]any, error) {
 		telTsDB = nil
 	}
 
+	langWeightsToSave := s.TelemetryLangWeights
+	if len(langWeightsToSave) == 0 {
+		langWeightsToSave = user_settings_models.DefaultLangWeights(s.DisplayAndContent.Language)
+	}
+	langWeightsJSON, err := json.Marshal(langWeightsToSave)
+	if err != nil {
+		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserSettingsMapper : Échec de la sérialisation de telemetry_lang_weights", err)
+	}
+
 	// ── ÉTAPE 4 : FORMATAGE DE LA LIGNE SQL ─────────────────────────────────
 	return []any{
 		s.ID, s.UserID, string(privacyJSON), string(notifJSON), string(displayJSON),
-		telVecDB, telTagsDB, telTsDB, s.CreatedAt, s.UpdatedAt,
+		telVecDB, telTagsDB, telTsDB, string(langWeightsJSON), s.CreatedAt, s.UpdatedAt,
 	}, nil
 }
 

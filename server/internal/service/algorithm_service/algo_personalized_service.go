@@ -164,13 +164,16 @@ func computePersonalizedScore(
 	pearsonCorrelation := computePearsonEngagement(userVec[startIndex:endIndex], contentVec[startIndex:endIndex])
 
 	// ÉTAPE E : Formule Composite (La recette secrète numan)
-	// Base : (ρ * Cosinus) + ((1 - ρ) * Affinité Sociale) + (η * Ami) + (η_P * Pearson)
-	innerFormula := (variables.TDDRho * cosineSimilarity) +
+	// Compression logarithmique de S(p,t) pour empêcher un mega-viral hors-sujet d'écraser
+	// un contenu hautement pertinent, combinée à un contraste quadratique signé sur le cosinus.
+	signedCosineContrast := cosineSimilarity * math.Abs(cosineSimilarity)
+	innerFormula := (variables.TDDRho * signedCosineContrast) +
 		((1.0 - variables.TDDRho) * socialAffinity) +
 		(variables.TDDEta * friendBoost) +
 		(variables.TDDEtaP * pearsonCorrelation)
 
-	baseScore := trendScore * innerFormula
+	compressedTrend := math.Log1p(math.Max(0.0, trendScore))
+	baseScore := compressedTrend * innerFormula
 
 	return baseScore * priorityMultiplier
 }
@@ -377,6 +380,89 @@ func runMMR(candidates []postCandidate, similarityMatrix []float32, matrixDimens
 	return selectedCandidates
 }
 
+// runMMROnDemand exécute la sélection gloutonne MMR en O(K·n·N) sans jamais allouer ni construire
+// la matrice complète n×n G : on maintient incrémentalement maxSimWithSelected[i] en ne calculant
+// le produit scalaire que contre les posts réellement élus.
+// Gains : ~15-20x plus rapide et 0 Mo d'allocation de matrice.
+func runMMROnDemand(candidates []postCandidate, lambdaDiversity float64, requestedLimit int) []postCandidate {
+	totalCandidates := len(candidates)
+	if totalCandidates == 0 || requestedLimit <= 0 {
+		return nil
+	}
+	if requestedLimit > totalCandidates {
+		requestedLimit = totalCandidates
+	}
+
+	selectedCandidates := make([]postCandidate, 0, requestedLimit)
+	selectedAuthorCounts := make(map[int64]int)
+	maxPerAuthor := variables.FeedMaxPostsPerAuthor
+
+	isAvailable := make([]bool, totalCandidates)
+	maxSim := make([]float64, totalCandidates)
+	for i := range isAvailable {
+		isAvailable[i] = true
+	}
+
+	pickBest := func(enforceAuthorCap bool, hasSelected bool) int {
+		bestMarginalScore := math.Inf(-1)
+		bestIdx := -1
+		penaltyFactor := 1.0 - lambdaDiversity
+
+		for i := range candidates {
+			if !isAvailable[i] {
+				continue
+			}
+			if enforceAuthorCap && maxPerAuthor > 0 && candidates[i].AuthorID > 0 && selectedAuthorCounts[candidates[i].AuthorID] >= maxPerAuthor {
+				continue
+			}
+
+			marginalScore := lambdaDiversity * candidates[i].PersonalScore
+			if hasSelected {
+				marginalScore -= penaltyFactor * maxSim[i]
+			}
+			if marginalScore > bestMarginalScore {
+				bestMarginalScore = marginalScore
+				bestIdx = i
+			}
+		}
+		return bestIdx
+	}
+
+	for len(selectedCandidates) < requestedLimit {
+		hasSelected := len(selectedCandidates) > 0
+		bestIdx := pickBest(true, hasSelected)
+		if bestIdx < 0 {
+			bestIdx = pickBest(false, hasSelected)
+		}
+		if bestIdx < 0 {
+			break
+		}
+
+		chosen := candidates[bestIdx]
+		selectedCandidates = append(selectedCandidates, chosen)
+		if chosen.AuthorID > 0 {
+			selectedAuthorCounts[chosen.AuthorID]++
+		}
+		isAvailable[bestIdx] = false
+
+		// Mise à jour incrémentale O(n) de la similarité max contre le post nouvellement élu
+		chosenVec := chosen.ContentVec
+		if len(chosenVec) == variables.VectorDimTotal {
+			for i := range candidates {
+				if !isAvailable[i] || len(candidates[i].ContentVec) != variables.VectorDimTotal {
+					continue
+				}
+				sim := float64(dotProductN(candidates[i].ContentVec, chosenVec))
+				if sim > maxSim[i] {
+					maxSim[i] = sim
+				}
+			}
+		}
+	}
+
+	return selectedCandidates
+}
+
 // ############################################################################
 // # ÉTAPE 5 : INJECTION DE SÉRENDIPITÉ (ONDE DE DOPAMINE)
 // ############################################################################
@@ -414,6 +500,11 @@ func injectSerendipity(feed []postCandidate, discoveryPool []int64, rng *rand.Ra
 		// l'utilisateur a besoin à cet instant précis (index).
 		affinityRequired := dopamineWave(float64(startIndex + i))
 
+		// Sur le Hook initial et les pics de Dirac (>= 0.85), on garantit un Banger MMR sans le remplacer.
+		if affinityRequired >= 0.85 {
+			continue
+		}
+
 		// 2. La probabilité de surprise (Sérendipité) est l'inverse exact de ce besoin.
 		probabilityOfSurprise := 1.0 - affinityRequired
 
@@ -437,4 +528,183 @@ func injectSerendipity(feed []postCandidate, discoveryPool []int64, rng *rand.Ra
 	}
 
 	return feed
+}
+
+// orderFeedByDopamineWave sélectionne les feedSize posts depuis la liste classée par pertinence
+// décroissante (issue de MMR) en utilisant la courbe de la Vague de Dopamine f(x) comme index cible :
+// - f(x) ≈ 1.00 (Hook initial ou Pic de Dirac) -> pioche tout en haut (targetIdx ≈ 0, meilleurs Bangers)
+// - f(x) ≈ 0.50 (Plateau)                      -> pioche au milieu de la liste (ponts / découvertes modérées)
+// - f(x) ≈ 0.25 (Creux de la vague)            -> pioche vers la fin (découverte / sérendipité)
+// Le tirage s'effectue sans remise en préservant l'ordre de pertinence des candidats restants.
+func orderFeedByDopamineWave(rankedCandidates []postCandidate, feedSize int, startIndex int) []postCandidate {
+	if len(rankedCandidates) == 0 || feedSize <= 0 {
+		return nil
+	}
+	if feedSize > len(rankedCandidates) {
+		feedSize = len(rankedCandidates)
+	}
+
+	remaining := make([]postCandidate, len(rankedCandidates))
+	copy(remaining, rankedCandidates)
+
+	ordered := make([]postCandidate, 0, feedSize)
+	for i := 0; i < feedSize && len(remaining) > 0; i++ {
+		affinity := dopamineWave(float64(startIndex + i))
+		if affinity < 0.0 {
+			affinity = 0.0
+		} else if affinity > 1.0 {
+			affinity = 1.0
+		}
+
+		targetIdx := int(math.Round((1.0 - affinity) * float64(len(remaining)-1)))
+		if targetIdx < 0 {
+			targetIdx = 0
+		} else if targetIdx >= len(remaining) {
+			targetIdx = len(remaining) - 1
+		}
+
+		chosen := remaining[targetIdx]
+		if affinity < 0.85 && targetIdx > 0 {
+			chosen.IsSerendipity = true
+		}
+		ordered = append(ordered, chosen)
+
+		// Retrait sans remise en préservant l'ordre décroissant de pertinence de remaining
+		copy(remaining[targetIdx:], remaining[targetIdx+1:])
+		remaining = remaining[:len(remaining)-1]
+	}
+
+	return ordered
+}
+
+// sprinkleFriendPosts saupoudre de façon déterministe les publications des amis directs
+// dans le feed final (sans les soumettre à la compétition des mega-viraux mondiaux).
+// Garantit un 1er ami dès le Top 3, un 2e dans le Top 10, puis un espacement régulier sur la page,
+// tout en respectant FeedMaxPostsPerAuthor et sans jamais introduire de doublon.
+func sprinkleFriendPosts(
+	feed []postCandidate,
+	allCandidates []postCandidate,
+	friendIDs map[int64]bool,
+	feedSize int,
+	rng *rand.Rand,
+) []postCandidate {
+	if len(friendIDs) == 0 || len(allCandidates) == 0 || len(feed) == 0 {
+		return feed
+	}
+
+	maxPerAuthor := variables.FeedMaxPostsPerAuthor
+	maxFriendSlots := feedSize / 4 // Plafond 25% de la page (ex: max 12 posts d'amis sur 50)
+	if maxFriendSlots < 2 {
+		maxFriendSlots = 2
+	}
+	if maxFriendSlots > len(feed) {
+		maxFriendSlots = len(feed)
+	}
+
+	// Collecte des candidats d'amis directs (dans l'ordre du panier : Mailbox la plus récente en tête)
+	friendCandidates := make([]postCandidate, 0, maxFriendSlots)
+	authorCounts := make(map[int64]int)
+	seenFriendPost := make(map[int64]bool)
+	for _, c := range allCandidates {
+		if !friendIDs[c.AuthorID] || seenFriendPost[c.PostID] {
+			continue
+		}
+		if maxPerAuthor > 0 && authorCounts[c.AuthorID] >= maxPerAuthor {
+			continue
+		}
+		seenFriendPost[c.PostID] = true
+		authorCounts[c.AuthorID]++
+		friendCandidates = append(friendCandidates, c)
+		if len(friendCandidates) >= maxFriendSlots {
+			break
+		}
+	}
+
+	if len(friendCandidates) == 0 {
+		return feed
+	}
+
+	// Retire du feed MMR/Sérendipité les posts d'amis déjà présents pour éviter tout doublon
+	baseFeed := make([]postCandidate, 0, len(feed))
+	for _, c := range feed {
+		if seenFriendPost[c.PostID] {
+			continue
+		}
+		baseFeed = append(baseFeed, c)
+	}
+
+	targetLen := len(feed)
+	if feedSize > 0 && targetLen > feedSize {
+		targetLen = feedSize
+	}
+
+	// Calcul déterministe des positions cibles de saupoudrage :
+	// - 1er ami en pos #2 ou #3 (index 1 ou 2)
+	// - 2e ami en pos #7..#9 (index 6..8)
+	// - suivants répartis régulièrement sur le reste de la page
+	slots := make([]int, 0, len(friendCandidates))
+	usedSlot := make(map[int]bool)
+	addSlot := func(pos int) {
+		if pos < 0 {
+			pos = 0
+		}
+		if pos >= targetLen {
+			pos = targetLen - 1
+		}
+		for usedSlot[pos] && pos < targetLen-1 {
+			pos++
+		}
+		if !usedSlot[pos] {
+			usedSlot[pos] = true
+			slots = append(slots, pos)
+		}
+	}
+
+	if len(friendCandidates) >= 1 && targetLen >= 2 {
+		firstPos := 1
+		if rng != nil && targetLen >= 3 {
+			firstPos = 1 + rng.Intn(2) // index 1 (#2) ou 2 (#3)
+		}
+		addSlot(firstPos)
+	}
+	if len(friendCandidates) >= 2 && targetLen >= 8 {
+		secondPos := 7
+		if rng != nil {
+			secondPos = 6 + rng.Intn(3) // index 6 (#7) à 8 (#9)
+		}
+		addSlot(secondPos)
+	}
+	remainingFriends := len(friendCandidates) - len(slots)
+	if remainingFriends > 0 && targetLen > 10 {
+		span := targetLen - 10
+		step := float64(span) / float64(remainingFriends)
+		for k := 0; k < remainingFriends; k++ {
+			pos := 10 + int(float64(k)*step)
+			if rng != nil && step >= 3.0 {
+				pos += rng.Intn(2)
+			}
+			addSlot(pos)
+		}
+	}
+
+	// Assemblage final en intercalant les posts d'amis dans les slots réservés
+	result := make([]postCandidate, 0, targetLen)
+	friendIdx := 0
+	baseIdx := 0
+	for pos := 0; pos < targetLen; pos++ {
+		if usedSlot[pos] && friendIdx < len(friendCandidates) {
+			result = append(result, friendCandidates[friendIdx])
+			friendIdx++
+			continue
+		}
+		if baseIdx < len(baseFeed) {
+			result = append(result, baseFeed[baseIdx])
+			baseIdx++
+		} else if friendIdx < len(friendCandidates) {
+			result = append(result, friendCandidates[friendIdx])
+			friendIdx++
+		}
+	}
+
+	return result
 }

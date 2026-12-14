@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
@@ -21,16 +24,22 @@ import (
 
 // collectCandidates construit les 3 paniers (A, B, C) avec leurs ADN respectifs dans la langue cible.
 func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas Quotas, lang ...int) (*feedBaskets, error) {
+	resolvedLang := variables.DefaultContentLanguage
+	if len(lang) > 0 {
+		resolvedLang = variables.NormalizeLangForCache(lang[0])
+	}
+	return collectCandidatesMultiLang(ctx, userID, seeds, quotas, resolvedLang, nil)
+}
+
+// collectCandidatesMultiLang construit les 3 paniers (A, B, C) en ventilant les quotas
+// selon la jauge linguistique adaptative (ex: 50% FR / 30% ES / 20% EN).
+func collectCandidatesMultiLang(ctx context.Context, userID int64, seeds [3]int64, quotas Quotas, primaryLang int, langWeights map[int]float64) (*feedBaskets, error) {
 	if err := quotas.validate(); err != nil {
 		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
 
-	resolvedLang := variables.DefaultContentLanguage
-	if len(lang) > 0 {
-		resolvedLang = variables.NormalizeLangForCache(lang[0])
-	}
-
+	allocs := resolveLangAllocations(primaryLang, langWeights)
 	baskets := newFeedBaskets(quotas.MaxCandidates, seeds[0], seeds[1], seeds[2])
 	socialQuota, _, _ := quotas.getQuotaSizes()
 
@@ -43,16 +52,39 @@ func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────────
-	// ÉTAPE 2 : Fusion Télémétrie / Graph 1-Hop / Leaderboard par Langue
+	// ÉTAPE 2 : Construction d'un Super-Nuage Sémantique par langue active (en parallèle)
 	// ─────────────────────────────────────────────────────────────────────────────
-	semanticTagCloud := buildTagCloud(ctx, userID, resolvedLang)
+	cloudsByLang := make(map[int]map[string]float64, len(allocs))
+	if len(allocs) == 1 {
+		cloudsByLang[allocs[0].Lang] = buildTagCloud(ctx, userID, allocs[0].Lang)
+	} else {
+		var cloudMu sync.Mutex
+		var cloudWg sync.WaitGroup
+		for _, al := range allocs {
+			cloudWg.Add(1)
+			go func(langCode int) {
+				defer cloudWg.Done()
+				c := buildTagCloud(ctx, userID, langCode)
+				cloudMu.Lock()
+				cloudsByLang[langCode] = c
+				cloudMu.Unlock()
+			}(al.Lang)
+		}
+		cloudWg.Wait()
+	}
 
 	// ──────────────────────────────────────────────────────────────────────────────
-	// ÉTAPE 3 : Remplissage Déterministe des 3 Paniers
+	// ÉTAPE 3 : Remplissage Déterministe & Multi-Langues des 3 Paniers EN PARALLÈLE
 	// ─────────────────────────────────────────────────────────────────────────────
-	fillBasket(ctx, userID, baskets.FeedA, quotas, semanticTagCloud, resolvedLang)
-	fillBasket(ctx, userID, baskets.FeedB, quotas, semanticTagCloud, resolvedLang)
-	fillBasket(ctx, userID, baskets.FeedC, quotas, semanticTagCloud, resolvedLang)
+	var fillWg sync.WaitGroup
+	for _, b := range []*candidateBasket{baskets.FeedA, baskets.FeedB, baskets.FeedC} {
+		fillWg.Add(1)
+		go func(targetBasket *candidateBasket) {
+			defer fillWg.Done()
+			fillBasketMultiLang(ctx, userID, targetBasket, quotas, allocs, cloudsByLang)
+		}(b)
+	}
+	fillWg.Wait()
 
 	return baskets, nil
 }
@@ -60,25 +92,47 @@ func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas
 // collectSingleBasket construit un unique panier avec son ADN strict (Cas d'Extension).
 // Utilise la Seed du flux actif pour garantir la continuité de l'identité algorithmique.
 func collectSingleBasket(ctx context.Context, userID int64, activeSeed int64, quotas Quotas, lang ...int) (*candidateBasket, error) {
+	resolvedLang := variables.DefaultContentLanguage
+	if len(lang) > 0 {
+		resolvedLang = variables.NormalizeLangForCache(lang[0])
+	}
+	return collectSingleBasketMultiLang(ctx, userID, activeSeed, quotas, resolvedLang, nil)
+}
+
+// collectSingleBasketMultiLang construit un unique panier ventilé selon la jauge linguistique.
+func collectSingleBasketMultiLang(ctx context.Context, userID int64, activeSeed int64, quotas Quotas, primaryLang int, langWeights map[int]float64) (*candidateBasket, error) {
 	if err := quotas.validate(); err != nil {
 		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
 
-	resolvedLang := variables.DefaultContentLanguage
-	if len(lang) > 0 {
-		resolvedLang = variables.NormalizeLangForCache(lang[0])
-	}
-
+	allocs := resolveLangAllocations(primaryLang, langWeights)
 	singleBasket := newCandidateBasket(quotas.MaxCandidates, activeSeed)
 	socialQuota, _, _ := quotas.getQuotaSizes()
 	if _, err := loadSocialMailboxIntoBaskets(ctx, userID, socialQuota, singleBasket); err != nil {
 		return nil, err
 	}
 
-	semanticTagCloud := buildTagCloud(ctx, userID, resolvedLang)
+	cloudsByLang := make(map[int]map[string]float64, len(allocs))
+	if len(allocs) == 1 {
+		cloudsByLang[allocs[0].Lang] = buildTagCloud(ctx, userID, allocs[0].Lang)
+	} else {
+		var cloudMu sync.Mutex
+		var cloudWg sync.WaitGroup
+		for _, al := range allocs {
+			cloudWg.Add(1)
+			go func(langCode int) {
+				defer cloudWg.Done()
+				c := buildTagCloud(ctx, userID, langCode)
+				cloudMu.Lock()
+				cloudsByLang[langCode] = c
+				cloudMu.Unlock()
+			}(al.Lang)
+		}
+		cloudWg.Wait()
+	}
 
-	fillBasket(ctx, userID, singleBasket, quotas, semanticTagCloud, resolvedLang)
+	fillBasketMultiLang(ctx, userID, singleBasket, quotas, allocs, cloudsByLang)
 
 	return singleBasket, nil
 }
@@ -213,6 +267,37 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 // # LE REMPLISSAGE (Gestion du Quota, ADN du Panier & Cascade Cold-Start)
 // ############################################################################
 
+// fillBasketMultiLang répartit la capacité restante du panier entre les magasins linguistiques
+// actifs proportionnellement aux poids de la jauge adaptative (ex: 50% FR, 30% ES, 20% EN).
+func fillBasketMultiLang(ctx context.Context, userID int64, basket *candidateBasket, quotas Quotas, allocs []langAllocation, cloudsByLang map[int]map[string]float64) {
+	totalRemaining := basket.Capacity - basket.size()
+	if totalRemaining <= 0 || len(allocs) == 0 {
+		return
+	}
+	if len(allocs) == 1 {
+		fillBasketForLang(ctx, userID, basket, quotas, cloudsByLang[allocs[0].Lang], allocs[0].Lang, totalRemaining)
+		return
+	}
+
+	allocated := 0
+	for idx, al := range allocs {
+		var langCap int
+		if idx == len(allocs)-1 {
+			langCap = totalRemaining - allocated
+		} else {
+			langCap = int(math.Round(float64(totalRemaining) * al.Weight))
+			if langCap > totalRemaining-allocated {
+				langCap = totalRemaining - allocated
+			}
+		}
+		if langCap <= 0 {
+			continue
+		}
+		allocated += langCap
+		fillBasketForLang(ctx, userID, basket, quotas, cloudsByLang[al.Lang], al.Lang, langCap)
+	}
+}
+
 // fillBasket remplit un panier spécifique en respectant les quotas, l'ADN du panier
 // (TagVariance, ExplorationExponent, FreshnessBias) et la cascade Cold-Start par langue.
 func fillBasket(ctx context.Context, userID int64, basket *candidateBasket, quotas Quotas, initialTagCloud map[string]float64, lang ...int) {
@@ -220,8 +305,14 @@ func fillBasket(ctx context.Context, userID int64, basket *candidateBasket, quot
 	if len(lang) > 0 {
 		resolvedLang = variables.NormalizeLangForCache(lang[0])
 	}
-
 	remainingCapacity := basket.Capacity - basket.size()
+	if remainingCapacity <= 0 {
+		return
+	}
+	fillBasketForLang(ctx, userID, basket, quotas, initialTagCloud, resolvedLang, remainingCapacity)
+}
+
+func fillBasketForLang(ctx context.Context, userID int64, basket *candidateBasket, quotas Quotas, initialTagCloud map[string]float64, resolvedLang int, remainingCapacity int) {
 	if remainingCapacity <= 0 {
 		return
 	}
@@ -283,42 +374,18 @@ func fillBasket(ctx context.Context, userID int64, basket *candidateBasket, quot
 	const maxGraphDepth = 2 // 1 = Nuage initial, 2 = Cousins directs (1-Hop). On bloque ensuite.
 
 	for successfullyAddedFromTags < tagTargetQuota && currentGraphDepth <= maxGraphDepth && len(workingTagCloud) > 0 {
-		var totalCloudWeight = 0.0
-		for _, weight := range workingTagCloud {
-			totalCloudWeight += weight
-		}
-		if totalCloudWeight <= 0 {
-			break
-		}
-
-		for tag, weight := range workingTagCloud {
-			if successfullyAddedFromTags >= tagTargetQuota {
-				break
-			}
-
-			targetForThisTag := int(math.Ceil(float64(tagTargetQuota-successfullyAddedFromTags) * (weight / totalCloudWeight)))
-			if targetForThisTag <= 0 {
-				targetForThisTag = 1
-			}
-
-			prevLen := basket.size()
-			addedCount := fetchTagCandidatesForLang(ctx, userID, basket, resolvedLang, tag, currentDateStr, yesterdayDateStr, currentWeekStr, targetForThisTag)
-			if addedCount > 0 && len(tag) > len(variables.VIPRepostTagPrefix) && tag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix {
-				if vipActorID, errParse := strconv.ParseInt(tag[len(variables.VIPRepostTagPrefix):], 10, 64); errParse == nil && vipActorID > 0 {
-					nowMs := domain.NowMillis()
-					basket.mutex.RLock()
-					newItems := make([]int64, 0, addedCount)
-					for idx := prevLen; idx < len(basket.Items); idx++ {
-						newItems = append(newItems, basket.Items[idx].PostID)
-					}
-					basket.mutex.RUnlock()
-					for _, pid := range newItems {
-						basket.mergeRepostContext(pid, 0, vipActorID, nowMs)
-					}
-				}
-			}
-			successfullyAddedFromTags += addedCount
-		}
+		addedThisPass := fetchTagCloudPipelinedForLang(
+			ctx,
+			userID,
+			basket,
+			resolvedLang,
+			workingTagCloud,
+			currentDateStr,
+			yesterdayDateStr,
+			currentWeekStr,
+			tagTargetQuota-successfullyAddedFromTags,
+		)
+		successfullyAddedFromTags += addedThisPass
 
 		if successfullyAddedFromTags >= tagTargetQuota {
 			break
@@ -418,6 +485,252 @@ func fetchGlobalCandidatesForLang(ctx context.Context, userID int64, basket *can
 		}
 	}
 	return added
+}
+
+// tagZSetCandidateKeys retourne la liste ordonnée des clés ZSET candidates pour un tag donné dans une langue.
+func tagZSetCandidateKeys(lang int, tag, dateStr, yesterdayStr, weekStr string) []string {
+	keys := make([]string, 0, 6)
+	if redis.TrendTagDaily != nil {
+		keys = append(keys, redis.TrendTagDaily.Key(variables.TrendTagDailySubKey(lang, tag, dateStr)))
+		if yesterdayStr != "" {
+			keys = append(keys, redis.TrendTagDaily.Key(variables.TrendTagDailySubKey(lang, tag, yesterdayStr)))
+		}
+	}
+	if redis.TrendTagWeekly != nil {
+		keys = append(keys, redis.TrendTagWeekly.Key(variables.TrendTagWeeklySubKey(lang, tag, weekStr)))
+	}
+	if redis.TagPosts != nil {
+		keys = append(keys, redis.TagPosts.Key(variables.TagIndexSubKey(lang, tag)))
+	}
+	if lang == variables.DefaultContentLanguage {
+		if redis.TrendTagDaily != nil {
+			keys = append(keys, redis.TrendTagDaily.Key(fmt.Sprintf("%s:%s", tag, dateStr)))
+		}
+		keys = append(keys, fmt.Sprintf(variables.RedisKeyTrendTagDaily, tag, dateStr))
+	}
+	return keys
+}
+
+// fetchTagCloudPipelinedForLang extrait les candidats de 100% des tags de workingTagCloud
+// en 3 RTT Redis au total (1× ZCardBatch + 1× ZRevRangeByRanksMulti + 1× HasSeenBatch)
+// sans aucun plafonnement du nombre de tags.
+func fetchTagCloudPipelinedForLang(
+	ctx context.Context,
+	userID int64,
+	basket *candidateBasket,
+	lang int,
+	workingTagCloud map[string]float64,
+	dateStr, yesterdayStr, weekStr string,
+	remainingTarget int,
+) int {
+	if remainingTarget <= 0 || len(workingTagCloud) == 0 {
+		return 0
+	}
+
+	type weightedTag struct {
+		tag    string
+		weight float64
+		keys   []string
+	}
+	tags := make([]weightedTag, 0, len(workingTagCloud))
+	totalWeight := 0.0
+	for tag, weight := range workingTagCloud {
+		if weight <= 0 {
+			continue
+		}
+		totalWeight += weight
+		tags = append(tags, weightedTag{
+			tag:    tag,
+			weight: weight,
+			keys:   tagZSetCandidateKeys(lang, tag, dateStr, yesterdayStr, weekStr),
+		})
+	}
+	if totalWeight <= 0 || len(tags) == 0 {
+		return 0
+	}
+
+	// Tri déterministe par poids décroissant (tie-break alphabétique)
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i].weight != tags[j].weight {
+			return tags[i].weight > tags[j].weight
+		}
+		return tags[i].tag < tags[j].tag
+	})
+
+	// 1. Pipeline ZCardBatch sur 100% des clés ZSET de tous les tags (1 seul RTT)
+	allKeys := make([]string, 0, len(tags)*4)
+	seenKey := make(map[string]struct{}, len(tags)*4)
+	for _, wt := range tags {
+		for _, k := range wt.keys {
+			if _, ok := seenKey[k]; !ok {
+				seenKey[k] = struct{}{}
+				allKeys = append(allKeys, k)
+			}
+		}
+	}
+	cardMap, err := redis.ZCardBatch(ctx, allKeys)
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("feed_zcard_batch_failed")
+		return 0
+	}
+
+	// 2. Génération des rangs déterministes (RankSkew) en mémoire pure pour chaque ZSET non-vide
+	type tagFetchPlan struct {
+		tag        string
+		target     int
+		keys       []string
+		vipActorID int64
+	}
+	plans := make([]tagFetchPlan, 0, len(tags))
+	rankReqs := make([]redis.ZSetRankRequest, 0, len(tags)*2)
+	requestedKeySet := make(map[string]struct{}, len(tags)*2)
+
+	for _, wt := range tags {
+		targetForTag := int(math.Ceil(float64(remainingTarget) * (wt.weight / totalWeight)))
+		if targetForTag <= 0 {
+			targetForTag = 1
+		}
+
+		// On demande ~1.8x la cible pour absorber les doublons et les posts déjà vus sans 2e RTT
+		budget := int(math.Ceil(float64(targetForTag) * 1.8))
+		if budget < 2 {
+			budget = 2
+		}
+
+		var nonEmptyKeys []string
+		for _, k := range wt.keys {
+			if budget <= 0 {
+				break
+			}
+			totalElements := cardMap[k]
+			if totalElements <= 0 {
+				continue
+			}
+			nonEmptyKeys = append(nonEmptyKeys, k)
+			if _, alreadyPlanned := requestedKeySet[k]; alreadyPlanned {
+				continue
+			}
+			requestedKeySet[k] = struct{}{}
+
+			want := budget
+			if want > int(totalElements) {
+				want = int(totalElements)
+			}
+
+			ranks := make([]int64, 0, want)
+			attempted := make(map[int64]struct{}, want)
+			maxAttempts := want * 4
+			if maxAttempts < int(totalElements) && int(totalElements) < 64 {
+				maxAttempts = int(totalElements) * 3
+			}
+			for len(ranks) < want && len(attempted) < int(totalElements) && maxAttempts > 0 {
+				maxAttempts--
+				norm := math.Pow(basket.RandomGen.Float64(), basket.Personality.RankSkew)
+				rank := int64(norm * float64(totalElements))
+				if rank >= totalElements {
+					rank = totalElements - 1
+				}
+				if _, ok := attempted[rank]; !ok {
+					attempted[rank] = struct{}{}
+					ranks = append(ranks, rank)
+				}
+			}
+			if len(ranks) > 0 {
+				rankReqs = append(rankReqs, redis.ZSetRankRequest{Key: k, Ranks: ranks})
+				budget -= len(ranks)
+			}
+		}
+
+		if len(nonEmptyKeys) == 0 {
+			continue
+		}
+
+		var vipActorID int64
+		if len(wt.tag) > len(variables.VIPRepostTagPrefix) && wt.tag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix {
+			if parsedActor, errParse := strconv.ParseInt(wt.tag[len(variables.VIPRepostTagPrefix):], 10, 64); errParse == nil && parsedActor > 0 {
+				vipActorID = parsedActor
+			}
+		}
+		plans = append(plans, tagFetchPlan{
+			tag:        wt.tag,
+			target:     targetForTag,
+			keys:       nonEmptyKeys,
+			vipActorID: vipActorID,
+		})
+	}
+
+	if len(rankReqs) == 0 {
+		return 0
+	}
+
+	// 3. Pipeline ZRevRangeByRanksMulti : 1 seul RTT pour tous les tags et ZSETs
+	membersByKey, err := redis.ZRevRangeByRanksMulti(ctx, rankReqs)
+	if err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("feed_zrevrange_multi_failed")
+		return 0
+	}
+
+	// 4. Dédoublonnage local O(1) + 1 seul appel batch Cuckoo Filter (HasSeenBatch)
+	parsedByKey := make(map[string][]int64, len(membersByKey))
+	toCheck := make([]int64, 0, remainingTarget*2)
+	toCheckSet := make(map[int64]struct{}, remainingTarget*2)
+
+	basket.mutex.RLock()
+	isFull := basket.IsFull
+	if !isFull {
+		for k, rawMembers := range membersByKey {
+			ids := pkg.ParseInt64List(rawMembers)
+			parsedByKey[k] = ids
+			for _, id := range ids {
+				if _, inBasket := basket.UniquePostIDsMap[id]; inBasket {
+					continue
+				}
+				if _, queued := toCheckSet[id]; !queued {
+					toCheckSet[id] = struct{}{}
+					toCheck = append(toCheck, id)
+				}
+			}
+		}
+	}
+	basket.mutex.RUnlock()
+
+	if isFull || len(toCheck) == 0 {
+		return 0
+	}
+
+	seenMap := service.HasSeenBatch(ctx, userID, toCheck)
+
+	// 5. Remplissage du panier en respectant les quotas par tag et les contextes de republication VIP
+	totalAdded := 0
+	nowMs := domain.NowMillis()
+	for _, plan := range plans {
+		if totalAdded >= remainingTarget {
+			break
+		}
+		addedForTag := 0
+		for _, k := range plan.keys {
+			if totalAdded >= remainingTarget || addedForTag >= plan.target {
+				break
+			}
+			for _, pid := range parsedByKey[k] {
+				if totalAdded >= remainingTarget || addedForTag >= plan.target {
+					break
+				}
+				if seenMap != nil && seenMap[pid] {
+					continue
+				}
+				if basket.addWithoutSeenCheck(pid, originTag) {
+					addedForTag++
+					totalAdded++
+					if plan.vipActorID > 0 {
+						basket.mergeRepostContext(pid, 0, plan.vipActorID, nowMs)
+					}
+				}
+			}
+		}
+	}
+
+	return totalAdded
 }
 
 // fetchTagCandidatesForLang pioche dans TrendTagDaily (aujourd'hui/hier) puis TrendTagWeekly puis TagPosts de la langue cible.

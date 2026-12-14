@@ -36,6 +36,8 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	}
 
 	// ── ÉTAPE 1 : Rapatriement du Graphe Social & Langue (O(1) L1) ────────
+	tm := algorithm_service.FeedTimingFromContext(ctx)
+	tProfile := time.Now()
 	friendIDsList, errFriends := cache_service.GetSpeedFriends(ctx, callerID)
 	if errFriends != nil {
 		numan_log.Warn(ctx).Err(errFriends).Dep(numan_log.DepRedis).Msg("feed_friends_l1_read_failed")
@@ -64,6 +66,10 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 
 	userVector := profile.Vector
 	confidenceScore := profile.ConfidenceScore
+	if tm != nil {
+		elapsed := time.Since(tProfile)
+		tm.Record(func(t *algorithm_service.FeedTimingBreakdown) { t.FeedProfileLookup += elapsed })
+	}
 
 	// ── ÉTAPE 3 : Paramétrage du Distributeur et du Magasinier ────────────
 	refreshOptions := algorithm_service.RefreshOptions{
@@ -83,6 +89,7 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 			Date:           domain.NowTime(),
 			Limit:          variables.TDDFeedSize,
 			Lang:           userLang,
+			LangWeights:    profile.LangWeights,
 		},
 		IsForce: isManualRefresh,
 	}
@@ -98,7 +105,12 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		refreshOptions.FetchCount = missingPostsCount
 
 		// Extraction via les Tampons Tournants A/B/C (avec contexte de republication)
+		tDist := time.Now()
 		fetchedCandidates, err := algorithm_service.HandlePullToRefreshWithContext(ctx, refreshOptions)
+		if tm != nil {
+			elapsed := time.Since(tDist)
+			tm.Record(func(t *algorithm_service.FeedTimingBreakdown) { t.DistributorTotal += elapsed })
+		}
 		// Empêche le déclenchement répété du mode Force lors des itérations suivantes de la boucle d'hydratation
 		if refreshOptions.IsForce {
 			refreshOptions.IsForce = false
@@ -118,9 +130,14 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		}
 
 		// Hydratation riche (Média HMAC, Commentaires, Pseudos, Visibilité, IsReposted)
+		tHydrate := time.Now()
 		richPostsData, err := post_service.GetPosts(ctx, callerID, post_models.GetPostInput{
 			PostIDs: fetchedIDs,
 		})
+		if tm != nil {
+			elapsed := time.Since(tHydrate)
+			tm.Record(func(t *algorithm_service.FeedTimingBreakdown) { t.PostHydration += elapsed })
+		}
 		if err != nil {
 			// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
 			return nil, 0, "", err

@@ -4,9 +4,9 @@ import "time"
 
 var (
 	// Ratios de mixage du Feed (Modifiables à chaud)
-	SocialRatio = 0.3 // 30% d'abonnements/amis
-	TagRatio    = 0.5 // 50% d'affinités thématiques (Graphe 1-Hop)
-	GlobalRatio = 0.2 // 20% de sérendipité mondiale pure
+	SocialRatio = 0.25 // 25% d'abonnements/amis
+	TagRatio    = 0.60 // 60% d'affinités thématiques (Graphe 1-Hop)
+	GlobalRatio = 0.15 // 15% de découverte mondiale pure
 
 	FeedReloadDelay = 30 * time.Minute // Temps avant d'autoriser une vraie nouvelle génération
 	FeedPageSize    = 50               // Nombre de posts renvoyés par scroll

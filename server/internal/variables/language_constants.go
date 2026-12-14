@@ -235,3 +235,20 @@ func IsSupportedCommunityLang(lang string) bool {
 	_, ok := NormalizeCommunityLang(lang)
 	return ok
 }
+
+// ############################################################################
+// # MULTI-LANGUES ADAPTATIF (JAUGE LINGUISTIQUE DYNAMIQUE — MODIFIABLES À CHAUD)
+// ############################################################################
+
+var (
+	// Poids initial attribué à la langue principale déclarée par l'utilisateur (ex: 90% FR / 10% exploration)
+	MultiLangPrimaryDefaultWeight = 0.90
+	// Pas d'apprentissage EMA (+1% par lecture cognitive >= 1500ms dans une langue)
+	MultiLangLearningAlpha = 0.01
+	// Malus symétrique (-0.5% sur un ghost-scroll < 500ms d'une langue secondaire)
+	MultiLangSkipPenaltyBeta = 0.005
+	// Seuil minimal en dessous duquel une langue secondaire est écartée du mixage Redis (1% -> autorise 10%/8 = 1.25% au Cold Start)
+	MultiLangMinActiveWeight = 0.01
+	// Nombre maximal de magasins linguistiques interrogés simultanément pour préserver la latence < 5ms
+	MultiLangMaxActiveLanguages = 3
+)

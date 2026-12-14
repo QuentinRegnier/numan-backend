@@ -209,6 +209,54 @@ if cm and rd:
         elif lim < maxmem * 1.05:
             print("WARNING: Redis memory limit leaves <5% headroom above maxmemory; AOF rewrite (fork + copy-on-write) can exceed it")
 
+# PostgreSQL: shared_buffers must fit inside container memory limit (both standalone StatefulSet & CNPG Cluster)
+def _parse_pg_mem_bytes(val):
+    m_pg = re.match(r"^(\d+)(kB|MB|GB|TB)$", val or "")
+    if not m_pg:
+        return None
+    return int(m_pg.group(1)) * {"kB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}[m_pg.group(2)]
+
+pg_sts = by_kind.get("StatefulSet", {}).get("postgres")
+if pg_sts:
+    pg_c = pg_sts["spec"]["template"]["spec"]["containers"][0]
+    pg_lim = qty(pg_c["resources"]["limits"]["memory"])
+    for arg in pg_c.get("args", []):
+        if isinstance(arg, str) and arg.startswith("shared_buffers="):
+            sb_raw = arg.split("=", 1)[1]
+            sb_bytes = _parse_pg_mem_bytes(sb_raw)
+            if sb_bytes is not None:
+                if pg_lim <= sb_bytes:
+                    errors.append(f"PostgreSQL memory limit ({float(pg_lim)/2**20:.0f}Mi) must exceed shared_buffers ({sb_raw})")
+                elif sb_bytes > pg_lim * 0.50:
+                    print(f"WARNING: PostgreSQL shared_buffers ({sb_raw}) exceeds 50% of container memory limit ({float(pg_lim)/2**20:.0f}Mi); ~25% is recommended")
+
+pg_cnpg = by_kind.get("Cluster", {}).get("postgres-ha")
+if pg_cnpg:
+    sb_raw = pg_cnpg.get("spec", {}).get("postgresql", {}).get("parameters", {}).get("shared_buffers")
+    pg_lim_str = pg_cnpg.get("spec", {}).get("resources", {}).get("limits", {}).get("memory")
+    if sb_raw and pg_lim_str:
+        sb_bytes = _parse_pg_mem_bytes(sb_raw)
+        pg_lim = qty(pg_lim_str)
+        if sb_bytes is not None:
+            if pg_lim <= sb_bytes:
+                errors.append(f"CNPG PostgreSQL memory limit ({float(pg_lim)/2**20:.0f}Mi) must exceed shared_buffers ({sb_raw})")
+            elif sb_bytes > pg_lim * 0.50:
+                print(f"WARNING: CNPG PostgreSQL shared_buffers ({sb_raw}) exceeds 50% of container memory limit ({float(pg_lim)/2**20:.0f}Mi)")
+
+# MongoDB: wiredTigerCacheSizeGB must fit inside container memory limit
+mg_sts = by_kind.get("StatefulSet", {}).get("mongo")
+if mg_sts:
+    mg_c = mg_sts["spec"]["template"]["spec"]["containers"][0]
+    mg_lim = qty(mg_c["resources"]["limits"]["memory"])
+    mg_args_text = " ".join(str(a) for a in mg_c.get("args", []))
+    m_wt = re.search(r"--wiredTigerCacheSizeGB\s+\"?([0-9]+(?:\.[0-9]+)?)\"?", mg_args_text)
+    if m_wt:
+        wt_bytes = float(m_wt.group(1)) * (1024**3)
+        if mg_lim <= wt_bytes:
+            errors.append(f"MongoDB memory limit ({float(mg_lim)/2**20:.0f}Mi) must exceed wiredTigerCacheSizeGB ({m_wt.group(1)}GB)")
+        elif wt_bytes > mg_lim * 0.75:
+            print(f"WARNING: MongoDB wiredTigerCacheSizeGB ({m_wt.group(1)}GB) exceeds 75% of container memory limit ({float(mg_lim)/2**20:.0f}Mi)")
+
 # no leftover gateway objects
 for kind, items in by_kind.items():
     for n in items:

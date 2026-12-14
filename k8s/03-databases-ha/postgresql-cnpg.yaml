@@ -65,8 +65,10 @@ spec:
       max_wal_senders: "10"
       max_replication_slots: "10"
       wal_keep_size: "512MB"
-      # Tune shared_buffers (~25% of container memory limit) and work_mem from production telemetry.
-      shared_buffers: "256MB"
+      # Tuned via infrastructure.env (recommended: shared_buffers ~25%, effective_cache_size ~75% of POSTGRES_MEMORY_LIMIT).
+      shared_buffers: "${POSTGRES_SHARED_BUFFERS}"
+      effective_cache_size: "${POSTGRES_EFFECTIVE_CACHE_SIZE}"
+      work_mem: "${POSTGRES_WORK_MEM}"
       checkpoint_completion_target: "0.9"
       log_min_duration_statement: "500"
 

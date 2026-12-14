@@ -1,0 +1,86 @@
+
+================================================================================
+  TABLE DE MIXAGE ACTIVE (MOST CACHE / FEED CACHE / ALGO RECOMMANDATION)
+================================================================================
+  [MOST CACHE]    MaxStrict=5000 | MaxTag=5000 | MaxPostsPerTagRAM=1000 | TDDMaxZSET=500
+                  IndirectTagWeight=0.65 | HashtagWindow=48.0h | SigmaHours=2.0h
+  [FEED CACHE]    SocialRatio=0.25 | TagRatio=0.60 | GlobalRatio=0.15 | Candidates=1000 | FeedSize=50 | PageSize=50
+                  ReloadDelay=30m0s | MailboxMaxPerAuthor=3 | FeedMaxPerAuthor=3 | FanOutVIP=50000
+  [ALGO GLOBAL]   w_like=1.00 | w_comment=1.50 | w_view=0.10 | w_media=0.30
+                  alpha=0.70 | beta=1.60 | theta=1.80h | T_grace=72.0h | lambda_decay=0.040
+                  phi_media=0.25 | phi_grade=0.15 (max=3.0) | phi_reported=0.50 | gamma_auth=0.25
+  [ALGO PERSO]    rho=0.78 | eta(friend)=0.35 | eta_P(pearson)=0.10 | lambda_MMR=0.75 | LSH_thresh=0.70 | delta_inval=0.15
+  [MARKOV GRAPH]  decay_lambda=0.050 | learning_alpha=0.20 | survival_eps=0.0010 | min_len=5
+================================================================================
+
+================================================================================
+  SYNTHÈSE DE LA BASE DE TEST (29765 posts | 3612 auteurs | 10 personas)
+================================================================================
+  • Volume cumulé : 8447277 likes | 1041575 commentaires | 87577653 vues | 10763113 clics | dwell moyen = 8382 ms/vue
+  • Par thème     : actualite=3466 | cinema=3790 | cuisine=3611 | gaming=3831 | musique=3680 | sport=3570 | tech=4025 | voyage=3792
+  • Par archétype : aging_grace=2160 | bridge_cross_theme=5700 | daily_solid=7680 | fresh_rising=2880 | friend_post=32 | indirect_tag=1440 | low_engagement=2880 | mega_viral_fresh=360 | niche_gem=3600 | old_post_grace=1440 | quarantine_shadowban=5 | reported_brigaded=6 | spammer_flood=12 | vip_creator=10 | viral_recent=1560
+
+  [TOP 30 MONDIAL — SCORE GLOBAL S(p,t) DANS MOST CACHE]
+  Rang | PostID | Thème(s)        | Archétype          | Auteur           | Âge    | L / C / V       | Dwell  | S(p,t)   | Tags
+  -----+--------+-----------------+--------------------+------------------+--------+-----------------+--------+----------+---------------------
+  #1   | 25005  | actualite       | mega_viral_fresh   | en_actualite_005 |   1.4h | 2329/306/ 17779 | 13.1s |    52.37 | societe,science,politique
+  #2   | 23012  | musique         | mega_viral_fresh   | en_musique_012   |   0.8h | 2877/393/ 21344 | 13.0s |    51.81 | electro,bande_son
+  #3   | 25001  | actualite       | mega_viral_fresh   | en_actualite_001 |   2.1h | 2598/235/ 19968 | 10.5s |    50.39 | societe,climat,actualite
+  #4   | 20005  | voyage          | mega_viral_fresh   | en_voyage_005    |   1.0h | 2426/373/ 19970 | 11.5s |    41.61 | thailande,alpes,photographie
+  #5   | 11004  | sport           | mega_viral_fresh   | fr_sport_004     |   1.9h | 1559/162/ 13370 | 12.4s |    41.22 | velo,fitness
+  #6   | 14003  | gaming          | mega_viral_fresh   | fr_gaming_003    |   0.9h | 2369/303/ 17150 | 13.3s |    40.86 | esport,scifi
+  #7   | 27002  | sport           | mega_viral_fresh   | es_sport_002     |   1.6h | 1511/211/ 18837 | 13.4s |    40.29 | marathon,running,nutrition
+  #8   | 12004  | voyage          | mega_viral_fresh   | fr_voyage_004    |   1.1h | 1546/231/ 15730 | 13.3s |    39.10 | thailande,camping
+  #9   | 25006  | actualite       | mega_viral_fresh   | en_actualite_006 |   1.5h | 2292/257/ 16146 | 10.8s |    37.41 | science,climat,actualite
+  #10  | 11013  | sport           | mega_viral_fresh   | fr_sport_013     |   1.3h | 1524/139/ 18051 |  9.6s |    36.06 | fitness,running
+  #11  | 16001  | cinema          | mega_viral_fresh   | fr_cinema_001    |   0.6h | 1878/298/ 16064 |  9.7s |    35.05 | animation,film
+  #12  | 25012  | actualite       | mega_viral_fresh   | en_actualite_012 |   2.2h | 2178/318/ 16698 | 13.8s |    34.88 | actualite,economie
+  #13  | 33015  | actualite       | mega_viral_fresh   | es_actualite_015 |   1.0h | 1829/154/ 16165 | 13.1s |    34.21 | societe,actualite
+  #14  | 31009  | musique         | mega_viral_fresh   | es_musique_009   |   1.0h | 1853/257/ 13606 | 12.7s |    32.99 | bande_son,guitare,concert
+  #15  | 15004  | musique         | mega_viral_fresh   | fr_musique_004   |   1.9h | 2170/258/ 20365 | 10.6s |    32.51 | electro,bande_son
+  #16  | 11002  | sport           | mega_viral_fresh   | fr_sport_002     |   1.3h | 1564/138/ 12656 | 10.9s |    31.70 | marathon,fitness,running
+  #17  | 32014  | cinema          | mega_viral_fresh   | es_cinema_014    |   2.2h | 2534/348/ 21944 | 10.8s |    31.37 | serie,cinema,film
+  #18  | 12013  | voyage          | mega_viral_fresh   | fr_voyage_013    |   2.2h | 2537/296/ 21974 | 12.7s |    31.09 | voyage,thailande,alpes
+  #19  | 17013  | actualite       | mega_viral_fresh   | fr_actualite_013 |   0.8h | 1980/175/ 17362 | 13.2s |    31.08 | climat,science
+  #20  | 33003  | actualite       | mega_viral_fresh   | es_actualite_003 |   1.7h | 2826/384/ 20925 | 10.5s |    30.95 | science,societe,economie
+  #21  | 19005  | sport           | mega_viral_fresh   | en_sport_005     |   0.6h | 1388/182/ 16869 | 12.5s |    30.71 | nutrition,fitness,velo
+  #22  | 29006  | cuisine         | mega_viral_fresh   | es_cuisine_006   |   1.9h | 1952/276/ 17633 | 12.1s |    29.88 | gastronomie,streetfood,cuisine
+  #23  | 29004  | cuisine         | mega_viral_fresh   | es_cuisine_004   |   0.9h | 2107/314/ 14273 | 10.5s |    29.60 | patisserie,recette,cuisine
+  #24  | 16010  | cinema          | mega_viral_fresh   | fr_cinema_010    |   1.2h | 1560/218/ 15660 | 10.3s |    28.57 | film,cinema,serie
+  #25  | 10012  | tech            | mega_viral_fresh   | fr_tech_012      |   0.7h | 1090/139/  8319 | 12.2s |    28.15 | devops,hardware,backend
+  #26  | 17009  | actualite       | mega_viral_fresh   | fr_actualite_009 |   1.4h | 1653/186/ 19648 | 11.9s |    28.04 | economie,actualite,climat
+  #27  | 11011  | sport           | mega_viral_fresh   | fr_sport_011     |   1.3h | 1627/255/ 14706 | 10.9s |    27.58 | trail,velo,nutrition
+  #28  | 10009  | tech            | mega_viral_fresh   | fr_tech_009      |   0.8h | 1764/163/ 14569 | 11.7s |    27.32 | rust,hardware,ia
+  #29  | 17010  | actualite       | mega_viral_fresh   | fr_actualite_010 |   0.7h | 2134/192/ 17154 | 10.6s |    26.48 | actualite,economie
+  #30  | 13004  | cuisine         | mega_viral_fresh   | fr_cuisine_004   |   0.6h | 1697/154/ 19533 | 13.8s |    26.27 | cuisine,recette
+
+  [LEADERBOARD HASHTAGS FR — T(h,t) Top 20]
+  #1 ia(335) | #2 actualite(291) | #3 running(289) | #4 fitness(275) | #5 climat(274) | #6 cuisine(271) | #7 economie(269) | #8 voyage(253) | #9 hardware(252) | #10 recette(236) | #11 velo(236) | #12 scifi(228) | #13 thailande(227) | #14 nutrition(227) | #15 trail(213) | #16 bande_son(204) | #17 electro(193) | #18 serie(193) | #19 film(193) | #20 backend(189)
+
+  [GRAPHE DE MARKOV — TOP 25 PONTS INTER-THÈMES APPRIS (87 arêtes inter-thèmes détectées)]
+  • hardware     (tech     ) <---> streaming    (gaming   ) | poids Markov W = 0.943
+  • trail        (sport    ) <---> alpes        (voyage   ) | poids Markov W = 0.917
+  • fitness      (sport    ) <---> cuisine      (cuisine  ) | poids Markov W = 0.906
+  • running      (sport    ) <---> cuisine      (cuisine  ) | poids Markov W = 0.906
+  • streaming    (gaming   ) <---> electro      (musique  ) | poids Markov W = 0.901
+  • streaming    (gaming   ) <---> musique      (musique  ) | poids Markov W = 0.899
+  • ia           (tech     ) <---> science      (actualite) | poids Markov W = 0.884
+  • scifi        (gaming   ) <---> cinema       (cinema   ) | poids Markov W = 0.883
+  • voyage       (voyage   ) <---> cuisine      (cuisine  ) | poids Markov W = 0.879
+  • voyage       (voyage   ) <---> climat       (actualite) | poids Markov W = 0.879
+  • ia           (tech     ) <---> streaming    (gaming   ) | poids Markov W = 0.879
+  • bande_son    (musique  ) <---> cinema       (cinema   ) | poids Markov W = 0.877
+  • voyage       (voyage   ) <---> actualite    (actualite) | poids Markov W = 0.874
+  • voyage       (voyage   ) <---> societe      (actualite) | poids Markov W = 0.853
+  • ia           (tech     ) <---> cinema       (cinema   ) | poids Markov W = 0.853
+  • voyage       (voyage   ) <---> streetfood   (cuisine  ) | poids Markov W = 0.851
+  • bande_son    (musique  ) <---> film         (cinema   ) | poids Markov W = 0.850
+  • thailande    (voyage   ) <---> gastronomie  (cuisine  ) | poids Markov W = 0.849
+  • nutrition    (sport    ) <---> cuisine      (cuisine  ) | poids Markov W = 0.826
+  • velo         (sport    ) <---> voyage       (voyage   ) | poids Markov W = 0.825
+  • ia           (tech     ) <---> actualite    (actualite) | poids Markov W = 0.824
+  • thailande    (voyage   ) <---> cuisine      (cuisine  ) | poids Markov W = 0.822
+  • backend      (tech     ) <---> actualite    (actualite) | poids Markov W = 0.821
+  • thailande    (voyage   ) <---> streetfood   (cuisine  ) | poids Markov W = 0.819
+  • photographie (voyage   ) <---> climat       (actualite) | poids Markov W = 0.814
+================================================================================

@@ -136,8 +136,8 @@ func TestSpeedCacheUsersService(t *testing.T) {
 			test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 				if strings.Contains(query, "func_load_user_settings") {
 					return test.NewMockRows(
-						[]string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp"},
-						[][]driver.Value{{int64(1), int64(30), []byte(`{}`), []byte(`{}`), []byte(`{}`), `{}`, `{}`, int64(0)}},
+						[]string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp", "telemetry_lang_weights"},
+						[][]driver.Value{{int64(1), int64(30), []byte(`{}`), []byte(`{}`), []byte(`{}`), `{}`, `{}`, int64(0), []byte(`{}`)}},
 					), nil
 				}
 				return test.NewMockRows(

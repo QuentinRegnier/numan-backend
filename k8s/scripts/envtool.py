@@ -161,6 +161,19 @@ def _redis_memory(v):
         return "must be a Redis maxmemory size (e.g. 512mb, 4gb, 16gb)"
 
 
+def _pg_memory(v):
+    if not re.match(r"^[1-9][0-9]*(kB|MB|GB|TB)$", v):
+        return "must be a PostgreSQL memory size (e.g. 16MB, 256MB, 1GB, 16GB)"
+
+
+def _mongo_cache_gb(v):
+    if not re.match(r"^[0-9]+(\.[0-9]+)?$", v):
+        return "must be a positive number in GB (e.g. 0.5, 2, 24)"
+    val = float(v)
+    if not (0.25 <= val <= 256.0):
+        return "must be between 0.25 and 256 GB"
+
+
 def _provider_list(v):
     allowed = {"gocardless", "mollie", "novalnet", "mock"}
     items = [p.strip() for p in v.split(",")]
@@ -201,6 +214,7 @@ def check_type(t, v):
         "semver": lambda x: None if re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", x) else "expected MAJOR.MINOR.PATCH",
         "bool": lambda x: None if x in ("true", "false") else "must be exactly true or false",
         "cidr": _cidr, "host-list": _host_list, "ratio": _ratio, "redis-memory": _redis_memory,
+        "pg-memory": _pg_memory, "mongo-cache-gb": _mongo_cache_gb,
         "provider-list": _provider_list,
         "hostname": _hostname, "email": _email, "image-registry": _registry, "image-tag": _tag,
         "image-ref": _imageref, "cron": _cron, "timezone": _timezone,
@@ -402,13 +416,15 @@ def cmd_lint():
     # every template must itself be valid YAML (an unquoted placeholder inside a flow mapping, for example, is not)
     try:
         import yaml
+    except ImportError:
+        yaml = None
+        print("note: PyYAML not installed - template YAML syntax check skipped", file=sys.stderr)
+    if yaml is not None:
         for rel in source_files():
             try:
                 list(yaml.safe_load_all(open(os.path.join(ROOT, rel), encoding="utf-8")))
             except yaml.YAMLError as e:
                 errs.append(f"{rel}: template is not valid YAML before substitution: {str(e).splitlines()[0]} ({str(e).splitlines()[-1].strip()[:80]})")
-    except ImportError:
-        print("note: PyYAML not installed - template YAML syntax check skipped", file=sys.stderr)
     # template must not hold executable content on non-comment lines
     for i, line in enumerate(open(TEMPLATE, encoding="utf-8"), 1):
         if not line.startswith("#") and re.search(r"[`]|\$\(", line):

@@ -2,10 +2,13 @@ package conversation_models_test
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,4 +31,19 @@ func TestJoinGroupInput_Validate(t *testing.T) {
 	assertBadRequest(t, (&conversation_models.JoinGroupInput{ConversationID: 0, Internal: true}).Validate())
 	assertBadRequest(t, (&conversation_models.JoinGroupInput{ConversationID: 1, InviteMsgID: -1}).Validate())
 	assertBadRequest(t, (&conversation_models.JoinGroupInput{ConversationID: 1, Internal: true, External: true}).Validate())
+}
+
+func TestJoinGroupInput_GinBindingZeroBoolValues(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"conversation_id":42,"external":false,"internal":false}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var in conversation_models.JoinGroupInput
+	require.NoError(t, c.ShouldBindJSON(&in))
+	assert.Equal(t, int64(42), in.ConversationID)
+	assert.False(t, in.External)
+	assert.False(t, in.Internal)
 }

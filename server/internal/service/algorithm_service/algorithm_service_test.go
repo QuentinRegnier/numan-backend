@@ -113,6 +113,9 @@ func TestAlgorithmService_LanguageAwareClerkCashierDistributorAndSerendipity(t *
 	require.NoError(t, err)
 	require.NotEmpty(t, page1)
 
+	// Les tampons B et C sont pré-chauffés en asynchrone après le retour immédiat de A
+	WaitPendingAsyncWarmups()
+
 	state, err := GetUserFeedState(ctx, userID)
 	require.NoError(t, err)
 	assert.Equal(t, "A", state.ActiveFeed)

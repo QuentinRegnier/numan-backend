@@ -77,3 +77,96 @@ func TestSubmitReport_PropagatesEnqueueDBErrorWithoutDoubleWrapping(t *testing.T
 	assert.False(t, nested, "EnqueueDB AppError must not be double-wrapped")
 	assert.Nil(t, nestedErr)
 }
+
+func TestSubmitReport_ThreeStandardReportsTriggerPreventiveShadowbanAndCrowdAccumulation(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	// Seed standard author (0.55) and 3 standard reporters (0.50) -> neutral impact (-0.05)
+	author := lite_models.UserLiteRequest{ID: 10, Username: "author", TrustScore: 0.55}
+	require.NoError(t, redis.UsersLite.SetObject(ctx, author.ID, author))
+	for _, rID := range []int64{11, 12, 13} {
+		require.NoError(t, redis.UsersLite.SetObject(ctx, rID, lite_models.UserLiteRequest{
+			ID:         rID,
+			Username:   "std_reporter",
+			TrustScore: 0.50,
+		}))
+	}
+
+	post := post_models.PostPayload{
+		ID:         600,
+		UserID:     author.ID,
+		Content:    "Borderline post",
+		Visibility: variables.PostVisibilityAll,
+	}
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post))
+
+	// Reports 1 & 2: post must remain public (neutral impact, < 3 reports)
+	for _, rID := range []int64{11, 12} {
+		require.NoError(t, SubmitReport(ctx, rID, report_models.CreateReportInput{
+			TargetType: variables.ReportTargetPost,
+			TargetIDs:  []int64{600},
+			Category:   variables.ReportCatSpam,
+			Reason:     "Spam",
+		}))
+		p, errCache := object_cache_service.GetPostFromObjectCache(ctx, 600)
+		require.NoError(t, errCache)
+		assert.Equal(t, variables.PostVisibilityAll, p.Visibility, "post should remain visible before 3rd standard report")
+	}
+
+	// Report 3: triggers preventive shadowban (Visibility = Quarantine)
+	require.NoError(t, SubmitReport(ctx, 13, report_models.CreateReportInput{
+		TargetType: variables.ReportTargetPost,
+		TargetIDs:  []int64{600},
+		Category:   variables.ReportCatSpam,
+		Reason:     "Spam",
+	}))
+	updatedPost, errCache := object_cache_service.GetPostFromObjectCache(ctx, 600)
+	require.NoError(t, errCache)
+	assert.Equal(t, variables.PostVisibilityQuarantine, updatedPost.Visibility)
+
+	// Verify queue scores reflect monotonic crowd accumulation across the 3 tickets
+	zItems, errZ := redis.ModerationQueues.ZRevRangeWithScores(ctx, variables.ModerationQueueActive, 0, -1)
+	require.NoError(t, errZ)
+	require.Len(t, zItems, 3)
+	assert.Greater(t, zItems[0].Score, zItems[1].Score, "3rd report crowd score must exceed 2nd")
+	assert.Greater(t, zItems[1].Score, zItems[2].Score, "2nd report crowd score must exceed 1st")
+}
+
+func TestSubmitReport_ThreeQuarantinedTrollsDoNotShadowbanVIP(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+
+	vip := lite_models.UserLiteRequest{ID: 20, Username: "vip_author", TrustScore: 0.90}
+	require.NoError(t, redis.UsersLite.SetObject(ctx, vip.ID, vip))
+	for _, rID := range []int64{21, 22, 23} {
+		require.NoError(t, redis.UsersLite.SetObject(ctx, rID, lite_models.UserLiteRequest{
+			ID:         rID,
+			Username:   "troll",
+			TrustScore: 0.20,
+		}))
+	}
+
+	post := post_models.PostPayload{
+		ID:         700,
+		UserID:     vip.ID,
+		Content:    "VIP post",
+		Visibility: variables.PostVisibilityAll,
+	}
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post))
+
+	for _, rID := range []int64{21, 22, 23} {
+		require.NoError(t, SubmitReport(ctx, rID, report_models.CreateReportInput{
+			TargetType: variables.ReportTargetPost,
+			TargetIDs:  []int64{700},
+			Category:   variables.ReportCatSpam,
+			Reason:     "Troll report",
+		}))
+	}
+
+	p, errCache := object_cache_service.GetPostFromObjectCache(ctx, 700)
+	require.NoError(t, errCache)
+	assert.Equal(t, variables.PostVisibilityAll, p.Visibility, "quarantined trolls must not trigger preventive shadowban on VIP")
+}

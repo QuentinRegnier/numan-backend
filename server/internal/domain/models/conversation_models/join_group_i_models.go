@@ -6,8 +6,8 @@ import "github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_err
 type JoinGroupInput struct {
 	ConversationID int64 `json:"conversation_id" binding:"required"`
 	InviteMsgID    int64 `json:"invite_msg_id" binding:"omitempty"` // Requis si la conversation est un groupe privé
-	External       bool  `json:"external" binding:"omitempty"`
-	Internal       bool  `json:"internal" binding:"omitempty"`
+	External       bool  `json:"external"`
+	Internal       bool  `json:"internal"`
 }
 
 // Validate vérifie la cohérence des modes d'accès et identifiants pour rejoindre une conversation.

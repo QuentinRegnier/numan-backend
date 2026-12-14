@@ -6,10 +6,14 @@ import "math"
 // # LA VAGUE DE DOPAMINE (Gradient Modulé Mathématiquement)
 // ############################################################################
 
-// dopamineWave modélise le gradient de dopamine.
-// Retourne l'affinité/qualité requise à l'index x (comprise entre 0.01 et 1.0).
-// - Proche de 1 : Le système exige un "Banger" très pertinent.
-// - Proche de 0 : Le système favorise l'exploration, l'aléatoire et la sérendipité.
+// DopamineWave modélise le gradient de dopamine (exigence d'affinité à la position x).
+// Retourne une valeur comprise entre 0.01 et 1.0 :
+// - Proche de 1 (Hook initial #0..#9 et Pics de Dirac) : exige un "Banger" très pertinent.
+// - Zone plateau (~0.40-0.60) : ouvre la porte à l'exploration et à la découverte.
+func DopamineWave(indexScroll float64) float64 {
+	return dopamineWave(indexScroll)
+}
+
 func dopamineWave(indexScroll float64) float64 {
 	if indexScroll < 0 {
 		return 0.0
@@ -17,16 +21,16 @@ func dopamineWave(indexScroll float64) float64 {
 
 	// TABLE DE MIXAGE DES FRÉQUENCES
 	const (
-		BasePlateau          = 0.35 // S_plat : Seuil de stabilisation de la pertinence (Ne descend jamais en dessous)
-		DecaySpeed           = 0.05 // lambda : Vitesse de descente de l'enveloppe initiale
-		InitialAmplitude     = 0.45 // A_debut : Amplitude maximale du chaos au début du scroll
-		ResidualAmplitude    = 0.20 // A_plat : Amplitude résiduelle du chaos au fond du scroll
-		NervousnessDecay     = 0.05 // nu : Vitesse d'atténuation de la "nervosité" de la courbe
-		JackpotPower         = 0.50 // P_jackpot : Puissance brute du renforcement intermittent (Les Pics de Qualité)
-		JackpotFrequency     = 28.0 // K : Fréquence de base moyenne d'apparition des jackpots
-		TimeDistortionGamma  = 2.5  // gamma : Intensité de la distorsion temporelle (Le scroll est imprévisible)
+		BasePlateau          = 0.42 // S_plat : Seuil de stabilisation de la pertinence sur le plateau
+		DecaySpeed           = 0.06 // lambda : Descente douce après le Hook initial (#0..#9 très haut)
+		InitialAmplitude     = 0.12 // A_debut : Faible bruit au tout début pour préserver le Hook à 88-100%
+		ResidualAmplitude    = 0.18 // A_plat : Oscillation organique sur le plateau (~0.24 à ~0.60)
+		NervousnessDecay     = 0.05 // nu : Transition entre amplitude initiale et amplitude plateau
+		JackpotPower         = 0.55 // P_jackpot : Pics de Dirac ramenant l'affinité vers ~0.90-1.00
+		JackpotFrequency     = 18.0 // K : Demi-période moyenne des pics de Dirac (visibles dès la page 1)
+		TimeDistortionGamma  = 2.2  // gamma : Distorsion de phase (pics a-périodiques imprévisibles)
 		PhaseDistortionDelta = 12.0 // delta : Vitesse de variation de la distorsion de phase
-		SpikeSharpness       = 40.0 // p : Finesse de l'aiguille du pic de dopamine (Doit être un nombre pair)
+		SpikeSharpness       = 30.0 // p : Finesse de l'aiguille de Dirac (doit être pair)
 		FloorSafety          = 0.01 // epsilon : Plancher de sécurité infrastructurel
 	)
 

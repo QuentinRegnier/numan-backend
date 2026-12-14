@@ -10,10 +10,11 @@ import (
 )
 
 type TelemetryProfileLite struct {
-	Vector          []float32 `msgpack:"vector" json:"vector" bson:"vector"`
-	TopTags         []string  `msgpack:"top_tags" json:"top_tags" bson:"top_tags"`
-	ConfidenceScore float64   `msgpack:"confidence_score" json:"confidence_score" bson:"confidence_score"`
-	TimestampMs     int64     `msgpack:"timestamp_ms" json:"timestamp_ms" bson:"timestamp_ms"`
+	Vector          []float32       `msgpack:"vector" json:"vector" bson:"vector"`
+	TopTags         []string        `msgpack:"top_tags" json:"top_tags" bson:"top_tags"`
+	ConfidenceScore float64         `msgpack:"confidence_score" json:"confidence_score" bson:"confidence_score"`
+	TimestampMs     int64           `msgpack:"timestamp_ms" json:"timestamp_ms" bson:"timestamp_ms"`
+	LangWeights     map[int]float64 `msgpack:"lang_weights,omitempty" json:"lang_weights,omitempty" bson:"lang_weights,omitempty"`
 }
 
 // Validate vérifie les invariants métier d'un profil télémétrique allégé.
@@ -45,6 +46,14 @@ func (p *TelemetryProfileLite) Validate() error {
 	}
 	if p.TimestampMs < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'horodatage télémétrique ne peut pas être négatif.", nil)
+	}
+	for langCode, weight := range p.LangWeights {
+		if !variables.IsSupportedLanguage(langCode) {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La jauge linguistique contient un code langue non supporté.", nil)
+		}
+		if math.IsNaN(weight) || math.IsInf(weight, 0) || weight < 0.0 || weight > 1.0 {
+			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Chaque poids de langue doit être compris entre 0.0 et 1.0.", nil)
+		}
 	}
 	return nil
 }

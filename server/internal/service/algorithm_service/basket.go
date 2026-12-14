@@ -302,9 +302,36 @@ func (basket *candidateBasket) fetchDeterministicallyFromZSET(ctx context.Contex
 			break
 		}
 		parsedIDs := pkg.ParseInt64List(results)
-		for _, parsedID := range parsedIDs {
-			// basket.Add gère l'anti-doublon en interne et le Cuckoo Filter
-			if basket.Add(ctx, userID, parsedID, origin) {
+		if len(parsedIDs) == 0 {
+			continue
+		}
+
+		// Filtrage local O(1) des doublons déjà présents dans le panier avant l'appel batch Cuckoo
+		candidatesToCheck := make([]int64, 0, len(parsedIDs))
+		basket.mutex.RLock()
+		isFull := basket.IsFull
+		if !isFull {
+			for _, id := range parsedIDs {
+				if _, exists := basket.UniquePostIDsMap[id]; !exists {
+					candidatesToCheck = append(candidatesToCheck, id)
+				}
+			}
+		}
+		basket.mutex.RUnlock()
+		if isFull || len(candidatesToCheck) == 0 {
+			if isFull {
+				break
+			}
+			continue
+		}
+
+		// 1 seul RTT pipeline Redis (CF.MEXISTS) pour tout le lot au lieu de N appels séquentiels
+		seenMap := service.HasSeenBatch(ctx, userID, candidatesToCheck)
+		for _, parsedID := range candidatesToCheck {
+			if seenMap != nil && seenMap[parsedID] {
+				continue
+			}
+			if basket.addWithoutSeenCheck(parsedID, origin) {
 				successfullyAddedCount++
 			}
 		}

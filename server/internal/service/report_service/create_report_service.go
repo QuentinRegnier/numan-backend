@@ -47,6 +47,8 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		primaryAuthorTrust     = variables.TrustScoreInitial
 		maxTargetIAScore       float64
 		accumulatedReportScore float64
+		maxAggOmega            float64
+		sumAggOmega            float64
 		aggregatedReportCount  = 1
 		reportOrigin           = variables.ReportOriginUser
 	)
@@ -90,6 +92,12 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		if agg.ReportCount > aggregatedReportCount {
 			aggregatedReportCount = agg.ReportCount
 		}
+		if agg.MaxOmega > maxAggOmega {
+			maxAggOmega = agg.MaxOmega
+		}
+		if agg.SumOmega > sumAggOmega {
+			sumAggOmega = agg.SumOmega
+		}
 		if agg.ReportOrigin == variables.ReportOriginHybrid {
 			reportOrigin = variables.ReportOriginHybrid
 		}
@@ -107,9 +115,13 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		HasImageOrPost:   input.TargetType == variables.ReportTargetPost || maxTargetIAScore > 0,
 		IsPureText:       input.TargetType != variables.ReportTargetPost && maxTargetIAScore == 0,
 		AuthorTrustScore: primaryAuthorTrust,
-		ReporterTrusts:   []float64{reporterScore},
+		MaxReporterOmega: maxAggOmega,
+		SumReporterOmega: sumAggOmega,
 		EconomicValue:    economicValueScore,
 		AgeHours:         0.0,
+	}
+	if maxAggOmega == 0 && sumAggOmega == 0 {
+		masterInput.ReporterTrusts = []float64{reporterScore}
 	}
 	masterResult := moderation_service.ComputeMasterModerationPriority(masterInput)
 	finalPriority = masterResult.FinalQueueScore
@@ -171,10 +183,12 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		numan_log.Warn(ctx).Err(errIndex).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_queue_index_failed")
 	}
 
-	// Masquage préventif immédiat (Shadowban / Quarantaine) si la publication fait l'objet d'un signalement à fort impact ou urgent
+	// Masquage préventif immédiat (Shadowban / Quarantaine) si la publication fait l'objet d'un signalement à fort impact,
+	// d'une urgence vitale, d'un score élevé, ou de 3 signalements d'utilisateurs standards (>= 0.40)
 	if input.TargetType == variables.ReportTargetPost {
 		isHighImpact := (reporterScore - primaryAuthorTrust) > 0.40
-		if masterResult.IsInfiniteUrgent || isHighImpact || finalPriority >= 10.0 {
+		isThreeStandardReports := aggregatedReportCount >= 3 && reporterScore >= variables.TrustThresholdStandard
+		if masterResult.IsInfiniteUrgent || isHighImpact || isThreeStandardReports || finalPriority >= 10.0 {
 			for _, targetID := range input.TargetIDs {
 				moderation_service.ApplyPreventiveShadowbanToPost(ctx, targetID)
 			}

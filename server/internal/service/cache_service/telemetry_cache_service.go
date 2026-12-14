@@ -43,11 +43,16 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("telemetry_profile_l2_read_failed")
 	} else if len(mongoDocs) > 0 {
 		if errStruct := pkg.ToStruct(mongoDocs[0], &mongoSettings); errStruct == nil {
+			langWeights := mongoSettings.TelemetryLangWeights
+			if len(langWeights) == 0 {
+				langWeights = user_settings_models.DefaultLangWeights(mongoSettings.DisplayAndContent.Language)
+			}
 			profile = lite_models.TelemetryProfileLite{
 				Vector:          mongoSettings.TelemetryVector,
 				TopTags:         mongoSettings.TelemetryTags,
 				ConfidenceScore: resolvedTrustScore,
 				TimestampMs:     mongoSettings.TelemetryTimestamp,
+				LangWeights:     langWeights,
 			}
 			go func(p lite_models.TelemetryProfileLite, uID int64) {
 				bgCtx := numan_log.DetachContext(ctx)
@@ -66,11 +71,16 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 	if errPg != nil {
 		numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg("telemetry_profile_l3_read_failed")
 	} else if postgresSettings.ID != 0 {
+		langWeights := postgresSettings.TelemetryLangWeights
+		if len(langWeights) == 0 {
+			langWeights = user_settings_models.DefaultLangWeights(postgresSettings.DisplayAndContent.Language)
+		}
 		profile = lite_models.TelemetryProfileLite{
 			Vector:          postgresSettings.TelemetryVector,
 			TopTags:         postgresSettings.TelemetryTags,
 			ConfidenceScore: resolvedTrustScore,
 			TimestampMs:     postgresSettings.TelemetryTimestamp,
+			LangWeights:     langWeights,
 		}
 		go func(p lite_models.TelemetryProfileLite, uID int64) {
 			bgCtx := numan_log.DetachContext(ctx)

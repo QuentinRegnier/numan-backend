@@ -29,6 +29,19 @@ func HasSeen(ctx context.Context, userID int64, postID int64) bool {
 	return hasBeenSeen
 }
 
+// HasSeenBatch vérifie en 1 seul pipeline Redis (CF.MEXISTS / CFExistsMany) quels posts ont déjà été vus.
+// Fail-open : en cas d'erreur RedisBloom, retourne une map vide (tous considérés non vus).
+func HasSeenBatch(ctx context.Context, userID int64, postIDs []int64) map[int64]bool {
+	if len(postIDs) == 0 {
+		return nil
+	}
+	seenMap, err := redis.CuckooSeen.CFExistsMany(ctx, userID, postIDs)
+	if err != nil {
+		return nil
+	}
+	return seenMap
+}
+
 // MarkAsSeen insère le post dans le Cuckoo Filter Redis de l'utilisateur.
 func MarkAsSeen(ctx context.Context, userID int64, postID int64) {
 	err := redis.CuckooSeen.CFAdd(ctx, userID, postID)

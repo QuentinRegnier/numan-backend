@@ -39,6 +39,12 @@ func ZRange(ctx context.Context, key string, start, stop int64) ([]string, error
 	return core.ZRange(ctx, key, start, stop).Result()
 }
 
+// ZSetRankRequest représente une extraction de rangs précis sur une clé ZSET donnée.
+type ZSetRankRequest struct {
+	Key   string
+	Ranks []int64
+}
+
 // ZCard retourne la cardinalité d'un ZSET brut sur Tier 1 Redis Core (fail-fast: ErrNotInitialized).
 func ZCard(ctx context.Context, key string) (int64, error) {
 	core := redisgo.CoreClient()
@@ -46,6 +52,83 @@ func ZCard(ctx context.Context, key string) (int64, error) {
 		return 0, ErrNotInitialized
 	}
 	return core.ZCard(ctx, key).Result()
+}
+
+// ZCardBatch retourne la cardinalité de plusieurs ZSETs en un seul pipeline sur Tier 1 Redis Core.
+func ZCardBatch(ctx context.Context, keys []string) (map[string]int64, error) {
+	core := redisgo.CoreClient()
+	if core == nil {
+		return nil, ErrNotInitialized
+	}
+	if len(keys) == 0 {
+		return map[string]int64{}, nil
+	}
+	pipe := core.Pipeline()
+	cmds := make([]*goredis.IntCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.ZCard(ctx, key)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
+		return nil, err
+	}
+	res := make(map[string]int64, len(keys))
+	for i, cmd := range cmds {
+		val, errCmd := cmd.Result()
+		if errCmd != nil {
+			if numan_error.Is(errCmd, goredis.Nil) {
+				res[keys[i]] = 0
+				continue
+			}
+			return nil, errCmd
+		}
+		res[keys[i]] = val
+	}
+	return res, nil
+}
+
+// ZRevRangeByRanksMulti extrait plusieurs rangs sur plusieurs ZSETs en un seul pipeline sur Tier 1 Redis Core.
+func ZRevRangeByRanksMulti(ctx context.Context, reqs []ZSetRankRequest) (map[string][]string, error) {
+	core := redisgo.CoreClient()
+	if core == nil {
+		return nil, ErrNotInitialized
+	}
+	if len(reqs) == 0 {
+		return map[string][]string{}, nil
+	}
+	type cmdRef struct {
+		key string
+		cmd *goredis.StringSliceCmd
+	}
+	pipe := core.Pipeline()
+	refs := make([]cmdRef, 0, len(reqs)*4)
+	for _, req := range reqs {
+		for _, rank := range req.Ranks {
+			refs = append(refs, cmdRef{
+				key: req.Key,
+				cmd: pipe.ZRevRange(ctx, req.Key, rank, rank),
+			})
+		}
+	}
+	if len(refs) == 0 {
+		return map[string][]string{}, nil
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
+		return nil, err
+	}
+	out := make(map[string][]string, len(reqs))
+	for _, ref := range refs {
+		vals, errCmd := ref.cmd.Result()
+		if errCmd != nil {
+			if numan_error.Is(errCmd, goredis.Nil) {
+				continue
+			}
+			return nil, errCmd
+		}
+		if len(vals) > 0 {
+			out[ref.key] = append(out[ref.key], vals[0])
+		}
+	}
+	return out, nil
 }
 
 // ZRevRangeByRanks lit plusieurs rangs précis d'un ZSET brut via pipeline sur Tier 1 Redis Core (fail-fast: ErrNotInitialized).

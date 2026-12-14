@@ -1,0 +1,9 @@
+
+================================================================================
+  SIMULATION D'APPRENTISSAGE MULTI-LANGUES ADAPTATIF (EMA)
+================================================================================
+  [T0 - Cold Start FR (9 langues)]      fr=90%/en=1%/es=1%/it=1%/pt=1%/de=1%/nl=1%/ru=1%/ar=1%
+  [T1 - Après 25 vues cognitives EN]    fr=70%/en=23%/es=1%/it=1%/pt=1%/de=1%/nl=1%/ru=1%/ar=1%
+  [T2 - Après 20 vues cognitives ES]    fr=57%/en=19%/es=19%/it=1%/pt=1%/de=1%/nl=1%/ru=1%/ar=1%
+  [T3 - Après 15 ghost-scrolls ES]      fr=65%/en=19%/es=12%/it=1%/pt=1%/de=1%/nl=1%/ru=1%/ar=1%
+================================================================================

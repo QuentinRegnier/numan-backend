@@ -169,9 +169,12 @@ spec:
                 exec docker-entrypoint.sh mongod \
                   --replSet "$MONGO_REPLICA_SET" \
                   --keyFile /etc/mongo-keyfile/keyfile \
+                  --wiredTigerCacheSizeGB "${MONGODB_WIREDTIGER_CACHE_GB}" \
                   --bind_ip_all
               else
-                exec docker-entrypoint.sh mongod --bind_ip_all
+                exec docker-entrypoint.sh mongod \
+                  --wiredTigerCacheSizeGB "${MONGODB_WIREDTIGER_CACHE_GB}" \
+                  --bind_ip_all
               fi
           ports:
             - {name: mongo, containerPort: 27017}

@@ -2,6 +2,7 @@ package post_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
@@ -26,20 +27,19 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 	}
 	uniquePostIDs := pkg.SliceUniqueInt64(input.PostIDs)
 
-	hydratedPostsResults := make([]post_models.GetPostOutput, 0, len(uniquePostIDs))
+	hydratedPostsResults := make([]post_models.GetPostOutput, len(uniquePostIDs))
 
 	// Utilisation de l'assistant de cascade (Helpers) pour le chargement brut des payloads
 	resolvedPostsMap := fetchPostsCascade(ctx, uniquePostIDs)
 
-	for _, requestedPostID := range uniquePostIDs {
+	hydrateOne := func(requestedPostID int64) (post_models.GetPostOutput, error) {
 		postPayload, isFound := resolvedPostsMap[requestedPostID]
 
 		if !isFound {
-			hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+			return post_models.GetPostOutput{
 				PostID: requestedPostID,
 				Error:  "Cette publication est introuvable ou a été supprimée.",
-			})
-			continue
+			}, nil
 		}
 
 		// L'auteur a toujours accès inconditionnel à son propre post
@@ -55,51 +55,46 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 
 		// Règle Z : Bannissement Croisé
 		if relationState == variables.RelationStateBlocked {
-			hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+			return post_models.GetPostOutput{
 				PostID: requestedPostID,
 				Error:  "Cette publication est introuvable ou a été supprimée.", // Mode furtif
-			})
-			continue
+			}, nil
 		}
 
 		// Règle A : Soft Delete (-1) ou Suppression par Modération (-2)
 		if postPayload.Visibility == variables.PostVisibilityDeleted || postPayload.Visibility == variables.PostVisibilityModerated {
-			hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+			return post_models.GetPostOutput{
 				PostID: requestedPostID,
 				Error:  "Cette publication est introuvable ou a été supprimée.",
-			})
-			continue
+			}, nil
 		}
 
 		// Règle B : Réservé aux Abonnés
 		if postPayload.Visibility == variables.PostVisibilitySubcriber && !isCallerAuthor {
 			if relationState < variables.RelationStateFollow {
-				hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+				return post_models.GetPostOutput{
 					PostID: requestedPostID,
 					Error:  "🔒 Ce post est strictement réservé aux abonnés de l'auteur.",
-				})
-				continue
+				}, nil
 			}
 		}
 
 		// Règle C : Réservé aux Amis
 		if postPayload.Visibility == variables.PostVisibilityFriend && !isCallerAuthor {
 			if relationState != variables.RelationStateFriend {
-				hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+				return post_models.GetPostOutput{
 					PostID: requestedPostID,
 					Error:  "🤝 Ce post est confidentiel et réservé au cercle d'amis de l'auteur.",
-				})
-				continue
+				}, nil
 			}
 		}
 
 		// Règle D : Sécurité - Visibilité non supportée (ancien mode privé ou invalide)
 		if (postPayload.Visibility < variables.PostVisibilityAll || postPayload.Visibility > variables.PostVisibilityFriend) && !isCallerAuthor {
-			hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+			return post_models.GetPostOutput{
 				PostID: requestedPostID,
 				Error:  "Cette publication est introuvable ou n'est plus accessible.",
-			})
-			continue
+			}, nil
 		}
 
 		// ── ÉTAPE 2 : HYDRATATION DU DTO (AUTEUR, MÉDIAS, COMMENTAIRES) ─────
@@ -130,12 +125,12 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 		topCommentsList, errComments := comment_service.GetComments(ctx, callerID, commentRequestInput)
 		if errComments != nil {
 			// Error already wrapped by comment_service.GetComments; propagate it without wrapping again.
-			return nil, errComments
+			return post_models.GetPostOutput{}, errComments
 		}
 
 		// ── ÉTAPE 3 : ASSEMBLAGE FINAL DE LA VUE ────────────────────────────
 
-		hydratedPostsResults = append(hydratedPostsResults, post_models.GetPostOutput{
+		return post_models.GetPostOutput{
 			PostID:         requestedPostID,
 			Data:           postPayload,
 			AuthorUsername: resolvedAuthorUsername,
@@ -143,7 +138,65 @@ func GetPosts(ctx context.Context, callerID int64, input post_models.GetPostInpu
 			Media:          signedMediaViews,
 			Comments:       topCommentsList,
 			IsReposted:     cache_service.HasUserReposted(ctx, requestedPostID, callerID),
-		})
+		}, nil
+	}
+
+	// Hydratation parallèle bornée (8 workers max) préservant strictement l'ordre original de uniquePostIDs
+	if len(uniquePostIDs) <= 2 {
+		for idx, pid := range uniquePostIDs {
+			out, errHydrate := hydrateOne(pid)
+			if errHydrate != nil {
+				return nil, errHydrate
+			}
+			hydratedPostsResults[idx] = out
+		}
+		return hydratedPostsResults, nil
+	}
+
+	const maxHydrationWorkers = 8
+	workerCount := maxHydrationWorkers
+	if len(uniquePostIDs) < workerCount {
+		workerCount = len(uniquePostIDs)
+	}
+
+	jobs := make(chan int, len(uniquePostIDs))
+	for idx := range uniquePostIDs {
+		jobs <- idx
+	}
+	close(jobs)
+
+	var firstErr error
+	var errMu sync.Mutex
+	var wg sync.WaitGroup
+
+	for w := 0; w < workerCount; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				errMu.Lock()
+				hasErr := firstErr != nil
+				errMu.Unlock()
+				if hasErr {
+					return
+				}
+				out, errHydrate := hydrateOne(uniquePostIDs[idx])
+				if errHydrate != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = errHydrate
+					}
+					errMu.Unlock()
+					return
+				}
+				hydratedPostsResults[idx] = out
+			}
+		}()
+	}
+	wg.Wait()
+
+	if firstErr != nil {
+		return nil, firstErr
 	}
 
 	return hydratedPostsResults, nil

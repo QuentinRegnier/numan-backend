@@ -101,7 +101,7 @@ func TestGetUserSettingsCascade_L2MongoAndL3Postgres(t *testing.T) {
 			mt.Fatalf("pq.Array tags failed: %v", err)
 		}
 		now := domain.NowMillis()
-		cols := []string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp"}
+		cols := []string{"id", "user_id", "privacy", "notifications", "display_and_content", "telemetry_vector", "telemetry_tags", "telemetry_timestamp", "telemetry_lang_weights"}
 
 		returnEmptyPg := false
 		failPg := false
@@ -121,6 +121,7 @@ func TestGetUserSettingsCascade_L2MongoAndL3Postgres(t *testing.T) {
 				vecVal,
 				tagsVal,
 				now,
+				[]byte(`{"2":0.9,"0":0.1}`),
 			}}), nil
 		}, nil)
 

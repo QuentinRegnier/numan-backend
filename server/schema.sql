@@ -138,11 +138,12 @@ CREATE TABLE auth.user_settings (
     privacy             jsonb  NOT NULL DEFAULT '{}'::jsonb,
     notifications       jsonb  NOT NULL DEFAULT '{}'::jsonb,
     display_and_content jsonb  NOT NULL DEFAULT '{}'::jsonb,
-    telemetry_vector    real[],
-    telemetry_tags      text[],
-    telemetry_timestamp bigint,            -- client vector version (ms); NULL until first sync
-    created_at          bigint NOT NULL DEFAULT util.now_ms(),
-    updated_at          bigint NOT NULL DEFAULT util.now_ms()
+    telemetry_vector       real[],
+    telemetry_tags         text[],
+    telemetry_timestamp    bigint,            -- client vector version (ms); NULL until first sync
+    telemetry_lang_weights jsonb  NOT NULL DEFAULT '{}'::jsonb,
+    created_at             bigint NOT NULL DEFAULT util.now_ms(),
+    updated_at             bigint NOT NULL DEFAULT util.now_ms()
 );
 
 /* auth.sessions — one row per (user, device). Secrets rotate on refresh. */
@@ -785,10 +786,11 @@ $$;
 /* Settings. telemetry_timestamp is NULL until the first telemetry sync; Go scans it into int64, so NULL -> 0. */
 CREATE FUNCTION auth.func_get_user_settings(p_user_id bigint)
 RETURNS TABLE(id bigint, user_id bigint, privacy jsonb, notifications jsonb, display_and_content jsonb,
-              telemetry_vector real[], telemetry_tags text[], telemetry_timestamp bigint)
+              telemetry_vector real[], telemetry_tags text[], telemetry_timestamp bigint, telemetry_lang_weights jsonb)
 LANGUAGE sql STABLE AS $$
     SELECT s.id, s.user_id, s.privacy, s.notifications, s.display_and_content,
-           s.telemetry_vector, s.telemetry_tags, COALESCE(s.telemetry_timestamp, 0)
+           s.telemetry_vector, s.telemetry_tags, COALESCE(s.telemetry_timestamp, 0),
+           COALESCE(s.telemetry_lang_weights, '{}'::jsonb)
     FROM auth.user_settings s WHERE s.user_id = p_user_id
 $$;
 
@@ -3284,14 +3286,15 @@ $$;
 /* func_load_user_settings.go: called as (NULL, user_id). */
 CREATE FUNCTION auth.func_load_user_settings(p_id bigint DEFAULT NULL, p_user_id bigint DEFAULT NULL)
 RETURNS TABLE(id bigint, user_id bigint, privacy jsonb, notifications jsonb, display_and_content jsonb,
-              telemetry_vector real[], telemetry_tags text[], telemetry_timestamp bigint)
+              telemetry_vector real[], telemetry_tags text[], telemetry_timestamp bigint, telemetry_lang_weights jsonb)
 LANGUAGE plpgsql STABLE AS $$
 BEGIN
     IF p_user_id IS NOT NULL THEN
         RETURN QUERY SELECT g.* FROM auth.func_get_user_settings(p_user_id) g WHERE (p_id IS NULL OR g.id = p_id);
     ELSIF p_id IS NOT NULL THEN
         RETURN QUERY SELECT s.id, s.user_id, s.privacy, s.notifications, s.display_and_content,
-                            s.telemetry_vector, s.telemetry_tags, COALESCE(s.telemetry_timestamp, 0)
+                            s.telemetry_vector, s.telemetry_tags, COALESCE(s.telemetry_timestamp, 0),
+                            COALESCE(s.telemetry_lang_weights, '{}'::jsonb)
                      FROM auth.user_settings s WHERE s.id = p_id;
     END IF;
 END;

@@ -23,11 +23,11 @@ func FuncLoadUserSettings(ctx context.Context, userID int64) (user_settings_mode
 		)
 	}
 
-	query := `SELECT id, user_id, privacy, notifications, display_and_content, telemetry_vector, telemetry_tags, telemetry_timestamp
+	query := `SELECT id, user_id, privacy, notifications, display_and_content, telemetry_vector, telemetry_tags, telemetry_timestamp, telemetry_lang_weights
 	          FROM auth.func_load_user_settings(NULL, $1)`
 
 	var s user_settings_models.UserSettingsPayload
-	var privacyBytes, notifBytes, displayBytes []byte
+	var privacyBytes, notifBytes, displayBytes, langWeightsBytes []byte
 
 	err := postgres.ReadDB().QueryRowContext(ctx, query, userID).Scan(
 		&s.ID,
@@ -38,6 +38,7 @@ func FuncLoadUserSettings(ctx context.Context, userID int64) (user_settings_mode
 		pq.Array(&s.TelemetryVector),
 		pq.Array(&s.TelemetryTags),
 		&s.TelemetryTimestamp,
+		&langWeightsBytes,
 	)
 
 	if err != nil {
@@ -80,6 +81,16 @@ func FuncLoadUserSettings(ctx context.Context, userID int64) (user_settings_mode
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
 				"Impossible de désérialiser les paramètres d'affichage et de contenu.",
+				err,
+			)
+		}
+	}
+	if len(langWeightsBytes) > 0 {
+		if err := json.Unmarshal(langWeightsBytes, &s.TelemetryLangWeights); err != nil {
+			return user_settings_models.UserSettingsPayload{}, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de désérialiser la jauge linguistique télémétrique.",
 				err,
 			)
 		}

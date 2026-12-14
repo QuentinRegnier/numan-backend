@@ -111,6 +111,12 @@ spec:
           args:
             - "-c"
             - "max_connections=${DB_POSTGRES_MAX_CONNECTIONS}"
+            - "-c"
+            - "shared_buffers=${POSTGRES_SHARED_BUFFERS}"
+            - "-c"
+            - "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE}"
+            - "-c"
+            - "work_mem=${POSTGRES_WORK_MEM}"
           ports:
             - {name: postgres, containerPort: 5432}
           env:

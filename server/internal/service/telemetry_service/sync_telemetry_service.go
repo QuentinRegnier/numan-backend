@@ -64,6 +64,12 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 	}
 	serverTelemetryTimestamp := profile.TimestampMs
 
+	// Résolution de la langue principale (pour l'initialisation Cold Start et l'adaptation multi-langues)
+	primaryLang := variables.DefaultContentLanguage
+	if settings, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil && variables.IsSupportedLanguage(settings.DisplayAndContent.Language) {
+		primaryLang = settings.DisplayAndContent.Language
+	}
+
 	// ── ÉTAPE 2 : RÉSOLUTION DES CONFLITS (VECTEUR ET TAGS LSH) ─────────────
 	if clientTelemetryTimestamp >= serverTelemetryTimestamp {
 		// -> LE CLIENT EST L'AUTORITÉ POUR LE VECTEUR (Mais le serveur reste l'autorité pour ConfidenceScore / TrustScore)
@@ -74,11 +80,18 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 				algorithm_service.InvalidatePersonalizedFeedCache(ctx, callerID, oldVectorValues, input.Payload.Vector.Values)
 			}
 
+			langWeights := profile.LangWeights
+			if len(langWeights) == 0 {
+				// Cold Start : 90% sur la langue principale, 10% répartis sur toutes les autres langues supportées
+				langWeights = InitDefaultLangWeights(primaryLang)
+			}
+
 			newProfile := lite_models.TelemetryProfileLite{
 				Vector:          input.Payload.Vector.Values,
 				TopTags:         input.Payload.TopTags,
 				ConfidenceScore: authoritativeTrustScore,
 				TimestampMs:     clientTelemetryTimestamp,
+				LangWeights:     langWeights,
 			}
 			if err := newProfile.Validate(); err != nil {
 				// Error already wrapped by TelemetryProfileLite.Validate; propagate it without wrapping again.
@@ -87,6 +100,7 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, newProfile); errSetProfile != nil {
 				numan_log.Warn(ctx).Err(errSetProfile).Dep(numan_log.DepRedis).Msg("telemetry_profile_cache_set_failed")
 			}
+			profile = newProfile
 		}
 
 		// SAUVEGARDE ASYNCHRONE DE L'ADN (EDGE-TO-CLOUD BACKUP)
@@ -98,6 +112,11 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			userSettingsPayload.TelemetryVector = input.Payload.Vector.Values
 			userSettingsPayload.TelemetryTags = input.Payload.TopTags
 			userSettingsPayload.TelemetryTimestamp = clientTelemetryTimestamp
+			if len(profile.LangWeights) > 0 {
+				userSettingsPayload.TelemetryLangWeights = profile.LangWeights
+			} else if len(userSettingsPayload.TelemetryLangWeights) == 0 {
+				userSettingsPayload.TelemetryLangWeights = InitDefaultLangWeights(primaryLang)
+			}
 			userSettingsPayload.UpdatedAt = domain.NowMillis()
 
 			if err := userSettingsPayload.Validate(); err != nil {
@@ -132,23 +151,35 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 	}
 
 	// ── ÉTAPE 3 : THUNDERING HERD PROTECTOR (RÉCEPTION ASYNCHRONE) ──────────
+	langWeightsChanged := false
 
 	// Traitement du batch des logs de lecture (Dwell time, Clicks, etc.)
 	for _, telemetryEvent := range input.Payload.Telemetry {
+		isGhostScroll := telemetryEvent.DwellTimeMs < variables.MaxGhostScrollTime && !telemetryEvent.IsClicked && !telemetryEvent.ProfileVisit && !telemetryEvent.DeepScroll
+		isCognitive := telemetryEvent.DwellTimeMs >= variables.MinCognitiveReadTime || telemetryEvent.IsClicked || telemetryEvent.DeepScroll || telemetryEvent.ProfileVisit
 
-		// A. Filtre Anti-Bruit (Ghost Scroll) : Si < 500ms sans interaction, on ignore
-		if telemetryEvent.DwellTimeMs < variables.MaxGhostScrollTime && !telemetryEvent.IsClicked && !telemetryEvent.ProfileVisit && !telemetryEvent.DeepScroll {
+		// A. Filtre Anti-Bruit (Ghost Scroll) : Si < 500ms sans interaction, léger malus langue secondaire puis ignore
+		if isGhostScroll {
+			if targetPostPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, telemetryEvent.PostID); errCache == nil && variables.IsSupportedLanguage(targetPostPayload.Lang) && targetPostPayload.Lang != primaryLang {
+				profile.LangWeights = UpdateLangWeightsFromEvent(profile.LangWeights, primaryLang, targetPostPayload.Lang, false, true)
+				langWeightsChanged = true
+			}
 			continue
 		}
 
 		// B. Détection Qualitative de la Vue (Action ou > 1.5s de lecture cognitive)
-		if telemetryEvent.DwellTimeMs >= variables.MinCognitiveReadTime || telemetryEvent.IsClicked || telemetryEvent.DeepScroll || telemetryEvent.ProfileVisit {
-
+		if isCognitive {
 			// MISE À JOUR SYNCHRONE DU CACHE L1 (Temps Réel)
 			if targetPostPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, telemetryEvent.PostID); errCache == nil {
 				targetPostPayload.ViewCount += 1
 				if errSetPost := object_cache_service.SetPostInObjectCache(ctx, targetPostPayload); errSetPost != nil {
 					numan_log.Warn(ctx).Err(errSetPost).Dep(numan_log.DepRedis).PostID(telemetryEvent.PostID).Msg("telemetry_post_views_cache_update_failed")
+				}
+
+				// Apprentissage adaptatif de la jauge linguistique (+alpha sur la langue lue)
+				if variables.IsSupportedLanguage(targetPostPayload.Lang) {
+					profile.LangWeights = UpdateLangWeightsFromEvent(profile.LangWeights, primaryLang, targetPostPayload.Lang, true, false)
+					langWeightsChanged = true
 				}
 
 				// L'algorithme réévalue l'attractivité du post pour les autres utilisateurs
@@ -163,6 +194,25 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 			numan_log.Error(ctx).Err(errTelemetryQueue).Dep(numan_log.DepRedis).PostID(telemetryEvent.PostID).Action(numan_log.ActionCreate).Msg("telemetry_event_enqueue_failed")
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 			return syncOutput, errTelemetryQueue
+		}
+	}
+
+	if langWeightsChanged && len(profile.LangWeights) > 0 {
+		if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, profile); errSetProfile != nil {
+			numan_log.Warn(ctx).Err(errSetProfile).Dep(numan_log.DepRedis).Msg("telemetry_lang_weights_cache_set_failed")
+		}
+		// Persistance L1 Object Cache + Write-Behind L2 MongoDB / L3 PostgreSQL
+		if userSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil && userSettingsPayload.ID != 0 {
+			userSettingsPayload.TelemetryLangWeights = profile.LangWeights
+			userSettingsPayload.UpdatedAt = domain.NowMillis()
+			if errVal := userSettingsPayload.Validate(); errVal == nil {
+				if errSetSettings := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSetSettings != nil {
+					numan_log.Warn(ctx).Err(errSetSettings).Dep(numan_log.DepRedis).Msg("telemetry_lang_weights_settings_cache_set_failed")
+				}
+				if errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, callerID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll); errQueue != nil {
+					numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("telemetry_lang_weights_enqueue_failed")
+				}
+			}
 		}
 	}
 
