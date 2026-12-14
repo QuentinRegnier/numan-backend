@@ -1,0 +1,8 @@
+================================================================================
+BENCHMARK REPORT — search_handlers
+Date: 2026-12-14T11:19:47+01:00
+================================================================================
+
+BenchmarkAutocompleteTagHandler     | POST /search/autocomplete/tags   | N=2872     |      55652 ns/op |   0.0557 ms/op |     9733 B/op |    100 allocs/op
+BenchmarkAutocompleteTextHandler    | POST /search/autocomplete/text   | N=616      |     192035 ns/op |   0.1920 ms/op |    14508 B/op |    192 allocs/op
+BenchmarkSearchPostHandler          | POST /search/post                | N=327      |     396627 ns/op |   0.3966 ms/op |    12299 B/op |    181 allocs/op

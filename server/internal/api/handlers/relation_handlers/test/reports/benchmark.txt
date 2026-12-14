@@ -1,0 +1,15 @@
+====================================================================================================
+  BENCHMARK REPORT — relation_handlers
+====================================================================================================
+Benchmark                            | Route                        |        N |        ns/op |      ms/op |       B/op |  allocs/op
+----------------------------------------------------------------------------------------------------------------------------------
+BenchmarkBlockHandler                | POST /block/set              |     2472 |        46138 |     0.0461 |       8983 |         67
+BenchmarkUnBlockHandler              | DELETE /block/delete         |      312 |       634555 |     0.6346 |      15069 |        322
+BenchmarkFollowHandler               | POST /follow/set             |     2578 |        60918 |     0.0609 |       9036 |         68
+BenchmarkUnFollowHandler             | DELETE /follow/delete        |      291 |       417830 |     0.4178 |      28652 |        649
+BenchmarkFriendHandler               | POST /friend/set             |      249 |       699923 |     0.6999 |      34409 |        785
+BenchmarkUnFriendHandler             | DELETE /friend/delete        |     1176 |        95046 |     0.0950 |      12601 |        162
+BenchmarkGetBlockedUsersHandler      | POST /block/get              |     1290 |       114128 |     0.1141 |      10801 |        103
+BenchmarkGetFollowersHandler         | POST /follow/get             |      495 |       234849 |     0.2348 |      11513 |        128
+BenchmarkGetFriendsHandler           | POST /friend/get             |      847 |       152876 |     0.1529 |      11442 |        128
+====================================================================================================

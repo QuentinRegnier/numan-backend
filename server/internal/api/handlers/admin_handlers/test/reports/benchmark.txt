@@ -1,0 +1,25 @@
+====================================================================================================
+  BENCHMARK REPORT — admin_handlers
+====================================================================================================
+Benchmark                                  | Route                                  |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAdminHardBanHandler               | POST /admin/moderation/hard-ban        |      729 |       178438 |     0.1784 |      18031 |        145
+BenchmarkGetClusterTopologyHandler         | GET /admin/cluster/topology            |       78 |      1564533 |     1.5645 |      56043 |       2184
+BenchmarkGetDelegationSwitchHandler        | GET /admin/moderation/delegation-switch |    34434 |         7883 |     0.0079 |       6226 |         20
+BenchmarkSetDelegationSwitchHandler        | POST /admin/moderation/delegation-switch |    16852 |         7328 |     0.0073 |       7955 |         34
+BenchmarkGetSchedulerJobsHandler           | POST /admin/scheduler/jobs             |      840 |       204168 |     0.2042 |      68856 |         77
+BenchmarkGetTelemetryOverviewHandler       | POST /admin/telemetry/overview         |     1861 |       116774 |     0.1168 |      13800 |         77
+BenchmarkPauseSchedulerHandler             | POST /admin/scheduler/pause            |     2469 |        78664 |     0.0787 |       8859 |         70
+BenchmarkResumeSchedulerHandler            | POST /admin/scheduler/resume           |     1630 |       165248 |     0.1652 |       6990 |         44
+BenchmarkTriggerSchedulerJobHandler        | POST /admin/scheduler/jobs/trigger     |      668 |       244208 |     0.2442 |      15202 |        240
+BenchmarkResolveAdminAuditHandler          | POST /admin/moderation/audit/resolve   |       97 |      1638345 |     1.6383 |      49731 |        643
+BenchmarkCreateLegalHoldHandler            | POST /admin/gdpr/legal-hold            |     2162 |       111815 |     0.1118 |      12027 |        129
+BenchmarkReleaseLegalHoldHandler           | POST /admin/gdpr/legal-hold/release    |    14721 |        10000 |     0.0100 |       8974 |         61
+BenchmarkGeneratePHAROSPackageHandler      | POST /admin/moderation/pharos-package  |     2512 |       141586 |     0.1416 |      12068 |        124
+BenchmarkGetVariablesHandler               | GET /admin/variables/get               |      237 |       592984 |     0.5930 |     295943 |       1747
+BenchmarkUpdateVariablesHandler            | PATCH /admin/variables/update          |      284 |       504939 |     0.5049 |      25179 |        374
+BenchmarkCreateArticleHandler              | POST /admin/articles/create            |      474 |       383674 |     0.3837 |      24070 |        412
+BenchmarkUpdateArticleHandler              | PUT /admin/articles/update             |      296 |       394897 |     0.3949 |      22182 |        356
+BenchmarkDeleteArticleHandler              | DELETE /admin/articles/delete          |      327 |       310830 |     0.3108 |      17768 |        340
+BenchmarkUploadArticleAssetHandler         | POST /admin/articles/media/upload      |      512 |       216302 |     0.2163 |     114922 |        513
+====================================================================================================

@@ -1,0 +1,10 @@
+================================================================================
+BENCHMARK REPORT — sync_handlers
+Date: 2026-12-14T11:19:50+01:00
+================================================================================
+
+BenchmarkGetDeltasHandler           | POST /sync/deltas         | N=2481     |      64333 ns/op |   0.0643 ms/op |     8838 B/op |     77 allocs/op
+BenchmarkSyncActivityHandler        | POST /sync/activity       | N=607      |     210522 ns/op |   0.2105 ms/op |    12434 B/op |    157 allocs/op
+BenchmarkSyncIdentityHandler        | POST /sync/identity       | N=1192     |     114696 ns/op |   0.1147 ms/op |    21951 B/op |    207 allocs/op
+BenchmarkSyncInboxHandler           | POST /sync/inbox          | N=2004     |      50341 ns/op |   0.0503 ms/op |     8345 B/op |     55 allocs/op
+BenchmarkSyncMessagesHandler        | POST /sync/messages       | N=1329     |      95162 ns/op |   0.0952 ms/op |    10319 B/op |    106 allocs/op

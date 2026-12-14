@@ -1,0 +1,10 @@
+====================================================================================================
+  BENCHMARK REPORT — community_recommendation_handlers
+====================================================================================================
+Benchmark                                     | Route                              |        N |        ns/op |      ms/op |       B/op |  allocs/op
+-------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkGetCommunityRecommendationsHandler   | POST /communities/recommendations  |      615 |       252641 |     0.2526 |      39284 |        285
+BenchmarkPinCommunityHandler                  | POST /admin/communities/pin        |      516 |       431278 |     0.4313 |      21588 |        297
+BenchmarkSetPartnerHandler                    | POST /admin/communities/partner    |      448 |       338447 |     0.3384 |      20599 |        265
+BenchmarkUnpinCommunityHandler                | POST /admin/communities/unpin      |      190 |       882197 |     0.8822 |      21069 |        290
+====================================================================================================

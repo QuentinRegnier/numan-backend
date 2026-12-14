@@ -1,0 +1,18 @@
+====================================================================================================
+  BENCHMARK REPORT — conversation_handlers
+====================================================================================================
+Benchmark                              | Route                              |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAddMemberHandler              | POST /group/user/set               |      111 |      1702496 |     1.7025 |      68595 |       1514
+BenchmarkCreateCommunityHandler        | POST /conversation/community/set   |      127 |      3409532 |     3.4095 |      44774 |        855
+BenchmarkCreateConversationHandler     | POST /conversation/set             |       45 |      3199802 |     3.1998 |      95879 |       2037
+BenchmarkGetConversationsHandler       | POST /conversation/get             |      826 |       379094 |     0.3791 |      18150 |        182
+BenchmarkGetUserConversationsHandler   | POST /conversation/user/get        |     1076 |       102201 |     0.1022 |      10862 |        154
+BenchmarkGetWatermarksHandler          | POST /conversation/watermarks/get  |     1035 |       167657 |     0.1677 |       9922 |         86
+BenchmarkJoinGroupHandler              | POST /group/join                   |      100 |      1495060 |     1.4951 |     313349 |       8735
+BenchmarkLeaveConversationHandler      | DELETE /conversation/delete        |      205 |       527630 |     0.5276 |      22877 |        471
+BenchmarkPinConversationHandler        | POST /conversation/pin             |     1875 |        72068 |     0.0721 |       9412 |         61
+BenchmarkSuggestContactsHandler        | POST /conversation/suggest         |      745 |       283775 |     0.2838 |      10237 |        144
+BenchmarkUnpinConversationHandler      | DELETE /conversation/unpin         |      367 |       442771 |     0.4428 |      19469 |        335
+BenchmarkUpdateConversationHandler     | PUT /conversation/update           |      627 |       227674 |     0.2277 |      26198 |        445
+====================================================================================================

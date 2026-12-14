@@ -1,0 +1,13 @@
+====================================================================================================
+  BENCHMARK REPORT — gdpr_handlers
+====================================================================================================
+Benchmark                                | Route                                |        N |        ns/op |      ms/op |       B/op |  allocs/op
+----------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkRequestAccountDeletionHandler   | DELETE /users/me                     |       82 |      2374112 |     2.3741 |      38424 |       1163
+BenchmarkCancelAccountDeletionHandler    | POST /users/me/cancel-deletion       |     2634 |       130209 |     0.1302 |      36446 |        129
+BenchmarkGetDeletionStatusHandler        | GET /users/me/deletion-status        |    30205 |         6209 |     0.0062 |       7226 |         33
+BenchmarkAdminForceErasureHandler        | POST /admin/gdpr/erasure             |       43 |      4853573 |     4.8536 |      36469 |       1118
+BenchmarkAdminExportRequisitionHandler   | POST /admin/gdpr/requisition/export  |    10000 |        11868 |     0.0119 |      10279 |         76
+BenchmarkAdminReplayErasuresHandler      | POST /admin/gdpr/replay-erasures     |    10000 |        10326 |     0.0103 |       9013 |         54
+BenchmarkAdminRedactMessageHandler       | POST /admin/gdpr/redact-message      |      663 |       175409 |     0.1754 |      11156 |        130
+====================================================================================================

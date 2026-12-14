@@ -1,0 +1,8 @@
+================================================================================
+BENCHMARK REPORT — user_recommendation_handlers
+Date: 2026-12-14T11:19:50+01:00
+================================================================================
+
+BenchmarkGetUserRecommendationsHandler     | POST /users/recommendations        | N=780      |     178708 ns/op |   0.1787 ms/op |    17740 B/op |    164 allocs/op
+BenchmarkForceUserRecommendationsHandler   | POST /users/recommendations/force  | N=547      |     266965 ns/op |   0.2670 ms/op |    18359 B/op |    199 allocs/op
+BenchmarkSkipUserRecommendationHandler     | POST /users/recommendations/skips  | N=331      |     403399 ns/op |   0.4034 ms/op |    14438 B/op |    321 allocs/op

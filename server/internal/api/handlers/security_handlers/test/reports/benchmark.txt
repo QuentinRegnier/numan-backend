@@ -1,0 +1,7 @@
+================================================================================
+BENCHMARK REPORT — security_handlers
+Date: 2026-12-14T11:19:47+01:00
+================================================================================
+
+BenchmarkRefreshJWT                 | POST /refresh/jwt         | N=418      |     279434 ns/op |   0.2794 ms/op |    28621 B/op |    498 allocs/op
+BenchmarkRefreshMaster              | POST /refresh/master      | N=465      |     422433 ns/op |   0.4224 ms/op |    37505 B/op |    621 allocs/op

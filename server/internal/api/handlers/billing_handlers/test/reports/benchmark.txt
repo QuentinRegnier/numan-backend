@@ -1,0 +1,30 @@
+====================================================================================================
+  BENCHMARK REPORT — billing_handlers
+====================================================================================================
+Benchmark                                | Route                                  |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkQuoteHandler                    | POST /billing/quote                    |    15688 |        11019 |     0.0110 |       8828 |         40
+BenchmarkCreateCheckoutHandler           | POST /billing/checkout                 |     3608 |        28228 |     0.0282 |       9946 |         55
+BenchmarkGetEntitlementHandler           | GET /billing/entitlement               |    10000 |        17789 |     0.0178 |       6729 |         22
+BenchmarkGetSubscriptionHandler          | GET /billing/subscription              |    21097 |         5625 |     0.0056 |       7928 |         23
+BenchmarkCancelSubscriptionHandler       | POST /billing/subscription/cancel      |    22531 |         8924 |     0.0089 |       8212 |         36
+BenchmarkListInvoicesHandler             | POST /billing/invoices/list            |     9218 |        11185 |     0.0112 |       9527 |         37
+BenchmarkDownloadInvoiceHandler          | POST /billing/invoices/download        |    12268 |        20813 |     0.0208 |       8381 |         47
+BenchmarkAdminOSSExportHandler           | POST /admin/billing/exports/oss        |    10000 |        21933 |     0.0219 |       8326 |         36
+BenchmarkAdminEReportingExportHandler    | POST /admin/billing/exports/ereporting |    10000 |        17865 |     0.0179 |       8372 |         36
+BenchmarkAdminRefundHandler              | POST /admin/billing/refund             |    10000 |        14145 |     0.0141 |       8211 |         37
+BenchmarkAdminUpsertVATRateHandler       | POST /admin/billing/vat-rates/set      |     8697 |        11952 |     0.0120 |       8308 |         39
+BenchmarkListPublicPricesHandler         | POST /billing/prices/list              |    13972 |        10418 |     0.0104 |       8108 |         37
+BenchmarkListPublicProductsHandler       | POST /billing/products/list            |    21806 |         9876 |     0.0099 |       8049 |         36
+BenchmarkListPaymentsHandler             | POST /billing/payments/list            |    10000 |        14732 |     0.0147 |       8017 |         36
+BenchmarkListUserOrdersHandler           | POST /billing/orders/list              |    17037 |         5969 |     0.0060 |       8016 |         36
+BenchmarkDownloadCreditNoteHandler       | POST /billing/credit-notes/download    |    21818 |         7779 |     0.0078 |       8141 |         41
+BenchmarkAdminUpsertProductHandler       | POST /admin/billing/products/set       |    14750 |         7004 |     0.0070 |       8568 |         42
+BenchmarkAdminListProductsHandler        | POST /admin/billing/products/list      |    24909 |         7426 |     0.0074 |       8052 |         36
+BenchmarkAdminListOrdersHandler          | POST /admin/billing/orders/list        |    19107 |         5251 |     0.0053 |       8019 |         36
+BenchmarkAdminCreatePriceHandler         | POST /admin/billing/prices/create      |    12829 |        10402 |     0.0104 |       8927 |         41
+BenchmarkAdminGetPriceHandler            | POST /admin/billing/prices/get         |    18888 |         7686 |     0.0077 |       8794 |         37
+BenchmarkAdminUpdatePriceHandler         | PUT /admin/billing/prices/update       |    10000 |        11231 |     0.0112 |       8922 |         39
+BenchmarkAdminDeactivatePriceHandler     | POST /admin/billing/prices/deactivate  |    10000 |        15002 |     0.0150 |       8744 |         37
+BenchmarkAdminListPricesHandler          | POST /admin/billing/prices/list        |    21568 |         4890 |     0.0049 |       8010 |         36
+====================================================================================================

@@ -1,0 +1,32 @@
+package member_handlers_benchmark_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/member_handlers"
+	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
+	"github.com/gin-gonic/gin"
+)
+
+func BenchmarkRefuseCommunityRequestHandler(b *testing.B) {
+	gin.SetMode(gin.TestMode)
+	_ = test.SetupTestRedisTB(b)
+
+	r := gin.New()
+	r.POST("/conversation/community/members/requests/refusal", func(c *gin.Context) {
+		c.Set("userID", int64(1001))
+		member_handlers.RefuseCommunityRequestHandler(c)
+	})
+	payload := []byte(`{"conversation_id":7110,"target_user_id":1002}`)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		seedMemberBenchL1(b, 7110, 1001, 1002, variables.MemberRolePending)
+		b.StartTimer()
+		doMemberBenchReq(b, r, http.MethodPost, "/conversation/community/members/requests/refusal", payload)
+	}
+}

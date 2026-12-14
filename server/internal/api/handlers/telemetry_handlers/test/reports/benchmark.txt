@@ -1,0 +1,6 @@
+================================================================================
+BENCHMARK REPORT — telemetry_handlers
+Date: 2026-12-14T11:19:50+01:00
+================================================================================
+
+BenchmarkSyncTelemetryHandler       | PATCH /sync/telemetry     | N=307      |     545444 ns/op |   0.5454 ms/op |    32666 B/op |    333 allocs/op

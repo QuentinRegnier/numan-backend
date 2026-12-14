@@ -1,0 +1,12 @@
+====================================================================================================
+  BENCHMARK REPORT — auth_handlers
+====================================================================================================
+Benchmark                            | Route                        |        N |        ns/op |      ms/op |       B/op |  allocs/op
+----------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAddCertificationHandler     | POST /certification          |      421 |       238722 |     0.2387 |      27155 |        281
+BenchmarkDeleteSessionHandler        | DELETE /session/delete       |      501 |       434789 |     0.4348 |      18362 |        362
+BenchmarkLoginHandler                | POST /login                  |       94 |      1227502 |     1.2275 |      46474 |        762
+BenchmarkLogoutHandler               | POST /logout                 |      256 |       484980 |     0.4850 |      16650 |        339
+BenchmarkGetSessionsHandler          | GET /session/get             |    16666 |        10214 |     0.0102 |       8292 |         59
+BenchmarkSignUpHandler               | POST /signup                 |       92 |      1754913 |     1.7549 |      80648 |       1453
+====================================================================================================

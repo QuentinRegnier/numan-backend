@@ -1,0 +1,10 @@
+================================================================================
+BENCHMARK REPORT — user_settings_handlers
+Date: 2026-12-14T11:19:50+01:00
+================================================================================
+
+BenchmarkCheckUsernameHandler          | POST /check-username                 | N=1986     |      55817 ns/op |   0.0558 ms/op |     8915 B/op |     91 allocs/op
+BenchmarkUpdateDisplayHandler          | PUT /settings/display/update         | N=460      |     285752 ns/op |   0.2858 ms/op |    24303 B/op |    244 allocs/op
+BenchmarkUpdateNotificationsHandler    | PUT /settings/notifications/update   | N=604      |     194180 ns/op |   0.1942 ms/op |    23868 B/op |    218 allocs/op
+BenchmarkUpdatePrivacyHandler          | PUT /settings/privacy/update         | N=466      |     218752 ns/op |   0.2188 ms/op |    24784 B/op |    259 allocs/op
+BenchmarkUpdateProfileHandler          | PUT /settings/profile/update         | N=368      |     360769 ns/op |   0.3608 ms/op |    29034 B/op |    401 allocs/op

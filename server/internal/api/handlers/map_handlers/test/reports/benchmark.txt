@@ -1,0 +1,14 @@
+====================================================================================================
+  BENCHMARK REPORT — map_handlers
+====================================================================================================
+Benchmark                            | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkGetPOIsInBBoxHandler        | POST /map/poi/get              |      370 |       531114 |     0.5311 |      51402 |        361
+BenchmarkSetPOIReviewHandler         | POST /map/poi/review/set       |       37 |      2915952 |     2.9160 |      26967 |        586
+BenchmarkGetPOIReviewsHandler        | POST /map/poi/review/get       |      555 |       397624 |     0.3976 |      14773 |        163
+BenchmarkDeletePOIReviewHandler      | DELETE /map/poi/review/delete  |      100 |      1281120 |     1.2811 |      20381 |        437
+BenchmarkSetPOIHandler               | POST /admin/map/poi/set        |      411 |       505655 |     0.5057 |      17684 |        288
+BenchmarkUpdatePOIHandler            | PUT /admin/map/poi/update      |     1006 |       327494 |     0.3275 |      16876 |        241
+BenchmarkDeletePOIHandler            | DELETE /admin/map/poi/delete   |      313 |       414594 |     0.4146 |      15307 |        316
+BenchmarkImportPOIsHandler           | POST /admin/map/poi/import     |      591 |       222433 |     0.2224 |      14581 |        205
+====================================================================================================

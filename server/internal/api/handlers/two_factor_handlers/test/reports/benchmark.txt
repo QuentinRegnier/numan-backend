@@ -1,0 +1,14 @@
+================================================================================
+BENCHMARK REPORT — two_factor_handlers
+Date: 2026-12-14T11:19:49+01:00
+================================================================================
+
+BenchmarkConfirmTwoFactorSetupHandler    | POST /auth/2fa/confirm       | N=469      |     301392 ns/op |   0.3014 ms/op |    27564 B/op |    386 allocs/op
+BenchmarkDeletePasskeyHandler            | DELETE /auth/passkeys        | N=312      |     389143 ns/op |   0.3891 ms/op |    24961 B/op |    427 allocs/op
+BenchmarkDisableTwoFactorHandler         | POST /auth/2fa/disable       | N=624      |     213733 ns/op |   0.2137 ms/op |    21575 B/op |    324 allocs/op
+BenchmarkGetPasskeysHandler              | GET /auth/passkeys           | N=2400     |      44189 ns/op |   0.0442 ms/op |     8670 B/op |     60 allocs/op
+BenchmarkSendTwoFactorEmailCodeHandler   | POST /verify-2fa/email/send  | N=630      |     173237 ns/op |   0.1732 ms/op |    32974 B/op |    326 allocs/op
+BenchmarkSetupTwoFactorHandler           | POST /auth/2fa/setup         | N=1344     |      83036 ns/op |   0.0830 ms/op |    26920 B/op |    257 allocs/op
+BenchmarkVerifyTwoFactorTOTPHandler      | POST /verify-2fa/totp        | N=256      |     441282 ns/op |   0.4413 ms/op |    48593 B/op |    775 allocs/op
+BenchmarkVerifyTwoFactorEmailHandler     | POST /verify-2fa/email       | N=291      |     416603 ns/op |   0.4166 ms/op |    47167 B/op |    727 allocs/op
+BenchmarkVerifyTwoFactorPasskeyHandler   | POST /verify-2fa/passkey     | N=187      |     619428 ns/op |   0.6194 ms/op |    56465 B/op |    958 allocs/op

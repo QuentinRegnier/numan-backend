@@ -1,0 +1,8 @@
+================================================================================
+BENCHMARK REPORT — saved_handlers
+Date: 2026-12-14T11:19:46+01:00
+================================================================================
+
+BenchmarkGetSavedPostsHandler       | POST /saved/get           | N=313      |     527190 ns/op |   0.5272 ms/op |    24212 B/op |    349 allocs/op
+BenchmarkSavePostHandler            | POST /saved/set           | N=645      |     155323 ns/op |   0.1553 ms/op |    11774 B/op |    177 allocs/op
+BenchmarkUnsavePostHandler          | DELETE /saved/delete      | N=933      |     200591 ns/op |   0.2006 ms/op |    11656 B/op |    173 allocs/op
