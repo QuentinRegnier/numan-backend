@@ -1,0 +1,25 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — user_settings_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T17:06:33+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressCheckUsername_Redis           | POST /check-username         | redis    | 100 settings |     1719 |       709035 |     0.7090 |      16078 |        150
+BenchmarkStressCheckUsername_Mongo           | POST /check-username         | mongo    | 100 settings |     1596 |       747608 |     0.7476 |      16110 |        150
+BenchmarkStressCheckUsername_Postgres        | POST /check-username         | postgres | 100 settings |     1908 |       599330 |     0.5993 |      16107 |        150
+BenchmarkStressCheckUsernameCuckooWarm_Redis | POST /check-username (cuckoo) | redis    | 100 settings |   517497 |         2271 |     0.0023 |       6261 |         24
+BenchmarkStressCheckUsernameCuckooWarm_Mongo | POST /check-username (cuckoo) | mongo    | 100 settings |   210096 |         5222 |     0.0052 |       6268 |         24
+BenchmarkStressCheckUsernameCuckooWarm_Postgres | POST /check-username (cuckoo) | postgres | 100 settings |   236872 |         5241 |     0.0052 |       6268 |         24
+BenchmarkStressUpdateDisplay_Redis           | PUT /settings/display/update | redis    | 100 settings |     2583 |       507548 |     0.5075 |      11386 |         92
+BenchmarkStressUpdateDisplay_Mongo           | PUT /settings/display/update | mongo    | 100 settings |     1287 |       935984 |     0.9360 |      20891 |        247
+BenchmarkStressUpdateDisplay_Postgres        | PUT /settings/display/update | postgres | 100 settings |     1072 |      1137479 |     1.1375 |      22610 |        276
+BenchmarkStressUpdateNotifications_Redis     | PUT /settings/notifications/update | redis    | 100 settings |     2374 |       519140 |     0.5191 |      11416 |         92
+BenchmarkStressUpdateNotifications_Mongo     | PUT /settings/notifications/update | mongo    | 100 settings |     1143 |       932306 |     0.9323 |      20892 |        247
+BenchmarkStressUpdateNotifications_Postgres  | PUT /settings/notifications/update | postgres | 100 settings |     1036 |      1156359 |     1.1564 |      22622 |        276
+BenchmarkStressUpdatePrivacy_Redis           | PUT /settings/privacy/update | redis    | 100 settings |     1915 |       640292 |     0.6403 |      12319 |        105
+BenchmarkStressUpdatePrivacy_Mongo           | PUT /settings/privacy/update | mongo    | 100 settings |     1132 |      1069486 |     1.0695 |      21596 |        274
+BenchmarkStressUpdatePrivacy_Postgres        | PUT /settings/privacy/update | postgres | 100 settings |      901 |      1256282 |     1.2563 |      23323 |        303
+BenchmarkStressUpdateProfile_Redis           | PUT /settings/profile/update | redis    | 100 settings |     1468 |       825406 |     0.8254 |      14287 |        135
+BenchmarkStressUpdateProfile_Mongo           | PUT /settings/profile/update | mongo    | 100 settings |      279 |      3835698 |     3.8357 |      61327 |        849
+BenchmarkStressUpdateProfile_Postgres        | PUT /settings/profile/update | postgres | 100 settings |      303 |      4115377 |     4.1154 |      61704 |        850
+========================================================================================================================

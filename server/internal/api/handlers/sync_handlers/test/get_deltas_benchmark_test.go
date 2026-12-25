@@ -13,7 +13,8 @@ import (
 
 func BenchmarkGetDeltasHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {

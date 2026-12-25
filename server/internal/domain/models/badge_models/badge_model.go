@@ -2,7 +2,7 @@ package badge_models
 
 import (
 	"database/sql/driver"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 	"time"
 
@@ -68,7 +68,7 @@ func (b *UserBadges) Scan(value any) error {
 		return numan_error.Errorf("failed to scan UserBadges: incompatible type %T", value)
 	}
 
-	if len(bytes) == 0 || string(bytes) == "null" {
+	if len(bytes) == 0 || string(bytes) == "null" || string(bytes) == "{}" {
 		*b = make(UserBadges)
 		return nil
 	}
@@ -100,7 +100,8 @@ func (b UserBadges) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON parses JSON object data into UserBadges, supporting backward compatibility
 // for legacy string arrays (e.g., ["cert1", "cert2"]).
 func (b *UserBadges) UnmarshalJSON(data []byte) error {
-	if len(data) == 0 || string(data) == "null" {
+	if len(data) == 0 || (len(data) == 2 && data[0] == '{' && data[1] == '}') ||
+		(len(data) == 4 && data[0] == 'n' && data[1] == 'u' && data[2] == 'l' && data[3] == 'l') {
 		*b = make(UserBadges)
 		return nil
 	}

@@ -48,20 +48,23 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 
 	if input.Decision == "validate" {
 		// DÉCISION FATALE : Confirmation des 3 blâmes -> Bannissement définitif (Hard Ban)
-		_, errBan := ExecuteAdminHardBanService(ctx, adminID, admin_models.AdminHardBanInput{
+		// skipTicketClosure=true évite un double chargement/sauvegarde Redis + double archivage PostgreSQL du ticket.
+		const cguFeedback = "Sanction validée par l'Administration suite à 3 infractions répétées."
+		_, errBan := executeAdminHardBan(ctx, adminID, admin_models.AdminHardBanInput{
 			TargetUserID:    ticket.TargetOwnerID,
 			ReportID:        ticket.ReportID,
 			Reason:          fmt.Sprintf("Confirmation de l'audit des 3 blâmes : %s", input.Rationale),
-			CGUFeedbackNote: "Sanction validée par l'Administration suite à 3 infractions répétées.",
-		})
+			CGUFeedbackNote: cguFeedback,
+		}, true)
 		if errBan != nil {
-			// Error already wrapped by ExecuteAdminHardBanService; propagate it without wrapping again.
+			// Error already wrapped by executeAdminHardBan; propagate it without wrapping again.
 			return admin_models.ResolveAdminAuditOutput{}, errBan
 		}
 		out.TargetBanned = true
+		ticket.CGUFeedbackNote = cguFeedback
 
 		// Récompense des modérateurs ayant instruit les blâmes (+0.02 de T_mod)
-		modIDsToReward := make(map[int64]struct{})
+		modIDsToReward := make(map[int64]struct{}, len(ticket.AuditBlameRecords)*2)
 		for _, b := range ticket.AuditBlameRecords {
 			if b.ProposerModID > 0 {
 				modIDsToReward[b.ProposerModID] = struct{}{}
@@ -70,6 +73,7 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 				modIDsToReward[b.ValidatorModID] = struct{}{}
 			}
 		}
+		out.RewardedModIDs = make([]int64, 0, len(modIDsToReward))
 		for mID := range modIDsToReward {
 			st, errSt := cache_service.GetOrInitModeratorStats(ctx, mID, variables.UserGradeModerator)
 			if errSt != nil {
@@ -170,6 +174,11 @@ func ResolveAdminAuditService(ctx context.Context, adminID int64, adminGrade int
 					if errUpd := cache_service.UpdateUserLiteInSpeedCache(ctx, uLite); errUpd != nil {
 						numan_log.Warn(ctx).Err(errUpd).Dep(numan_log.DepRedis).TargetUserID(mID).Msg("moderator_demotion_speed_cache_update_failed")
 					}
+				}
+
+				// Invalidation synchrone du cache L1 UsersAuth (patch partiel -> pas d'écriture partielle)
+				if errInv := cache_service.InvalidateUserAuthCache(ctx, mID); errInv != nil {
+					numan_log.Warn(ctx).Err(errInv).Dep(numan_log.DepRedis).TargetUserID(mID).Msg("moderator_demotion_user_auth_cache_invalidate_failed")
 				}
 
 				// Persistance asynchrone du grade utilisateur via EnqueueDB (PostgreSQL / MongoDB)

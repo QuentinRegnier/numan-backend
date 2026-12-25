@@ -1,7 +1,7 @@
 package compliance_models
 
 import (
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

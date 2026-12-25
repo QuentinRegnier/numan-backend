@@ -22,7 +22,7 @@ const GlobalPOIGeoIndexKey = "global"
 // GetPOIFromObjectCache récupère un POI unique depuis le cache objet Redis L1.
 func GetPOIFromObjectCache(ctx context.Context, poiID int64) (map_models.POIPayload, error) {
 	var poi map_models.POIPayload
-	errRedis := redis.POIs.GetObject(ctx, poiID, &poi)
+	errRedis := redis.POIs.GetObjectInt64(ctx, poiID, &poi)
 	if errRedis != nil {
 		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return map_models.POIPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Point d'intérêt introuvable dans le cache.", errRedis)
@@ -63,7 +63,7 @@ func GetPOIsBatchFromObjectCache(ctx context.Context, poiIDs []int64) (map[int64
 			continue
 		}
 		var poi map_models.POIPayload
-		if errUnmarshal := msgpack.Unmarshal(rawBytes, &poi); errUnmarshal != nil {
+		if errUnmarshal := redis.UnmarshalMsgPackBytes(rawBytes, &poi); errUnmarshal != nil {
 			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi", id).Msg("poi_l1_unmarshal_failed")
 			missingIDs = append(missingIDs, id)
 			continue
@@ -74,15 +74,60 @@ func GetPOIsBatchFromObjectCache(ctx context.Context, poiIDs []int64) (map[int64
 	return found, missingIDs, nil
 }
 
-// SetPOIInObjectCache indexe un POI dans l'Object Cache L1 (TTL 0) et dans l'index spatial GEO L1.
-func SetPOIInObjectCache(ctx context.Context, poi map_models.POIPayload) error {
-	if err := redis.POIs.SetObject(ctx, poi.ID, poi); err != nil {
+// GetPOIsSliceFromObjectCache récupère un lot de POIs directement dans une slice ordonnée sans allouer de map intermédiaire.
+func GetPOIsSliceFromObjectCache(ctx context.Context, poiIDs []int64) ([]map_models.POIPayload, []int64, error) {
+	if len(poiIDs) == 0 {
+		return nil, nil, nil
+	}
+
+	res, err := redis.POIs.GetMany(ctx, poiIDs)
+	if err != nil {
+		return nil, poiIDs, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de récupérer le lot de points d'intérêt depuis l'Object Cache.",
+			err,
+		)
+	}
+
+	pois := make([]map_models.POIPayload, 0, len(res.Found))
+	var missingIDs []int64
+	for _, id := range poiIDs {
+		rawBytes, ok := res.Found[id]
+		if !ok || len(rawBytes) == 0 {
+			missingIDs = append(missingIDs, id)
+			continue
+		}
+		var poi map_models.POIPayload
+		if errUnmarshal := redis.UnmarshalMsgPackBytes(rawBytes, &poi); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi", id).Msg("poi_l1_unmarshal_failed")
+			missingIDs = append(missingIDs, id)
+			continue
+		}
+		pois = append(pois, poi)
+	}
+
+	return pois, missingIDs, nil
+}
+
+// SetPOIObjectOnlyInCache met à jour uniquement l'Object Cache L1 d'un POI sans ré-écrire dans l'index spatial GEO.
+// À utiliser lorsque seules les métadonnées non spatiales (note, nombre d'avis, updated_at) ont changé.
+func SetPOIObjectOnlyInCache(ctx context.Context, poi map_models.POIPayload) error {
+	if err := redis.POIs.SetObjectInt64(ctx, poi.ID, &poi); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de sauvegarder le point d'intérêt dans l'Object Cache.",
 			err,
 		)
+	}
+	return nil
+}
+
+// SetPOIInObjectCache indexe un POI dans l'Object Cache L1 (TTL 0) et dans l'index spatial GEO L1.
+func SetPOIInObjectCache(ctx context.Context, poi map_models.POIPayload) error {
+	if err := SetPOIObjectOnlyInCache(ctx, poi); err != nil {
+		return err
 	}
 	if err := redis.POIsGeo.GeoAdd(ctx, GlobalPOIGeoIndexKey, poi.Longitude, poi.Latitude, poi.ID); err != nil {
 		return numan_error.NewAppError(
@@ -101,18 +146,30 @@ func SetPOIsBatchInObjectCache(ctx context.Context, pois []map_models.POIPayload
 		return nil
 	}
 
-	objMap := make(map[int64]any, len(pois))
+	encoded := make([]redis.EncodedInt64Item, 0, len(pois))
 	geoItems := make([]redis.GeoLocationItem, 0, len(pois))
-	for _, p := range pois {
-		objMap[p.ID] = p
+	for i := range pois {
+		raw, errMarshal := msgpack.Marshal(&pois[i])
+		if errMarshal != nil {
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de sérialiser le point d'intérêt pour l'Object Cache.",
+				errMarshal,
+			)
+		}
+		encoded = append(encoded, redis.EncodedInt64Item{
+			ID:   pois[i].ID,
+			Data: raw,
+		})
 		geoItems = append(geoItems, redis.GeoLocationItem{
-			MemberID:  p.ID,
-			Longitude: p.Longitude,
-			Latitude:  p.Latitude,
+			MemberID:  pois[i].ID,
+			Longitude: pois[i].Longitude,
+			Latitude:  pois[i].Latitude,
 		})
 	}
 
-	if err := redis.POIs.SetMany(ctx, objMap); err != nil {
+	if err := redis.POIs.SetManyRaw(ctx, encoded); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,

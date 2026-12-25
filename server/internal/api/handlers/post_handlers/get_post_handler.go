@@ -1,6 +1,7 @@
 package post_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -82,7 +83,7 @@ func GetPostHandler(c *gin.Context) {
 	}
 
 	var input post_models.GetPostInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou post_ids manquants.", err))
 		return
 	}
@@ -95,5 +96,5 @@ func GetPostHandler(c *gin.Context) {
 	}
 
 	// Le routeur HTTP sert directement la structure DTO propre
-	c.JSON(http.StatusOK, results)
+	jsoncodec.WriteJSON(c, http.StatusOK, results)
 }

@@ -254,7 +254,7 @@ func (basket *candidateBasket) fetchDeterministicallyFromZSET(ctx context.Contex
 	}
 
 	// 1. Déterminer la taille totale disponible dans le rayon (ZSET)
-	totalElements, err := redis.ZCard(ctx, zsetKey)
+	totalElements, err := cachedZCard(ctx, zsetKey)
 	if err != nil || totalElements == 0 {
 		return 0
 	}
@@ -326,7 +326,7 @@ func (basket *candidateBasket) fetchDeterministicallyFromZSET(ctx context.Contex
 		}
 
 		// 1 seul RTT pipeline Redis (CF.MEXISTS) pour tout le lot au lieu de N appels séquentiels
-		seenMap := service.HasSeenBatch(ctx, userID, candidatesToCheck)
+		seenMap := cachedHasSeenBatch(ctx, userID, candidatesToCheck)
 		for _, parsedID := range candidatesToCheck {
 			if seenMap != nil && seenMap[parsedID] {
 				continue

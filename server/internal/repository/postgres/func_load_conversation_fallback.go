@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"

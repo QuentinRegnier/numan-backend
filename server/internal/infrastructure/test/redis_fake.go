@@ -3,8 +3,10 @@ package test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"io"
 	"math"
 	"net"
@@ -58,6 +60,7 @@ type FakeRedisServer struct {
 	geos               map[string]map[string]geoPoint
 	lists              map[string][]string
 	ttls               map[string]time.Duration
+	scripts            map[string]string
 	failCmds           map[string]error
 	failKeys           map[string]error
 	pubsubMu           sync.Mutex
@@ -88,6 +91,7 @@ func newFakeRedisServer(t testing.TB) (*FakeRedisServer, *goredis.Client) {
 		geos:            make(map[string]map[string]geoPoint),
 		lists:           make(map[string][]string),
 		ttls:            make(map[string]time.Duration),
+		scripts:         make(map[string]string),
 		failCmds:        make(map[string]error),
 		failKeys:        make(map[string]error),
 		pubsubSub:       make(map[string][]net.Conn),
@@ -137,6 +141,10 @@ func SetupTestRedis(t *testing.T) *FakeRedisServer {
 // SetupTestRedisTB démarre un FakeRedisServer pour *testing.T comme pour *testing.B.
 func SetupTestRedisTB(t testing.TB) *FakeRedisServer {
 	t.Helper()
+	if _, isBench := t.(*testing.B); isBench && IsRealBenchEnabled() {
+		_ = SetupRealRedisTB(t)
+		return nil
+	}
 	srv, client := newFakeRedisServer(t)
 	infraRedis.Rdb = client
 	infraRedis.RdbCore = client
@@ -146,7 +154,75 @@ func SetupTestRedisTB(t testing.TB) *FakeRedisServer {
 	return srv
 }
 
-// SetupTestRedisMultiTier démarre 3 serveurs FakeRedis indépendants (Core, Objects, PubSub) pour tester l'isolation des tiers.
+// Get retourne la valeur d'une clé string stockée dans FakeRedisServer.
+func (srv *FakeRedisServer) Get(key string) (string, error) {
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	val, ok := srv.strings[key]
+	if !ok {
+		return "", goredis.Nil
+	}
+	return val, nil
+}
+
+// HGet retourne la valeur d'un champ d'un hash stocké dans FakeRedisServer.
+func (srv *FakeRedisServer) HGet(key, field string) (string, error) {
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	h, ok := srv.hashes[key]
+	if !ok {
+		return "", goredis.Nil
+	}
+	val, exists := h[field]
+	if !exists {
+		return "", goredis.Nil
+	}
+	return val, nil
+}
+
+// ZScore retourne le score d'un membre ZSET stocké dans FakeRedisServer.
+func (srv *FakeRedisServer) ZScore(key, member string) (float64, error) {
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	zs, ok := srv.zsets[key]
+	if !ok {
+		return 0, goredis.Nil
+	}
+	score, exists := zs[member]
+	if !exists {
+		return 0, goredis.Nil
+	}
+	return score, nil
+}
+
+// LRange retourne une tranche d'une liste stockée dans FakeRedisServer.
+func (srv *FakeRedisServer) LRange(key string, start, stop int64) ([]string, error) {
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	lst := srv.lists[key]
+	n := int64(len(lst))
+	if n == 0 {
+		return nil, nil
+	}
+	if start < 0 {
+		start += n
+	}
+	if stop < 0 {
+		stop += n
+	}
+	if start < 0 {
+		start = 0
+	}
+	if stop >= n {
+		stop = n - 1
+	}
+	if start > stop {
+		return nil, nil
+	}
+	out := make([]string, stop-start+1)
+	copy(out, lst[start:stop+1])
+	return out, nil
+}
 func SetupTestRedisMultiTier(t *testing.T) (coreSrv, objectsSrv, pubsubSrv *FakeRedisServer) {
 	t.Helper()
 	coreSrv, coreClient := newFakeRedisServer(t)
@@ -1909,6 +1985,21 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		}
 		return respNil()
 
+	case "ZMSCORE":
+		key := args[1]
+		zs := s.zsets[key]
+		out := make([]string, len(args)-2)
+		for i, member := range args[2:] {
+			if zs != nil {
+				if sc, ok := zs[member]; ok {
+					out[i] = respBulk(strconv.FormatFloat(sc, 'f', -1, 64))
+					continue
+				}
+			}
+			out[i] = respNil()
+		}
+		return respArray(out)
+
 	case "ZRANGE", "ZREVRANGE":
 		key := args[1]
 		start, err := strconv.ParseInt(args[2], 10, 64)
@@ -2054,15 +2145,35 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 				return respErr(ferr.Error())
 			}
 		}
-		return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+		if len(args) < 3 {
+			return respErr("wrong number of arguments for EVALSHA")
+		}
+		script, ok := s.scripts[strings.ToLower(args[1])]
+		if !ok {
+			return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+		}
+		evalArgs := make([]string, len(args))
+		copy(evalArgs, args)
+		evalArgs[1] = script
+		return s.execEval(evalArgs)
 
 	case "SCRIPT":
 		if len(args) >= 3 && strings.ToUpper(args[1]) == "LOAD" {
-			return respBulk("fakesha")
+			sum := sha1.Sum([]byte(args[2]))
+			sha := hex.EncodeToString(sum[:])
+			s.scripts[sha] = args[2]
+			return respBulk(sha)
+		}
+		if len(args) >= 2 && strings.ToUpper(args[1]) == "FLUSH" {
+			clear(s.scripts)
 		}
 		return respSimple("OK")
 
 	case "EVAL":
+		if len(args) >= 2 {
+			sum := sha1.Sum([]byte(args[1]))
+			s.scripts[hex.EncodeToString(sum[:])] = args[1]
+		}
 		return s.execEval(args)
 
 	default:
@@ -2114,6 +2225,42 @@ func (s *FakeRedisServer) execEval(args []string) string {
 			return respBulk(strconv.FormatFloat(sc, 'f', -1, 64))
 		}
 		return respNil()
+	}
+
+	// 1b. zWindowTrackAndCountScript (ZREMRANGEBYSCORE + conditional ZADD/EXPIRE + ZCARD)
+	if strings.Contains(script, "ZREMRANGEBYSCORE") && strings.Contains(script, "ZCARD") {
+		if len(keys) < 1 || len(argv) < 4 {
+			return respErr("wrong number of arguments for zWindowTrackAndCountScript")
+		}
+		key := keys[0]
+		cutoffMs, err := strconv.ParseFloat(argv[0], 64)
+		if err != nil {
+			return respErr("value is not a valid float")
+		}
+		createdMs, err := strconv.ParseFloat(argv[1], 64)
+		if err != nil {
+			return respErr("value is not a valid float")
+		}
+		member := argv[2]
+		ttlSec, _ := strconv.ParseInt(argv[3], 10, 64)
+
+		if zs := s.zsets[key]; zs != nil {
+			for m, sc := range zs {
+				if sc <= cutoffMs {
+					delete(zs, m)
+				}
+			}
+		}
+		if createdMs >= cutoffMs {
+			if s.zsets[key] == nil {
+				s.zsets[key] = make(map[string]float64)
+			}
+			s.zsets[key][member] = createdMs
+			if ttlSec > 0 {
+				s.ttls[key] = time.Duration(ttlSec) * time.Second
+			}
+		}
+		return respInt(int64(len(s.zsets[key])))
 	}
 
 	// 2. applyVariablesPatchScript
@@ -2183,6 +2330,42 @@ func (s *FakeRedisServer) execEval(args []string) string {
 			return respInt(1)
 		}
 		return respInt(0)
+	}
+
+	// 5. saddIfExistsWithTTLScript
+	if strings.Contains(script, "SADD") && strings.Contains(script, "SCARD") && len(keys) == 1 && len(argv) >= 2 {
+		key := keys[0]
+		set, ok := s.sets[key]
+		if !ok {
+			return respArray([]string{respInt(0), respInt(0), respInt(0)})
+		}
+		var added int64
+		if _, exists := set[argv[0]]; !exists {
+			set[argv[0]] = struct{}{}
+			added = 1
+		}
+		if ttlSec, err := strconv.ParseInt(argv[1], 10, 64); err == nil && ttlSec > 0 {
+			s.ttls[key] = time.Duration(ttlSec) * time.Second
+		}
+		return respArray([]string{respInt(1), respInt(added), respInt(int64(len(set)))})
+	}
+
+	// 6. sremWithTTLScript
+	if strings.Contains(script, "SREM") && strings.Contains(script, "SCARD") && len(keys) == 1 && len(argv) >= 2 {
+		key := keys[0]
+		set, ok := s.sets[key]
+		if !ok {
+			return respArray([]string{respInt(0), respInt(0), respInt(0)})
+		}
+		var removed int64
+		if _, exists := set[argv[0]]; exists {
+			delete(set, argv[0])
+			removed = 1
+			if ttlSec, err := strconv.ParseInt(argv[1], 10, 64); err == nil && ttlSec > 0 {
+				s.ttls[key] = time.Duration(ttlSec) * time.Second
+			}
+		}
+		return respArray([]string{respInt(1), respInt(removed), respInt(int64(len(set)))})
 	}
 
 	return respNil()

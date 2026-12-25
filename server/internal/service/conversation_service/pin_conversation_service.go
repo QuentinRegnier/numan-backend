@@ -63,15 +63,24 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		return conversation_models.PinConversationOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Vous ne pouvez épingler que 3 conversations au maximum.", nil)
 	}
 
-	// Détermination du slot vide (0, 1 ou 2)
-	usedSlotsMap := make(map[int]bool)
+	// Détermination du slot vide (0, 1 ou 2) sans allocation heap pour les cas usuels (<= 8)
+	maxPin := variables.MaxPinConversation
+	var usedSlotsStack [8]bool
+	var usedSlots []bool
+	if maxPin <= len(usedSlotsStack) {
+		usedSlots = usedSlotsStack[:maxPin]
+	} else {
+		usedSlots = make([]bool, maxPin)
+	}
 	for _, indexValue := range pinnedIndices {
-		usedSlotsMap[indexValue] = true
+		if indexValue >= 0 && indexValue < maxPin {
+			usedSlots[indexValue] = true
+		}
 	}
 
 	availableSlotIndex := -1
-	for slotIterator := 0; slotIterator < variables.MaxPinConversation; slotIterator++ {
-		if !usedSlotsMap[slotIterator] {
+	for slotIterator := 0; slotIterator < maxPin; slotIterator++ {
+		if !usedSlots[slotIterator] {
 			availableSlotIndex = slotIterator
 			break
 		}
@@ -95,7 +104,8 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+	latestActivityTimestampMs, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, memberLiteRequest, 0, false)
+	if errSpeed != nil {
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("conversation_pin_member_speed_cache_update_failed")
 	}
 
@@ -107,7 +117,10 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 	}
 
 	// ── ÉTAPE 5 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
+	// UpdateMemberSpeedCacheWithTimestamp a déjà mis à jour InboxActivity en pipeline si errSpeed == nil.
+	if errSpeed != nil || latestActivityTimestampMs <= 0 {
+		latestActivityTimestampMs = cache_service.TouchInboxActivity(ctx, callerID)
+	}
 
 	return conversation_models.PinConversationOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

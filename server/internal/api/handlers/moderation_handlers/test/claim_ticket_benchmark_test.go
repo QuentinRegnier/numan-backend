@@ -17,8 +17,9 @@ import (
 
 func BenchmarkClaimTicketHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 
 	r := gin.New()
 	r.POST("/moderation/tickets/claim", func(c *gin.Context) {

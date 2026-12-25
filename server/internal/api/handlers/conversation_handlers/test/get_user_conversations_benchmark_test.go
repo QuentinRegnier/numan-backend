@@ -1,7 +1,6 @@
 package conversation_handlers_benchmark_test
 
 import (
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -14,12 +13,9 @@ import (
 
 func BenchmarkGetUserConversationsHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 	seedConvBench(b, 6302, 301, 302)
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
 
 	r := gin.New()
 	r.POST("/conversation/user/get", func(c *gin.Context) {

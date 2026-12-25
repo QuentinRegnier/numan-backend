@@ -103,4 +103,32 @@ func TestHandlers_ErrorContractAndNoDoubleWrap(t *testing.T) {
 			})
 		}
 	}
+
+	publicJSONHandlers := []struct {
+		name string
+		fn   gin.HandlerFunc
+	}{
+		{name: "LoginHandler", fn: auth_handlers.LoginHandler},
+		{name: "SignUpHandler", fn: auth_handlers.SignUpHandler},
+	}
+
+	for _, h := range publicJSONHandlers {
+		t.Run(h.name+"/malformed_json_returns_400_without_internal_leak", func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("trace_id", "trace-public-bad-json")
+			c.Request = httptest.NewRequest(http.MethodPost, "/test", bytes.NewBufferString(`{malformed-json`))
+			c.Request.Header.Set("Content-Type", "application/json")
+
+			h.fn(c)
+
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			var resp numan_error.PublicErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, numan_error.CodeInvalidPayload, resp.Code)
+			assert.Equal(t, "trace-public-bad-json", resp.TraceID)
+			assert.NotEmpty(t, resp.Error)
+			assert.NotContains(t, resp.Error, "invalid character")
+		})
+	}
 }

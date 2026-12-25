@@ -1,0 +1,19 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — map_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T16:01:52+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetPOIsInBBox_Redis           | POST /map/poi/get            | redis    | 200 POIs     |     1238 |      1062987 |     1.0630 |     444940 |       1873
+BenchmarkStressGetPOIsInBBox_Mongo           | POST /map/poi/get            | mongo    | 200 POIs     |      535 |      2081316 |     2.0813 |     919448 |       8142
+BenchmarkStressGetPOIsInBBox_Postgres        | POST /map/poi/get            | postgres | 200 POIs     |      544 |      2085187 |     2.0852 |     909234 |       8141
+BenchmarkStressSetPOIReview_Redis            | POST /map/poi/review/set     | redis    | 100 reviews  |      962 |      1253298 |     1.2533 |      24359 |        322
+BenchmarkStressSetPOIReview_Mongo            | POST /map/poi/review/set     | mongo    | 100 reviews  |      320 |      3906349 |     3.9063 |      51980 |        853
+BenchmarkStressSetPOIReview_Postgres         | POST /map/poi/review/set     | postgres | 100 reviews  |      282 |      4441209 |     4.4412 |      60960 |        965
+BenchmarkStressGetPOIReviews_Redis           | POST /map/poi/review/get     | redis    | 100 reviews  |       36 |     32002164 |    32.0022 |     678103 |       8084
+BenchmarkStressGetPOIReviews_Mongo           | POST /map/poi/review/get     | mongo    | 100 reviews  |      140 |      7917466 |     7.9175 |     163090 |       2329
+BenchmarkStressGetPOIReviews_Postgres        | POST /map/poi/review/get     | postgres | 100 reviews  |      138 |      8233956 |     8.2340 |     164220 |       2329
+BenchmarkStressDeletePOIReview_Redis         | DELETE /map/poi/review/delete | redis    | 100 reviews  |     2263 |       529343 |     0.5293 |      12497 |        159
+BenchmarkStressDeletePOIReview_Mongo         | DELETE /map/poi/review/delete | mongo    | 100 reviews  |      702 |      1714617 |     1.7146 |      18730 |        339
+BenchmarkStressDeletePOIReview_Postgres      | DELETE /map/poi/review/delete | postgres | 100 reviews  |      664 |      1727354 |     1.7274 |      19477 |        339
+========================================================================================================================

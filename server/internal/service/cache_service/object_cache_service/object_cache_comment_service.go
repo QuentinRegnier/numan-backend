@@ -1,9 +1,11 @@
 package object_cache_service
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -11,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ############################################################################
@@ -32,6 +35,42 @@ func GetCommentFromObjectCache(ctx context.Context, commentID int64) (comment_mo
 	return commentPayload, nil
 }
 
+var commentBatchBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 2048))
+	},
+}
+
+// GetCommentsFromObjectCacheBatch récupère un lot de commentaires depuis le cache L1 en un seul MGET/pipeline
+// sans allocation de map intermédiaire ni copie []byte.
+// Retourne la map des commentaires décodés ainsi que la liste des IDs absents ou illisibles.
+func GetCommentsFromObjectCacheBatch(ctx context.Context, commentIDs []int64) (map[int64]comment_models.CommentPayload, []int64, error) {
+	if len(commentIDs) == 0 {
+		return make(map[int64]comment_models.CommentPayload), nil, nil
+	}
+
+	raws, hits, errRedis := redis.Comments.MGetInt64Strings(ctx, commentIDs)
+	if errRedis != nil {
+		return nil, nil, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de récupérer le lot de commentaires depuis l'Object Cache.", errRedis)
+	}
+
+	found := make(map[int64]comment_models.CommentPayload, len(commentIDs))
+	var missing []int64
+	for i, id := range commentIDs {
+		if !hits[i] {
+			missing = append(missing, id)
+			continue
+		}
+		var payload comment_models.CommentPayload
+		if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &payload); errUnmarshal != nil {
+			missing = append(missing, id)
+			continue
+		}
+		found[id] = payload
+	}
+	return found, missing, nil
+}
+
 // SetCommentInObjectCache enregistre ou met à jour un commentaire dans le cache L1.
 func SetCommentInObjectCache(ctx context.Context, commentPayload comment_models.CommentPayload) error {
 	errRedis := redis.Comments.SetObject(ctx, commentPayload.ID, commentPayload)
@@ -40,6 +79,81 @@ func SetCommentInObjectCache(ctx context.Context, commentPayload comment_models.
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de sauvegarder le commentaire dans l'Object Cache.",
+			errRedis,
+		)
+	}
+	return nil
+}
+
+// SetCommentsInObjectCacheBatch enregistre un lot de commentaires dans l'Object Cache L1 en un seul pipeline (SetManyRaw)
+// avec encodage MsgPack dans un buffer poolé unique pour éliminer le boxing et les allocations répétées.
+func SetCommentsInObjectCacheBatch(ctx context.Context, comments []comment_models.CommentPayload) error {
+	if len(comments) == 0 {
+		return nil
+	}
+	if len(comments) == 1 {
+		return SetCommentInObjectCache(ctx, comments[0])
+	}
+
+	buf := commentBatchBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 1<<20 {
+			commentBatchBufPool.Put(buf)
+		}
+	}()
+
+	enc := msgpack.GetEncoder()
+	enc.Reset(buf)
+	offsets := make([]int, len(comments))
+	for i := range comments {
+		offsets[i] = buf.Len()
+		if err := enc.Encode(&comments[i]); err != nil {
+			msgpack.PutEncoder(enc)
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible d'encoder le lot de commentaires pour l'Object Cache.",
+				err,
+			)
+		}
+	}
+	msgpack.PutEncoder(enc)
+
+	allBytes := buf.Bytes()
+	items := make([]redis.EncodedInt64Item, len(comments))
+	for i := range comments {
+		end := len(allBytes)
+		if i+1 < len(comments) {
+			end = offsets[i+1]
+		}
+		items[i] = redis.EncodedInt64Item{
+			ID:   comments[i].ID,
+			Data: allBytes[offsets[i]:end],
+		}
+	}
+
+	if errRedis := redis.Comments.SetManyRaw(ctx, items); errRedis != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de sauvegarder le lot de commentaires dans l'Object Cache.",
+			errRedis,
+		)
+	}
+	return nil
+}
+
+// AddCommentsToZSETBatch réhydrate en 1 seul pipeline les ZSETs de commentaires de plusieurs posts.
+func AddCommentsToZSETBatch(ctx context.Context, items []redis.ZSetCapBatchItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if errRedis := redis.PostComments.ZAddWithCapBatch(ctx, items, variables.MaxZsetPostComment); errRedis != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible d'ajouter les commentaires aux ZSETs du cache.",
 			errRedis,
 		)
 	}
@@ -95,9 +209,7 @@ func AddCommentToZSET(ctx context.Context, postID int64, commentID int64, commen
 		)
 	}
 
-	if errTTL := redis.PostComments.RefreshTTL(ctx, postID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).PostID(postID).Msg("post_comments_zset_ttl_refresh_failed")
-	}
+	// ZAddWithCap applique déjà le DefaultTTL atomiquement dans le script Lua (zaddCapScript).
 	return nil
 }
 
@@ -132,9 +244,7 @@ func IncrementCommentScoreInZSET(ctx context.Context, postID int64, commentID in
 		)
 	}
 
-	if errTTL := redis.PostComments.RefreshTTL(ctx, postID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).PostID(postID).Msg("post_comments_zset_ttl_refresh_failed")
-	}
+	// ZAddWithCap applique déjà le DefaultTTL atomiquement dans le script Lua (zaddCapScript).
 	return nil
 }
 
@@ -146,9 +256,9 @@ func PurgePostCommentsFromL1(ctx context.Context, postID int64) {
 		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).PostID(postID).Action(numan_log.ActionEvict).Msg("post_comments_zset_list_for_purge_failed")
 	} else {
 		parsedCommentIDsList := pkg.ParseInt64List(idStringsList)
-		for _, parsedCommentID := range parsedCommentIDsList {
-			if errDel := DeleteCommentFromObjectCache(ctx, parsedCommentID); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).CommentID(parsedCommentID).Action(numan_log.ActionEvict).Msg("comment_object_cache_purge_failed")
+		if len(parsedCommentIDsList) > 0 {
+			if errDel := redis.Comments.DeleteMany(ctx, parsedCommentIDsList); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).PostID(postID).Action(numan_log.ActionEvict).Msg("comment_object_cache_batch_purge_failed")
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package comment_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -10,6 +11,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/comment_service"
 )
+
+var msgCommentUpdatedJSON = []byte(`{"message":"Commentaire mis à jour avec succès"}`)
 
 // UpdateCommentHandler godoc
 // @Summary      Modifier un commentaire
@@ -114,7 +117,7 @@ func UpdateCommentHandler(c *gin.Context) {
 	}
 
 	var input comment_models.UpdateCommentInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou champs manquants.", err))
 		return
 	}
@@ -125,5 +128,5 @@ func UpdateCommentHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Commentaire mis à jour avec succès"})
+	c.Data(http.StatusOK, jsonContentType, msgCommentUpdatedJSON)
 }

@@ -2,8 +2,8 @@ package redis
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"net/http"
 	"strings"
 	"time"
@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	watermarkIngestNoncePrefix       = "watermark:ingest:nonce:"
-	watermarkIngestLeaseReqPrefix    = "watermark:ingest:lease_req:"
-	watermarkIngestRenderReqPrefix   = "watermark:ingest:render_req:"
+	watermarkIngestNoncePrefix     = "watermark:ingest:nonce:"
+	watermarkIngestLeaseReqPrefix  = "watermark:ingest:lease_req:"
+	watermarkIngestRenderReqPrefix = "watermark:ingest:render_req:"
 )
 
 // ClaimWatermarkIngestNonce atomically records an internal worker-ingest request nonce in Redis

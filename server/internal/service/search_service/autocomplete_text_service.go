@@ -3,6 +3,7 @@ package search_service
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -33,14 +34,33 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 		Communities: search_models.CommunitySearchOutput{Communities: make([]conversation_models.CommunityLiteView, 0)},
 	}
 
-	// ── ÉTAPE 1 : RECHERCHE DES UTILISATEURS (CACHE L1) ─────────────────────
+	// ── ÉTAPE 1 : RECHERCHE PARALLÈLE UTILISATEURS & COMMUNAUTÉS (CACHE L1) ─
 	usersSearchInput := search_models.UserSearchInput{
 		Prefix: input.Query,
 		Limit:  input.Limit,
 		Offset: input.Offset,
 	}
+	communitiesSearchInput := search_models.CommunitySearchInput{
+		Prefix: input.Query,
+		Limit:  input.Limit,
+		Offset: input.Offset,
+	}
 
-	usersOutput, errUsers := searchUsers(ctx, callerID, usersSearchInput)
+	var (
+		usersOutput       search_models.UserSearchOutput
+		errUsers          error
+		communitiesOutput search_models.CommunitySearchOutput
+		errCommunities    error
+		wg                sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		communitiesOutput, errCommunities = searchCommunities(ctx, callerID, communitiesSearchInput)
+	}()
+	usersOutput, errUsers = searchUsers(ctx, callerID, usersSearchInput)
+	wg.Wait()
+
 	if errUsers != nil {
 		if appErr, ok := numan_error.AsAppError(errUsers); ok && appErr.HTTPStatus < http.StatusInternalServerError {
 			// Error already wrapped by searchUsers; propagate it without wrapping again.
@@ -51,14 +71,6 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 		autocompleteOutput.Users = usersOutput
 	}
 
-	// ── ÉTAPE 2 : RECHERCHE DES COMMUNAUTÉS (CACHE L1) ──────────────────────
-	communitiesSearchInput := search_models.CommunitySearchInput{
-		Prefix: input.Query,
-		Limit:  input.Limit,
-		Offset: input.Offset,
-	}
-
-	communitiesOutput, errCommunities := searchCommunities(ctx, callerID, communitiesSearchInput)
 	if errCommunities != nil {
 		if appErr, ok := numan_error.AsAppError(errCommunities); ok && appErr.HTTPStatus < http.StatusInternalServerError {
 			// Error already wrapped by searchCommunities; propagate it without wrapping again.

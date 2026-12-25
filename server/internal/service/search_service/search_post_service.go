@@ -10,7 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/post_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -52,15 +51,12 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 	input.Query = strings.TrimSpace(input.Query)
 
 	callerLang := variables.DefaultContentLanguage
-	if callerID > 0 {
-		if settings, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil {
-			if variables.IsSupportedLanguage(settings.DisplayAndContent.Language) {
-				callerLang = settings.DisplayAndContent.Language
-			}
-		}
+	if input.Lang != variables.LangLegacyUnknown {
+		callerLang = input.Lang
 	}
 
 	var resolvedPostIDs []int64
+	var preloadedPosts []post_models.PostPayload
 	hasQueryBeenIntercepted := false
 	targetOrderMode := mapFilterToOrderMode(input.Filter)
 
@@ -86,9 +82,7 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 				return search_models.SearchPostOutput{}, errRedis
 			}
 
-			for _, payload := range rankedPayloadsFromCache {
-				resolvedPostIDs = append(resolvedPostIDs, payload.ID)
-			}
+			preloadedPosts = rankedPayloadsFromCache
 			hasQueryBeenIntercepted = true
 		}
 	}
@@ -104,16 +98,14 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 			if targetOrderMode == variables.OrderModeRecent {
 				tagPayloadsFromCache, errCache := cache_service.GetTagPosts(ctx, cleanHashtagSlug, input.Offset, input.Limit, callerLang)
 				if errCache == nil {
-					for _, payload := range tagPayloadsFromCache {
-						resolvedPostIDs = append(resolvedPostIDs, payload.ID)
-					}
+					preloadedPosts = tagPayloadsFromCache
 					hasQueryBeenIntercepted = true
 				}
 			} else {
 				// Si on veut trier ("Le tag #nature le plus liké"), on DOIT déléguer au L3
 				pgIDs, errPg := postgres.FuncSearchPostIDsByTag(ctx, cleanHashtagSlug, targetOrderMode, input.Offset, input.Limit, callerLang)
 				if errPg == nil {
-					resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
+					resolvedPostIDs = pgIDs
 					hasQueryBeenIntercepted = true
 				} else {
 					numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Str("tag", cleanHashtagSlug).Msg("search_posts_by_tag_l3_failed")
@@ -133,7 +125,7 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 		if errCache == nil && len(usersList) > 0 && strings.ToLower(usersList[0].Username) == targetUsername {
 			pgIDs, errPg := postgres.FuncSearchPostIDsByUsers(ctx, []int64{usersList[0].ID}, targetOrderMode, input.Offset, input.Limit)
 			if errPg == nil {
-				resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
+				resolvedPostIDs = pgIDs
 				hasQueryBeenIntercepted = true
 			} else {
 				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(usersList[0].ID).Msg("search_posts_by_author_l3_failed")
@@ -149,12 +141,12 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 			// Error already wrapped by postgres.FuncSearchPostIDsByText; propagate it without wrapping again.
 			return search_models.SearchPostOutput{}, errPg
 		}
-		resolvedPostIDs = append(resolvedPostIDs, pgIDs...)
+		resolvedPostIDs = pgIDs
 	}
 
 	// ── ÉTAPE 5 : COUPE-CIRCUIT (AUCUN RÉSULTAT) ────────────────────────────
 
-	if len(resolvedPostIDs) == 0 {
+	if len(preloadedPosts) == 0 && len(resolvedPostIDs) == 0 {
 		return search_models.SearchPostOutput{
 			Posts:                   make([]post_models.GetPostOutput, 0),
 			HasTrendFilterAvailable: true,
@@ -163,11 +155,17 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 
 	// ── ÉTAPE 6 : HYDRATATION FINALE UNIFIÉE VIA LE DOMAINE POST ────────────
 
-	hydrationRequestInput := post_models.GetPostInput{
-		PostIDs: resolvedPostIDs,
+	var (
+		fullyHydratedPostsResults []post_models.GetPostOutput
+		err                       error
+	)
+	if len(preloadedPosts) > 0 {
+		fullyHydratedPostsResults, err = post_service.GetPostsWithPreloaded(ctx, callerID, preloadedPosts)
+	} else {
+		fullyHydratedPostsResults, err = post_service.GetPosts(ctx, callerID, post_models.GetPostInput{
+			PostIDs: resolvedPostIDs,
+		})
 	}
-
-	fullyHydratedPostsResults, err := post_service.GetPosts(ctx, callerID, hydrationRequestInput)
 	if err != nil {
 		// Error already wrapped by post_service.GetPosts; propagate it without wrapping again.
 		return search_models.SearchPostOutput{}, err

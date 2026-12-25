@@ -136,7 +136,7 @@ func warmupSecondaryBuffersAsync(parentCtx context.Context, opts RefreshOptions,
 			wg.Add(1)
 			go func(slot int, key string, seed int64) {
 				defer wg.Done()
-				basket, errCollect := collectSingleBasketMultiLang(bgCtx, opts.UserID, seed, opts.Quotas, opts.PersonalOpts.Lang, opts.PersonalOpts.LangWeights)
+				basket, errCollect := collectSingleBasketMultiLang(withPreloadedTopTags(bgCtx, opts.PersonalOpts.UserTopTags), opts.UserID, seed, opts.Quotas, opts.PersonalOpts.Lang, opts.PersonalOpts.LangWeights)
 				if errCollect != nil {
 					results[slot] = secondaryResult{key: key, err: errCollect}
 					return
@@ -209,6 +209,14 @@ func HandlePullToRefresh(ctx context.Context, opts RefreshOptions) ([]int64, err
 
 // HandlePullToRefreshWithContext retourne les candidats du Feed enrichis de leur éventuel repost_context.
 func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([]FeedCandidateResult, error) {
+	results, _, err := HandlePullToRefreshWithContextAndState(ctx, opts)
+	return results, err
+}
+
+// HandlePullToRefreshWithContextAndState retourne les candidats du Feed ainsi que la lettre
+// du tampon actif (A/B/C) afin d'éviter une seconde lecture Redis GetUserFeedState côté appelant.
+func HandlePullToRefreshWithContextAndState(ctx context.Context, opts RefreshOptions) (results []FeedCandidateResult, activeFeed string, err error) {
+	activeFeed = "A"
 
 	// 1. Chargement ou Initialisation de l'état en RAM
 	feedState, err := GetUserFeedState(ctx, opts.UserID)
@@ -223,6 +231,12 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 			},
 		}
 	}
+	activeFeed = feedState.ActiveFeed
+	defer func() {
+		if feedState.ActiveFeed != "" {
+			activeFeed = feedState.ActiveFeed
+		}
+	}()
 
 	// ─────────────────────────────────────────────────────────────────────────────
 	// CAS A : GESTION EXPLICITE DU PULL-TO-REFRESH (/force)
@@ -268,6 +282,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 			feedState.Feeds["C"] = feedData{Seed: seedC, PostIDs: nil, Fused: false}
 
 			tClerk := time.Now()
+			ctx = withPreloadedTopTags(ctx, opts.PersonalOpts.UserTopTags)
 			basketA, err := collectSingleBasketMultiLang(ctx, opts.UserID, seedA, opts.Quotas, opts.PersonalOpts.Lang, opts.PersonalOpts.LangWeights)
 			if tm := FeedTimingFromContext(ctx); tm != nil {
 				elapsed := time.Since(tClerk)
@@ -275,7 +290,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 			}
 			if err != nil {
 				numan_log.Error(ctx).Err(err).Msg("feed_candidates_collect_failed")
-				return nil, err
+				return nil, activeFeed, err
 			}
 
 			var candidateIDsA []int64
@@ -296,7 +311,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 
 			scoredIDsA, errScore := buildPersonalizedFeed(ctx, personalOptsA)
 			if errScore != nil {
-				return nil, errScore
+				return nil, activeFeed, errScore
 			}
 
 			updatedFeedA := feedState.Feeds["A"]
@@ -328,7 +343,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 			tm.Record(func(t *FeedTimingBreakdown) { t.BufferSave += elapsed })
 		}
 		if err != nil {
-			return nil, err
+			return nil, activeFeed, err
 		}
 		if triggerSecondaryWarmup {
 			warmupSecondaryBuffersAsync(ctx, opts, warmupGeneratedAt, warmupSeedB, warmupSeedC)
@@ -346,7 +361,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 	// SCENARIO 1 : Le buffer actuel contient assez de posts pour satisfaire la demande client
 	if remainingPosts >= opts.FetchCount && opts.FetchCount > 0 {
 		endIndex := opts.LastSeenIndex + opts.FetchCount
-		return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:endIndex], activeFeedData.RepostContexts), nil
+		return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:endIndex], activeFeedData.RepostContexts), feedState.ActiveFeed, nil
 	}
 
 	// SCENARIO 2 & 3 : Le buffer est presque vide, il faut l'étendre
@@ -377,13 +392,14 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 	// SCENARIO 3 (EXTENSION INFINIE) : Si la fusion n'a rien apporté ou était déjà consommée, on ré-interroge Redis
 	if len(extendedCandidateIDs) == 0 {
 		tClerk := time.Now()
+		ctx = withPreloadedTopTags(ctx, opts.PersonalOpts.UserTopTags)
 		extendedBasket, err := collectSingleBasketMultiLang(ctx, opts.UserID, activeFeedData.Seed, opts.Quotas, opts.PersonalOpts.Lang, opts.PersonalOpts.LangWeights)
 		if tm := FeedTimingFromContext(ctx); tm != nil {
 			elapsed := time.Since(tClerk)
 			tm.Record(func(t *FeedTimingBreakdown) { t.ClerkCollect += elapsed })
 		}
 		if err != nil {
-			return nil, err
+			return nil, activeFeed, err
 		}
 
 		if extendedBasket != nil {
@@ -405,7 +421,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 
 	freshlyScoredFeedIDs, err := buildPersonalizedFeed(ctx, opts.PersonalOpts)
 	if err != nil {
-		return nil, err
+		return nil, activeFeed, err
 	}
 
 	// On greffe les nouveaux posts au flux actif existant
@@ -413,14 +429,14 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 	feedState.Feeds[feedState.ActiveFeed] = activeFeedData
 	err = saveUserFeedState(ctx, opts.UserID, feedState)
 	if err != nil {
-		return nil, err
+		return nil, activeFeed, err
 	}
 
 	newTotalPostsInActiveFeed := len(activeFeedData.PostIDs)
 
 	// Sécurité absolue (ex: base de données vide au lancement du projet)
 	if newTotalPostsInActiveFeed == 0 {
-		return []FeedCandidateResult{}, nil
+		return []FeedCandidateResult{}, activeFeed, nil
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────────
@@ -440,6 +456,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 
 		rotatedData := feedState.Feeds[feedState.ActiveFeed]
 		if len(rotatedData.PostIDs) == 0 {
+			ctx = withPreloadedTopTags(ctx, opts.PersonalOpts.UserTopTags)
 			rotatedBasket, errRot := collectSingleBasketMultiLang(ctx, opts.UserID, rotatedData.Seed, opts.Quotas, opts.PersonalOpts.Lang, opts.PersonalOpts.LangWeights)
 			if errRot == nil && rotatedBasket != nil {
 				var rotCandidates []int64
@@ -466,7 +483,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 			tm.Record(func(t *FeedTimingBreakdown) { t.BufferSave += elapsed })
 		}
 		if err != nil {
-			return nil, err
+			return nil, activeFeed, err
 		}
 
 		// On pioche instantanément le haut du nouveau panier
@@ -476,7 +493,7 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 		if rotatedEndIndex > len(rotatedFeedIDs) {
 			rotatedEndIndex = len(rotatedFeedIDs)
 		}
-		return buildFeedCandidateResults(rotatedFeedIDs[0:rotatedEndIndex], rotatedFeedData.RepostContexts), nil
+		return buildFeedCandidateResults(rotatedFeedIDs[0:rotatedEndIndex], rotatedFeedData.RepostContexts), feedState.ActiveFeed, nil
 	}
 
 	// Renvoi classique du bloc paginé
@@ -485,5 +502,5 @@ func HandlePullToRefreshWithContext(ctx context.Context, opts RefreshOptions) ([
 		finalEndIndex = newTotalPostsInActiveFeed // Prévention Out-Of-Bounds
 	}
 
-	return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:finalEndIndex], activeFeedData.RepostContexts), nil
+	return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:finalEndIndex], activeFeedData.RepostContexts), feedState.ActiveFeed, nil
 }

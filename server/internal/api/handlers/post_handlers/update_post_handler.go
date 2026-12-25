@@ -1,11 +1,13 @@
 package post_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/post_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -88,8 +90,10 @@ func UpdatePostHandler(c *gin.Context) {
 		return
 	}
 
-	var input post_models.UpdatePostInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	input := post_models.UpdatePostInput{
+		Lang: variables.LangLegacyUnknown,
+	}
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou validation échouée.", err))
 		return
 	}
@@ -100,5 +104,5 @@ func UpdatePostHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Post mis à jour avec succès"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Post mis à jour avec succès"})
 }

@@ -2,7 +2,6 @@ package two_factor_service
 
 import (
 	"context"
-	"reflect"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
@@ -34,7 +33,12 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 
 	// --- PARCOURS 1 : INSCRIPTION (SIGNUP AVEC ENREGISTREMENT DE PASSKEY) ---
 	if preAuth.Flow == "signup" {
-		if reflect.DeepEqual(input.PasskeyRegistration, two_factor_models.PasskeyRegistrationResponse{}) {
+		if input.PasskeyRegistration.CredentialID == "" &&
+			input.PasskeyRegistration.ClientDataJSON == "" &&
+			input.PasskeyRegistration.AuthenticatorData == "" &&
+			input.PasskeyRegistration.PublicKeyCOSE == "" &&
+			input.PasskeyRegistration.DeviceName == "" &&
+			len(input.PasskeyRegistration.Transports) == 0 {
 			return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Les données d'enregistrement de la Passkey sont requises.", nil)
 		}
 
@@ -83,7 +87,10 @@ func VerifyTwoFactorPasskey(ctx context.Context, input two_factor_models.VerifyT
 	}
 
 	// --- PARCOURS 2 : CONNEXION (LOGIN AVEC ASSERTION DE PASSKEY) ---
-	if reflect.DeepEqual(input.PasskeyAssertion, two_factor_models.PasskeyAssertionResponse{}) {
+	if input.PasskeyAssertion.CredentialID == "" &&
+		input.PasskeyAssertion.ClientDataJSON == "" &&
+		input.PasskeyAssertion.AuthenticatorData == "" &&
+		input.PasskeyAssertion.Signature == "" {
 		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'assertion de signature Passkey est requise.", nil)
 	}
 

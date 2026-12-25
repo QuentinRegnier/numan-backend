@@ -99,6 +99,33 @@ func (c *Collection) HGetAll(ctx context.Context, id any) (map[string]string, er
 	return c.client.HGetAll(ctx, c.Key(id)).Result()
 }
 
+// HGetAllBatch exécute HGETALL en pipeline sur plusieurs clés de la collection (Cluster-safe).
+// Retourne une tranche alignée positionnellement 1:1 avec `ids`.
+func (c *Collection) HGetAllBatch(ctx context.Context, ids []any) ([]map[string]string, error) {
+	if err := c.checkReady(); err != nil {
+		return nil, err
+	}
+	out := make([]map[string]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	pipe := c.client.Pipeline()
+	cmds := make([]*goredis.MapStringStringCmd, len(ids))
+	for i, id := range ids {
+		cmds[i] = pipe.HGetAll(ctx, c.Key(id))
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		m, err := cmd.Result()
+		if err == nil {
+			out[i] = m
+		}
+	}
+	return out, nil
+}
+
 // HMGet lit plusieurs champs d'un HASH en un seul aller-retour.
 func (c *Collection) HMGet(ctx context.Context, id any, fields ...string) ([]any, error) {
 	if err := c.checkReady(); err != nil {
@@ -312,4 +339,40 @@ func HLenOnObjects(ctx context.Context, fullKey string) (int64, error) {
 		return 0, ErrNotInitialized
 	}
 	return obj.HLen(ctx, fullKey).Result()
+}
+
+// UpsertArticleIndexOnObjects exécute en un seul pipeline Redis (1 RTT) HSET + ZADD + SET(init)
+// sur le Tier 2 Redis Object Pool pour un article.
+// Retourne (errFatal, errInitMarker) afin que l'échec du marqueur d'init reste best-effort.
+func UpsertArticleIndexOnObjects(ctx context.Context, dataKey, orderKey, initKey, field string, payload []byte, score float64) (error, error) {
+	obj := redisgo.ObjectClient()
+	if obj == nil {
+		return ErrNotInitialized, nil
+	}
+	pipe := obj.Pipeline()
+	hsetCmd := pipe.HSet(ctx, dataKey, field, payload)
+	zaddCmd := pipe.ZAdd(ctx, orderKey, goredis.Z{Score: score, Member: field})
+	initCmd := pipe.Set(ctx, initKey, "1", 0)
+	_, _ = pipe.Exec(ctx)
+	if err := hsetCmd.Err(); err != nil {
+		return err, nil
+	}
+	if err := zaddCmd.Err(); err != nil {
+		return err, nil
+	}
+	return nil, initCmd.Err()
+}
+
+// DeleteArticleIndexOnObjects exécute en un seul pipeline Redis (1 RTT) HDEL + ZREM
+// sur le Tier 2 Redis Object Pool pour un article.
+func DeleteArticleIndexOnObjects(ctx context.Context, dataKey, orderKey, field string) error {
+	obj := redisgo.ObjectClient()
+	if obj == nil {
+		return ErrNotInitialized
+	}
+	pipe := obj.Pipeline()
+	pipe.HDel(ctx, dataKey, field)
+	pipe.ZRem(ctx, orderKey, field)
+	_, err := pipe.Exec(ctx)
+	return err
 }

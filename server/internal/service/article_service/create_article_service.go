@@ -30,13 +30,14 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 	}
 
 	// Validation sémantique et activation des médias d'article (support cross-admin pour préfixe articles/)
-	if errMedia := media_service.ValidateAndActivateAdminArticleMedia(
+	resolvedMedia, errMedia := media_service.ValidateAndActivateAdminArticleMediaWithResolved(
 		ctx,
 		input.CoverMediaID,
 		input.MarkdownMediaID,
 		input.AttachmentMediaIDs,
-	); errMedia != nil {
-		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMedia; propagate it without wrapping again.
+	)
+	if errMedia != nil {
+		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMediaWithResolved; propagate it without wrapping again.
 		return article_models.CreateArticleOutput{}, errMedia
 	}
 
@@ -88,6 +89,6 @@ func CreateArticleService(ctx context.Context, adminID int64, input article_mode
 		Msg("article_created")
 
 	return article_models.CreateArticleOutput{
-		Article: BuildArticleDetailView(ctx, payload),
+		Article: buildArticleDetailViewWithResolvedMedia(payload, resolvedMedia),
 	}, nil
 }

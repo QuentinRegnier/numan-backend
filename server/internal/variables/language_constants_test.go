@@ -53,29 +53,27 @@ func TestLanguageConstantsAndHelpers(t *testing.T) {
 	})
 
 	t.Run("ResolveContentLanguage precedence", func(t *testing.T) {
-		en := variables.LangEN
-		resolved, err := variables.ResolveContentLanguage(&en, "", variables.LangFR)
+		resolved, err := variables.ResolveContentLanguage(variables.LangEN, "", variables.LangFR)
 		require.NoError(t, err)
 		assert.Equal(t, variables.LangEN, resolved)
 
-		invalid := 99
-		_, err = variables.ResolveContentLanguage(&invalid, "", variables.LangFR)
+		_, err = variables.ResolveContentLanguage(99, "", variables.LangFR)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unsupported language code: 99")
 
-		resolved, err = variables.ResolveContentLanguage(nil, "es", variables.LangFR)
+		resolved, err = variables.ResolveContentLanguage(variables.LangLegacyUnknown, "es", variables.LangFR)
 		require.NoError(t, err)
 		assert.Equal(t, variables.LangES, resolved)
 
-		_, err = variables.ResolveContentLanguage(nil, "invalid_iso", variables.LangFR)
+		_, err = variables.ResolveContentLanguage(variables.LangLegacyUnknown, "invalid_iso", variables.LangFR)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unsupported language ISO: invalid_iso")
 
-		resolved, err = variables.ResolveContentLanguage(nil, "", variables.LangIT)
+		resolved, err = variables.ResolveContentLanguage(variables.LangLegacyUnknown, "", variables.LangIT)
 		require.NoError(t, err)
 		assert.Equal(t, variables.LangIT, resolved)
 
-		resolved, err = variables.ResolveContentLanguage(nil, "", -1)
+		resolved, err = variables.ResolveContentLanguage(variables.LangLegacyUnknown, "", -1)
 		require.NoError(t, err)
 		assert.Equal(t, variables.DefaultContentLanguage, resolved)
 	})

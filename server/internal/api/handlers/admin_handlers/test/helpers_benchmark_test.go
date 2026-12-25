@@ -2,7 +2,6 @@ package admin_handlers_benchmark_test
 
 import (
 	"bytes"
-	"database/sql/driver"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	infraMinio "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/minio"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -22,10 +22,40 @@ type benchEntry struct {
 	Fn    func(*testing.B)
 }
 
-func setupMockDBForBench(b *testing.B, onQuery func(string, []driver.NamedValue) (driver.Rows, error), onExec func(string, []driver.NamedValue) (driver.Result, error)) {
+func setupMinioPoolsForBench(b *testing.B) *test.TestMinioPools {
 	b.Helper()
-	_, cleanup := test.SetupMockDB(&testing.T{}, onQuery, onExec)
-	b.Cleanup(cleanup)
+	origHot := infraMinio.MinioClient
+	origCold := infraMinio.MinioColdClient
+	origVault := infraMinio.MinioLegalVaultClient
+	origBillingVault := infraMinio.MinioBillingVaultClient
+
+	hotFake, hotClient := test.SetupTestMinio(&testing.T{})
+	coldFake, coldClient := test.SetupTestMinio(&testing.T{})
+	vaultFake, vaultClient := test.SetupTestMinio(&testing.T{})
+	billingVaultFake, billingVaultClient := test.SetupTestMinio(&testing.T{})
+
+	infraMinio.MinioClient = hotClient
+	infraMinio.MinioColdClient = coldClient
+	infraMinio.MinioLegalVaultClient = vaultClient
+	infraMinio.MinioBillingVaultClient = billingVaultClient
+
+	b.Cleanup(func() {
+		hotFake.Server.Close()
+		coldFake.Server.Close()
+		vaultFake.Server.Close()
+		billingVaultFake.Server.Close()
+		infraMinio.MinioClient = origHot
+		infraMinio.MinioColdClient = origCold
+		infraMinio.MinioLegalVaultClient = origVault
+		infraMinio.MinioBillingVaultClient = origBillingVault
+	})
+
+	return &test.TestMinioPools{
+		Hot:          hotFake,
+		Cold:         coldFake,
+		LegalVault:   vaultFake,
+		BillingVault: billingVaultFake,
+	}
 }
 
 func doBenchJSONRequest(b *testing.B, router *gin.Engine, method, path string, body []byte) int {

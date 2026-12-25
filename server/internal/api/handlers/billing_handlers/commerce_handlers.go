@@ -2,8 +2,7 @@ package billing_handlers
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 	"sync"
 
@@ -84,7 +83,7 @@ func ListPublicPricesHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListPublicPricesRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for public price list.", errBind))
 		return
 	}
@@ -97,7 +96,7 @@ func ListPublicPricesHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }
 
 // ListPaymentsHandler godoc
@@ -127,7 +126,7 @@ func ListPaymentsHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListPaymentsRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for payment list.", errBind))
 		return
 	}
@@ -140,7 +139,7 @@ func ListPaymentsHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }
 
 // DownloadCreditNoteHandler godoc
@@ -172,7 +171,7 @@ func DownloadCreditNoteHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.DownloadCreditNoteRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for credit note download.", errBind))
 		return
 	}
@@ -185,7 +184,7 @@ func DownloadCreditNoteHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "private, no-store")
 	c.Data(http.StatusOK, "application/pdf", pdfBytes)
@@ -216,7 +215,7 @@ func ListPublicProductsHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListProductsRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for product list.", errBind))
 		return
 	}
@@ -229,7 +228,7 @@ func ListPublicProductsHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }
 
 // ListUserOrdersHandler godoc
@@ -258,7 +257,7 @@ func ListUserOrdersHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListOrdersRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for order list.", errBind))
 		return
 	}
@@ -271,7 +270,7 @@ func ListUserOrdersHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }
 
 // AdminUpsertProductHandler godoc
@@ -301,7 +300,7 @@ func AdminUpsertProductHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.AdminUpsertProductRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for product upsert.", errBind))
 		return
 	}
@@ -314,7 +313,7 @@ func AdminUpsertProductHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, rec)
+	jsoncodec.WriteJSON(c, http.StatusOK, rec)
 }
 
 // AdminListProductsHandler godoc
@@ -343,7 +342,7 @@ func AdminListProductsHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListProductsRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for admin product list.", errBind))
 		return
 	}
@@ -356,7 +355,7 @@ func AdminListProductsHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }
 
 // AdminListOrdersHandler godoc
@@ -386,7 +385,7 @@ func AdminListOrdersHandler(c *gin.Context) {
 		return
 	}
 	var req billing_models.ListOrdersRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil && errBind != io.EOF {
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for admin order list.", errBind))
 		return
 	}
@@ -399,5 +398,5 @@ func AdminListOrdersHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	jsoncodec.WriteJSON(c, http.StatusOK, res)
 }

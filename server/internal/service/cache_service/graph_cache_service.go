@@ -123,6 +123,66 @@ func updateEdge(ctx context.Context, sourceKey, targetTag string, currentTimesta
 	}
 }
 
+// GetRelatedTagsLazyBatch retourne les tags cousins pour un lot de sourceTags en 1 seul RTT pipeline (HGetAllBatch).
+func GetRelatedTagsLazyBatch(ctx context.Context, sourceTags []string, lang int) map[string]map[string]float64 {
+	result := make(map[string]map[string]float64, len(sourceTags))
+	if len(sourceTags) == 0 || redis.GraphEdges == nil || !redis.GraphEdges.IsReady() {
+		return result
+	}
+
+	resolvedLang := variables.NormalizeLangForCache(lang)
+	sanitized := make([]string, 0, len(sourceTags))
+	langKeys := make([]any, 0, len(sourceTags))
+	seen := make(map[string]struct{}, len(sourceTags))
+	for _, raw := range sourceTags {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" {
+			continue
+		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		sanitized = append(sanitized, s)
+		langKeys = append(langKeys, variables.GraphEdgesSubKey(resolvedLang, s))
+	}
+	if len(sanitized) == 0 {
+		return result
+	}
+
+	langMaps, err := redis.GraphEdges.HGetAllBatch(ctx, langKeys)
+	if err != nil {
+		for _, s := range sanitized {
+			result[s] = GetRelatedTagsLazy(ctx, s, lang)
+		}
+		return result
+	}
+
+	var fallbackTags []string
+	var fallbackKeys []any
+	for i, s := range sanitized {
+		if len(langMaps[i]) > 0 {
+			result[s] = evaluateAndPruneEdges(ctx, langKeys[i].(string), langMaps[i])
+		} else {
+			fallbackTags = append(fallbackTags, s)
+			fallbackKeys = append(fallbackKeys, s)
+		}
+	}
+
+	if len(fallbackKeys) > 0 {
+		fbMaps, errFB := redis.GraphEdges.HGetAllBatch(ctx, fallbackKeys)
+		if errFB == nil {
+			for i, s := range fallbackTags {
+				if len(fbMaps[i]) > 0 {
+					result[s] = evaluateAndPruneEdges(ctx, s, fbMaps[i])
+				}
+			}
+		}
+	}
+
+	return result
+}
+
 // GetRelatedTagsLazy retourne les tags cousins et déclenche l'élagage paresseux (Lazy Pruning).
 // Paramètre optionnel lang ...int : interroge la partition linguistique du graphe sémantique.
 func GetRelatedTagsLazy(ctx context.Context, sourceTag string, lang ...int) map[string]float64 {

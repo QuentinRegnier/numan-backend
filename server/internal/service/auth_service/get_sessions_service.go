@@ -28,7 +28,8 @@ func GetUserSessions(ctx context.Context, userID int64) ([]auth_models.SessionVi
 	}
 
 	// ── ÉTAPE 2 : CONVERSION ET NETTOYAGE SÉCURISÉ (MAPPING DTO) ────────────
-	var publicSessionViews []auth_models.SessionView
+	// Pré-allocation exacte : garantit un tableau JSON vide '[]' sans réallocation de slice.
+	publicSessionViews := make([]auth_models.SessionView, 0, len(activeSessions))
 
 	for _, session := range activeSessions {
 		publicSessionViews = append(publicSessionViews, auth_models.SessionView{
@@ -38,11 +39,6 @@ func GetUserSessions(ctx context.Context, userID int64) ([]auth_models.SessionVi
 			CreatedAt:  session.CreatedAt,
 			ExpiresAt:  session.ExpiresAt,
 		})
-	}
-
-	// Prévention stricte du retour 'null' en JSON (Tableau vide favorisé)
-	if publicSessionViews == nil {
-		publicSessionViews = make([]auth_models.SessionView, 0)
 	}
 
 	return publicSessionViews, nil

@@ -62,13 +62,29 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 
 	// L'ActionDelete va ordonner aux workers (most_cache, mongo, postgres)
 	// de répercuter le -1 sur le CommentCount du post parent en BDD.
-	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, commentPayload.PostID, redis.EntityComment, redis.ActionDelete, commentPayload, redis.TargetAll)
+	batchItems := make([]redis.EnqueueItem, 0, 2)
+	batchItems = append(batchItems, redis.EnqueueItem{
+		ID:           commentPayload.ID,
+		PartitionKey: commentPayload.PostID,
+		Entity:       redis.EntityComment,
+		Action:       redis.ActionDelete,
+		Data:         commentPayload,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, hasLCEN := compliance_service.BuildLCENEnqueueItem(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityComment, commentPayload.ID)
+	if hasLCEN {
+		batchItems = append(batchItems, lcenItem)
+	}
+
+	errQueue := redis.EnqueueDBBatch(ctx, batchItems)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionDelete).Msg("comment_delete_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityComment, commentPayload.ID)
+	if hasLCEN {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	return nil
 }

@@ -1,6 +1,7 @@
 package notification_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
@@ -77,7 +78,7 @@ func GetNotificationsHandler(c *gin.Context) {
 	}
 
 	var input notification_models.GetNotificationsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := pkg.BindJSONPooled(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -92,5 +93,5 @@ func GetNotificationsHandler(c *gin.Context) {
 		notifs = make([]notification_models.NotificationView, 0)
 	}
 
-	c.JSON(http.StatusOK, notification_models.GetNotificationsOutput{Notifications: notifs})
+	jsoncodec.WriteJSON(c, http.StatusOK, notification_models.GetNotificationsOutput{Notifications: notifs})
 }

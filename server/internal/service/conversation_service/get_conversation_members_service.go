@@ -3,7 +3,7 @@ package conversation_service
 import (
 	"context"
 	"net/http"
-	"sort"
+	"slices"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -90,9 +90,7 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 
 	// Tri (Sort) indispensable car un Set Redis n'est pas ordonné.
 	// Sans ça, la pagination (Offset/Limit) serait chaotique entre deux appels du client.
-	sort.Slice(allParticipantIDs, func(i, j int) bool {
-		return allParticipantIDs[i] < allParticipantIDs[j]
-	})
+	slices.Sort(allParticipantIDs)
 
 	// Application de la pagination (Slice bounds en RAM - Exécution ultra-rapide)
 	totalMembers := int64(len(allParticipantIDs))
@@ -109,13 +107,20 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 	}
 	paginatedParticipantIDs := allParticipantIDs[input.Offset:endIndex]
 
-	// ── ÉTAPE 4 : HYDRATATION DU SOUS-ENSEMBLE PAGINÉ ───────────────────
+	// ── ÉTAPE 4 : HYDRATATION DU SOUS-ENSEMBLE PAGINÉ (BATCH L1) ───────────
 	hydratedMembersView := make([]member_models.MemberView, 0, len(paginatedParticipantIDs))
 
-	for _, participantUserID := range paginatedParticipantIDs {
-		memberPayload, errCacheMember := object_cache_service.GetMemberFromObjectCache(ctx, input.ConversationID, participantUserID)
+	cachedMembers, memberFound, _ := object_cache_service.GetMembersFromObjectCacheBatch(ctx, input.ConversationID, paginatedParticipantIDs)
+	usersLiteBatch, usersLiteFound := cache_service.GetUsersLiteSlice(ctx, paginatedParticipantIDs)
+	onlineFlags := cache_service.AreUsersOnlineSlice(ctx, paginatedParticipantIDs)
 
-		if errCacheMember != nil || memberPayload.ID == 0 {
+	for i, participantUserID := range paginatedParticipantIDs {
+		var memberPayload member_models.MemberPayload
+		if i < len(memberFound) && memberFound[i] {
+			memberPayload = cachedMembers[i]
+		}
+
+		if memberPayload.ID == 0 {
 			var errMongo error
 			memberPayload, errMongo = mongo.MongoGetMember(ctx, input.ConversationID, participantUserID)
 			if errMongo == nil && memberPayload.ID != 0 {
@@ -153,10 +158,11 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 
 		memberView := member_models.MemberView{
 			MemberPayload: memberPayload,
-			IsOnline:      cache_service.IsUserOnline(ctx, participantUserID),
+			IsOnline:      onlineFlags[i],
 		}
 
-		if userLiteData, errLite := cache_service.GetUserLite(ctx, participantUserID); errLite == nil {
+		if usersLiteFound[i] {
+			userLiteData := usersLiteBatch[i]
 			memberView.Username = userLiteData.Username
 
 			if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {

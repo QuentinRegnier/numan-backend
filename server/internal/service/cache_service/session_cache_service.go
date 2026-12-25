@@ -2,8 +2,8 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -18,21 +18,36 @@ import (
 // # SERVICE : GESTION DU CACHE DES SESSIONS (AUTHENTIFICATION)
 // ############################################################################
 
+func noopCancel() {}
+
 // Helper local pour protéger le système d'authentification des blocages
-// si Redis subit une latence extrême.
+// si Redis subit une latence extrême. Réutilise le contexte appelant s'il
+// possède déjà une deadline <= 2s afin d'éviter la cascade de timers.
 func getShortCtx(parentCtx context.Context) (context.Context, context.CancelFunc) {
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
+	if deadline, ok := parentCtx.Deadline(); ok && time.Until(deadline) <= 2*time.Second {
+		return parentCtx, noopCancel
+	}
 	return context.WithTimeout(parentCtx, 2*time.Second)
 }
 
-// SetSessionInCache sauvegarde le payload de session et son index de recherche Firebase.
+// SetSessionInCache sauvegarde le payload de session et son index de recherche Firebase en 1 seul pipeline synchrone.
 func SetSessionInCache(ctx context.Context, sessionPayload auth_models.SessionsPayload) error {
 	timeoutCtx, cancel := getShortCtx(ctx)
 	defer cancel()
 
-	errRedisSet := redis.Sessions.SetObject(timeoutCtx, sessionPayload.ID, sessionPayload)
+	var indexCompositeKey string
+	if sessionPayload.UserID != 0 && sessionPayload.FirebaseInstallationID != "" {
+		indexCompositeKey = strconv.FormatInt(sessionPayload.UserID, 10) + ":" + sessionPayload.FirebaseInstallationID
+	}
+
+	errRedisSet := redis.SetObjectAndPrimitive(
+		timeoutCtx,
+		redis.Sessions, sessionPayload.ID, sessionPayload,
+		redis.SessionIndexes, indexCompositeKey, sessionPayload.ID,
+	)
 	if errRedisSet != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -40,16 +55,6 @@ func SetSessionInCache(ctx context.Context, sessionPayload auth_models.SessionsP
 			"Impossible de sauvegarder l'objet Session dans le cache.",
 			errRedisSet,
 		)
-	}
-
-	if sessionPayload.UserID != 0 && sessionPayload.FirebaseInstallationID != "" {
-		// Le préfixe "session_cache:" est géré par la Collection
-		indexCompositeKey := fmt.Sprintf("%d:%s", sessionPayload.UserID, sessionPayload.FirebaseInstallationID)
-
-		errRedisIndex := redis.SessionIndexes.SetPrimitive(timeoutCtx, indexCompositeKey, sessionPayload.ID)
-		if errRedisIndex != nil {
-			numan_log.Warn(timeoutCtx).Err(errRedisIndex).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("session_firebase_index_write_failed")
-		}
 	}
 
 	return nil
@@ -63,7 +68,7 @@ func LoadSessionFromCache(ctx context.Context, userID int64, firebaseInstallatio
 	var resolvedSessionID int64
 
 	if userID != -1 && firebaseInstallationID != "" {
-		indexCompositeKey := fmt.Sprintf("%d:%s", userID, firebaseInstallationID)
+		indexCompositeKey := strconv.FormatInt(userID, 10) + ":" + firebaseInstallationID
 		retrievedID, errRedisIndex := redis.SessionIndexes.GetInt64(timeoutCtx, indexCompositeKey)
 
 		if errRedisIndex == nil {
@@ -96,45 +101,28 @@ func LoadSessionFromCache(ctx context.Context, userID int64, firebaseInstallatio
 }
 
 // DeleteSessionFromCache supprime la session, son index, et pose un verrou
-// de révocation (Tombstone) dans le cache L1 pour empêcher les attaques par rejeu.
+// de révocation (Tombstone) dans le cache L1 en 1 seul pipeline synchrone.
 func DeleteSessionFromCache(ctx context.Context, sessionID int64, userID int64, firebaseInstallationID string) error {
 	timeoutCtx, cancel := getShortCtx(ctx)
 	defer cancel()
 
+	var indexCompositeKey string
 	if userID != 0 && firebaseInstallationID != "" {
-		indexCompositeKey := fmt.Sprintf("%d:%s", userID, firebaseInstallationID)
-
-		// 1. POSE DU TOMBSTONE VIA L'ABSTRACTION DDD (Blocage immédiat)
-		err := redis.SessionBlacklist.SetPrimitive(timeoutCtx, indexCompositeKey, "1")
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de poser le Tombstone de révocation de session.",
-				err,
-			)
-		}
-
-		// 2. Suppression de l'index de recherche inversé
-		err = redis.SessionIndexes.DeletePrimitive(timeoutCtx, indexCompositeKey)
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de supprimer l'index de recherche inversé de session.",
-				err,
-			)
-		}
+		indexCompositeKey = strconv.FormatInt(userID, 10) + ":" + firebaseInstallationID
 	}
 
-	// 3. Destruction physique de l'objet JSON contenant les tokens
-	errRedisDel := redis.Sessions.DeleteObject(timeoutCtx, sessionID)
-	if errRedisDel != nil {
+	err := redis.SetPrimitiveAndDeleteKeys(
+		timeoutCtx,
+		redis.SessionBlacklist, indexCompositeKey, "1",
+		redis.CollectionKeyTarget{Collection: redis.SessionIndexes, ID: indexCompositeKey},
+		redis.CollectionKeyTarget{Collection: redis.Sessions, ID: sessionID},
+	)
+	if err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de supprimer l'objet Session du cache.",
-			errRedisDel,
+			err,
 		)
 	}
 

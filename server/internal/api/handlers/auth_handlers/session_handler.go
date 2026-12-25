@@ -1,6 +1,7 @@
 package auth_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	_ "github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -66,5 +67,5 @@ func GetSessionsHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, sessions)
+	jsoncodec.WriteJSON(c, http.StatusOK, sessions)
 }

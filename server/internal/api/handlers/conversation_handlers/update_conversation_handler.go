@@ -1,6 +1,7 @@
 package conversation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -34,7 +35,7 @@ import (
 // @Description  **Execution Workflow:**
 // @Description  1. **Extraction d'identité et binding JSON (Handler) :**
 // @Description     - Extraction de `callerID` via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`) si absent.
-// @Description     - Binding GIN via `c.ShouldBindJSON(&input)`.
+// @Description     - Binding GIN via `jsoncodec.BindJSON(c, &input)`.
 // @Description  2. **Validation métier et contrôle Zero-Trust (`conversation_service.UpdateConversation`) :**
 // @Description     - Validation du DTO (`input.Validate()` : `conversation_id > 0`, `title <= 100`, `description <= 500`, `avatar_id >= 0`, `lang` supporté si non vide, `settings.Validate()`, `external_link.Validate()`).
 // @Description     - Appel de `security_service.LeftConversation(ctx, conversationID, callerID)` (cascade L1 → L2 → L3) : rejette `404` si introuvable ou archivée (`state = 1`), `403` si non-membre ou rôle `< MemberRoleAdmin`.
@@ -144,7 +145,7 @@ func UpdateConversationHandler(c *gin.Context) {
 	}
 
 	var input conversation_models.UpdateConversationInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -154,5 +155,5 @@ func UpdateConversationHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

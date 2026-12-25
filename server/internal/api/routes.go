@@ -5,6 +5,8 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers"
 	admin_article_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/article_handlers"
+	admin_gdpr_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/gdpr_handlers"
+	admin_map_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/map_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/variables_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/article_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/auth_handlers"
@@ -14,6 +16,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/conversation_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/feed_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/gdpr_handlers"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/like_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/map_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/media_handlers"
@@ -233,9 +236,8 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.DELETE("/group/promote/delete", member_handlers.DemoteMemberHandler) //
 	secured.POST("/group/join", conversation_handlers.JoinGroupHandler)          //
 
-	// --- Media ---
-	secured.POST("/media/upload", middleware.TrustScoreMiddleware(), media_handlers.UploadMediaHandler) // Vérifie le TrustScore (<0.40 -> Quarantaine S3)
-	secured.POST("/media/sign", media_handlers.SignMediaHandler)                                        //
+	// --- Media (upload déporté sur serverless/upload) ---
+	secured.POST("/media/sign", media_handlers.SignMediaHandler) //
 
 	// --- Discovery Map & Points d'Intérêt (POI) ---
 	secured.POST("/map/poi/get", map_handlers.GetPOIsInBBoxHandler)
@@ -299,16 +301,16 @@ func SetupRESTRoutes(r *gin.Engine) {
 	// --- Admin RGPD / Legal Hold (Coffre-Fort Judiciaire & LCEN) ---
 	adminGroup.POST("/gdpr/legal-hold", admin_handlers.CreateLegalHoldHandler)
 	adminGroup.POST("/gdpr/legal-hold/release", admin_handlers.ReleaseLegalHoldHandler)
-	adminGroup.POST("/gdpr/erasure", gdpr_handlers.AdminForceErasureHandler)
-	adminGroup.POST("/gdpr/requisition/export", gdpr_handlers.AdminExportRequisitionHandler)
-	adminGroup.POST("/gdpr/replay-erasures", gdpr_handlers.AdminReplayErasuresHandler)
-	adminGroup.POST("/gdpr/redact-message", gdpr_handlers.AdminRedactMessageHandler)
+	adminGroup.POST("/gdpr/erasure", admin_gdpr_handlers.AdminForceErasureHandler)
+	adminGroup.POST("/gdpr/requisition/export", admin_gdpr_handlers.AdminExportRequisitionHandler)
+	adminGroup.POST("/gdpr/replay-erasures", admin_gdpr_handlers.AdminReplayErasuresHandler)
+	adminGroup.POST("/gdpr/redact-message", admin_gdpr_handlers.AdminRedactMessageHandler)
 
 	// --- Admin Discovery Map & Points d'Intérêt (POI) ---
-	adminGroup.POST("/map/poi/import", map_handlers.ImportPOIsHandler)
-	adminGroup.POST("/map/poi/set", map_handlers.SetPOIHandler)
-	adminGroup.PUT("/map/poi/update", map_handlers.UpdatePOIHandler)
-	adminGroup.DELETE("/map/poi/delete", map_handlers.DeletePOIHandler)
+	adminGroup.POST("/map/poi/import", admin_map_handlers.ImportPOIsHandler)
+	adminGroup.POST("/map/poi/set", admin_map_handlers.SetPOIHandler)
+	adminGroup.PUT("/map/poi/update", admin_map_handlers.UpdatePOIHandler)
+	adminGroup.DELETE("/map/poi/delete", admin_map_handlers.DeletePOIHandler)
 
 	// --- Admin Articles Markdown & Public Object Storage ---
 	adminGroup.POST("/articles/media/upload", admin_article_handlers.UploadArticleAssetHandler)
@@ -383,7 +385,7 @@ func SetupRESTRoutes(r *gin.Engine) {
 // @Router       /ban [post]
 func BanHandler(c *gin.Context) {
 	// TODO: gérer les bans
-	c.JSON(http.StatusOK, gin.H{"message": "user banned"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "user banned"})
 }
 
 // RestrictionHandler godoc
@@ -398,7 +400,7 @@ func BanHandler(c *gin.Context) {
 // @Router       /restriction [post]
 func RestrictionHandler(c *gin.Context) {
 	// TODO: gérer les restrictions
-	c.JSON(http.StatusOK, gin.H{"message": "user restricted"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "user restricted"})
 }
 
 // WarningHandler godoc
@@ -413,7 +415,7 @@ func RestrictionHandler(c *gin.Context) {
 // @Router       /warning [post]
 func WarningHandler(c *gin.Context) {
 	// TODO: gérer les avertissements
-	c.JSON(http.StatusOK, gin.H{"message": "user warned"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "user warned"})
 }
 
 // LoadReportHandler godoc
@@ -428,7 +430,7 @@ func WarningHandler(c *gin.Context) {
 // @Router       /reports [get]
 func LoadReportHandler(c *gin.Context) {
 	// TODO: charger les rapports depuis la base
-	c.JSON(http.StatusOK, gin.H{"reports": []string{"reports 1", "reports 2"}})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"reports": []string{"reports 1", "reports 2"}})
 }
 
 // CloseReportHandler godoc
@@ -443,7 +445,7 @@ func LoadReportHandler(c *gin.Context) {
 // @Router       /report [delete]
 func CloseReportHandler(c *gin.Context) {
 	// TODO: fermer un rapport
-	c.JSON(http.StatusOK, gin.H{"message": "report closed"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "report closed"})
 }
 
 // UpdateManagerReportHandler godoc
@@ -458,7 +460,7 @@ func CloseReportHandler(c *gin.Context) {
 // @Router       /report [put]
 func UpdateManagerReportHandler(c *gin.Context) {
 	// TODO: gérer la mise à jour du manager d'un rapport
-	c.JSON(http.StatusOK, gin.H{"message": "update manager report"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "update manager report"})
 }
 
 // LoadAdminInformationUserHandler godoc
@@ -473,7 +475,7 @@ func UpdateManagerReportHandler(c *gin.Context) {
 // @Router       /information-user [get]
 func LoadAdminInformationUserHandler(c *gin.Context) {
 	// TODO: charger les informations d'un utilisateur
-	c.JSON(http.StatusOK, gin.H{"message": "information user"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information user"})
 }
 
 // LoadAdminInformationGroupHandler godoc
@@ -488,7 +490,7 @@ func LoadAdminInformationUserHandler(c *gin.Context) {
 // @Router       /information-group [get]
 func LoadAdminInformationGroupHandler(c *gin.Context) {
 	// TODO: charger les informations d'un groupe
-	c.JSON(http.StatusOK, gin.H{"message": "information group"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information group"})
 }
 
 // LoadAdminInformationCommunityHandler godoc
@@ -503,7 +505,7 @@ func LoadAdminInformationGroupHandler(c *gin.Context) {
 // @Router       /information-community [get]
 func LoadAdminInformationCommunityHandler(c *gin.Context) {
 	// TODO: charger les informations d'une communauté
-	c.JSON(http.StatusOK, gin.H{"message": "information community"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information community"})
 }
 
 // LoadAdminInformationPostHandler godoc
@@ -518,7 +520,7 @@ func LoadAdminInformationCommunityHandler(c *gin.Context) {
 // @Router       /information-post [get]
 func LoadAdminInformationPostHandler(c *gin.Context) {
 	// TODO: charger les informations d'un post_service
-	c.JSON(http.StatusOK, gin.H{"message": "information post_service"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information post_service"})
 }
 
 // LoadAdminInformationCommentHandler godoc
@@ -533,7 +535,7 @@ func LoadAdminInformationPostHandler(c *gin.Context) {
 // @Router       /information-comment [get]
 func LoadAdminInformationCommentHandler(c *gin.Context) {
 	// TODO: charger les informations d'un commentaire
-	c.JSON(http.StatusOK, gin.H{"message": "information comment"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information comment"})
 }
 
 // LoadAdminInformationMessageHandler godoc
@@ -548,5 +550,5 @@ func LoadAdminInformationCommentHandler(c *gin.Context) {
 // @Router       /information-message [get]
 func LoadAdminInformationMessageHandler(c *gin.Context) {
 	// TODO: charger les informations d'un message
-	c.JSON(http.StatusOK, gin.H{"message": "information message"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "information message"})
 }

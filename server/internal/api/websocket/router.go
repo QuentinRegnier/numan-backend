@@ -2,8 +2,8 @@ package websocket
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
 	"strconv"

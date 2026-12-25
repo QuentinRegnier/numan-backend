@@ -56,26 +56,24 @@ func SetArticleInCache(ctx context.Context, article article_models.ArticlePayloa
 	}
 
 	idStr := strconv.FormatInt(article.ID, 10)
-	if err := repoRedis.HSetOnObjects(ctx, variables.RedisKeyArticlesIndexData, idStr, string(rawBytes)); err != nil {
+	errFatal, errInit := repoRedis.UpsertArticleIndexOnObjects(
+		ctx,
+		variables.RedisKeyArticlesIndexData,
+		variables.RedisKeyArticlesIndexOrder,
+		variables.RedisKeyArticlesIndexInit,
+		idStr,
+		rawBytes,
+		float64(article.CreatedAt),
+	)
+	if errFatal != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
-			"Impossible d'écrire les données de l'article dans le HASH Redis L1.",
-			err,
+			"Impossible d'écrire les données de l'article dans l'index Redis L1.",
+			errFatal,
 		)
 	}
-
-	if err := repoRedis.ZAddOnObjects(ctx, variables.RedisKeyArticlesIndexOrder, float64(article.CreatedAt), idStr); err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible d'indexer l'article dans le ZSET d'ordre Redis L1.",
-			err,
-		)
-	}
-
-	// Marqueur d'initialisation persistant (TTL = 0 -> aucune expiration)
-	if errInit := repoRedis.SetOnObjects(ctx, variables.RedisKeyArticlesIndexInit, "1", 0); errInit != nil {
+	if errInit != nil {
 		numan_log.Warn(ctx).Err(errInit).Dep(numan_log.DepRedis).Entity("article", article.ID).Msg("articles_index_init_marker_write_failed")
 	}
 	return nil
@@ -134,19 +132,16 @@ func DeleteArticleFromCache(ctx context.Context, articleID int64) error {
 	}
 
 	idStr := strconv.FormatInt(articleID, 10)
-	if err := repoRedis.HDelOnObjects(ctx, variables.RedisKeyArticlesIndexData, idStr); err != nil {
+	if err := repoRedis.DeleteArticleIndexOnObjects(
+		ctx,
+		variables.RedisKeyArticlesIndexData,
+		variables.RedisKeyArticlesIndexOrder,
+		idStr,
+	); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
-			"Impossible de supprimer l'article du HASH Redis L1.",
-			err,
-		)
-	}
-	if err := repoRedis.ZRemOnObjects(ctx, variables.RedisKeyArticlesIndexOrder, idStr); err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de supprimer l'article du ZSET d'ordre Redis L1.",
+			"Impossible de supprimer l'article de l'index Redis L1.",
 			err,
 		)
 	}

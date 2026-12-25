@@ -20,8 +20,9 @@ import (
 
 func BenchmarkUpdatePostHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	nowMs := domain.NowMillis()
 	require.NoError(b, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
 		ID: 5204, UserID: 1001, Content: "Post initial", Visibility: variables.PostVisibilityAll, CreatedAt: nowMs, UpdatedAt: nowMs,

@@ -18,7 +18,8 @@ import (
 
 func BenchmarkAddMemberHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(context.Background()))
 	require.NoError(b, pkg.InitSnowflake(1))
 	seedConvBench(b, 6201, 301, 0)
 	require.NoError(b, redis.UsersLite.SetObject(context.Background(), int64(303), lite_models.UserLiteRequest{ID: 303, Username: "new_member"}))

@@ -63,7 +63,7 @@ func LikePostHandler(c *gin.Context) {
 	}
 
 	var input like_models.LikePostInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindJSONPooled(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide. 'post_id' et 'action' requis.", err))
 		return
 	}
@@ -74,5 +74,5 @@ func LikePostHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Action prise en compte"})
+	c.Data(http.StatusOK, jsonContentType, okLikeResponseBytes)
 }

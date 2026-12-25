@@ -49,6 +49,7 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 
 	nowMs := domain.NowMillis()
 
+	var enqueueItems []redis.EnqueueItem
 	switch session.Method {
 	case variables.TwoFactorMethodEmail:
 		if input.Code == "" {
@@ -124,10 +125,14 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, newPasskey); errCache != nil {
 			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Entity("passkey", newPasskey.ID).Msg("two_factor_passkey_cache_set_failed")
 		}
-		if errQueuePk := redis.EnqueueDB(ctx, newPasskey.ID, userID, redis.EntityPasskey, redis.ActionCreate, newPasskey, redis.TargetAll); errQueuePk != nil {
-			// Error already wrapped by EnqueueDB; propagate it without wrapping again.
-			return errQueuePk
-		}
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           newPasskey.ID,
+			PartitionKey: userID,
+			Entity:       redis.EntityPasskey,
+			Action:       redis.ActionCreate,
+			Data:         newPasskey,
+			Target:       redis.TargetAll,
+		})
 
 	default:
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Méthode inconnue.", nil)
@@ -142,15 +147,33 @@ func ConfirmTwoFactorSetup(ctx context.Context, userID int64, input two_factor_m
 		return err
 	}
 
+	if errSet := cache_service.SetUserAuthInCache(ctx, userPayload); errSet != nil {
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_confirm_user_auth_cache_set_failed")
+	}
+
 	if errDel := cache_service.DeletePreAuthSession(ctx, session.Token); errDel != nil {
 		numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Msg("two_factor_preauth_delete_failed")
 	}
 
-	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueue != nil {
-		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+	enqueueItems = append(enqueueItems, redis.EnqueueItem{
+		ID:           userPayload.ID,
+		PartitionKey: userPayload.ID,
+		Entity:       redis.EntityUser,
+		Action:       redis.ActionUpdate,
+		Data:         userPayload,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
+	if lcenOK {
+		enqueueItems = append(enqueueItems, lcenItem)
+	}
+	if errQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errQueue != nil {
+		// Error already wrapped by EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
+	if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	return nil
 }

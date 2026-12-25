@@ -1,6 +1,7 @@
 package two_factor_handlers_benchmark_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
@@ -13,17 +14,22 @@ import (
 
 func BenchmarkGetPasskeysHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		b.Fatalf("generate ed25519 key: %v", err)
 	}
-	seedBenchPasskey(b, 5002, 42, "cred-bench-get", pub, 1)
+	seedBenchPasskey(b, 5002, userID, "cred-bench-get", pub, 1)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-2fa-get-pk")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.GET("/auth/passkeys", two_factor_handlers.GetPasskeysHandler)

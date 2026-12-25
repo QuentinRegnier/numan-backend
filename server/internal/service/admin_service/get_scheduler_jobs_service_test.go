@@ -36,6 +36,8 @@ func TestGetSchedulerJobsService(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "dc-eu-1", ov.Datacenter)
-		assert.Len(t, ov.Jobs, 36)
+		expectedCount := len(eng.StatusSnapshot(ctx).Jobs)
+		assert.NotEmpty(t, ov.Jobs)
+		assert.Len(t, ov.Jobs, expectedCount)
 	})
 }

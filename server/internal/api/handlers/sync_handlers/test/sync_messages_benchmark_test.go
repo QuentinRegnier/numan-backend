@@ -18,8 +18,9 @@ import (
 
 func BenchmarkSyncMessagesHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	if err := object_cache_service.SetConversationInObjectCache(ctx, conversation_models.ConversationPayload{
 		ID: 8001, Type: variables.ConversationTypeGroup,
 	}); err != nil {

@@ -40,19 +40,35 @@ var (
 // ############################################################################
 
 // dotProductN calcule le produit scalaire (Dot Product) de deux vecteurs.
-// En Go, cette structure de boucle simple permet au compilateur d'utiliser
-// les instructions matérielles SIMD (AVX2) pour accélérer le calcul massivement.
+// Déroulé x8 avec élimination des bounds-checks (BCE) et accumulateurs indépendants
+// pour maximiser le débit FMA/SIMD sans perte de précision.
 func dotProductN(vectorA, vectorB []float32) float32 {
-	if len(vectorA) != len(vectorB) {
+	n := len(vectorA)
+	if n == 0 || n != len(vectorB) {
 		return 0.0 // Sécurité : on évite un panic (Out of Bounds) si les vecteurs diffèrent
 	}
+	_ = vectorA[n-1]
+	_ = vectorB[n-1]
 
-	var dotProduct float32 = 0.0
-	for i, valueA := range vectorA {
-		dotProduct += valueA * vectorB[i]
+	var s0, s1, s2, s3, s4, s5, s6, s7 float32
+	i := 0
+	for ; i+7 < n; i += 8 {
+		a := vectorA[i : i+8 : i+8]
+		b := vectorB[i : i+8 : i+8]
+		s0 += a[0] * b[0]
+		s1 += a[1] * b[1]
+		s2 += a[2] * b[2]
+		s3 += a[3] * b[3]
+		s4 += a[4] * b[4]
+		s5 += a[5] * b[5]
+		s6 += a[6] * b[6]
+		s7 += a[7] * b[7]
+	}
+	for ; i < n; i++ {
+		s0 += vectorA[i] * vectorB[i]
 	}
 
-	return dotProduct
+	return ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7))
 }
 
 // ############################################################################
@@ -394,7 +410,7 @@ func runMMROnDemand(candidates []postCandidate, lambdaDiversity float64, request
 	}
 
 	selectedCandidates := make([]postCandidate, 0, requestedLimit)
-	selectedAuthorCounts := make(map[int64]int)
+	selectedAuthorCounts := make(map[int64]int, requestedLimit)
 	maxPerAuthor := variables.FeedMaxPostsPerAuthor
 
 	isAvailable := make([]bool, totalCandidates)

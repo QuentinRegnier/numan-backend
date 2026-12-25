@@ -22,9 +22,10 @@ import (
 func setupPOIReviewBench(b *testing.B) *gin.Engine {
 	b.Helper()
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	require.NoError(b, object_cache_service.SetPOIInObjectCache(ctx, map_models.POIPayload{
 		ID: 5001, Type: 1, Title: "Tour Eiffel", Latitude: 48.858370, Longitude: 2.294481, Address: "Paris",
 	}))

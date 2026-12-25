@@ -178,12 +178,7 @@ func setupFeedBenchmarkEnv(tb testing.TB) *benchEnv {
 				AuthorSocEmbed: socCentroids[ti],
 			})
 			post.Vector = vec
-			require.NoError(tb, redis.ContentVectors.SetObject(ctx, postID, benchContentVectorPayload{
-				Vector:        vec,
-				LSHHash:       0,
-				AuthorID:      authorID,
-				PriorityLevel: 0,
-			}))
+			require.NoError(tb, redis.ContentVectors.SetPrimitive(ctx, postID, algorithm_service.EncodeContentVectorBinaryRaw(authorID, 0, 0, vec)))
 
 			// Object Cache L1 Post + 1 Commentaire L1 (pour que GetPosts hydrate sans miss L2/L3)
 			require.NoError(tb, object_cache_service.SetPostInObjectCache(ctx, post))

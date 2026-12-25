@@ -1,0 +1,16 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — gdpr_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:57:56+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressRequestAccountDeletion_Redis  | DELETE /users/me             | redis    | 500 users    |      762 |      1585272 |     1.5853 |      28175 |        415
+BenchmarkStressRequestAccountDeletion_Mongo  | DELETE /users/me             | mongo    | 500 users    |      757 |      1607649 |     1.6076 |      28180 |        415
+BenchmarkStressRequestAccountDeletion_Postgres | DELETE /users/me             | postgres | 500 users    |      814 |      1605346 |     1.6053 |      28149 |        415
+BenchmarkStressCancelAccountDeletion_Redis   | POST /users/me/cancel-deletion | redis    | 500 users    |     1100 |      1087232 |     1.0872 |      16608 |        193
+BenchmarkStressCancelAccountDeletion_Mongo   | POST /users/me/cancel-deletion | mongo    | 500 users    |     1070 |      1108577 |     1.1086 |      16591 |        193
+BenchmarkStressCancelAccountDeletion_Postgres | POST /users/me/cancel-deletion | postgres | 500 users    |     1095 |      1115880 |     1.1159 |      16618 |        193
+BenchmarkStressGetDeletionStatus_Redis       | GET /users/me/deletion-status | redis    | 500 users    |     3819 |       311204 |     0.3112 |       9066 |         72
+BenchmarkStressGetDeletionStatus_Mongo       | GET /users/me/deletion-status | mongo    | 500 users    |     3414 |       315281 |     0.3153 |       9078 |         72
+BenchmarkStressGetDeletionStatus_Postgres    | GET /users/me/deletion-status | postgres | 500 users    |     3715 |       320009 |     0.3200 |       9075 |         72
+========================================================================================================================

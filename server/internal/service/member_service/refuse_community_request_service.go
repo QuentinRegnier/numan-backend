@@ -15,7 +15,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -33,9 +32,8 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.RefuseCommunityRequestOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DÉCIDEUR ──────────────────────────────
-
-	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
+	// ── ÉTAPE 1 & 2 : CONTRÔLE D'ACCÈS & CANDIDATURE (BATCH L1) ────────────
+	callerMemberPayload, errSecurity, targetMemberPayload, targetFoundInL1 := resolveActiveCallerAndCachedTargetMembers(ctx, input.ConversationID, callerID, input.TargetUserID)
 	if errSecurity != nil {
 		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.RefuseCommunityRequestOutput{}, errSecurity
@@ -45,12 +43,7 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.RefuseCommunityRequestOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous devez être administrateur pour rejeter une candidature.", nil)
 	}
 
-	// ── ÉTAPE 2 : RÉCUPÉRATION DE LA CANDIDATURE (CASCADE L1 -> L2 -> L3) ───
-
-	var targetMemberPayload member_models.MemberPayload
-
-	targetMemberPayload, errCache := object_cache_service.GetMemberFromObjectCache(ctx, input.ConversationID, input.TargetUserID)
-	if errCache != nil || targetMemberPayload.ID == 0 {
+	if !targetFoundInL1 {
 
 		var errMongo error
 		targetMemberPayload, errMongo = mongo.MongoGetMember(ctx, input.ConversationID, input.TargetUserID)
@@ -117,7 +110,7 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+	if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false); errSpeed != nil {
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_refuse_speed_cache_update_failed")
 	}
 
@@ -134,9 +127,12 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 	go func() {
 		bgCtx := numan_log.DetachContext(ctx)
 		// Notification invisible pour le frontend, permet simplement la mise à jour de l'UI (ex: bouton "Demande envoyée" -> "Refusée")
-		socketPayload := map[string]interface{}{
-			"conversation_id": input.ConversationID,
-			"role":            variables.MemberRolePendingApproval,
+		socketPayload := struct {
+			ConversationID int64 `json:"conversation_id"`
+			Role           int   `json:"role"`
+		}{
+			ConversationID: input.ConversationID,
+			Role:           variables.MemberRolePendingApproval,
 		}
 		if errDist := realtime_service.DistributeToUsers(bgCtx, variables.NotificationCommunityRequestRefused, socketPayload, []int64{input.TargetUserID}); errDist != nil {
 			numan_log.Warn(bgCtx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Str("event_type", variables.NotificationCommunityRequestRefused).Msg("member_refuse_ws_distribute_failed")

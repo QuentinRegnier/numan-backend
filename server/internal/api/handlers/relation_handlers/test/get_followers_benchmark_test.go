@@ -1,19 +1,15 @@
 package relation_handlers_benchmark_test
 
 import (
-	"database/sql/driver"
 	"net/http"
 	"testing"
 
-	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
 func BenchmarkGetFollowersHandler(b *testing.B) {
 	r := seedRelBench(b)
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
+	seedPopulatedRelations(b, 2002, variables.RelationStateFollow, 20)
 
 	payload := []byte(`{"target_id":2002,"limit":20,"offset":0}`)
 	b.ReportAllocs()

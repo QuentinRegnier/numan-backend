@@ -1,6 +1,7 @@
 package admin_handlers_benchmark_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -8,11 +9,13 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkGetTelemetryOverviewHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(context.Background()))
 
 	r := gin.New()
 	r.POST("/admin/telemetry/overview", func(c *gin.Context) {

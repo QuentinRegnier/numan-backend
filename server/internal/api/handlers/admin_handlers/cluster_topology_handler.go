@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -23,5 +24,5 @@ func GetClusterTopologyHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, appErr)
 		return
 	}
-	c.JSON(http.StatusOK, topology)
+	jsoncodec.WriteJSON(c, http.StatusOK, topology)
 }

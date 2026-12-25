@@ -33,12 +33,9 @@ func lcenActionMetricLabel(actionType int16) string {
 	}
 }
 
-// RecordLCENEvent asynchronously enqueues a technical LCEN Décret 2021-1362 activity log
-// via the Write-Behind bus targeting PostgreSQL ONLY (NEVER MongoDB L2, Redis Object Cache L1, or MinIO/S3).
-//
-// This function is intentionally non-blocking to preserve sub-5ms API latency:
-// enqueue failures are logged at Warn level without failing the caller's business transaction.
-func RecordLCENEvent(ctx context.Context, userID, sessionID int64, actionType, entityType int16, entityID int64) {
+// BuildLCENEnqueueItem construit et valide un EnqueueItem LCEN (TargetPostgres uniquement)
+// afin qu'il puisse être regroupé dans un appel redis.EnqueueDBBatch synchrone.
+func BuildLCENEnqueueItem(ctx context.Context, userID, sessionID int64, actionType, entityType int16, entityID int64) (redis.EnqueueItem, string, bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -61,21 +58,50 @@ func RecordLCENEvent(ctx context.Context, userID, sessionID int64, actionType, e
 
 	if err := payload.Validate(); err != nil {
 		numan_log.Warn(ctx).Err(err).Int("action_type", int(actionType)).Int("lcen_entity_type", int(entityType)).Msg("lcen_activity_log_payload_invalid")
+		return redis.EnqueueItem{}, "", false
+	}
+
+	item := redis.EnqueueItem{
+		ID:           logID,
+		PartitionKey: userID,
+		Entity:       redis.EntityLCENLog,
+		Action:       redis.ActionCreate,
+		Data:         payload,
+		Target:       redis.TargetPostgres, // STRICT COST & CNIL RULE: PostgreSQL compliance.lcen_activity_logs ONLY
+	}
+	return item, lcenActionMetricLabel(actionType), true
+}
+
+// RecordLCENMetric incrémente la métrique Prometheus après un EnqueueDBBatch réussi contenant un événement LCEN.
+func RecordLCENMetric(actionLabel string) {
+	if actionLabel != "" {
+		metrics.Default().RecordLCENLogIngested(actionLabel, 1)
+	}
+}
+
+// RecordLCENEvent asynchronously enqueues a technical LCEN Décret 2021-1362 activity log
+// via the Write-Behind bus targeting PostgreSQL ONLY (NEVER MongoDB L2, Redis Object Cache L1, or MinIO/S3).
+//
+// This function is intentionally non-blocking to preserve sub-5ms API latency:
+// enqueue failures are logged at Warn level without failing the caller's business transaction.
+func RecordLCENEvent(ctx context.Context, userID, sessionID int64, actionType, entityType int16, entityID int64) {
+	item, label, ok := BuildLCENEnqueueItem(ctx, userID, sessionID, actionType, entityType, entityID)
+	if !ok {
 		return
 	}
 
 	if err := redis.EnqueueDB(
 		ctx,
-		logID,
-		userID,
-		redis.EntityLCENLog,
-		redis.ActionCreate,
-		payload,
-		redis.TargetPostgres, // STRICT COST & CNIL RULE: PostgreSQL compliance.lcen_activity_logs ONLY
+		item.ID,
+		item.PartitionKey,
+		item.Entity,
+		item.Action,
+		item.Data,
+		item.Target,
 	); err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Int("action_type", int(actionType)).Msg("lcen_activity_log_enqueue_failed")
 		return
 	}
 
-	metrics.Default().RecordLCENLogIngested(lcenActionMetricLabel(actionType), 1)
+	RecordLCENMetric(label)
 }

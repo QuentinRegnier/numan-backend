@@ -25,23 +25,34 @@ func BroadcastToConversation(ctx context.Context, conversationID int64, eventTyp
 		return errCache
 	}
 
+	return BroadcastToConversationWithTypeAndParticipants(ctx, conversationID, conversationPayload.Type, eventType, eventPayload, nil)
+}
+
+// BroadcastToConversationWithTypeAndParticipants évite la relecture de la conversation en L1
+// et réutilise éventuellement la liste des participants déjà chargée pour le mode Fan-Out.
+func BroadcastToConversationWithTypeAndParticipants(ctx context.Context, conversationID int64, conversationType int, eventType string, eventPayload any, preloadedParticipants []int64) error {
 	// ── ROUTAGE : MODE TWITCH (COMMUNAUTÉS PRIVÉES ET PUBLIQUES) ────────────
-	if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
+	if conversationType == variables.ConversationTypeCommunityPriv || conversationType == variables.ConversationTypeCommunityPub {
 		// Error already wrapped by DistributeToCommunity; propagate it without wrapping again.
 		return DistributeToCommunity(ctx, eventType, eventPayload, conversationID)
 	}
 
 	// ── ROUTAGE : MODE FAN-OUT (MESSAGES PRIVÉS ET GROUPES) ─────────────────
-	// On récupère les membres instantanément en RAM (O(1))
-	participantsStringList, errRedis := redis.ConvParticipants.SMembers(ctx, conversationID)
-	if errRedis != nil {
-		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Échec de la récupération des participants de la conversation", errRedis)
+	targetUserIDs := preloadedParticipants
+	if targetUserIDs == nil {
+		// On récupère les membres instantanément en RAM (O(1))
+		participantsStringList, errRedis := redis.ConvParticipants.SMembers(ctx, conversationID)
+		if errRedis != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Échec de la récupération des participants de la conversation", errRedis)
+		}
+		if len(participantsStringList) == 0 {
+			return nil
+		}
+		targetUserIDs = pkg.ParseInt64List(participantsStringList)
 	}
-	if len(participantsStringList) == 0 {
+	if len(targetUserIDs) == 0 {
 		return nil
 	}
-
-	targetUserIDs := pkg.ParseInt64List(participantsStringList)
 
 	// Error already wrapped by DistributeToUsers; propagate it without wrapping again.
 	return DistributeToUsers(ctx, eventType, eventPayload, targetUserIDs)

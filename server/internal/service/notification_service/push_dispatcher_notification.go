@@ -2,7 +2,7 @@ package notification_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"

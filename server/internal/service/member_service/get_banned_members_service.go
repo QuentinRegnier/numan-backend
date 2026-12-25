@@ -2,8 +2,10 @@ package member_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -32,9 +34,9 @@ func GetBannedMembers(ctx context.Context, callerID int64, input member_models.G
 	}
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
-	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
+	callerMemberPayload, errSecurity := security_service.LeftMemberRoleCheck(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
-		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		// Error already wrapped by security_service.LeftMemberRoleCheck; propagate it without wrapping again.
 		return member_models.GetBannedMembersOutput{}, errSecurity
 	}
 
@@ -51,33 +53,67 @@ func GetBannedMembers(ctx context.Context, callerID int64, input member_models.G
 		return member_models.GetBannedMembersOutput{}, errPg
 	}
 
-	// ── ÉTAPE 3 : HYDRATATION EN MASSE DES PROFILS ──────────────────────────
-	var bannedUsersViews []member_models.BannedUserView
+	// ── ÉTAPE 3 : HYDRATATION EN MASSE DES PROFILS (BATCH L1 + PARALLÈLE) ───
+	bannedUsersViews := make([]member_models.BannedUserView, 0, len(bannedMembersPayloads))
+	if len(bannedMembersPayloads) > 0 {
+		userIDs := make([]int64, len(bannedMembersPayloads))
+		for i, p := range bannedMembersPayloads {
+			userIDs[i] = p.UserID
+		}
+		var (
+			usersData   []lite_models.UserLiteRequest
+			usersFound  []bool
+			onlineFlags []bool
+			wgHydrate   sync.WaitGroup
+		)
+		wgHydrate.Add(2)
+		go func() {
+			defer wgHydrate.Done()
+			usersData, usersFound = cache_service.GetUsersLiteSlice(ctx, userIDs)
+		}()
+		go func() {
+			defer wgHydrate.Done()
+			onlineFlags = cache_service.AreUsersOnlineSlice(ctx, userIDs)
+		}()
+		wgHydrate.Wait()
 
-	for _, bannedMemberPayload := range bannedMembersPayloads {
-		if bannedUserLite, errLite := cache_service.GetUserLite(ctx, bannedMemberPayload.UserID); errLite == nil {
+		avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(bannedMembersPayloads))
+		avatarIdx := make([]int, len(bannedMembersPayloads))
+		for i, bannedMemberPayload := range bannedMembersPayloads {
+			avatarIdx[i] = -1
+			if usersFound[i] && usersData[i].ProfilePictureID > 0 {
+				avatarIdx[i] = len(avatarReqs)
+				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+					MediaID:  usersData[i].ProfilePictureID,
+					AuthorID: bannedMemberPayload.UserID,
+				})
+			}
+		}
 
+		var avatarViews []media_models.MediaView
+		var avatarErrs []error
+		if len(avatarReqs) > 0 {
+			avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		}
+
+		for i, bannedMemberPayload := range bannedMembersPayloads {
+			if !usersFound[i] {
+				continue
+			}
 			var userAvatarView media_models.MediaView
-			if bannedUserLite.ProfilePictureID > 0 {
-				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, bannedUserLite.ProfilePictureID, bannedMemberPayload.UserID, 0, callerID); errMedia == nil {
-					userAvatarView = mediaView
-				}
+			if idx := avatarIdx[i]; idx >= 0 && avatarErrs[idx] == nil {
+				userAvatarView = avatarViews[idx]
 			}
 
 			bannedUsersViews = append(bannedUsersViews, member_models.BannedUserView{
 				UserLiteView: auth_models.UserLiteView{
-					User:     bannedUserLite,
+					User:     usersData[i],
 					Avatar:   userAvatarView,
-					IsOnline: cache_service.IsUserOnline(ctx, bannedMemberPayload.UserID),
+					IsOnline: onlineFlags[i],
 				},
 				BanDate: bannedMemberPayload.UpdatedAt, // L'UpdatedAt correspond à la date d'application de la sanction
 			})
 		}
-	}
-
-	// Prévention stricte du `null` en JSON pour les tableaux
-	if bannedUsersViews == nil {
-		bannedUsersViews = make([]member_models.BannedUserView, 0)
 	}
 
 	return member_models.GetBannedMembersOutput{

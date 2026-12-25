@@ -18,9 +18,10 @@ import (
 
 func BenchmarkRequestTicketInfoHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 
 	r := gin.New()
 	r.POST("/moderation/tickets/info/request", func(c *gin.Context) {

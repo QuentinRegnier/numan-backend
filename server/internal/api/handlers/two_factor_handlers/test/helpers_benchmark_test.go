@@ -6,13 +6,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
-	"database/sql/driver"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,38 +19,65 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
 )
 
-func mockBenchTwoFactorDBQuery(userID int64, username, email, passwordHash, totpSecret string, twoFactorMethod int) func(string, []driver.NamedValue) (driver.Rows, error) {
-	now := domain.NowTime().UTC()
+func seedBenchTwoFactorUser(b *testing.B, ctx context.Context, env *test.RealBenchEnv, userID int64, passwordHash, totpSecret string, twoFactorMethod int) {
+	b.Helper()
 	var totpVal any
 	if totpSecret != "" {
 		totpVal = totpSecret
 	}
-	return func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		if strings.Contains(query, "func_load_sessions") {
-			return test.NewMockRows(
-				[]string{"id", "user_id", "master_token", "firebase_installation_id", "device_info", "ip_history", "created_at", "expires_at"},
-				nil,
-			), nil
-		}
-		return test.NewMockRows(
-			[]string{
-				"id", "username", "email", "email_verified", "phone", "phone_verified",
-				"password_hash", "first_name", "last_name", "birthdate", "sex", "bio",
-				"profile_picture_id", "grade", "location", "school", "work", "badges",
-				"desactivated", "banned", "ban_reason", "ban_expires_at", "created_at", "updated_at",
-				"two_factor_enabled", "two_factor_method", "totp_secret", "trust_score", "last_infraction_at",
-			},
-			[][]driver.Value{{
-				userID, username, email, true, "+33612345678", true,
-				passwordHash, "Alice", "Dupont", "2000-01-01T00:00:00Z", 1, "Bio",
-				nil, 0, "Paris", nil, nil, "{}",
-				false, false, nil, nil, now, now,
-				twoFactorMethod > 0, twoFactorMethod, totpVal, 0.85, int64(0),
-			}},
-		), nil
+	_, err := env.Postgres.ExecContext(ctx, `
+		UPDATE auth.users
+		SET password_hash = $1, two_factor_enabled = $2, two_factor_method = $3, totp_secret = $4
+		WHERE id = $5
+	`, passwordHash, twoFactorMethod > 0, twoFactorMethod, totpVal, userID)
+	require.NoError(b, err)
+
+	_, err = env.MongoDB.Collection("auth.users").UpdateOne(ctx,
+		bson.M{"id": userID},
+		bson.M{"$set": bson.M{
+			"password_hash":      passwordHash,
+			"two_factor_enabled": twoFactorMethod > 0,
+			"two_factor_method":  int32(twoFactorMethod),
+			"totp_secret":        totpSecret,
+		}},
+	)
+	require.NoError(b, err)
+}
+
+func seedBenchPasskeyDB(b *testing.B, ctx context.Context, env *test.RealBenchEnv, payloads []two_factor_models.PasskeyPayload) {
+	b.Helper()
+	if len(payloads) == 0 {
+		return
 	}
+	mongoDocs := make([]any, 0, len(payloads))
+	for _, pk := range payloads {
+		_, err := env.Postgres.ExecContext(ctx, `
+			INSERT INTO auth.user_passkeys (id, user_id, credential_id, public_key, attestation_type, sign_count, device_name, transports, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (id) DO NOTHING
+		`, pk.ID, pk.UserID, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.SignCount, pk.DeviceName, pq.Array(pk.Transports), pk.CreatedAt, pk.UpdatedAt)
+		require.NoError(b, err)
+
+		mongoDocs = append(mongoDocs, bson.D{
+			{Key: "id", Value: pk.ID},
+			{Key: "user_id", Value: pk.UserID},
+			{Key: "credential_id", Value: pk.CredentialID},
+			{Key: "public_key", Value: pk.PublicKey},
+			{Key: "attestation_type", Value: pk.AttestationType},
+			{Key: "device_name", Value: pk.DeviceName},
+			{Key: "sign_count", Value: pk.SignCount},
+			{Key: "transports", Value: pk.Transports},
+			{Key: "created_at", Value: pk.CreatedAt},
+			{Key: "updated_at", Value: pk.UpdatedAt},
+		})
+	}
+	_, err := env.MongoDB.Collection("auth.user_passkeys").InsertMany(ctx, mongoDocs)
+	require.NoError(b, err)
 }
 
 func generateBenchTOTPCode(b *testing.B, base32Secret string, now time.Time) string {

@@ -1,0 +1,42 @@
+🚀 Starting ephemeral benchmark datastores (Redis 7 :6389, Mongo 7 :27018, Postgres 16 :5433)...
+docker compose -f docker-compose.bench.yml up -d --wait
+ Network numan-backend_default Creating 
+ Network numan-backend_default Creating 
+ Network numan-backend_default Created 
+ Network numan-backend_default Created 
+ Container numan_bench_postgres Creating 
+ Container numan_bench_redis Creating 
+ Container numan_bench_mongo Creating 
+ Container numan_bench_redis Created 
+ Container numan_bench_mongo Created 
+ Container numan_bench_postgres Created 
+ Container numan_bench_redis Starting 
+ Container numan_bench_mongo Starting 
+ Container numan_bench_postgres Starting 
+ Container numan_bench_redis Started 
+ Container numan_bench_mongo Started 
+ Container numan_bench_postgres Started 
+ Container numan_bench_mongo Waiting 
+ Container numan_bench_postgres Waiting 
+ Container numan_bench_redis Waiting 
+ Container numan_bench_redis Healthy 
+ Container numan_bench_postgres Healthy 
+ Container numan_bench_mongo Healthy 
+✅ Benchmark datastores are healthy and ready.
+⚡ Running real Docker benchmarks (NUMAN_REAL_BENCH=1)...
+cd server && NUMAN_REAL_BENCH=1 GOWORK=off go test -v -run=TestRealBenchEnv -bench=${BENCH:-BenchmarkRealBenchEnv} -benchmem -benchtime=${BENCHTIME:-1s} ${PKG:-./internal/infrastructure/test}
+=== RUN   TestRealBenchEnv_FullDatasetSeedAndQuery
+--- PASS: TestRealBenchEnv_FullDatasetSeedAndQuery (0.53s)
+goos: darwin
+goarch: arm64
+pkg: github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test
+cpu: Apple M2
+BenchmarkRealBenchEnv_L1_L2_L3
+BenchmarkRealBenchEnv_L1_L2_L3/L1_Redis7_MegaConvMembers
+BenchmarkRealBenchEnv_L1_L2_L3/L1_Redis7_MegaConvMembers-8         	    6625	    162294 ns/op	   12424 B/op	     509 allocs/op
+BenchmarkRealBenchEnv_L1_L2_L3/L2_Mongo7_MegaConvMembers_Page20
+BenchmarkRealBenchEnv_L1_L2_L3/L2_Mongo7_MegaConvMembers_Page20-8  	    4532	    256281 ns/op	   49645 B/op	    1110 allocs/op
+BenchmarkRealBenchEnv_L1_L2_L3/L3_Postgres16_MegaConvMembers_Page20
+BenchmarkRealBenchEnv_L1_L2_L3/L3_Postgres16_MegaConvMembers_Page20-8         	    3517	    371583 ns/op	    1024 B/op	      57 allocs/op
+PASS
+ok  	github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test	4.700s

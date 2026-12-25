@@ -2,6 +2,7 @@ package notification_handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -76,7 +77,7 @@ func ReadNotificationsHandler(c *gin.Context) {
 	}
 
 	var input notification_models.ReadNotificationsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := pkg.BindJSONPooled(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -87,5 +88,10 @@ func ReadNotificationsHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	var outBuf [64]byte
+	b := outBuf[:0]
+	b = append(b, `{"activity_update_at":`...)
+	b = strconv.AppendInt(b, output.ActivityUpdateAt, 10)
+	b = append(b, '}')
+	c.Data(http.StatusOK, "application/json; charset=utf-8", b)
 }

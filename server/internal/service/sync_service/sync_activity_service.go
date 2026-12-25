@@ -7,6 +7,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/notification_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -28,6 +30,28 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 
 	syncOutput := sync_models.SyncActivityOutput{
 		NeedUpdate: false,
+	}
+
+	// ── ÉTAPE 0 : COURT-CIRCUIT O(1) SUR LE SOMMET DU ZSET L1 ───────────────
+	// Si le sommet L1 existe et est déjà couvert par les curseurs du client,
+	// on évite le MGET des 100 payloads et l'hydratation complète des acteurs/avatars.
+	if latestID, latestTs, found, errTop := cache_service.GetLatestNotificationCursorFromZSET(ctx, callerID); errTop == nil && found {
+		if latestTs <= input.ClientUpdatedAt && latestID <= input.ReadUpToID {
+			syncOutput.ServerUpdated = latestTs
+			return syncOutput, nil
+		}
+	} else if input.ClientUpdatedAt > 0 || input.ReadUpToID > 0 {
+		// Miss L1 : court-circuit L2 en projection minimale {id, created_at} avant de charger/hydrater 100 payloads.
+		if latestID, latestTs, foundL2, errL2 := mongo.MongoGetLatestNotificationCursor(ctx, callerID); errL2 == nil {
+			if !foundL2 {
+				syncOutput.ServerUpdated = domain.NowMillis()
+				return syncOutput, nil
+			}
+			if latestTs <= input.ClientUpdatedAt && latestID <= input.ReadUpToID {
+				syncOutput.ServerUpdated = latestTs
+				return syncOutput, nil
+			}
+		}
 	}
 
 	// ── ÉTAPE 1 : FETCH DES DERNIERS ÉVÉNEMENTS (L1 -> L2) ──────────────────
@@ -62,26 +86,25 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 		return syncOutput, nil
 	}
 
-	// ── ÉTAPE 3 : FILTRAGE CHIRURGICAL EN RAM (O(N)) ────────────────────────
-
-	var unreadNotificationViews []notification_models.NotificationView
-
+	// ── ÉTAPE 3 : FILTRAGE CHIRURGICAL ZERO-COPY (O(N)) ─────────────────────
+	// Le ZSET est trié de manière strictement décroissante chronologiquement.
+	// On détermine l'index de coupure et on retourne un sub-slice sans copier
+	// les structs NotificationView ni réallouer de tableau.
+	cutIdx := 0
 	for _, notificationView := range recentNotificationViews {
 		if notificationView.ID > input.ReadUpToID || notificationView.CreatedAt > input.ClientUpdatedAt {
-			unreadNotificationViews = append(unreadNotificationViews, notificationView)
+			cutIdx++
 		} else {
-			// Le ZSET est trié de manière strictement décroissante chronologiquement.
-			// La première notification déjà connue par le client valide la fin du delta.
 			break
 		}
 	}
 
-	if len(unreadNotificationViews) == 0 {
+	if cutIdx == 0 {
 		return syncOutput, nil
 	}
 
 	syncOutput.NeedUpdate = true
-	syncOutput.Notifications = unreadNotificationViews
+	syncOutput.Notifications = recentNotificationViews[:cutIdx]
 
 	return syncOutput, nil
 }

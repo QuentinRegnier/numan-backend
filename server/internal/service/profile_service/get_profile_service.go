@@ -2,15 +2,16 @@ package profile_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/profile_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -36,6 +37,10 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		input.Limit = 20
 	}
 
+	// Déduplique les lectures répétées d'un même mediaID (ex: avatar de l'utilisateur
+	// présent dans l'en-tête, les posts et les commentaires) strictement durant cette requête HTTP.
+	ctx = media_service.WithRequestMediaCache(ctx)
+
 	targetID := input.TargetID
 	if targetID == 0 {
 		targetID = callerID // Si pas de cible, on charge notre propre profil
@@ -49,24 +54,96 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 
 	isSelfProfile := callerID == targetID
 
-	// ── ÉTAPE 1 : MATRICE DE RELATIONS (O(1) EN RAM) ────────────────────────
+	// ── ÉTAPES 1, 2, 3, 4(online), 5 & (si self-profile) 6(posts) EN 1 VAGUE PARALLÈLE ──
+	// Les contrôles 404 (shadow-ban) et 403 (profil privé) sont évalués strictement
+	// avant toute exposition de données ou chargement de posts tiers (aucune fuite).
+	// Pour son propre profil (isSelfProfile), aucun blocage ni restriction de confidentialité
+	// ne peut s'appliquer : on recouvre donc le chargement des posts avec la vague 1.
+	var (
+		relViewerToTarget     int
+		relTargetToViewer     int
+		targetSettingsPayload user_settings_models.UserSettingsPayload
+		errSettings           error
+		userPayload           auth_models.UserPayload
+		errUser               error
+		isUserOnline          bool
+		directConvID          int64
+		selfAvatarView        media_models.MediaView
+		timelinePostsOutput   []post_models.GetPostOutput
+		errTimeline           error
+		wgInit                sync.WaitGroup
+	)
+	timelineRequestInput := post_models.GetUserPostsInput{
+		TargetUserID: targetID,
+		Limit:        input.Limit,
+		Offset:       input.Offset,
+		Force:        false,
+	}
+
+	wgInit.Add(3)
+	if !isSelfProfile {
+		wgInit.Add(2)
+		go func() {
+			defer wgInit.Done()
+			relViewerToTarget, relTargetToViewer = cache_service.BilateralRelationValues(ctx, callerID, targetID)
+		}()
+		go func() {
+			defer wgInit.Done()
+			conversationID, errCache := cache_service.GetDirectConversationCache(ctx, callerID, targetID)
+			if errCache == nil && conversationID > 0 {
+				directConvID = conversationID
+				return
+			}
+			directConversation, errPg := postgres.FuncGetDirectConversation(ctx, callerID, targetID)
+			if errPg == nil && directConversation.ID > 0 {
+				directConvID = directConversation.ID
+			} else if errPg != nil {
+				if appErr, ok := numan_error.AsAppError(errPg); !ok || appErr.Code != numan_error.CodeNotFound {
+					numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(targetID).Msg("profile_direct_conversation_l3_resolve_failed")
+				}
+			}
+		}()
+	} else {
+		wgInit.Add(1)
+		go func() {
+			defer wgInit.Done()
+			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
+		}()
+	}
+	go func() {
+		defer wgInit.Done()
+		targetSettingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, targetID)
+	}()
+	go func() {
+		defer wgInit.Done()
+		userPayload, errUser = cache_service.GetUserAuthCascade(ctx, targetID)
+		// Pour son propre profil, aucun blocage/confidentialité ne peut rejeter la requête :
+		// on lance immédiatement la génération d'avatar dès la résolution de userPayload afin de
+		// la recouvrir entièrement avec GetUserPosts au lieu de l'exécuter après la vague 1.
+		if isSelfProfile && errUser == nil && userPayload.ProfilePictureID > 0 {
+			if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
+				selfAvatarView = avatarView
+			} else {
+				numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
+			}
+		}
+	}()
+	go func() {
+		defer wgInit.Done()
+		isUserOnline = cache_service.IsUserOnline(ctx, targetID)
+	}()
+	wgInit.Wait()
 
 	if !isSelfProfile {
-		profileOutput.RelationViewerToTarget = cache_service.RelationValue(ctx, targetID, callerID)
-		profileOutput.RelationTargetToViewer = cache_service.RelationValue(ctx, callerID, targetID)
-
+		profileOutput.RelationViewerToTarget = relViewerToTarget
+		profileOutput.RelationTargetToViewer = relTargetToViewer
 		// Bouclier de sécurité : si la cible nous a bloqués (-1), on simule une 404 (Shadow ban)
 		if profileOutput.RelationTargetToViewer == variables.RelationStateBlocked {
 			return profile_models.GetProfileOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
 		}
-		// Si NOUS l'avons bloqué (RelationViewerToTarget == -1), on laisse passer la requête
-		// pour permettre le déblocage via l'UI de l'application.
+		profileOutput.DirectConversationID = directConvID
 	}
 
-	// ── ÉTAPE 2 : VÉRIFICATION DE LA VISIBILITÉ DU PROFIL ───────────────────
-
-	// Lecture L1 -> L2 -> L3 pour récupérer les réglages de confidentialité de la cible
-	targetSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, targetID)
 	if errSettings != nil {
 		if appErr, ok := numan_error.AsAppError(errSettings); !ok || appErr.Code != numan_error.CodeNotFound {
 			numan_log.Warn(ctx).Err(errSettings).TargetUserID(targetID).Msg("profile_privacy_settings_load_failed")
@@ -88,34 +165,14 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		}
 
 		if !canViewProfile {
-			// Si on rejette, on s'arrête ici : on économise toute la BDD (pas de chargement de posts)
+			// Si on rejette, on s'arrête ici : on économise tout le chargement de posts
 			return profile_models.GetProfileOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Ce profil est privé.", nil)
 		}
 	}
 
-	// ── ÉTAPE 3 : IDENTITÉ DE L'UTILISATEUR (CASCADE L2 -> L3) ──────────────
-
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, targetID, "", "", "")
-
-	if errMongo != nil || userPayload.ID == 0 {
-		var errPg error
-		userPayload, errPg = postgres.FuncLoadUser(ctx, targetID, "", "", "")
-		if errPg != nil {
-			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
-			return profile_models.GetProfileOutput{}, errPg
-		}
-
-		if userPayload.ID == 0 {
-			return profile_models.GetProfileOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
-		}
-
-		// Promotion L3 -> L2 asynchrone (Auto-Guérison)
-		go func(u auth_models.UserPayload) {
-			bgCtx := numan_log.DetachContext(ctx)
-			if errQueue := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(u.ID).Action(numan_log.ActionHydrate).Msg("profile_user_l2_promote_enqueue_failed")
-			}
-		}(userPayload)
+	if errUser != nil {
+		// Error already wrapped by GetUserAuthCascade; propagate it without wrapping again.
+		return profile_models.GetProfileOutput{}, errUser
 	}
 
 	// Application : Masquage de la localisation si refusé par l'utilisateur
@@ -125,7 +182,6 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 	}
 
 	// Application : Masquage du statut en ligne si refusé
-	isUserOnline := cache_service.IsUserOnline(ctx, userPayload.ID)
 	if errSettings == nil && !targetSettingsPayload.Privacy.ShowOnlineStatus && !isSelfProfile {
 		isUserOnline = false
 	}
@@ -155,85 +211,75 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		IsOnline:         isUserOnline,
 	}
 
-	// ── ÉTAPE 4 : AVATAR (GÉNÉRATION DU LIEN HMAC SIGNÉ) ────────────────────
-
-	if userPayload.ProfilePictureID > 0 {
-		if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
-			profileOutput.Avatar = avatarView
-		} else {
-			numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
-		}
-	}
-
-	// ── ÉTAPE 5 : CONVERSATION DIRECTE (MP) EXISTANTE ───────────────────────
-
-	if !isSelfProfile {
-		conversationID, errCache := cache_service.GetDirectConversationCache(ctx, callerID, targetID)
-		if errCache == nil && conversationID > 0 {
-			profileOutput.DirectConversationID = conversationID
-		} else {
-			directConversation, errPg := postgres.FuncGetDirectConversation(ctx, callerID, targetID)
-			if errPg == nil && directConversation.ID > 0 {
-				profileOutput.DirectConversationID = directConversation.ID
-			} else if errPg != nil {
-				if appErr, ok := numan_error.AsAppError(errPg); !ok || appErr.Code != numan_error.CodeNotFound {
-					numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(targetID).Msg("profile_direct_conversation_l3_resolve_failed")
+	// ── ÉTAPES 4 (Avatar) & 6 (Posts si tiers) EN PARALLÈLE ────────────────
+	if isSelfProfile {
+		profileOutput.Avatar = selfAvatarView
+	} else {
+		var wgContent sync.WaitGroup
+		wgContent.Add(1)
+		go func() {
+			defer wgContent.Done()
+			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
+		}()
+		if userPayload.ProfilePictureID > 0 {
+			wgContent.Add(1)
+			go func() {
+				defer wgContent.Done()
+				if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
+					profileOutput.Avatar = avatarView
+				} else {
+					numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
 				}
-			}
+			}()
 		}
+		wgContent.Wait()
 	}
 
-	// ── ÉTAPE 6 : CHARGEMENT DU BATCH DE POSTS ──────────────────────────────
-
-	timelineRequestInput := post_models.GetUserPostsInput{
-		TargetUserID: targetID,
-		Limit:        input.Limit,
-		Offset:       input.Offset,
-		Force:        false,
-	}
-
-	timelinePostsOutput, errTimeline := post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
 	if errTimeline != nil {
 		// Error already wrapped by GetUserPosts; propagate it without wrapping again.
 		return profileOutput, errTimeline
 	}
 
+	var (
+		likedPostIDs []int64
+		errLikes     error
+		savedPostIDs []int64
+		errSaved     error
+		wgFinal      sync.WaitGroup
+	)
+
 	if len(timelinePostsOutput) > 0 {
 		profileOutput.Posts = timelinePostsOutput
 
 		// ── ÉTAPE 7 : HYDRATATION DES INTERACTIONS DU VIEWER ────────────────
-
 		batchPostIDs := make([]int64, 0, len(timelinePostsOutput))
 		for _, post := range timelinePostsOutput {
 			batchPostIDs = append(batchPostIDs, post.PostID)
 		}
 
-		// Hydratation des Likes du caller
-		for _, postID := range batchPostIDs {
-			likesRecord, errLikes := postgres.FuncLoadLikes(ctx, 0, postID, callerID, 1, 0)
-			if errLikes != nil {
-				numan_log.Warn(ctx).Err(errLikes).Dep(numan_log.DepPostgres).PostID(postID).Msg("profile_post_like_state_load_failed")
-				continue
-			}
-			if len(likesRecord) > 0 {
-				profileOutput.LikedPostIDs = append(profileOutput.LikedPostIDs, postID)
-			}
+		wgFinal.Add(2)
+		go func() {
+			defer wgFinal.Done()
+			likedPostIDs, errLikes = postgres.FuncCheckUserLikesBatch(ctx, 0, callerID, batchPostIDs)
+		}()
+		go func() {
+			defer wgFinal.Done()
+			savedPostIDs, errSaved = postgres.FuncCheckSavedPostsBatch(ctx, callerID, batchPostIDs)
+		}()
+	}
+	wgFinal.Wait()
+
+	if len(timelinePostsOutput) > 0 {
+		if errLikes != nil {
+			numan_log.Warn(ctx).Err(errLikes).Dep(numan_log.DepPostgres).Msg("profile_post_like_state_load_failed")
+		} else if len(likedPostIDs) > 0 {
+			profileOutput.LikedPostIDs = likedPostIDs
 		}
 
-		// Hydratation des sauvegardes (Saved Posts) du caller
-		recentSavedPosts, errSaved := postgres.FuncLoadSavedPostsKeyset(ctx, callerID, nil, nil, 500)
 		if errSaved != nil {
 			numan_log.Warn(ctx).Err(errSaved).Dep(numan_log.DepPostgres).Msg("profile_saved_posts_load_failed")
-		}
-		savedPostsMap := make(map[int64]bool)
-		for _, savedRecord := range recentSavedPosts {
-			savedPostsMap[savedRecord.PostID] = true
-		}
-
-		for _, postID := range batchPostIDs {
-			if savedPostsMap[postID] {
-				profileOutput.SavedPostIDs = append(profileOutput.SavedPostIDs, postID)
-			}
+		} else if len(savedPostIDs) > 0 {
+			profileOutput.SavedPostIDs = savedPostIDs
 		}
 	}
 

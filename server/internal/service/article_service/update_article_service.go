@@ -84,13 +84,14 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 	}
 
 	// Validation sémantique et activation des médias référencés par la nouvelle version
-	if errMedia := media_service.ValidateAndActivateAdminArticleMedia(
+	resolvedMedia, errMedia := media_service.ValidateAndActivateAdminArticleMediaWithResolved(
 		ctx,
 		updated.CoverMediaID,
 		updated.MarkdownMediaID,
 		updated.AttachmentMediaIDs,
-	); errMedia != nil {
-		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMedia; propagate it without wrapping again.
+	)
+	if errMedia != nil {
+		// Error already wrapped by media_service.ValidateAndActivateAdminArticleMediaWithResolved; propagate it without wrapping again.
 		return article_models.UpdateArticleOutput{}, errMedia
 	}
 
@@ -130,7 +131,7 @@ func UpdateArticleService(ctx context.Context, adminID int64, input article_mode
 		Msg("article_updated")
 
 	return article_models.UpdateArticleOutput{
-		Article:            BuildArticleDetailView(ctx, updated),
+		Article:            buildArticleDetailViewWithResolvedMedia(updated, resolvedMedia),
 		DeactivatedMediaID: deactivatedIDs,
 	}, nil
 }

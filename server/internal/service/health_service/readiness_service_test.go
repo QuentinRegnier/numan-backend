@@ -2,11 +2,13 @@ package health_service_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/health_service"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCheckReadiness(t *testing.T) {
@@ -53,5 +55,67 @@ func TestCheckReadiness(t *testing.T) {
 		out, ready := health_service.CheckReadiness(context.Background(), health_service.ReadinessChecker{CheckRedis: okFn})
 		assert.False(t, ready)
 		assert.Equal(t, "shutting_down", out.Status)
+	})
+
+	t.Run("AppendReadinessJSON matches json.Marshal byte-for-byte", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			dc       string
+			role     string
+			nodeID   int64
+			shutdown bool
+			checker  health_service.ReadinessChecker
+		}{
+			{
+				name:   "all optional pools ready",
+				dc:     "dc-eu-1",
+				role:   "api_node",
+				nodeID: 42,
+				checker: health_service.ReadinessChecker{
+					CheckRedis:        okFn,
+					CheckRedisObjects: okFn,
+					CheckRedisPubSub:  okFn,
+					CheckPostgres:     okFn,
+					CheckPostgresRead: okFn,
+					CheckMongo:        okFn,
+				},
+			},
+			{
+				name:   "degraded and html-escaped identity",
+				dc:     "dc<eu>&1",
+				role:   "ws_node",
+				nodeID: 0,
+				checker: health_service.ReadinessChecker{
+					CheckRedis:        okFn,
+					CheckRedisObjects: errFn,
+					CheckRedisPubSub:  errFn,
+					CheckPostgres:     okFn,
+					CheckMongo:        okFn,
+				},
+			},
+			{
+				name:     "shutting down",
+				dc:       "dc-us-1",
+				role:     "monolith",
+				nodeID:   7,
+				shutdown: true,
+				checker:  health_service.ReadinessChecker{CheckRedis: okFn},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				health_service.SetNodeIdentity(tc.dc, tc.role, tc.nodeID)
+				health_service.SetShuttingDown(tc.shutdown)
+
+				out, expectedReady := health_service.CheckReadiness(context.Background(), tc.checker)
+				expectedJSON, err := json.Marshal(out)
+				require.NoError(t, err)
+
+				actualJSON, actualReady := health_service.AppendReadinessJSON(nil, context.Background(), tc.checker)
+				assert.Equal(t, expectedReady, actualReady)
+				assert.Equal(t, string(expectedJSON), string(actualJSON))
+			})
+		}
 	})
 }

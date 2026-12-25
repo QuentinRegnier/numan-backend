@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
@@ -62,7 +63,7 @@ import (
 // @Router       /admin/moderation/delegation-switch [get]
 func GetDelegationSwitchHandler(c *gin.Context) {
 	enabled := admin_service.GetDelegationSwitchService()
-	c.JSON(http.StatusOK, admin_models.AdminDelegationSwitchOutput{
+	jsoncodec.WriteJSON(c, http.StatusOK, admin_models.AdminDelegationSwitchOutput{
 		Enabled:   enabled,
 		UpdatedAt: 0,
 	})

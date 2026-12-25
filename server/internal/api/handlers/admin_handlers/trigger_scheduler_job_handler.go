@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
@@ -121,7 +122,7 @@ func TriggerSchedulerJobHandler(c *gin.Context) {
 	}
 
 	var input admin_models.TriggerSchedulerJobInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -133,8 +134,8 @@ func TriggerSchedulerJobHandler(c *gin.Context) {
 	}
 
 	if out.Queued {
-		c.JSON(http.StatusAccepted, out)
+		jsoncodec.WriteJSON(c, http.StatusAccepted, out)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

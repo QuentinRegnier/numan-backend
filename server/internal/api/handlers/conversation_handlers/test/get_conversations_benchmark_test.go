@@ -13,7 +13,8 @@ import (
 
 func BenchmarkGetConversationsHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 	seedConvBench(b, 6301, 301, 302)
 
 	r := gin.New()

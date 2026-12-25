@@ -1,6 +1,7 @@
 package two_factor_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
@@ -88,7 +89,7 @@ import (
 // @Router       /auth/verify-2fa/email/send [post]
 func SendTwoFactorEmailCodeHandler(c *gin.Context) {
 	var input two_factor_models.SendTwoFactorEmailInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format de requête invalide.", err))
 		return
 	}

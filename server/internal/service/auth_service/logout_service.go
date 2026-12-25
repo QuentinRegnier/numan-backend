@@ -74,16 +74,30 @@ func Logout(ctx context.Context, callerID int64, firebaseInstallationID string) 
 		return errDel
 	}
 
-	// ── ÉTAPE 3 : PERSISTANCE ASYNCHRONE (Write-Behind) ─────────────────────
-	// On envoie la demande de suppression (Hard Delete) aux workers pour nettoyer Mongo et Postgres.
+	// ── ÉTAPE 3 : PERSISTANCE ASYNCHRONE (Write-Behind en 1 seul pipeline) ──
+	// On envoie la demande de suppression (Hard Delete) + log LCEN dans le même pipeline synchrone.
 	minimalPayload := auth_models.SessionsPayload{ID: sessionPayload.ID, UserID: callerID}
 
-	errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, callerID, redis.EntitySession, redis.ActionDelete, minimalPayload, redis.TargetAll)
-	if errQueue != nil {
+	batch := make([]redis.EnqueueItem, 0, 2)
+	batch = append(batch, redis.EnqueueItem{
+		ID:           sessionPayload.ID,
+		PartitionKey: callerID,
+		Entity:       redis.EntitySession,
+		Action:       redis.ActionDelete,
+		Data:         minimalPayload,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, callerID, sessionPayload.ID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, sessionPayload.ID)
+	if lcenOK {
+		batch = append(batch, lcenItem)
+	}
+
+	if errQueue := redis.EnqueueDBBatch(ctx, batch); errQueue != nil {
 		// Log en erreur car le worker n'a pas reçu l'ordre, la session risque de rester fantôme en L3.
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Action(numan_log.ActionDelete).Msg("logout_session_enqueue_failed")
+	} else if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, sessionPayload.ID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, sessionPayload.ID)
 
 	return nil
 }

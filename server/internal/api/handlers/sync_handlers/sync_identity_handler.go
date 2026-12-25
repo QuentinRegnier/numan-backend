@@ -82,7 +82,7 @@ func SyncIdentityHandler(c *gin.Context) {
 
 	// 2. Parsage du JSON plat
 	var input sync_models.SyncIdentityInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindJSONFast(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -94,5 +94,5 @@ func SyncIdentityHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	writeJSONFast(c, http.StatusOK, output)
 }

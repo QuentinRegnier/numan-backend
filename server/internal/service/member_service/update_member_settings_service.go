@@ -13,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
 // ############################################################################
@@ -66,8 +67,10 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+	latestActivityTimestampMs, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false)
+	if errSpeed != nil {
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Action(numan_log.ActionUpdate).Msg("member_settings_speed_cache_update_failed")
+		latestActivityTimestampMs = cache_service.TouchInboxActivity(ctx, callerID)
 	}
 
 	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE ────────────────────────────────────
@@ -88,10 +91,6 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 			numan_log.Warn(bgCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(cID).Action(numan_log.ActionSync).Msg("member_settings_sync_ledger_record_failed")
 		}
 	}(input.ConversationID, callerID)
-
-	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
 
 	return member_models.UpdateMemberSettingsOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

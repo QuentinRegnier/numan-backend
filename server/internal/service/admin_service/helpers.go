@@ -2,7 +2,7 @@ package admin_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"

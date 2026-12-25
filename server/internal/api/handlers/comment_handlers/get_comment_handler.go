@@ -1,6 +1,7 @@
 package comment_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -104,7 +105,7 @@ func GetCommentsHandler(c *gin.Context) {
 	}
 
 	var input comment_models.GetCommentsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou champs manquants.", err))
 		return
 	}
@@ -115,5 +116,5 @@ func GetCommentsHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, comments)
+	jsoncodec.WriteJSON(c, http.StatusOK, comments)
 }

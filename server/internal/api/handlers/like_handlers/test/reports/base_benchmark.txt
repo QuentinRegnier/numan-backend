@@ -1,0 +1,12 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — like_handlers
+  Date: 2026-12-25T22:42:25+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkGetPostLikesHandler               | POST /like/post/get            |      454 |       581182 |     0.5812 |      17602 |        156
+BenchmarkLikeCommentHandler                | POST /like/comment/set         |     2083 |       131847 |     0.1318 |       7559 |         45
+BenchmarkLikeCommentHandler_Toggle         | POST /like/comment/set         |      428 |       774250 |     0.7742 |      10263 |        119
+BenchmarkLikePostHandler                   | POST /like/post/set            |     1988 |       134494 |     0.1345 |       7667 |         46
+BenchmarkLikePostHandler_Toggle            | POST /like/post/set            |      440 |       737451 |     0.7375 |      16593 |        233
+====================================================================================================

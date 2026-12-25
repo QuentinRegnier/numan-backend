@@ -331,11 +331,9 @@ func ReviewBlameProposalService(ctx context.Context, modID int64, modGrade int, 
 			numan_log.Warn(ctx).Err(errArch).Dep(numan_log.DepPostgres).ReportID(ticket.ReportID).Msg("moderation_ticket_archive_failed")
 		}
 
-		// Récompense les signaleurs initiaux
-		for _, repID := range ticket.ReporterIDs {
-			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié validé par modération"); errTrust != nil {
-				numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).TargetUserID(repID).Msg("moderation_reporter_trust_event_publish_failed")
-			}
+		// Récompense les signaleurs initiaux en un seul événement groupé
+		if errTrust := PublishTrustScoreBatchEvent(ctx, ticket.ReporterIDs, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié validé par modération"); errTrust != nil {
+			numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_reporter_trust_event_publish_failed")
 		}
 
 		view := ToPublicTicketView(ticket, false)
@@ -545,17 +543,13 @@ func CloseTicketService(ctx context.Context, _ int64, isDismiss bool, rationale 
 	if isDismiss {
 		outcome = "dismissed"
 		ticket.ResolutionOutcome = outcome
-		for _, repID := range ticket.ReporterIDs {
-			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerAbusiveReport, ticket.TargetID, "Signalement rejeté comme infondé ou abusif"); errTrust != nil {
-				numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).TargetUserID(repID).Msg("moderation_abusive_report_trust_event_publish_failed")
-			}
+		if errTrust := PublishTrustScoreBatchEvent(ctx, ticket.ReporterIDs, variables.TrustTriggerAbusiveReport, ticket.TargetID, "Signalement rejeté comme infondé ou abusif"); errTrust != nil {
+			numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_abusive_report_trust_event_publish_failed")
 		}
 	} else {
 		ticket.ResolutionOutcome = outcome
-		for _, repID := range ticket.ReporterIDs {
-			if errTrust := PublishTrustScoreEvent(ctx, repID, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié confirmé par modérateur"); errTrust != nil {
-				numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).TargetUserID(repID).Msg("moderation_justified_report_trust_event_publish_failed")
-			}
+		if errTrust := PublishTrustScoreBatchEvent(ctx, ticket.ReporterIDs, variables.TrustTriggerJustifiedReport, ticket.TargetID, "Signalement justifié confirmé par modérateur"); errTrust != nil {
+			numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_justified_report_trust_event_publish_failed")
 		}
 	}
 
@@ -566,14 +560,8 @@ func CloseTicketService(ctx context.Context, _ int64, isDismiss bool, rationale 
 	if errArch := postgres.FuncArchiveClosedReport(ctx, ticket.ReportID, variables.ReportStateClosed, rationale); errArch != nil {
 		numan_log.Warn(ctx).Err(errArch).Dep(numan_log.DepPostgres).ReportID(ticket.ReportID).Msg("moderation_ticket_archive_failed")
 	}
-	if errRem := cache_service.RemoveTicketFromAllModerationQueues(ctx, ticket.ReportID); errRem != nil {
-		numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_queues_remove_failed")
-	}
-	if errRel := cache_service.ReleaseTicketLock(ctx, ticket.ReportID); errRel != nil {
-		numan_log.Warn(ctx).Err(errRel).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_lock_release_failed")
-	}
-	if errClear := cache_service.ClearTicketWaitingInfoExpiration(ctx, ticket.ReportID); errClear != nil {
-		numan_log.Warn(ctx).Err(errClear).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_waiting_info_clear_failed")
+	if errClean := cache_service.CleanupClosedTicketState(ctx, ticket.ReportID); errClean != nil {
+		numan_log.Warn(ctx).Err(errClean).Dep(numan_log.DepRedis).ReportID(ticket.ReportID).Msg("moderation_ticket_cleanup_pipeline_failed")
 	}
 
 	return &moderation_models.CloseTicketOutput{

@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -71,77 +70,268 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 	return relationStateFromPg
 }
 
-// UpdateRelationState met à jour l'état de la relation (HSET) ET le tri temporel (ZSET).
+// BilateralRelationValues résout les deux sens relationnels entre callerID et targetID
+// en 1 seul RTT L1 (Pipeline CoreClient), avec fallback L2/L3 exact sur chaque miss.
+func BilateralRelationValues(ctx context.Context, callerID int64, targetID int64) (viewerToTarget int, targetToViewer int) {
+	v2tRaw, okV2T, t2vRaw, okT2V, errBatch := redis.HGetBilateralRelations(ctx, callerID, targetID)
+	if errBatch != nil {
+		return RelationValue(ctx, targetID, callerID), RelationValue(ctx, callerID, targetID)
+	}
+
+	if okV2T {
+		if parsed, errParse := strconv.Atoi(v2tRaw); errParse == nil {
+			viewerToTarget = parsed
+		} else {
+			viewerToTarget = RelationValue(ctx, targetID, callerID)
+		}
+	} else {
+		viewerToTarget = RelationValue(ctx, targetID, callerID)
+	}
+
+	if okT2V {
+		if parsed, errParse := strconv.Atoi(t2vRaw); errParse == nil {
+			targetToViewer = parsed
+		} else {
+			targetToViewer = RelationValue(ctx, callerID, targetID)
+		}
+	} else {
+		targetToViewer = RelationValue(ctx, callerID, targetID)
+	}
+
+	return viewerToTarget, targetToViewer
+}
+
+// RelationValuesFromCallerBatch résout en 1 seul HMGET L1 la relation HGet(callerID, targetID)
+// pour un lot de targetIDs (ex: vérifier si callerID a bloqué plusieurs auteurs), avec fallback L2/L3 sur chaque miss.
+func RelationValuesFromCallerBatch(ctx context.Context, callerID int64, targetIDs []int64) []int {
+	results := make([]int, len(targetIDs))
+	if len(targetIDs) == 0 {
+		return results
+	}
+	if len(targetIDs) == 1 {
+		results[0] = RelationValue(ctx, callerID, targetIDs[0])
+		return results
+	}
+
+	fields := make([]string, len(targetIDs))
+	for i, tid := range targetIDs {
+		fields[i] = strconv.FormatInt(tid, 10)
+	}
+
+	vals, err := redis.SpeedRelations.HMGet(ctx, callerID, fields...)
+	if err != nil || len(vals) != len(targetIDs) {
+		for i, tid := range targetIDs {
+			results[i] = RelationValue(ctx, callerID, tid)
+		}
+		return results
+	}
+
+	for i, tid := range targetIDs {
+		if rawStr, ok := vals[i].(string); ok {
+			if state, errParse := strconv.Atoi(rawStr); errParse == nil {
+				results[i] = state
+				continue
+			}
+		}
+		results[i] = RelationValue(ctx, callerID, tid)
+	}
+	return results
+}
+
+// RelationValuesBatch résout l'état relationnel entre callerID et un lot de targetIDs
+// en pipelinant toutes les lectures L1 en 1 RTT, puis en résolvant tous les cache miss en lot
+// (1 requête MongoDB $in -> 1 requête PostgreSQL ANY($2) -> 1 pipeline Redis HSET + 1 batch L2).
+func RelationValuesBatch(ctx context.Context, targetIDs []int64, callerID int64) []int {
+	results := make([]int, len(targetIDs))
+	if len(targetIDs) == 0 {
+		return results
+	}
+	if len(targetIDs) == 1 {
+		results[0] = RelationValue(ctx, targetIDs[0], callerID)
+		return results
+	}
+
+	raws, found, errBatch := redis.BatchHGetRelations(ctx, targetIDs, callerID)
+
+	var missedIndices []int
+	var missedIDs []int64
+	var seenMissed map[int64]struct{}
+
+	if errBatch != nil {
+		missedIndices = make([]int, len(targetIDs))
+		missedIDs = make([]int64, 0, len(targetIDs))
+		seenMissed = make(map[int64]struct{}, len(targetIDs))
+		for i, tid := range targetIDs {
+			missedIndices[i] = i
+			if _, dup := seenMissed[tid]; !dup {
+				seenMissed[tid] = struct{}{}
+				missedIDs = append(missedIDs, tid)
+			}
+		}
+	} else {
+		for i, tid := range targetIDs {
+			if found[i] {
+				if state, errParse := strconv.Atoi(raws[i]); errParse == nil {
+					results[i] = state
+					continue
+				}
+			}
+			missedIndices = append(missedIndices, i)
+			if seenMissed == nil {
+				seenMissed = make(map[int64]struct{}, len(targetIDs)-i)
+			}
+			if _, dup := seenMissed[tid]; !dup {
+				seenMissed[tid] = struct{}{}
+				missedIDs = append(missedIDs, tid)
+			}
+		}
+	}
+
+	if len(missedIDs) == 0 {
+		return results
+	}
+
+	// Fast-path 1 seul miss : évite les allocations batch.
+	if len(missedIDs) == 1 {
+		state := RelationValue(ctx, missedIDs[0], callerID)
+		for _, idx := range missedIndices {
+			results[idx] = state
+		}
+		return results
+	}
+
+	resolved := make(map[int64]int, len(missedIDs))
+	l1Heal := make(map[int64]int, len(missedIDs))
+
+	// ── ÉTAPE 2 : BATCH L2 (MONGODB $in) ────────────────────────────────────
+	if mongoStates, errMongo := mongo.MongoGetRelationStatesBatch(ctx, callerID, missedIDs); errMongo == nil && len(mongoStates) > 0 {
+		for tid, st := range mongoStates {
+			resolved[tid] = st
+			l1Heal[tid] = st
+		}
+	}
+
+	var pgIDs []int64
+	for _, tid := range missedIDs {
+		if _, ok := resolved[tid]; !ok {
+			pgIDs = append(pgIDs, tid)
+		}
+	}
+
+	// ── ÉTAPE 3 : BATCH L3 (POSTGRESQL ANY($2)) ─────────────────────────────
+	if len(pgIDs) > 0 {
+		pgStates, errPg := postgres.FuncGetRelationStatesBatch(ctx, callerID, pgIDs)
+		if errPg != nil {
+			numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Int64("caller_id", callerID).Count(len(pgIDs)).Msg("relations_batch_l3_read_failed")
+			for _, tid := range pgIDs {
+				resolved[tid] = variables.RelationStateNone
+			}
+		} else {
+			nowMs := domain.NowMillis()
+			l2Items := make([]redis.EnqueueItem, 0, len(pgIDs))
+			for _, tid := range pgIDs {
+				st := pgStates[tid] // 0 (RelationStateNone) si absent de auth.relations
+				resolved[tid] = st
+				l1Heal[tid] = st
+				l2Items = append(l2Items, redis.EnqueueItem{
+					ID:           0,
+					PartitionKey: tid,
+					Entity:       redis.EntityRelation,
+					Action:       redis.ActionUpdate,
+					Data: relation_models.RelationPayload{
+						PrimaryID:   callerID,
+						SecondaryID: tid,
+						State:       st,
+						UpdatedAt:   nowMs,
+					},
+					Target: redis.TargetMongo,
+				})
+			}
+
+			// Réhydratation L2 asynchrone groupée (1 goroutine + 1 pipeline)
+			if len(l2Items) > 0 {
+				go func(items []redis.EnqueueItem) {
+					bgCtx := numan_log.DetachContext(ctx)
+					if errQ := redis.EnqueueDBBatch(bgCtx, items); errQ != nil {
+						numan_log.Error(bgCtx).Err(errQ).Dep(numan_log.DepRedis).Int64("caller_id", callerID).Count(len(items)).Action(numan_log.ActionSync).Msg("relations_batch_l2_enqueue_failed")
+					}
+				}(l2Items)
+			}
+		}
+	}
+
+	// Réhydratation L1 en 1 seul pipeline Redis
+	if len(l1Heal) > 0 {
+		if errHSet := redis.BatchHSetRelations(ctx, l1Heal, callerID); errHSet != nil {
+			numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).Int64("caller_id", callerID).Count(len(l1Heal)).Msg("relations_batch_l1_rehydration_failed")
+		}
+	}
+
+	for _, idx := range missedIndices {
+		results[idx] = resolved[targetIDs[idx]]
+	}
+	return results
+}
+
+// UpdateRelationState met à jour l'état de la relation (HSET) ET le tri temporel (ZSET)
+// en 1 seul RTT Redis (pipeline).
 func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, newRelationState int, timestampMs int64) error {
-
-	// 1. Maintien du dictionnaire d'accès O(1)
-	callerIDString := strconv.FormatInt(callerID, 10)
-	targetIDString := strconv.FormatInt(targetID, 10)
-
-	errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, newRelationState)
-	if errHSet != nil {
+	res, errInit := redis.UpdateRelationStatePipeline(
+		ctx,
+		targetID,
+		callerID,
+		newRelationState,
+		timestampMs,
+		variables.RelationStateFollow,
+		variables.RelationStateFriend,
+		variables.RelationStateBlocked,
+	)
+	if errInit != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de mettre à jour la relation dans le cache.",
-			errHSet,
+			errInit,
 		)
 	}
 
-	timestampScore := float64(timestampMs)
-
-	// 2. Gestion des ZSETs chronologiques directionnels
-	// On nettoie l'ancien état par précaution pour éviter les doublons
-	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, targetID), callerIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_in_index_remove_failed")
-	}
-	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_out_index_remove_failed")
-	}
-	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, targetID), callerIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_in_index_remove_failed")
-	}
-	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_out_index_remove_failed")
-	}
-	if err := redis.SpeedRelationsIndex.ZRem(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateBlocked, callerID), targetIDString); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_blocked_out_index_remove_failed")
+	if res.HSetErr != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de mettre à jour la relation dans le cache.",
+			res.HSetErr,
+		)
 	}
 
-	// 3. Ajout dans le nouveau ZSET si l'état est actif
-	if newRelationState == variables.RelationStateFollow {
-		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, targetID), timestampScore, callerIDString); err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'index temporel de la relation dans le cache.",
-				err,
-			)
+	zremLogMsgs := [5]string{
+		"relation_follow_in_index_remove_failed",
+		"relation_follow_out_index_remove_failed",
+		"relation_friend_in_index_remove_failed",
+		"relation_friend_out_index_remove_failed",
+		"relation_blocked_out_index_remove_failed",
+	}
+	for i, zerr := range res.ZRemErrs {
+		if zerr != nil {
+			numan_log.Warn(ctx).Err(zerr).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg(zremLogMsgs[i])
 		}
-		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, callerID), timestampScore, targetIDString); errOut != nil {
-			numan_log.Warn(ctx).Err(errOut).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_follow_out_index_add_failed")
+	}
+
+	if res.PrimaryZAddErr != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de mettre à jour l'index temporel de la relation dans le cache.",
+			res.PrimaryZAddErr,
+		)
+	}
+
+	if res.SecondaryZAddErr != nil {
+		msg := "relation_follow_out_index_add_failed"
+		if newRelationState == variables.RelationStateFriend {
+			msg = "relation_friend_out_index_add_failed"
 		}
-	} else if newRelationState == variables.RelationStateFriend {
-		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, targetID), timestampScore, callerIDString); err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'index temporel de la relation dans le cache.",
-				err,
-			)
-		}
-		if errOut := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID), timestampScore, targetIDString); errOut != nil {
-			numan_log.Warn(ctx).Err(errOut).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_friend_out_index_add_failed")
-		}
-	} else if newRelationState == variables.RelationStateBlocked {
-		if err := redis.SpeedRelationsIndex.ZAdd(ctx, fmt.Sprintf("out:%d:%d", variables.RelationStateBlocked, callerID), timestampScore, targetIDString); err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'index temporel de la relation dans le cache.",
-				err,
-			)
-		}
+		numan_log.Warn(ctx).Err(res.SecondaryZAddErr).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg(msg)
 	}
 
 	return nil
@@ -149,7 +339,7 @@ func UpdateRelationState(ctx context.Context, targetID int64, callerID int64, ne
 
 // GetSpeedRelationsIndex récupère les abonnés (followers) en O(log N).
 func GetSpeedRelationsIndex(ctx context.Context, userID int64) ([]int64, error) {
-	zsetKey := fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, userID)
+	zsetKey := redis.RelationIndexKey("in", variables.RelationStateFollow, userID)
 
 	followerStringIDs, errRedis := redis.SpeedRelationsIndex.ZRevRange(ctx, zsetKey, 0, -1)
 	if errRedis != nil {
@@ -172,8 +362,8 @@ func GetSpeedFollowingIndex(ctx context.Context, userID int64) ([]int64, error) 
 	if !redis.SpeedRelationsIndex.IsReady() {
 		return nil, nil
 	}
-	outFollowKey := fmt.Sprintf("out:%d:%d", variables.RelationStateFollow, userID)
-	outFriendKey := fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, userID)
+	outFollowKey := redis.RelationIndexKey("out", variables.RelationStateFollow, userID)
+	outFriendKey := redis.RelationIndexKey("out", variables.RelationStateFriend, userID)
 
 	followStrs, errFollow := redis.SpeedRelationsIndex.ZRevRange(ctx, outFollowKey, 0, -1)
 	friendStrs, errFriend := redis.SpeedRelationsIndex.ZRevRange(ctx, outFriendKey, 0, -1)
@@ -200,7 +390,7 @@ func GetSpeedFollowingIndex(ctx context.Context, userID int64) ([]int64, error) 
 
 // GetSpeedFriends récupère strictement la liste des amis.
 func GetSpeedFriends(ctx context.Context, userID int64) ([]int64, error) {
-	zsetKey := fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, userID)
+	zsetKey := redis.RelationIndexKey("in", variables.RelationStateFriend, userID)
 
 	friendStringIDs, errRedis := redis.SpeedRelationsIndex.ZRevRange(ctx, zsetKey, 0, -1)
 	if errRedis != nil {
@@ -219,7 +409,7 @@ func GetSpeedFriends(ctx context.Context, userID int64) ([]int64, error) {
 
 // GetFollowerCount retourne le nombre total d'abonnés en O(1).
 func GetFollowerCount(ctx context.Context, userID int64) int64 {
-	zsetKey := fmt.Sprintf("in:%d:%d", variables.RelationStateFollow, userID)
+	zsetKey := redis.RelationIndexKey("in", variables.RelationStateFollow, userID)
 	count, err := redis.SpeedRelationsIndex.ZCard(ctx, zsetKey)
 	if err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("follower_count_l1_read_failed")
@@ -234,9 +424,9 @@ func GetRelationsByDirectionPaginatedFromCache(ctx context.Context, primaryID in
 
 	// Format imposé : in:{state}:{targetID} ou out:{state}:{callerID}
 	if searchDirection == "incoming" {
-		targetZsetKey = fmt.Sprintf("in:%d:%d", relationState, primaryID)
+		targetZsetKey = redis.RelationIndexKey("in", relationState, primaryID)
 	} else {
-		targetZsetKey = fmt.Sprintf("out:%d:%d", relationState, primaryID)
+		targetZsetKey = redis.RelationIndexKey("out", relationState, primaryID)
 	}
 
 	targetStringsIDs, errRedis := redis.SpeedRelationsIndex.ZRevRange(ctx, targetZsetKey, int64(fetchOffset), int64(fetchOffset+fetchLimit-1))

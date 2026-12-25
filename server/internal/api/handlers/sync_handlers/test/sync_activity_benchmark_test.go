@@ -21,9 +21,10 @@ import (
 
 func BenchmarkSyncActivityHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
+
 	now := domain.NowMillis()
 	if err := redis.UsersLite.SetObject(ctx, int64(2002), lite_models.UserLiteRequest{ID: 2002, Username: "bob"}); err != nil {
 		b.Fatalf("seed actor failed: %v", err)

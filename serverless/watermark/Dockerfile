@@ -5,7 +5,7 @@
 # ==============================================================================
 FROM golang:1.25-alpine AS builder
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache gcc musl-dev ca-certificates
 
 WORKDIR /src
 
@@ -15,16 +15,17 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 
-# Pure-Go build (gen2brain/avif runs via wazero/purego with CGO_ENABLED=0),
-# yielding a minimal static binary with zero C runtime libraries.
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-w -s" -o /out/numan-watermark ./cmd/watermark
+# Dynamic-binary build (CGO_ENABLED=1) so gen2brain/avif loads native libavif.so via purego
+# instead of falling back to the wazero WASM runtime.
+RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-w -s" -o /out/numan-watermark ./cmd/watermark
 
 # ==============================================================================
 # Minimal Production Runtime (Non-root UID/GID 10001, read-only rootfs ready)
 # ==============================================================================
 FROM alpine:3.21 AS runtime
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache libavif ca-certificates tzdata \
+    && ln -sf "$(ls /usr/lib/libavif.so.* | head -n1)" /usr/lib/libavif.so \
     && addgroup -g 10001 -S numan \
     && adduser -u 10001 -S -G numan -H -s /sbin/nologin numan
 

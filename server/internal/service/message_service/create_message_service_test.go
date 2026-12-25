@@ -174,3 +174,46 @@ func TestCreateMessage_CommunityRecommendationTelemetryHook(t *testing.T) {
 	assert.Equal(t, int64(2), authorCounts[pubConv.ID])
 	assert.Equal(t, int64(0), authorCounts[groupConv.ID])
 }
+
+func TestCreateMessage_PreGeneratedMessageID(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+	defer time.Sleep(40 * time.Millisecond)
+
+	const convID = int64(905)
+	const senderID = int64(42)
+	const preID = int64(999888777)
+
+	require.NoError(t, object_cache_service.SetConversationInObjectCache(ctx, conversation_models.ConversationPayload{
+		ID:   convID,
+		Type: variables.ConversationTypeGroup,
+	}))
+	require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, member_models.MemberPayload{
+		ID:             1,
+		ConversationID: convID,
+		UserID:         senderID,
+		Role:           variables.MemberRoleAdmin,
+	}))
+
+	// Internal call uses PreGeneratedMessageID when > 0
+	outInternal, err := CreateMessage(ctx, senderID, convID, message_models.CreateMessageInput{
+		ConversationID:        convID,
+		MessageType:           variables.MessageTypeSystem,
+		Attachments:           map[string]any{"sys_action": variables.SysActionMemberJoined},
+		PreGeneratedMessageID: preID,
+	}, true)
+	require.NoError(t, err)
+	assert.Equal(t, preID, outInternal.MessageID)
+
+	// External call MUST ignore PreGeneratedMessageID
+	outExternal, err := CreateMessage(ctx, senderID, convID, message_models.CreateMessageInput{
+		ConversationID:        convID,
+		MessageType:           variables.MessageTypeText,
+		Content:               "Hello",
+		PreGeneratedMessageID: preID,
+	}, false)
+	require.NoError(t, err)
+	assert.NotEqual(t, preID, outExternal.MessageID)
+	assert.Greater(t, outExternal.MessageID, int64(0))
+}

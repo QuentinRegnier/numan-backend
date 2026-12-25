@@ -1,6 +1,7 @@
 package two_factor_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
@@ -103,7 +104,7 @@ import (
 // @Router       /auth/verify-2fa/totp [post]
 func VerifyTwoFactorTOTPHandler(c *gin.Context) {
 	var input two_factor_models.VerifyTwoFactorTOTPInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format de requête invalide.", err))
 		return
 	}
@@ -114,5 +115,5 @@ func VerifyTwoFactorTOTPHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

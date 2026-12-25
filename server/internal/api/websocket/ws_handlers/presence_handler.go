@@ -2,7 +2,7 @@ package ws_handlers
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

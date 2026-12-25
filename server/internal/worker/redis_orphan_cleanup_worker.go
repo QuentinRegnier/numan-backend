@@ -79,6 +79,7 @@ type RedisOrphanCleanupSummary struct {
 func DefaultRedisOrphanTargets() []RedisOrphanTarget {
 	return []RedisOrphanTarget{
 		// ── Vague 1 (Prioritaire) : Clés persistantes (TTL = 0) ──────────────
+		{Name: "UsersAuth", Collection: redis.UsersAuth, Tier: redisOrphanTierCore, Entity: postgres.OrphanEntityUser},
 		{Name: "UsersLite", Collection: redis.UsersLite, Tier: redisOrphanTierCore, Entity: postgres.OrphanEntityUser},
 		{Name: "UserInbox", Collection: redis.UserInbox, Tier: redisOrphanTierCore, Entity: postgres.OrphanEntityUser},
 		{Name: "InboxActivity", Collection: redis.InboxActivity, Tier: redisOrphanTierCore, Entity: postgres.OrphanEntityUser},

@@ -1,14 +1,56 @@
 package profile_handlers
 
 import (
+	"bytes"
+	"io"
 	"net/http"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/profile_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/profile_service"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+	gojson "github.com/goccy/go-json"
 )
+
+var profileJSONBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 512))
+	},
+}
+
+func bindProfileJSON(c *gin.Context, dst any) error {
+	if c.Request == nil || c.Request.Body == nil {
+		return io.EOF
+	}
+	buf := profileJSONBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	_, err := io.Copy(buf, c.Request.Body)
+	if err == nil {
+		err = gojson.Unmarshal(buf.Bytes(), dst)
+	}
+	if buf.Cap() <= 64*1024 {
+		profileJSONBufPool.Put(buf)
+	}
+	if err != nil {
+		return err
+	}
+	if binding.Validator != nil {
+		return binding.Validator.ValidateStruct(dst)
+	}
+	return nil
+}
+
+func writeProfileJSON(c *gin.Context, status int, payload any) {
+	data, err := gojson.Marshal(payload)
+	if err != nil {
+		numan_error.RespondWithError(c, numan_error.NewInternal(err))
+		return
+	}
+	c.Data(status, "application/json; charset=utf-8", data)
+}
 
 // GetProfileHandler godoc
 // @Summary      Récupérer un profil utilisateur
@@ -102,7 +144,7 @@ func GetProfileHandler(c *gin.Context) {
 
 	// 2. Parsing du payload JSON
 	var input profile_models.GetProfileInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindProfileJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format de la requête invalide.", err))
 		return
 	}
@@ -115,5 +157,5 @@ func GetProfileHandler(c *gin.Context) {
 	}
 
 	// 4. Réponse
-	c.JSON(http.StatusOK, output)
+	writeProfileJSON(c, http.StatusOK, output)
 }

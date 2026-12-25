@@ -17,8 +17,9 @@ import (
 
 func BenchmarkProposeBlameHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 
 	r := gin.New()
 	r.POST("/moderation/tickets/blame/propose", func(c *gin.Context) {

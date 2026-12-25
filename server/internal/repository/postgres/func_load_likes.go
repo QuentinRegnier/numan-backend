@@ -77,3 +77,49 @@ func FuncLoadLikes(ctx context.Context, targetType int, targetID int64, userID i
 
 	return likes, nil
 }
+
+// FuncLoadTargetLikeUserIDs charge uniquement les user_id ayant liké une cible en 1 requête SQL minimale
+// (pour la réhydratation du SET d'idempotence L1 sans parser created_at ni instancier LikePayload).
+func FuncLoadTargetLikeUserIDs(ctx context.Context, targetType int, targetID int64, limit int64) ([]int64, error) {
+	if postgres.ReadDB() == nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Le service de base de données est momentanément indisponible.",
+			numan_error.New("PostgreSQL connection 'PostgresDB' is not initialized"),
+		)
+	}
+
+	const query = `SELECT user_id FROM content.likes WHERE target_type = $1 AND target_id = $2 ORDER BY created_at DESC LIMIT $3`
+	rows, err := postgres.ReadDB().QueryContext(ctx, query, targetType, targetID, limit)
+	if err != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible de charger les identifiants des likes.",
+			err,
+		)
+	}
+	defer func() {
+		if errClose := rows.Close(); errClose != nil {
+			numan_log.Warn(ctx).Dep(numan_log.DepPostgres).Operation("func_load_target_like_user_ids").Err(errClose).Msg("postgres_rows_close_failed")
+		}
+	}()
+
+	userIDs := make([]int64, 0, min(limit, 256))
+	for rows.Next() {
+		var uid int64
+		if errScan := rows.Scan(&uid); errScan == nil && uid > 0 {
+			userIDs = append(userIDs, uid)
+		}
+	}
+	if errErr := rows.Err(); errErr != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible d'itérer sur les identifiants des likes.",
+			errErr,
+		)
+	}
+	return userIDs, nil
+}

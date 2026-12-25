@@ -19,10 +19,11 @@ import (
 
 func BenchmarkGetPOIsInBBoxHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	for i := int64(0); i < 10; i++ {
 		require.NoError(b, object_cache_service.SetPOIInObjectCache(ctx, map_models.POIPayload{
 			ID: 501 + i, Type: 1, Title: "Tour Eiffel", Latitude: 48.85837 + float64(i)*0.001, Longitude: 2.29448, Address: "Paris", Rating: 4.9,

@@ -2,7 +2,6 @@ package object_cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -20,13 +19,17 @@ import (
 // ############################################################################
 
 func userPOIReviewIndexKey(poiID, userID int64) string {
-	return fmt.Sprintf("%d:%d", poiID, userID)
+	var stack [48]byte
+	buf := strconv.AppendInt(stack[:0], poiID, 10)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, userID, 10)
+	return string(buf)
 }
 
 // GetPOIReviewFromObjectCache récupère un avis/note POI unique depuis le cache objet Redis L1.
 func GetPOIReviewFromObjectCache(ctx context.Context, reviewID int64) (map_models.POIReviewPayload, error) {
 	var review map_models.POIReviewPayload
-	errRedis := redis.POIReviews.GetObject(ctx, reviewID, &review)
+	errRedis := redis.POIReviews.GetObjectInt64(ctx, reviewID, &review)
 	if errRedis != nil {
 		if numan_error.Is(errRedis, redis.ErrNotFound) {
 			return map_models.POIReviewPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Avis POI introuvable dans le cache.", errRedis)
@@ -66,7 +69,7 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 			continue
 		}
 		var review map_models.POIReviewPayload
-		if errUnmarshal := msgpack.Unmarshal(rawBytes, &review); errUnmarshal != nil {
+		if errUnmarshal := redis.UnmarshalMsgPackBytes(rawBytes, &review); errUnmarshal != nil {
 			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi_review", id).Msg("poi_review_l1_unmarshal_failed")
 			missingIDs = append(missingIDs, id)
 			continue
@@ -79,7 +82,7 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 
 // SetPOIReviewInObjectCache enregistre ou met à jour un avis/note POI dans l'Object Cache Redis L1.
 func SetPOIReviewInObjectCache(ctx context.Context, review map_models.POIReviewPayload) error {
-	if err := redis.POIReviews.SetObject(ctx, review.ID, review); err != nil {
+	if err := redis.POIReviews.SetObjectInt64(ctx, review.ID, &review); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -96,12 +99,24 @@ func SetPOIReviewsBatchInObjectCache(ctx context.Context, reviews []map_models.P
 		return nil
 	}
 
-	objMap := make(map[int64]any, len(reviews))
-	for _, r := range reviews {
-		objMap[r.ID] = r
+	encoded := make([]redis.EncodedInt64Item, 0, len(reviews))
+	for i := range reviews {
+		raw, errMarshal := msgpack.Marshal(&reviews[i])
+		if errMarshal != nil {
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de sérialiser l'avis POI pour l'Object Cache.",
+				errMarshal,
+			)
+		}
+		encoded = append(encoded, redis.EncodedInt64Item{
+			ID:   reviews[i].ID,
+			Data: raw,
+		})
 	}
 
-	if err := redis.POIReviews.SetMany(ctx, objMap); err != nil {
+	if err := redis.POIReviews.SetManyRaw(ctx, encoded); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -169,6 +184,7 @@ func DeleteUserPOIReviewID(ctx context.Context, poiID, userID int64) error {
 }
 
 // AddTextReviewToZSET indexe un avis textuel (Content != "") dans le ZSET du POI, plafonné à MaxZsetPOIReview.
+// ZAddWithCap applique déjà le DefaultTTL atomiquement via Lua, aucun RefreshTTL supplémentaire n'est requis.
 func AddTextReviewToZSET(ctx context.Context, poiID, reviewID, createdAt int64) error {
 	member := strconv.FormatInt(reviewID, 10)
 	if err := redis.POIReviewsByPOI.ZAddWithCap(ctx, poiID, float64(createdAt), member, variables.MaxZsetPOIReview); err != nil {
@@ -178,9 +194,6 @@ func AddTextReviewToZSET(ctx context.Context, poiID, reviewID, createdAt int64) 
 			"Impossible d'indexer l'avis textuel du POI dans le ZSET.",
 			err,
 		)
-	}
-	if errTTL := redis.POIReviewsByPOI.RefreshTTL(ctx, poiID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Entity("poi", poiID).Msg("poi_reviews_zset_ttl_refresh_failed")
 	}
 	return nil
 }
@@ -244,4 +257,72 @@ func PurgePOIReviewsFromL1(ctx context.Context, poiID int64) {
 	if errDelZ := redis.POIReviewsByPOI.DeleteObject(ctx, poiID); errDelZ != nil {
 		numan_log.Warn(ctx).Err(errDelZ).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionEvict).Msg("poi_reviews_zset_delete_failed")
 	}
+}
+
+// PrefetchPOIAndUserReviewID récupère un POI et l'ID d'avis utilisateur en 1 seul pipeline L1.
+func PrefetchPOIAndUserReviewID(ctx context.Context, poiID, userID int64) (map_models.POIPayload, bool, int64, bool, error) {
+	var poi map_models.POIPayload
+	poiFound, reviewID, idxFound, err := redis.PrefetchPOIAndUserReviewID(ctx, poiID, userID, &poi)
+	if err != nil {
+		return map_models.POIPayload{}, false, 0, false, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de précharger le POI et l'index d'avis utilisateur depuis Redis L1.",
+			err,
+		)
+	}
+	return poi, poiFound, reviewID, idxFound, nil
+}
+
+// PrefetchPOIAndReviewIDs récupère un POI et les IDs paginés du ZSET d'avis textuels en 1 seul pipeline L1.
+func PrefetchPOIAndReviewIDs(ctx context.Context, poiID int64, offset, limit int) (map_models.POIPayload, bool, []int64, error) {
+	var poi map_models.POIPayload
+	poiFound, idStrings, zsetErr, err := redis.PrefetchPOIAndReviewZSET(ctx, poiID, offset, limit, &poi)
+	if err != nil {
+		return map_models.POIPayload{}, false, nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de précharger le POI et la liste d'avis depuis Redis L1.",
+			err,
+		)
+	}
+	if zsetErr != nil || len(idStrings) == 0 {
+		return poi, poiFound, nil, nil
+	}
+	return poi, poiFound, pkg.ParseInt64List(idStrings), nil
+}
+
+// SavePOIReviewL1Pipeline écrit l'avis, l'index utilisateur, le POI et le ZSET en 1 seul pipeline L1.
+func SavePOIReviewL1Pipeline(ctx context.Context, review map_models.POIReviewPayload, poi map_models.POIPayload, isUpdate, oldHadText bool) error {
+	var addScore *float64
+	removeZSET := false
+	if review.Content != "" {
+		s := float64(review.CreatedAt)
+		addScore = &s
+	} else if isUpdate && oldHadText {
+		removeZSET = true
+	}
+
+	if err := redis.SavePOIReviewL1Pipeline(ctx, poi.ID, review.UserID, review.ID, &review, &poi, addScore, removeZSET, variables.MaxZsetPOIReview); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de sauvegarder l'avis POI en pipeline dans Redis L1.",
+			err,
+		)
+	}
+	return nil
+}
+
+// DeletePOIReviewL1Pipeline supprime l'avis, son index utilisateur, son entrée ZSET et met à jour le POI en 1 seul pipeline L1.
+func DeletePOIReviewL1Pipeline(ctx context.Context, poi map_models.POIPayload, userID, reviewID int64) error {
+	if err := redis.DeletePOIReviewL1Pipeline(ctx, poi.ID, userID, reviewID, &poi); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de supprimer l'avis POI en pipeline dans Redis L1.",
+			err,
+		)
+	}
+	return nil
 }

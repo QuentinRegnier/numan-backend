@@ -8,7 +8,9 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -57,11 +59,30 @@ func DisableTwoFactor(ctx context.Context, userID int64, input two_factor_models
 		return err
 	}
 
-	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueue != nil {
-		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+	if errSet := cache_service.SetUserAuthInCache(ctx, userPayload); errSet != nil {
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_disable_user_auth_cache_set_failed")
+	}
+
+	enqueueItems := make([]redis.EnqueueItem, 1, 2)
+	enqueueItems[0] = redis.EnqueueItem{
+		ID:           userPayload.ID,
+		PartitionKey: userPayload.ID,
+		Entity:       redis.EntityUser,
+		Action:       redis.ActionUpdate,
+		Data:         userPayload,
+		Target:       redis.TargetAll,
+	}
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
+	if lcenOK {
+		enqueueItems = append(enqueueItems, lcenItem)
+	}
+	if errQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errQueue != nil {
+		// Error already wrapped by EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
+	if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	return nil
 }

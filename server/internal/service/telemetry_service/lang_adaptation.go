@@ -2,7 +2,6 @@ package telemetry_service
 
 import (
 	"math"
-	"sort"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -19,82 +18,54 @@ func InitDefaultLangWeights(primaryLang int) map[int]float64 {
 	return user_settings_models.DefaultLangWeights(primaryLang)
 }
 
-// NormalizeLangWeights filtre les langues invalides ou éteintes (< 0.5%) et renormalise la somme à 1.0.
-// Toutes les langues actives restent conservées dans le profil télémétrique pour permettre l'apprentissage EMA ;
-// le plafonnement à MultiLangMaxActiveLanguages (3) s'applique à la lecture Redis dans algorithm_service.
-func NormalizeLangWeights(weights map[int]float64, primaryLang int) map[int]float64 {
-	normPrimary := variables.NormalizeLangForCache(primaryLang)
+// normalizeLangWeightsInPlace filtre les langues invalides ou éteintes (< 0.5%) et renormalise la somme à 1.0 en place.
+func normalizeLangWeightsInPlace(weights map[int]float64, normPrimary int) map[int]float64 {
 	if len(weights) == 0 {
 		return InitDefaultLangWeights(normPrimary)
 	}
 
-	type langEntry struct {
-		lang   int
-		weight float64
-	}
-	entries := make([]langEntry, 0, len(weights))
-	for lang, w := range weights {
-		if !variables.IsSupportedLanguage(lang) || math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 {
-			continue
-		}
-		if lang != normPrimary && w < 0.005 {
-			continue
-		}
-		entries = append(entries, langEntry{lang: lang, weight: w})
-	}
-
-	if len(entries) == 0 {
-		return map[int]float64{normPrimary: 1.0}
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].weight == entries[j].weight {
-			return entries[i].lang < entries[j].lang
-		}
-		return entries[i].weight > entries[j].weight
-	})
-
 	var total float64
-	for _, e := range entries {
-		total += e.weight
-	}
-	if total <= 1e-12 {
-		return map[int]float64{normPrimary: 1.0}
+	for lang, w := range weights {
+		if !variables.IsSupportedLanguage(lang) || math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 || (lang != normPrimary && w < 0.005) {
+			delete(weights, lang)
+			continue
+		}
+		total += w
 	}
 
-	normalized := make(map[int]float64, len(entries))
-	for _, e := range entries {
-		normalized[e.lang] = e.weight / total
+	if len(weights) == 0 || total <= 1e-12 {
+		clear(weights)
+		weights[normPrimary] = 1.0
+		return weights
 	}
-	return normalized
+
+	invTotal := 1.0 / total
+	for lang, w := range weights {
+		weights[lang] = w * invTotal
+	}
+	return weights
 }
 
-// UpdateLangWeightsFromEvent ajuste la jauge linguistique en réponse à un signal télémétrique :
-// - Lecture cognitive (>= 1500ms ou clic/deep_scroll/profile_visit) : EMA +alpha vers postLang
-// - Ghost scroll (< 500ms sans interaction) sur une langue secondaire : malus -beta transféré vers primaryLang.
-func UpdateLangWeightsFromEvent(
-	current map[int]float64,
-	primaryLang int,
+// applyLangWeightEventInPlace applique un signal télémétrique sur une map de travail existante sans réallouer.
+func applyLangWeightEventInPlace(
+	updated map[int]float64,
+	normPrimary int,
 	postLang int,
 	isCognitive bool,
 	isGhostSkip bool,
 ) map[int]float64 {
-	normPrimary := variables.NormalizeLangForCache(primaryLang)
-	updated := make(map[int]float64, len(current)+1)
-	if len(current) == 0 {
-		for k, v := range InitDefaultLangWeights(normPrimary) {
-			updated[k] = v
-		}
+	if len(updated) == 0 {
+		updated = InitDefaultLangWeights(normPrimary)
 	} else {
-		for k, v := range current {
-			if variables.IsSupportedLanguage(k) && v > 0 {
-				updated[k] = v
+		for k, v := range updated {
+			if !variables.IsSupportedLanguage(k) || v <= 0 {
+				delete(updated, k)
 			}
 		}
 	}
 
 	if !variables.IsSupportedLanguage(postLang) {
-		return NormalizeLangWeights(updated, normPrimary)
+		return normalizeLangWeightsInPlace(updated, normPrimary)
 	}
 
 	if isCognitive {
@@ -103,8 +74,9 @@ func UpdateLangWeightsFromEvent(
 		if alpha <= 0 || alpha >= 1.0 {
 			alpha = 0.01
 		}
+		scale := 1.0 - alpha
 		for lang := range updated {
-			updated[lang] *= (1.0 - alpha)
+			updated[lang] *= scale
 		}
 		updated[postLang] += alpha
 	} else if isGhostSkip && postLang != normPrimary {
@@ -120,5 +92,54 @@ func UpdateLangWeightsFromEvent(
 		}
 	}
 
-	return NormalizeLangWeights(updated, normPrimary)
+	return normalizeLangWeightsInPlace(updated, normPrimary)
+}
+
+// NormalizeLangWeights filtre les langues invalides ou éteintes (< 0.5%) et renormalise la somme à 1.0.
+// Toutes les langues actives restent conservées dans le profil télémétrique pour permettre l'apprentissage EMA ;
+// le plafonnement à MultiLangMaxActiveLanguages (3) s'applique à la lecture Redis dans algorithm_service.
+func NormalizeLangWeights(weights map[int]float64, primaryLang int) map[int]float64 {
+	normPrimary := variables.NormalizeLangForCache(primaryLang)
+	if len(weights) == 0 {
+		return InitDefaultLangWeights(normPrimary)
+	}
+
+	normalized := make(map[int]float64, len(weights))
+	for lang, w := range weights {
+		if !variables.IsSupportedLanguage(lang) || math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 {
+			continue
+		}
+		if lang != normPrimary && w < 0.005 {
+			continue
+		}
+		normalized[lang] = w
+	}
+
+	return normalizeLangWeightsInPlace(normalized, normPrimary)
+}
+
+// UpdateLangWeightsFromEvent ajuste la jauge linguistique en réponse à un signal télémétrique :
+// - Lecture cognitive (>= 1500ms ou clic/deep_scroll/profile_visit) : EMA +alpha vers postLang
+// - Ghost scroll (< 500ms sans interaction) sur une langue secondaire : malus -beta transféré vers primaryLang.
+func UpdateLangWeightsFromEvent(
+	current map[int]float64,
+	primaryLang int,
+	postLang int,
+	isCognitive bool,
+	isGhostSkip bool,
+) map[int]float64 {
+	normPrimary := variables.NormalizeLangForCache(primaryLang)
+	var updated map[int]float64
+	if len(current) == 0 {
+		updated = InitDefaultLangWeights(normPrimary)
+	} else {
+		updated = make(map[int]float64, len(current)+1)
+		for k, v := range current {
+			if variables.IsSupportedLanguage(k) && v > 0 {
+				updated[k] = v
+			}
+		}
+	}
+
+	return applyLangWeightEventInPlace(updated, normPrimary, postLang, isCognitive, isGhostSkip)
 }

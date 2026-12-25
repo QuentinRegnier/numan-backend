@@ -26,8 +26,9 @@ import (
 
 func BenchmarkGetPostHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	now := domain.NowTime().UTC()
 	nowMs := domain.TimeToMillis(now)
 

@@ -1,0 +1,25 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — admin_handlers/article_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:30:29+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressCreateArticle_Redis           | POST /admin/articles/create  | redis    | 50 articles/100 media |     2248 |       528763 |     0.5288 |      15265 |        165
+BenchmarkStressCreateArticle_Mongo           | POST /admin/articles/create  | mongo    | 50 articles/100 media |      654 |      2012880 |     2.0129 |      39117 |        627
+BenchmarkStressCreateArticle_Postgres        | POST /admin/articles/create  | postgres | 50 articles/100 media |      415 |      2528651 |     2.5287 |      39526 |        599
+BenchmarkStressCreateArticleAlias_Redis      | POST /admin/articles/set     | redis    | 50 articles/100 media |     2287 |       520502 |     0.5205 |      15252 |        165
+BenchmarkStressCreateArticleAlias_Mongo      | POST /admin/articles/set     | mongo    | 50 articles/100 media |      618 |      1982733 |     1.9827 |      39216 |        628
+BenchmarkStressCreateArticleAlias_Postgres   | POST /admin/articles/set     | postgres | 50 articles/100 media |      454 |      2534276 |     2.5343 |      39551 |        599
+BenchmarkStressUpdateArticle_Redis           | PUT /admin/articles/update   | redis    | 50 articles/100 media |     2335 |       501221 |     0.5012 |      14588 |        150
+BenchmarkStressUpdateArticle_Mongo           | PUT /admin/articles/update   | mongo    | 50 articles/100 media |      522 |      2333521 |     2.3335 |      50637 |        835
+BenchmarkStressUpdateArticle_Postgres        | PUT /admin/articles/update   | postgres | 50 articles/100 media |      394 |      2863221 |     2.8632 |      51872 |        842
+BenchmarkStressDeleteArticle_Redis           | DELETE /admin/articles/delete | redis    | 50 articles/100 media |      469 |      2608810 |     2.6088 |      80650 |       1051
+BenchmarkStressDeleteArticle_Mongo           | DELETE /admin/articles/delete | mongo    | 50 articles/100 media |      429 |      2774999 |     2.7750 |      49326 |        863
+BenchmarkStressDeleteArticle_Postgres        | DELETE /admin/articles/delete | postgres | 50 articles/100 media |      346 |      3343267 |     3.3433 |      50667 |        870
+BenchmarkStressUploadArticleAsset_Redis      | POST /admin/articles/media/upload | redis    | 50 articles/100 media |     3327 |       371476 |     0.3715 |     114498 |        432
+BenchmarkStressUploadArticleAsset_Mongo      | POST /admin/articles/media/upload | mongo    | 50 articles/100 media |     3019 |       359783 |     0.3598 |     110591 |        432
+BenchmarkStressUploadArticleAsset_Postgres   | POST /admin/articles/media/upload | postgres | 50 articles/100 media |     3019 |       377342 |     0.3773 |     110555 |        432
+BenchmarkStressUploadArticleAssetAlias_Redis | POST /admin/articles/upload  | redis    | 50 articles/100 media |     3324 |       373818 |     0.3738 |     113813 |        432
+BenchmarkStressUploadArticleAssetAlias_Mongo | POST /admin/articles/upload  | mongo    | 50 articles/100 media |     3296 |       353629 |     0.3536 |     111239 |        432
+BenchmarkStressUploadArticleAssetAlias_Postgres | POST /admin/articles/upload  | postgres | 50 articles/100 media |     3331 |       350829 |     0.3508 |     110841 |        432
+========================================================================================================================

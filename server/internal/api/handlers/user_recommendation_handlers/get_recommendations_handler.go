@@ -1,6 +1,7 @@
 package user_recommendation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"io"
 	"net/http"
 	"strings"
@@ -115,7 +116,7 @@ func handleGetUserRecommendations(c *gin.Context, force bool) {
 	}
 
 	if c.Request != nil && c.Request.Body != nil && c.Request.ContentLength != 0 {
-		if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
+		if errBind := jsoncodec.BindJSON(c, &input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 			numan_error.RespondWithError(c, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				"Le corps JSON de la requête est mal formaté ou contient des paramètres invalides.",
@@ -139,5 +140,5 @@ func handleGetUserRecommendations(c *gin.Context, force bool) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

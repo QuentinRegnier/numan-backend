@@ -1,0 +1,13 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — user_settings_handlers
+  Date: 2026-12-24T17:03:51+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkCheckUsernameHandler              | POST /check-username           |     1686 |       697118 |     0.6971 |      16041 |        148
+BenchmarkCheckUsernameHandler_CuckooWarm   | POST /check-username (cuckoo)  |   555853 |         2129 |     0.0021 |       6188 |         22
+BenchmarkUpdateDisplayHandler              | PUT /settings/display/update   |     2376 |       507442 |     0.5074 |      11347 |         90
+BenchmarkUpdateNotificationsHandler        | PUT /settings/notifications/update |     2377 |       503299 |     0.5033 |      11369 |         90
+BenchmarkUpdatePrivacyHandler              | PUT /settings/privacy/update   |     1998 |       631062 |     0.6311 |      12297 |        103
+BenchmarkUpdateProfileHandler              | PUT /settings/profile/update   |     1501 |       761439 |     0.7614 |      14473 |        133
+====================================================================================================

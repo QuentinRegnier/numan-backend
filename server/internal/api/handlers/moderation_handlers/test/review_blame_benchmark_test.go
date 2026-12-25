@@ -2,7 +2,6 @@ package moderation_handlers_benchmark_test
 
 import (
 	"context"
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -19,12 +18,9 @@ import (
 
 func BenchmarkReviewBlameHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"archived"}, [][]driver.Value{{true}}), nil
-	}, nil)
-	b.Cleanup(cleanup)
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	setupModStressInfra(b, test.StressModeRedis, ds)
 
 	ctx := context.Background()
 	r := gin.New()

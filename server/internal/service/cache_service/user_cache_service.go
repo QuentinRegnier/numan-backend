@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -19,16 +20,22 @@ import (
 // GetTopUserPostIDs récupère la timeline, gère les profils vides, et prévient
 // de manière déterministe les cache misses vers MongoDB/Postgres.
 func GetTopUserPostIDs(ctx context.Context, userID int64, offset int64, limit int64) ([]int64, error) {
-
-	// ── ÉTAPE 1 : VÉRIFICATION D'EXISTENCE (ÉVITE LE CACHE MISS BDD) ────────
-
-	isZSetPresent, errExists := redis.UserTimeline.Exists(ctx, userID)
-	if errExists != nil {
+	// ── ÉTAPE 1+2 : EXISTENCE + EXTRACTION PAGINÉE EN 1 RTT (PIPELINE) ──────
+	isZSetPresent, idStringsList, errRedis := redis.UserTimeline.ZRevRangeInt64WithExists(ctx, userID, offset, offset+limit-1)
+	if errRedis != nil {
+		if !isZSetPresent {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Erreur lors de la vérification de l'existence de la timeline utilisateur",
+				errRedis,
+			)
+		}
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
-			"Erreur lors de la vérification de l'existence de la timeline utilisateur",
-			errExists,
+			"Échec de lecture de la timeline utilisateur",
+			errRedis,
 		)
 	}
 
@@ -39,18 +46,6 @@ func GetTopUserPostIDs(ctx context.Context, userID int64, offset int64, limit in
 			numan_error.CodeCacheError,
 			"Timeline utilisateur non présente dans le cache",
 			nil,
-		)
-	}
-
-	// ── ÉTAPE 2 : EXTRACTION PAGINÉE DU ZSET (O(log(N)+M)) ──────────────────
-
-	idStringsList, errRedis := redis.UserTimeline.ZRevRange(ctx, userID, offset, offset+limit-1)
-	if errRedis != nil {
-		return nil, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Échec de lecture de la timeline utilisateur",
-			errRedis,
 		)
 	}
 	var validStrings []string
@@ -79,6 +74,32 @@ func MarkUserTimelineEmpty(ctx context.Context, userID int64) error {
 
 	if errTTL := redis.UserTimeline.RefreshTTL(ctx, userID); errTTL != nil {
 		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_timeline_ttl_refresh_failed")
+	}
+	return nil
+}
+
+// AddPostsToUserProfileBatch insère en lot une liste de posts dans la timeline ZSET d'un utilisateur (1 seul pipeline Redis).
+func AddPostsToUserProfileBatch(ctx context.Context, userID int64, posts []post_models.PostPayload) error {
+	if len(posts) == 0 {
+		return nil
+	}
+	if len(posts) == 1 {
+		return AddPostToUserProfile(ctx, userID, posts[0].ID, float64(posts[0].CreatedAt))
+	}
+	if redis.UserTimeline == nil || !redis.UserTimeline.IsReady() {
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Timeline cache non initialisée", nil)
+	}
+	members := make([]redis.ZAddItem, len(posts))
+	for i, p := range posts {
+		members[i] = redis.ZAddItem{Score: float64(p.CreatedAt), Member: strconv.FormatInt(p.ID, 10)}
+	}
+	if err := redis.UserTimeline.ZRemAndAddMany(ctx, userID, variables.UserTimelineEmptyMarker, members); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Échec de l'ajout batch des posts dans la timeline utilisateur",
+			err,
+		)
 	}
 	return nil
 }

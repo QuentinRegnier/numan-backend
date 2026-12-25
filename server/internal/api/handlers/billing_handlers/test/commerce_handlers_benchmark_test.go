@@ -11,6 +11,11 @@ import (
 	"github.com/google/uuid"
 )
 
+var (
+	benchCreditNotePDF = []byte("%PDF-1.4\n%%EOF\n")
+	benchProductUUID   = uuid.NewString()
+)
+
 type benchCommerceFacade struct{}
 
 func (m *benchCommerceFacade) ListPublicPrices(_ context.Context, _ billing_models.ListPublicPricesRequest) (billing_models.ListPublicPricesResponse, error) {
@@ -20,10 +25,10 @@ func (m *benchCommerceFacade) ListUserPayments(_ context.Context, _ int64, req b
 	return billing_models.ListPaymentsResponse{Limit: req.Limit, Offset: req.Offset}, nil
 }
 func (m *benchCommerceFacade) DownloadUserCreditNotePDF(_ context.Context, _, _ int64) ([]byte, string, error) {
-	return []byte("%PDF-1.4\n%%EOF\n"), "AVO-2026-000001.pdf", nil
+	return benchCreditNotePDF, "AVO-2026-000001.pdf", nil
 }
 func (m *benchCommerceFacade) AdminUpsertProduct(_ context.Context, _ int64, req billing_models.AdminUpsertProductRequest) (billing_models.ProductRecord, error) {
-	return billing_models.ProductRecord{ID: uuid.NewString(), SKU: req.SKU, Kind: req.Kind, Name: req.Name, Active: true}, nil
+	return billing_models.ProductRecord{ID: benchProductUUID, SKU: req.SKU, Kind: req.Kind, Name: req.Name, Active: true}, nil
 }
 func (m *benchCommerceFacade) ListProducts(_ context.Context, _ billing_models.ListProductsRequest, _ bool) (billing_models.ListProductsResponse, error) {
 	return billing_models.ListProductsResponse{}, nil

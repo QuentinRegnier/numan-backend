@@ -2,7 +2,7 @@ package post_service
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
@@ -16,7 +16,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -105,11 +104,8 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	callerTrustScore := variables.TrustScoreInitial
 	effectiveVisibility := input.Visibility
 	if callerUserLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil {
-		gradeToPriorityMap := map[int]int{
-			0: 0, 1: 1, 2: 2, 3: 3, 4: 4,
-		}
-		if priorityValue, exists := gradeToPriorityMap[callerUserLite.Grade]; exists {
-			authorPriorityLevel = priorityValue
+		if callerUserLite.Grade >= 0 && callerUserLite.Grade <= 4 {
+			authorPriorityLevel = callerUserLite.Grade
 		}
 		if callerUserLite.TrustScore > 0 {
 			callerTrustScore = callerUserLite.TrustScore
@@ -128,7 +124,7 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	}
 
 	// ── ÉTAPE 4 : OPTIMISATION ALGORITHMIQUE (AUTO-TAG AUTEUR) ──────────────
-	authorHashtag := fmt.Sprintf("%s%d", variables.AuthorTagPrefix, callerID)
+	authorHashtag := variables.AuthorTagPrefix + strconv.FormatInt(callerID, 10)
 	isAuthorAlreadyTagged := false
 	for _, hashtag := range input.Hashtags {
 		if hashtag == authorHashtag {
@@ -142,13 +138,7 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	}
 
 	// ── ÉTAPE 4b : RÉSOLUTION DE LA LANGUE DU POST ──────────────────────────
-	userSettingsLang := variables.DefaultContentLanguage
-	if callerSettings, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil {
-		if variables.IsSupportedLanguage(callerSettings.DisplayAndContent.Language) {
-			userSettingsLang = callerSettings.DisplayAndContent.Language
-		}
-	}
-	resolvedLang, errLang := variables.ResolveContentLanguage(input.Lang, input.LangISO, userSettingsLang)
+	resolvedLang, errLang := variables.ResolveContentLanguage(input.Lang, input.LangISO, variables.DefaultContentLanguage)
 	if errLang != nil {
 		return -1, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La langue de publication spécifiée n'est pas supportée.", errLang)
 	}
@@ -201,14 +191,11 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
-
-	errQueue := redis.EnqueueDB(ctx, newPostID, 0, redis.EntityPost, redis.ActionCreate, postPayload, redis.TargetAll)
-	if errQueue != nil {
+	if errQueue := enqueuePostWithLCEN(ctx, callerID, newPostID, redis.ActionCreate, compliance_models.LCENActionCreate, postPayload); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(newPostID).Action(numan_log.ActionCreate).Msg("post_create_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return -1, errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityPost, newPostID)
 
 	return newPostID, nil
 }

@@ -63,6 +63,7 @@ func TestUpdatePostInput_Validate(t *testing.T) {
 			p.Identifiers = []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 		}},
 		{"unsupported visibility", func(p *post_models.UpdatePostInput) { p.Visibility = 3 }},
+		{"invalid lang rejected", func(p *post_models.UpdatePostInput) { p.Lang = -2 }},
 	}
 
 	for _, tc := range cases {

@@ -2,7 +2,7 @@ package search_handlers_benchmark_test
 
 import (
 	"bytes"
-	"database/sql/driver"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,16 +14,15 @@ import (
 
 func BenchmarkSearchPostHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-search-post")
-		c.Set("userID", int64(42))
+		c.Set("userID", ds.PrimaryUserID)
 		c.Next()
 	})
 	r.POST("/search/post", search_handlers.SearchPostHandler)

@@ -3,8 +3,8 @@ package vision_service
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"io"
 	"os"
 	"path"

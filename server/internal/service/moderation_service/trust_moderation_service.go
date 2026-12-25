@@ -2,11 +2,12 @@ package moderation_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -46,6 +47,49 @@ func PublishTrustScoreEvent(ctx context.Context, userID int64, eventType string,
 			"Impossible de publier l'événement de réputation dans la file d'attente.",
 			errQueue,
 		)
+	}
+	return nil
+}
+
+// PublishTrustScoreBatchEvent publie un événement de réputation groupé pour plusieurs utilisateurs (max 500 par message).
+func PublishTrustScoreBatchEvent(ctx context.Context, userIDs []int64, eventType string, targetID int64, reason string) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	if len(userIDs) == 1 {
+		return PublishTrustScoreEvent(ctx, userIDs[0], eventType, targetID, reason)
+	}
+
+	nowMs := domain.NowMillis()
+	const maxBatch = 500
+	for start := 0; start < len(userIDs); start += maxBatch {
+		end := start + maxBatch
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		evt := moderation_models.TrustScoreEventPayload{
+			EventID:      pkg.GenerateID(),
+			UserIDs:      userIDs[start:end],
+			EventType:    eventType,
+			TargetID:     targetID,
+			Reason:       reason,
+			OccurredAtMs: nowMs,
+		}
+		if errVal := evt.Validate(); errVal != nil {
+			return errVal
+		}
+		payloadBytes, err := json.Marshal(evt)
+		if err != nil {
+			return numan_error.NewInternal(err)
+		}
+		if errQueue := redis.WorkerQueue.LPush(ctx, variables.WorkerQueueTrustScore, payloadBytes); errQueue != nil {
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de publier l'événement de réputation groupé dans la file d'attente.",
+				errQueue,
+			)
+		}
 	}
 	return nil
 }
@@ -108,6 +152,17 @@ func ApplyPreventiveShadowbanToPost(ctx context.Context, postID int64) {
 		}
 		postPayload = postsPg[0]
 	}
+
+	ApplyPreventiveShadowbanWithPost(ctx, postPayload)
+}
+
+// ApplyPreventiveShadowbanWithPost applique le shadowban préventif à partir d'un PostPayload déjà chargé en RAM,
+// évitant une relecture redondante dans l'Object Cache Redis.
+func ApplyPreventiveShadowbanWithPost(ctx context.Context, postPayload post_models.PostPayload) {
+	if postPayload.ID == 0 {
+		return
+	}
+	postID := postPayload.ID
 
 	nowMs := domain.NowMillis()
 	postPayload.Visibility = variables.PostVisibilityQuarantine
@@ -330,11 +385,23 @@ func GetModerationQueue(ctx context.Context, callerID int64, input moderation_mo
 		return moderation_models.GetModerationQueueOutput{}, errReports
 	}
 
+	uniqueOwnerIDs := make([]int64, 0, len(quarantinedMedia))
+	ownerIdx := make(map[int64]int, len(quarantinedMedia))
+	for _, m := range quarantinedMedia {
+		if m.OwnerID > 0 {
+			if _, exists := ownerIdx[m.OwnerID]; !exists {
+				ownerIdx[m.OwnerID] = len(uniqueOwnerIDs)
+				uniqueOwnerIDs = append(uniqueOwnerIDs, m.OwnerID)
+			}
+		}
+	}
+	ownerUsers, ownerFound := cache_service.GetUsersLiteSlice(ctx, uniqueOwnerIDs)
+
 	items := make([]moderation_models.QuarantinedMediaItem, 0, len(quarantinedMedia))
 	for _, m := range quarantinedMedia {
 		ownerScore := variables.TrustScoreInitial
-		if ownerLite, errOwner := cache_service.GetUserLite(ctx, m.OwnerID); errOwner == nil && ownerLite.TrustScore > 0 {
-			ownerScore = ownerLite.TrustScore
+		if idx, exists := ownerIdx[m.OwnerID]; exists && ownerFound[idx] && ownerUsers[idx].TrustScore > 0 {
+			ownerScore = ownerUsers[idx].TrustScore
 		}
 		itemPriority := ComputeGlobalModerationPriority(m.IAScore, ownerScore, 0.0, 0.0) // <-- Retrait de targetType
 		items = append(items, moderation_models.QuarantinedMediaItem{

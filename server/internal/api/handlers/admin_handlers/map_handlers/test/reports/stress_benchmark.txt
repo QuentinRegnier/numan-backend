@@ -1,0 +1,19 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — admin_handlers/map_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:32:33+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressSetPOI_Redis                  | POST /admin/map/poi/set      | redis    | 50 POIs      |     3110 |       384770 |     0.3848 |      12405 |        122
+BenchmarkStressSetPOI_Mongo                  | POST /admin/map/poi/set      | mongo    | 50 POIs      |     3214 |       390496 |     0.3905 |      12411 |        122
+BenchmarkStressSetPOI_Postgres               | POST /admin/map/poi/set      | postgres | 50 POIs      |     3026 |       396063 |     0.3961 |      12416 |        122
+BenchmarkStressUpdatePOI_Redis               | PUT /admin/map/poi/update    | redis    | 50 POIs      |     2184 |       517240 |     0.5172 |      13209 |        125
+BenchmarkStressUpdatePOI_Mongo               | PUT /admin/map/poi/update    | mongo    | 50 POIs      |     1252 |       822991 |     0.8230 |      15170 |        178
+BenchmarkStressUpdatePOI_Postgres            | PUT /admin/map/poi/update    | postgres | 50 POIs      |     1352 |       854867 |     0.8549 |      15165 |        178
+BenchmarkStressDeletePOI_Redis               | DELETE /admin/map/poi/delete | redis    | 50 POIs      |     1894 |       635087 |     0.6351 |      10285 |        117
+BenchmarkStressDeletePOI_Mongo               | DELETE /admin/map/poi/delete | mongo    | 50 POIs      |     1908 |       620921 |     0.6209 |      10276 |        117
+BenchmarkStressDeletePOI_Postgres            | DELETE /admin/map/poi/delete | postgres | 50 POIs      |     1875 |       624909 |     0.6249 |      10272 |        117
+BenchmarkStressImportPOIs_Redis              | POST /admin/map/poi/import   | redis    | 50 POIs      |     1326 |       954356 |     0.9544 |     233683 |       1955
+BenchmarkStressImportPOIs_Mongo              | POST /admin/map/poi/import   | mongo    | 50 POIs      |     1032 |       999891 |     0.9999 |     233810 |       1955
+BenchmarkStressImportPOIs_Postgres           | POST /admin/map/poi/import   | postgres | 50 POIs      |     1245 |       984657 |     0.9847 |     234401 |       1955
+========================================================================================================================

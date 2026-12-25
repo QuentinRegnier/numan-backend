@@ -3,7 +3,6 @@ package two_factor_service
 import (
 	"context"
 	"crypto/hmac"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -29,31 +28,9 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
-// loadUserByIDCascade charge un utilisateur par son ID (L2 -> L3) avec auto-guérison.
+// loadUserByIDCascade charge un utilisateur par son ID via la cascade L1 (Tier 1 Core UsersAuth) -> L2 -> L3.
 func loadUserByIDCascade(ctx context.Context, userID int64) (auth_models.UserPayload, error) {
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, userID, "", "", "")
-	if errMongo == nil && userPayload.ID != 0 {
-		return userPayload, nil
-	}
-	if errMongo != nil {
-		if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
-			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Entity("user", userID).Msg("two_factor_user_l2_load_failed")
-		}
-	}
-
-	userPayload, errPg := postgresgo.FuncLoadUser(ctx, userID, "", "", "")
-	if errPg != nil {
-		// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
-		return auth_models.UserPayload{}, errPg
-	}
-	if userPayload.ID == 0 {
-		return auth_models.UserPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
-	}
-
-	if errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetMongo); errQueue != nil {
-		numan_log.Warn(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity("user", userPayload.ID).Action(numan_log.ActionHydrate).Msg("two_factor_user_l2_heal_enqueue_failed")
-	}
-	return userPayload, nil
+	return cache_service.GetUserAuthCascade(ctx, userID)
 }
 
 // finalizeLoginSession crée ou met à jour la session appareil après validation 2FA au Login.
@@ -89,14 +66,7 @@ func finalizeLoginSession(
 				// Error already wrapped by FuncLoadSession; propagate it without wrapping again.
 				return two_factor_models.VerifyTwoFactorOutput{}, errPg
 			}
-			if sessionPayload.ID != 0 {
-				go func(s auth_models.SessionsPayload) {
-					bgCtx := context.Background()
-					if errQueue := redis.EnqueueDB(bgCtx, s.ID, s.UserID, redis.EntitySession, redis.ActionUpdate, s, redis.TargetMongo); errQueue != nil {
-						numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(s.ID).Action(numan_log.ActionHydrate).Msg("two_factor_session_l2_heal_enqueue_failed")
-					}
-				}(sessionPayload)
-			}
+			// Pas d'EnqueueDB TargetMongo redondant ici : la session est enfilée avec TargetAll à la fin de finalizeLoginSession.
 		}
 		if sessionPayload.ID != 0 {
 			if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
@@ -158,7 +128,7 @@ func finalizeLoginSession(
 		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("two_factor_session_cache_set_failed")
 	}
 
-	timelineKey := fmt.Sprintf("profile:posts:zset:%d", userPayload.ID)
+	timelineKey := "profile:posts:zset:" + strconv.FormatInt(userPayload.ID, 10)
 	if timelineExists, errTimeline := redis.Exists(ctx, timelineKey); errTimeline != nil || !timelineExists {
 		if errMark := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errMark != nil {
 			numan_log.Warn(ctx).Err(errMark).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_timeline_init_failed")
@@ -320,6 +290,9 @@ func finalizeSignupAfterTwoFactor(
 		}
 	}
 
+	if errCache := cache_service.SetUserAuthInCache(ctx, userPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_signup_user_auth_cache_set_failed")
+	}
 	if errCache := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errCache != nil {
 		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_signup_timeline_init_failed")
 	}
@@ -333,23 +306,26 @@ func finalizeSignupAfterTwoFactor(
 		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_signup_user_settings_cache_set_failed")
 	}
 
-	if errQueue := redis.EnqueueDB(ctx, newUserID, 0, redis.EntityUser, redis.ActionCreate, userPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("two_factor_signup_user_enqueue_failed")
-	}
-	if errQueue := redis.EnqueueDB(ctx, newSessionID, newUserID, redis.EntitySession, redis.ActionCreate, sessionPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(newSessionID).Action(numan_log.ActionCreate).Msg("two_factor_signup_session_enqueue_failed")
-	}
-	if errQueue := redis.EnqueueDB(ctx, settingsID, newUserID, redis.EntityUserSettings, redis.ActionCreate, userSettingsPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity("user_settings", settingsID).Action(numan_log.ActionCreate).Msg("two_factor_signup_user_settings_enqueue_failed")
-	}
+	enqueueItems := make([]redis.EnqueueItem, 3, 4)
+	enqueueItems[0] = redis.EnqueueItem{ID: newUserID, PartitionKey: 0, Entity: redis.EntityUser, Action: redis.ActionCreate, Data: userPayload, Target: redis.TargetAll}
+	enqueueItems[1] = redis.EnqueueItem{ID: newSessionID, PartitionKey: newUserID, Entity: redis.EntitySession, Action: redis.ActionCreate, Data: sessionPayload, Target: redis.TargetAll}
+	enqueueItems[2] = redis.EnqueueItem{ID: settingsID, PartitionKey: newUserID, Entity: redis.EntityUserSettings, Action: redis.ActionCreate, Data: userSettingsPayload, Target: redis.TargetAll}
 
 	if passkeyToSave != nil {
 		if errCache := object_cache_service.SetPasskeyInObjectCache(ctx, *passkeyToSave); errCache != nil {
 			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Entity("passkey", passkeyToSave.ID).Msg("two_factor_signup_passkey_cache_set_failed")
 		}
-		if errQueue := redis.EnqueueDB(ctx, passkeyToSave.ID, newUserID, redis.EntityPasskey, redis.ActionCreate, *passkeyToSave, redis.TargetAll); errQueue != nil {
-			numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Entity("passkey", passkeyToSave.ID).Action(numan_log.ActionCreate).Msg("two_factor_signup_passkey_enqueue_failed")
-		}
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           passkeyToSave.ID,
+			PartitionKey: newUserID,
+			Entity:       redis.EntityPasskey,
+			Action:       redis.ActionCreate,
+			Data:         *passkeyToSave,
+			Target:       redis.TargetAll,
+		})
+	}
+	if errQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errQueue != nil {
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("two_factor_signup_batch_enqueue_failed")
 	}
 
 	if cuckoo.GlobalCuckoo != nil {

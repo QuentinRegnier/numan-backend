@@ -111,3 +111,61 @@ func GetMessageReactionCounts(ctx context.Context, messageID int64) (map[string]
 
 	return reactionCounts, nil
 }
+
+// GetMessagesReactionsBatch récupère en 1 RTT (Pipeline Redis) les compteurs de réactions et
+// la réaction spécifique de callerID pour un lot de messages.
+func GetMessagesReactionsBatch(ctx context.Context, messageIDs []int64, callerID int64) ([]map[string]int, []string) {
+	n := len(messageIDs)
+	if n == 0 {
+		return nil, nil
+	}
+	countsList := make([]map[string]int, n)
+	userReacts := make([]string, n)
+
+	rawPairs, countErrs, uReacts, userErrs, errPipe := redis.BatchGetMessageReactionsFlat(ctx, messageIDs, callerID)
+	if errPipe != nil {
+		for i, msgID := range messageIDs {
+			c, errC := GetMessageReactionCounts(ctx, msgID)
+			if errC != nil {
+				numan_log.Warn(ctx).Err(errC).Dep(numan_log.DepRedis).MessageID(msgID).Msg("message_reaction_counts_cache_read_failed")
+			} else {
+				countsList[i] = c
+			}
+			u, errU := GetUserReaction(ctx, msgID, callerID)
+			if errU != nil {
+				numan_log.Warn(ctx).Err(errU).Dep(numan_log.DepRedis).MessageID(msgID).Msg("message_user_reaction_cache_read_failed")
+			} else {
+				userReacts[i] = u
+			}
+		}
+		return countsList, userReacts
+	}
+
+	for i, msgID := range messageIDs {
+		if countErrs[i] != nil {
+			numan_log.Warn(ctx).Err(countErrs[i]).Dep(numan_log.DepRedis).MessageID(msgID).Msg("message_reaction_counts_cache_read_failed")
+		} else {
+			pairs := rawPairs[i]
+			parsedMap := make(map[string]int, len(pairs)/2)
+			for j := 0; j+1 < len(pairs); j += 2 {
+				emojiKey, countStr := pairs[j], pairs[j+1]
+				parsedCount, errParse := strconv.Atoi(countStr)
+				if errParse != nil {
+					numan_log.Warn(ctx).Err(errParse).Dep(numan_log.DepRedis).MessageID(msgID).Str("emoji", emojiKey).Msg("message_reaction_count_parse_failed")
+					continue
+				}
+				if parsedCount > 0 {
+					parsedMap[emojiKey] = parsedCount
+				}
+			}
+			countsList[i] = parsedMap
+		}
+
+		if userErrs[i] != nil {
+			numan_log.Warn(ctx).Err(userErrs[i]).Dep(numan_log.DepRedis).MessageID(msgID).Msg("message_user_reaction_cache_read_failed")
+		} else {
+			userReacts[i] = uReacts[i]
+		}
+	}
+	return countsList, userReacts
+}

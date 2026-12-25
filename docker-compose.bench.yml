@@ -1,0 +1,60 @@
+# ==============================================================================
+# NUMAN BACKEND — EPHEMERAL REAL BENCHMARK INFRASTRUCTURE
+# Redis 7 (volatile-lfu) + MongoDB 7 + PostgreSQL 16 (auto-loads server/schema.sql)
+#
+# Uses dedicated host ports (6389 / 27018 / 5433) so it NEVER collides with
+# docker-compose.dev.yml (6379 / 27017 / 5432).
+#
+# Usage:
+#   make bench-up
+#   make bench-real
+#   make bench-down
+# ==============================================================================
+
+services:
+  bench-redis:
+    image: redis/redis-stack-server:7.2.0-v10
+    container_name: numan_bench_redis
+    environment:
+      - REDIS_ARGS=--maxmemory 2gb --maxmemory-policy volatile-lfu --lfu-log-factor 10 --lfu-decay-time 120 --save "" --appendonly no
+    ports:
+      - "${BENCH_REDIS_PORT:-6389}:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  bench-mongo:
+    image: mongo:7
+    container_name: numan_bench_mongo
+    ports:
+      - "${BENCH_MONGO_PORT:-27018}:27017"
+    tmpfs:
+      - /data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  bench-postgres:
+    image: postgres:16
+    container_name: numan_bench_postgres
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=numan_bench
+    ports:
+      - "${BENCH_PG_PORT:-5433}:5432"
+    volumes:
+      - ./server/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d numan_bench"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -1,0 +1,16 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — user_recommendation_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T17:03:19+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetUserRecommendations_Redis  | POST /users/recommendations  | redis    | 100 cands    |     9531 |       125248 |     0.1252 |       7742 |         51
+BenchmarkStressGetUserRecommendations_Mongo  | POST /users/recommendations  | mongo    | 100 cands    |     4700 |       274734 |     0.2747 |       8780 |         78
+BenchmarkStressGetUserRecommendations_Postgres | POST /users/recommendations  | postgres | 100 cands    |     4516 |       264211 |     0.2642 |       8777 |         78
+BenchmarkStressForceUserRecommendations_Redis | POST /users/recommendations/force | redis    | 100 cands    |     4819 |       236876 |     0.2369 |       8029 |         60
+BenchmarkStressForceUserRecommendations_Mongo | POST /users/recommendations/force | mongo    | 100 cands    |     3117 |       388640 |     0.3886 |       9070 |         88
+BenchmarkStressForceUserRecommendations_Postgres | POST /users/recommendations/force | postgres | 100 cands    |     3063 |       389358 |     0.3894 |       9062 |         88
+BenchmarkStressSkipUserRecommendation_Redis  | POST /users/recommendations/skips | redis    | 500 users    |     3033 |       378816 |     0.3788 |      10083 |        114
+BenchmarkStressSkipUserRecommendation_Mongo  | POST /users/recommendations/skips | mongo    | 500 users    |     1016 |      1189147 |     1.1891 |      20140 |        255
+BenchmarkStressSkipUserRecommendation_Postgres | POST /users/recommendations/skips | postgres | 500 users    |      945 |      1179721 |     1.1797 |      20099 |        255
+========================================================================================================================

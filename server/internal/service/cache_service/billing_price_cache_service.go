@@ -2,7 +2,7 @@ package cache_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"

@@ -3,12 +3,7 @@ package security_service
 import (
 	"context"
 
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -32,26 +27,11 @@ func LeftAdmin(ctx context.Context, callerID int64) error {
 		return nil
 	}
 
-	// 2. FALLBACK L2 (MongoDB Warm Storage) -> L3 (PostgreSQL Cold Storage)
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, callerID, "", "", "")
-	if errMongo != nil || userPayload.ID == 0 {
-		var errPg error
-		userPayload, errPg = postgres.FuncLoadUser(ctx, callerID, "", "", "")
-		if errPg != nil {
-			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
-			return errPg
-		}
-		if userPayload.ID == 0 {
-			return numan_error.NewNotFound(numan_error.CodeNotFound, "Compte utilisateur introuvable.", nil)
-		}
-
-		// Auto-guérison L3 -> L2 asynchrone
-		go func(u auth_models.UserPayload) {
-			bgCtx := numan_log.DetachContext(ctx)
-			if errQueue := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("left_admin_user_l2_heal_enqueue_failed")
-			}
-		}(userPayload)
+	// 2. CASCADE L1 (UsersAuth Tier 1 Core) -> L2 (MongoDB) -> L3 (PostgreSQL)
+	userPayload, errUser := cache_service.GetUserAuthCascade(ctx, callerID)
+	if errUser != nil {
+		// Error already wrapped by GetUserAuthCascade; propagate it without wrapping again.
+		return errUser
 	}
 
 	if userPayload.Banned || userPayload.Desactivated {

@@ -12,7 +12,8 @@ import (
 
 func BenchmarkRefuseCommunityRequestHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 
 	r := gin.New()
 	r.POST("/conversation/community/members/requests/refusal", func(c *gin.Context) {

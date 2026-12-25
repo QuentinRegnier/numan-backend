@@ -7,8 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
+	json "github.com/goccy/go-json"
 	"net/http"
 	"os"
 	"strconv"
@@ -62,9 +61,9 @@ type WatermarkCapabilityInput struct {
 
 // WatermarkSignerConfig configures capability issuance independently of client JWT/HMAC secrets.
 type WatermarkSignerConfig struct {
-	Algorithm  string            // "ed25519" (default, recommended) or "hmac-sha256"
-	Audience   string            // default "numan-watermark"
-	ActiveKID  string            // active signing key identifier
+	Algorithm  string // "ed25519" (default, recommended) or "hmac-sha256"
+	Audience   string // default "numan-watermark"
+	ActiveKID  string // active signing key identifier
 	Ed25519Key ed25519.PrivateKey
 	HMACSecret []byte
 	TTLSeconds int64
@@ -73,7 +72,55 @@ type WatermarkSignerConfig struct {
 var (
 	testEphemeralOnce sync.Once
 	testEphemeralPriv ed25519.PrivateKey
+
+	prodSignerOnce sync.Once
+	prodSignerCfg  *WatermarkSignerConfig
+	prodSignerErr  error
+
+	testSignerMu  sync.RWMutex
+	testSignerSig string
+	testSignerCfg *WatermarkSignerConfig
+	testSignerErr error
 )
+
+// GetCachedWatermarkSignerConfig returns a process-cached WatermarkSignerConfig in production
+// to avoid repeated os.Getenv lookups and Ed25519 key parsing on every request.
+// In test mode, it automatically invalidates when relevant WATERMARK_CAPABILITY_* env vars change.
+func GetCachedWatermarkSignerConfig() (*WatermarkSignerConfig, error) {
+	if !testing.Testing() {
+		prodSignerOnce.Do(func() {
+			prodSignerCfg, prodSignerErr = LoadWatermarkSignerConfigFromEnv()
+		})
+		return prodSignerCfg, prodSignerErr
+	}
+
+	sig := os.Getenv("WATERMARK_CAPABILITY_ALG") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_AUDIENCE") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_ACTIVE_KEY_ID") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_TTL_SECONDS") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_SIGNING_PRIVATE_KEY") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_HMAC_SECRET") + "|" +
+		os.Getenv("WATERMARK_CAPABILITY_HMAC_KEYS")
+
+	testSignerMu.RLock()
+	if testSignerCfg != nil || testSignerErr != nil {
+		if testSignerSig == sig {
+			cfg, err := testSignerCfg, testSignerErr
+			testSignerMu.RUnlock()
+			return cfg, err
+		}
+	}
+	testSignerMu.RUnlock()
+
+	testSignerMu.Lock()
+	defer testSignerMu.Unlock()
+	if (testSignerCfg != nil || testSignerErr != nil) && testSignerSig == sig {
+		return testSignerCfg, testSignerErr
+	}
+	testSignerCfg, testSignerErr = LoadWatermarkSignerConfigFromEnv()
+	testSignerSig = sig
+	return testSignerCfg, testSignerErr
+}
 
 func getTestEphemeralEd25519Key() ed25519.PrivateKey {
 	testEphemeralOnce.Do(func() {
@@ -211,6 +258,24 @@ func ParseEd25519PrivateKey(raw string) (ed25519.PrivateKey, error) {
 	)
 }
 
+// appendJSONSafeString appends a JSON-quoted string to dst without reflection on the common ASCII fast-path,
+// falling back to encoding/json for control characters, quotes, backslashes, or HTML-sensitive characters.
+func appendJSONSafeString(dst []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			encoded, err := json.Marshal(s)
+			if err != nil {
+				return append(dst, `""`...)
+			}
+			return append(dst, encoded...)
+		}
+	}
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	return append(dst, '"')
+}
+
 // IssueWatermarkCapability constructs and cryptographically signs an opaque TrustMark capability token.
 func IssueWatermarkCapability(cfg *WatermarkSignerConfig, in WatermarkCapabilityInput) (string, error) {
 	if cfg == nil {
@@ -220,6 +285,23 @@ func IssueWatermarkCapability(cfg *WatermarkSignerConfig, in WatermarkCapability
 	if in.MediaID <= 0 || cleanKey == "" || in.AuthorID <= 0 || in.RecipientID <= 0 {
 		return "", numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Paramètres de capacité watermark invalides.", nil)
 	}
+
+	var sigRawLen int
+	switch cfg.Algorithm {
+	case "ed25519":
+		if len(cfg.Ed25519Key) != ed25519.PrivateKeySize {
+			return "", numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeWatermarkConfigError, "Clé Ed25519 invalide.", nil)
+		}
+		sigRawLen = ed25519.SignatureSize
+	case "hmac-sha256":
+		if len(cfg.HMACSecret) < 16 {
+			return "", numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeWatermarkConfigError, "Secret HMAC watermark invalide.", nil)
+		}
+		sigRawLen = sha256.Size
+	default:
+		return "", numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeWatermarkConfigError, "Algorithme watermark invalide.", nil)
+	}
+
 	etag := strings.TrimSpace(in.ObjectVersionOrTag)
 	if etag == "" {
 		etag = "v1:0"
@@ -234,59 +316,72 @@ func IssueWatermarkCapability(cfg *WatermarkSignerConfig, in WatermarkCapability
 		ttl = MaxWatermarkCapTTLSeconds
 	}
 
-	jtiBytes := make([]byte, 12)
-	if _, err := rand.Read(jtiBytes); err != nil {
+	var jtiRaw [12]byte
+	if _, err := rand.Read(jtiRaw[:]); err != nil {
 		return "", numan_error.NewInternal(err)
 	}
+	var jtiEnc [16]byte
+	base64.RawURLEncoding.Encode(jtiEnc[:], jtiRaw[:])
 
-	claims := WatermarkCapabilityClaims{
-		Version:     WatermarkCapabilityVersionV1,
-		Audience:    cfg.Audience,
-		Method:      WatermarkCapabilityMethod,
-		MediaID:     in.MediaID,
-		ObjectKey:   cleanKey,
-		ObjectETag:  etag,
-		WatermarkID: in.WatermarkID,
-		AuthorID:    in.AuthorID,
-		RecipientID: in.RecipientID,
-		ContextType: in.ContextType,
-		ContextID:   in.ContextID,
-		IssuedAt:    nowSec,
-		ExpiresAt:   nowSec + ttl,
-		KeyID:       cfg.ActiveKID,
-		JTI:         base64.RawURLEncoding.EncodeToString(jtiBytes),
+	var jsonStack [512]byte
+	payloadJSON := jsonStack[:0]
+	payloadJSON = append(payloadJSON, `{"v":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, WatermarkCapabilityVersionV1, 10)
+	payloadJSON = append(payloadJSON, `,"aud":`...)
+	payloadJSON = appendJSONSafeString(payloadJSON, cfg.Audience)
+	payloadJSON = append(payloadJSON, `,"m":`...)
+	payloadJSON = appendJSONSafeString(payloadJSON, WatermarkCapabilityMethod)
+	payloadJSON = append(payloadJSON, `,"mid":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, in.MediaID, 10)
+	payloadJSON = append(payloadJSON, `,"ok":`...)
+	payloadJSON = appendJSONSafeString(payloadJSON, cleanKey)
+	payloadJSON = append(payloadJSON, `,"oe":`...)
+	payloadJSON = appendJSONSafeString(payloadJSON, etag)
+	if in.WatermarkID != 0 {
+		payloadJSON = append(payloadJSON, `,"wid":`...)
+		payloadJSON = strconv.AppendInt(payloadJSON, in.WatermarkID, 10)
 	}
+	payloadJSON = append(payloadJSON, `,"aid":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, in.AuthorID, 10)
+	payloadJSON = append(payloadJSON, `,"rid":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, in.RecipientID, 10)
+	payloadJSON = append(payloadJSON, `,"ct":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, int64(in.ContextType), 10)
+	payloadJSON = append(payloadJSON, `,"cid":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, in.ContextID, 10)
+	payloadJSON = append(payloadJSON, `,"iat":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, nowSec, 10)
+	payloadJSON = append(payloadJSON, `,"exp":`...)
+	payloadJSON = strconv.AppendInt(payloadJSON, nowSec+ttl, 10)
+	payloadJSON = append(payloadJSON, `,"kid":`...)
+	payloadJSON = appendJSONSafeString(payloadJSON, cfg.ActiveKID)
+	payloadJSON = append(payloadJSON, `,"jti":"`...)
+	payloadJSON = append(payloadJSON, jtiEnc[:]...)
+	payloadJSON = append(payloadJSON, `"}`...)
 
-	payloadJSON, err := json.Marshal(claims)
-	if err != nil {
-		return "", numan_error.NewInternal(err)
-	}
-	payloadB64 := base64.RawURLEncoding.EncodeToString(payloadJSON)
+	payloadEncLen := base64.RawURLEncoding.EncodedLen(len(payloadJSON))
+	sigEncLen := base64.RawURLEncoding.EncodedLen(sigRawLen)
+	out := make([]byte, payloadEncLen+1+sigEncLen)
+	base64.RawURLEncoding.Encode(out[:payloadEncLen], payloadJSON)
+	out[payloadEncLen] = '.'
 
 	var sig []byte
 	switch cfg.Algorithm {
 	case "ed25519":
-		if len(cfg.Ed25519Key) != ed25519.PrivateKeySize {
-			return "", numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeWatermarkConfigError, "Clé Ed25519 invalide.", nil)
-		}
-		sig = ed25519.Sign(cfg.Ed25519Key, []byte(payloadB64))
+		sig = ed25519.Sign(cfg.Ed25519Key, out[:payloadEncLen])
 	case "hmac-sha256":
-		if len(cfg.HMACSecret) < 16 {
-			return "", numan_error.NewAppError(http.StatusServiceUnavailable, numan_error.CodeWatermarkConfigError, "Secret HMAC watermark invalide.", nil)
-		}
+		var sumBuf [sha256.Size]byte
 		mac := hmac.New(sha256.New, cfg.HMACSecret)
-		_, _ = mac.Write([]byte(payloadB64))
-		sig = mac.Sum(nil)
-	default:
-		return "", numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeWatermarkConfigError, "Algorithme watermark invalide.", nil)
+		_, _ = mac.Write(out[:payloadEncLen])
+		sig = mac.Sum(sumBuf[:0])
 	}
 
-	sigB64 := base64.RawURLEncoding.EncodeToString(sig)
-	return fmt.Sprintf("%s.%s", payloadB64, sigB64), nil
+	base64.RawURLEncoding.Encode(out[payloadEncLen+1:], sig)
+	return string(out), nil
 }
 
 // BuildWatermarkCapabilityURL formats `<baseURL>/process?cap=<opaque_capability>`.
 func BuildWatermarkCapabilityURL(baseURL string, capToken string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	return fmt.Sprintf("%s/process?cap=%s", trimmed, capToken)
+	return trimmed + "/process?cap=" + capToken
 }

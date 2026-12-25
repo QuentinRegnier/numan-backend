@@ -1,6 +1,7 @@
 package admin_handlers_benchmark_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -9,11 +10,13 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/scheduler_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkPauseSchedulerHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(context.Background()))
 	scheduler_service.SetDefault(nil)
 
 	r := gin.New()

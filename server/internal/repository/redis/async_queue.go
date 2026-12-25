@@ -1,18 +1,21 @@
 package redis
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"hash/crc32"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	redisgo "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/redis"
+	json "github.com/goccy/go-json"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -98,24 +101,222 @@ const (
 	statsBasePrefix = "request_cache:stats:"
 )
 
+var (
+	precomputedQueueShardKeys       [QueueShards]string
+	precomputedLegacyQueueShardKeys [QueueShards]string
+	precomputedStatsShardKeys       [QueueShards]string
+)
+
+func init() {
+	for i := 0; i < QueueShards; i++ {
+		idx := strconv.Itoa(i)
+		precomputedQueueShardKeys[i] = queueBasePrefix + "{" + idx + "}"
+		precomputedLegacyQueueShardKeys[i] = queueBasePrefix + idx
+		precomputedStatsShardKeys[i] = statsBasePrefix + "{" + idx + "}"
+	}
+}
+
 // QueueShardKey retourne la clé hash-taggée Redis Cluster pour un shard (ex: request_cache:q:{14}).
 func QueueShardKey(shardID int) string {
+	if shardID >= 0 && shardID < QueueShards {
+		return precomputedQueueShardKeys[shardID]
+	}
 	return fmt.Sprintf("%s{%d}", queueBasePrefix, shardID)
 }
 
 // LegacyQueueShardKey retourne l'ancienne clé non hash-taggée (rolling upgrade drain fallback).
 func LegacyQueueShardKey(shardID int) string {
+	if shardID >= 0 && shardID < QueueShards {
+		return precomputedLegacyQueueShardKeys[shardID]
+	}
 	return fmt.Sprintf("%s%d", queueBasePrefix, shardID)
 }
 
 // StatsShardKey retourne la clé hash-taggée des statistiques d'un shard (ex: request_cache:stats:{14}).
 func StatsShardKey(shardID int) string {
+	if shardID >= 0 && shardID < QueueShards {
+		return precomputedStatsShardKeys[shardID]
+	}
 	return fmt.Sprintf("%s{%d}", statsBasePrefix, shardID)
 }
 
 func extractShardStatsKey(queueKey string) string {
 	suffix := strings.TrimPrefix(queueKey, queueBasePrefix)
 	return statsBasePrefix + suffix
+}
+
+// EnqueueItem décrit un événement Write-Behind à pousser dans un lot synchrone via EnqueueDBBatch.
+type EnqueueItem struct {
+	ID           int64
+	PartitionKey int64
+	Entity       EntityType
+	Action       ActionType
+	Data         interface{}
+	Target       DBTarget
+}
+
+var asyncBatchBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 8192))
+	},
+}
+
+var enqueueDBBatchScript = redis.NewScript(`
+local now = ARGV[1]
+local qPrefix = ARGV[2]
+local sPrefix = ARGV[3]
+local counts = {}
+for i = 4, #ARGV, 2 do
+	local shard = ARGV[i]
+	redis.call('RPUSH', qPrefix .. '{' .. shard .. '}', ARGV[i+1])
+	counts[shard] = (counts[shard] or 0) + 1
+end
+for shard, cnt in pairs(counts) do
+	local sk = sPrefix .. '{' .. shard .. '}'
+	redis.call('HINCRBY', sk, 'count', cnt)
+	redis.call('HSETNX', sk, 'ts', now)
+end
+return 1
+`)
+
+// EnqueueDBBatch pousse plusieurs événements Write-Behind en un seul aller-retour Redis synchrone.
+// Encode tous les événements dans un slab buffer poolé unique ; utilise EVALSHA en 1 commande sur
+// Standalone/Sentinel et un pipeline regroupé par shard sur Cluster tout en préservant l'ordre FIFO.
+func EnqueueDBBatch(ctx context.Context, items []EnqueueItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		it := items[0]
+		return EnqueueDB(ctx, it.ID, it.PartitionKey, it.Entity, it.Action, it.Data, it.Target)
+	}
+
+	client := redisgo.CoreClient()
+	if client == nil {
+		return numan_error.NewInternal(numan_error.New("redis core client not initialized"))
+	}
+
+	now := domain.NowMillis()
+	buf := asyncBatchBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 1<<20 {
+			asyncBatchBufPool.Put(buf)
+		}
+	}()
+
+	enc := json.NewEncoder(buf)
+	type encodedSpan struct {
+		shardID int
+		start   int
+		end     int
+	}
+	var stackSpans [8]encodedSpan
+	var spans []encodedSpan
+	if len(items) <= len(stackSpans) {
+		spans = stackSpans[:0]
+	} else {
+		spans = make([]encodedSpan, 0, len(items))
+	}
+
+	var event AsyncEvent
+	event.Timestamp = now
+	for _, it := range items {
+		event.ID = it.ID
+		event.Type = it.Entity
+		event.Action = it.Action
+		event.Payload = it.Data
+		event.Targets = it.Target
+
+		start := buf.Len()
+		if err := enc.Encode(&event); err != nil {
+			return numan_error.NewInternal(err)
+		}
+		end := buf.Len()
+		if end > start && buf.Bytes()[end-1] == '\n' {
+			end--
+		}
+
+		keyForSharding := it.ID
+		if it.PartitionKey != 0 {
+			keyForSharding = it.PartitionKey
+		}
+		spans = append(spans, encodedSpan{
+			shardID: int(getShardID(keyForSharding)),
+			start:   start,
+			end:     end,
+		})
+	}
+
+	rawSlab := buf.Bytes()
+
+	// Fast-path Standalone/Sentinel : 1 seul EVALSHA au lieu de 3*N commandes pipelinées.
+	if !redisgo.IsClusterClient(client) {
+		slabStr := unsafe.String(unsafe.SliceData(rawSlab), len(rawSlab))
+		args := make([]any, 3+len(spans)*2)
+		args[0] = now
+		args[1] = queueBasePrefix
+		args[2] = statsBasePrefix
+		for i, sp := range spans {
+			args[3+i*2] = sp.shardID
+			args[4+i*2] = slabStr[sp.start:sp.end]
+		}
+		errLua := enqueueDBBatchScript.Run(ctx, client, nil, args...).Err()
+		if errLua == nil {
+			return nil
+		}
+		if !numan_error.Is(errLua, redis.Nil) {
+			return numan_error.NewInternal(errLua)
+		}
+	}
+
+	shardGroups := make(map[int][]any, 8)
+	for _, sp := range spans {
+		shardGroups[sp.shardID] = append(shardGroups[sp.shardID], rawSlab[sp.start:sp.end])
+	}
+
+	pipe := client.Pipeline()
+	for shardID, payloads := range shardGroups {
+		pipe.RPush(ctx, QueueShardKey(shardID), payloads...)
+		statsKey := StatsShardKey(shardID)
+		pipe.HIncrBy(ctx, statsKey, "count", int64(len(payloads)))
+		pipe.HSetNX(ctx, statsKey, "ts", now)
+	}
+
+	if _, err := pipe.Exec(ctx); err != nil {
+		return numan_error.NewInternal(err)
+	}
+	return nil
+}
+
+type asyncEventEncoder struct {
+	buf *bytes.Buffer
+	enc *json.Encoder
+}
+
+var asyncEventBufPool = sync.Pool{
+	New: func() any {
+		buf := bytes.NewBuffer(make([]byte, 0, 256))
+		enc := json.NewEncoder(buf)
+		return &asyncEventEncoder{
+			buf: buf,
+			enc: enc,
+		}
+	},
+}
+
+func marshalAsyncEvent(event AsyncEvent) (*asyncEventEncoder, []byte, error) {
+	ae := asyncEventBufPool.Get().(*asyncEventEncoder)
+	ae.buf.Reset()
+	if err := ae.enc.Encode(event); err != nil {
+		asyncEventBufPool.Put(ae)
+		return nil, nil, err
+	}
+	encoded := ae.buf.Bytes()
+	if n := len(encoded); n > 0 && encoded[n-1] == '\n' {
+		encoded = encoded[:n-1]
+	}
+	return ae, encoded, nil
 }
 
 // EnqueueDB : Ajout du paramètre partitionKey (int64)
@@ -137,7 +338,7 @@ func EnqueueDB(ctx context.Context, id int64, partitionKey int64, entity EntityT
 		Timestamp: now,
 	}
 
-	bytes, err := json.Marshal(event)
+	buf, encoded, err := marshalAsyncEvent(event)
 	if err != nil {
 		return numan_error.NewInternal(err)
 	}
@@ -152,16 +353,124 @@ func EnqueueDB(ctx context.Context, id int64, partitionKey int64, entity EntityT
 	statsKey := StatsShardKey(shardID)
 
 	pipe := client.Pipeline()
-	pipe.RPush(ctx, queueKey, bytes)
+	pipe.RPush(ctx, queueKey, encoded)
 	pipe.HIncrBy(ctx, statsKey, "count", 1)
 	pipe.HSetNX(ctx, statsKey, "ts", now)
 
 	_, err = pipe.Exec(ctx)
+	asyncEventBufPool.Put(buf)
 	if err != nil {
 		return numan_error.NewInternal(err)
 	}
 
 	return nil
+}
+
+// EnqueueDBWithZRemInt64 exécute dans un seul pipeline Redis Core la mise en file Write-Behind
+// (RPUSH + HINCRBY + HSETNX) et la suppression d'un membre sur plusieurs collections ZSET
+// partageant le même client (Cluster-safe via go-redis). Retourne séparément l'erreur d'enqueue
+// et les éventuelles erreurs par collection ZSET (nil si toutes réussissent, 0 allocation).
+func EnqueueDBWithZRemInt64(
+	ctx context.Context,
+	id int64,
+	partitionKey int64,
+	entity EntityType,
+	action ActionType,
+	data interface{},
+	target DBTarget,
+	zremID int64,
+	zremMember string,
+	zremColls ...*Collection,
+) (error, []error) {
+	client := redisgo.CoreClient()
+	if client == nil {
+		return numan_error.NewInternal(numan_error.New("redis core client not initialized")), nil
+	}
+
+	now := domain.NowMillis()
+	event := AsyncEvent{
+		ID:        id,
+		Type:      entity,
+		Action:    action,
+		Payload:   data,
+		Targets:   target,
+		Timestamp: now,
+	}
+
+	buf, encoded, err := marshalAsyncEvent(event)
+	if err != nil {
+		return numan_error.NewInternal(err), nil
+	}
+
+	keyForSharding := id
+	if partitionKey != 0 {
+		keyForSharding = partitionKey
+	}
+	shardID := int(getShardID(keyForSharding))
+	queueKey := QueueShardKey(shardID)
+	statsKey := StatsShardKey(shardID)
+
+	pipe := client.Pipeline()
+	rpushCmd := pipe.RPush(ctx, queueKey, encoded)
+	hincrCmd := pipe.HIncrBy(ctx, statsKey, "count", 1)
+	hsetnxCmd := pipe.HSetNX(ctx, statsKey, "ts", now)
+
+	var cmdsStack [8]*redis.IntCmd
+	var zremCmds []*redis.IntCmd
+	if len(zremColls) <= len(cmdsStack) {
+		zremCmds = cmdsStack[:len(zremColls)]
+	} else {
+		zremCmds = make([]*redis.IntCmd, len(zremColls))
+	}
+
+	var fallbackIdx []int
+	for i, coll := range zremColls {
+		if !coll.IsReady() {
+			continue
+		}
+		if coll.client == client {
+			zremCmds[i] = pipe.ZRem(ctx, coll.KeyInt64(zremID), zremMember)
+		} else {
+			fallbackIdx = append(fallbackIdx, i)
+		}
+	}
+
+	_, _ = pipe.Exec(ctx)
+	asyncEventBufPool.Put(buf)
+
+	var enqueueErr error
+	if errR := rpushCmd.Err(); errR != nil {
+		enqueueErr = numan_error.NewInternal(errR)
+	} else if errH := hincrCmd.Err(); errH != nil {
+		enqueueErr = numan_error.NewInternal(errH)
+	} else if errT := hsetnxCmd.Err(); errT != nil {
+		enqueueErr = numan_error.NewInternal(errT)
+	}
+
+	var zremErrs []error
+	for i, cmd := range zremCmds {
+		if cmd == nil {
+			continue
+		}
+		if errZ := cmd.Err(); errZ != nil {
+			if zremErrs == nil {
+				zremErrs = make([]error, len(zremColls))
+			}
+			zremErrs[i] = errZ
+		}
+	}
+
+	for _, i := range fallbackIdx {
+		coll := zremColls[i]
+		if errZ := coll.client.ZRem(ctx, coll.KeyInt64(zremID), zremMember).Err(); errZ != nil {
+			if zremErrs == nil {
+				zremErrs = make([]error, len(zremColls))
+			}
+			zremErrs[i] = errZ
+		}
+	}
+
+	return enqueueErr, zremErrs
 }
 
 // --- OUTILS POUR LE WORKER INTELLIGENT ---
@@ -347,8 +656,30 @@ func GetShardID(id int64) int {
 }
 
 func getShardID(id int64) uint32 {
-	idStr := strconv.FormatInt(id, 10)
-	return crc32.ChecksumIEEE([]byte(idStr)) % QueueShards
+	var buf [20]byte
+	i := len(buf)
+	neg := id < 0
+	var u uint64
+	if neg {
+		u = uint64(-id)
+	} else {
+		u = uint64(id)
+	}
+	if u == 0 {
+		i--
+		buf[i] = '0'
+	} else {
+		for u > 0 {
+			i--
+			buf[i] = '0' + byte(u%10)
+			u /= 10
+		}
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return crc32.ChecksumIEEE(buf[i:]) % QueueShards
 }
 
 // TotalQueueDepth retourne le nombre total d'événements Write-Behind en attente sur les 64 shards Redis (Cluster-safe).
@@ -372,6 +703,42 @@ func TotalQueueDepth(ctx context.Context) (int64, error) {
 		}
 	}
 	return total, nil
+}
+
+var totalQueueDepthCache struct {
+	mu        sync.RWMutex
+	client    redis.UniversalClient
+	depth     int64
+	expiresAt time.Time
+}
+
+// TotalQueueDepthCached retourne la profondeur totale des 64 shards avec un micro-cache en RAM
+// (idéal pour les endpoints de topologie/télémétrie admin afin d'éviter 128 commandes LLEN par requête).
+func TotalQueueDepthCached(ctx context.Context, ttl time.Duration) (int64, error) {
+	client := redisgo.CoreClient()
+	if client == nil {
+		return 0, numan_error.New("redis client not initialized")
+	}
+	now := time.Now()
+	totalQueueDepthCache.mu.RLock()
+	if totalQueueDepthCache.client == client && now.Before(totalQueueDepthCache.expiresAt) {
+		depth := totalQueueDepthCache.depth
+		totalQueueDepthCache.mu.RUnlock()
+		return depth, nil
+	}
+	totalQueueDepthCache.mu.RUnlock()
+
+	depth, err := TotalQueueDepth(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	totalQueueDepthCache.mu.Lock()
+	totalQueueDepthCache.client = client
+	totalQueueDepthCache.depth = depth
+	totalQueueDepthCache.expiresAt = time.Now().Add(ttl)
+	totalQueueDepthCache.mu.Unlock()
+	return depth, nil
 }
 
 // OldestQueueEventAgeSeconds calcule l'âge en secondes de l'événement Write-Behind le plus ancien sur les 64 shards (Cluster-safe).

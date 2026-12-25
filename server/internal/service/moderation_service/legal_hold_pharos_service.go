@@ -73,7 +73,7 @@ func GeneratePHAROSPackageService(
 	if len(contentSnapshot) == 0 || authorUserID == 0 {
 		liveReportTarget := legalHoldTargetToReportTarget(input.TargetType)
 		if liveReportTarget >= 0 {
-			snap := loadTargetForTakedown(ctx, liveReportTarget, input.TargetID)
+			snap := loadTargetForTakedown(ctx, liveReportTarget, input.TargetID, len(contentSnapshot) == 0)
 			if len(contentSnapshot) == 0 {
 				contentSnapshot = snap.SnapshotJSON
 			}
@@ -164,7 +164,7 @@ func CreateLegalHoldService(
 	liveReportTarget := legalHoldTargetToReportTarget(input.TargetType)
 	var preloadedMedia *loadedTargetSnapshot
 	if (len(snapJSON) == 0 || len(mediaIDs) == 0) && liveReportTarget >= 0 {
-		loaded := loadTargetForTakedown(ctx, liveReportTarget, input.TargetID)
+		loaded := loadTargetForTakedown(ctx, liveReportTarget, input.TargetID, len(snapJSON) == 0)
 		preloadedMedia = &loaded
 		if len(snapJSON) == 0 {
 			snapJSON = loaded.SnapshotJSON

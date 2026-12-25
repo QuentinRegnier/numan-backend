@@ -1,0 +1,13 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — article_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:40:23+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetArticle_Redis              | POST /articles/get           | redis    | 100 articles |     4738 |       254763 |     0.2548 |      11264 |         84
+BenchmarkStressGetArticle_Mongo              | POST /articles/get           | mongo    | 100 articles |      763 |      1591719 |     1.5917 |      45525 |        717
+BenchmarkStressGetArticle_Postgres           | POST /articles/get           | postgres | 100 articles |      549 |      2063748 |     2.0637 |      44710 |        666
+BenchmarkStressListArticles_Redis            | POST /articles/list          | redis    | 20/100 articles |     1747 |       687127 |     0.6871 |     158885 |       1341
+BenchmarkStressListArticles_Mongo            | POST /articles/list          | mongo    | 20/100 articles |       50 |     24789363 |    24.7894 |     526425 |       8813
+BenchmarkStressListArticles_Postgres         | POST /articles/list          | postgres | 20/100 articles |       39 |     29452023 |    29.4520 |     533308 |       8519
+========================================================================================================================

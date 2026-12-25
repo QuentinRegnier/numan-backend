@@ -15,7 +15,8 @@ import (
 
 func BenchmarkLeaveConversationHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(b.Context()))
 	require.NoError(b, pkg.InitSnowflake(1))
 
 	r := gin.New()

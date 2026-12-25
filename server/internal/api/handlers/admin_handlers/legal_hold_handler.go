@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
@@ -34,7 +35,7 @@ func CreateLegalHoldHandler(c *gin.Context) {
 	}
 
 	var input moderation_models.CreateLegalHoldInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres de gel judiciaire manquants.", errBind))
 		return
 	}
@@ -45,7 +46,7 @@ func CreateLegalHoldHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }
 
 // ReleaseLegalHoldHandler godoc
@@ -73,7 +74,7 @@ func ReleaseLegalHoldHandler(c *gin.Context) {
 	}
 
 	var input moderation_models.ReleaseLegalHoldInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres de levée de gel manquants.", errBind))
 		return
 	}
@@ -84,5 +85,5 @@ func ReleaseLegalHoldHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

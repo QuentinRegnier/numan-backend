@@ -1,13 +1,9 @@
 package security_handlers
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"io"
+	json "github.com/goccy/go-json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -111,7 +107,7 @@ func RefreshMaster(c *gin.Context) {
 
 	// ── ÉTAPE 1 : LECTURE ET VALIDATION DE LA REQUÊTE ──────────────────────
 
-	bodyBytes, err := io.ReadAll(c.Request.Body)
+	bodyBytes, err := readRequestBody(c.Request)
 	if err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Erreur de lecture du body.", err))
 		return
@@ -154,39 +150,42 @@ func RefreshMaster(c *gin.Context) {
 
 	var sessionRaw auth_models.SessionsPayload
 	var sessionFound bool
+	var fromL2, fromL3 bool
 
-	// Tentative L1 (Object Cache RAM)
-	if s, err := cache_service.LoadSessionFromCache(c, input.UserID, "", input.MasterToken); err == nil && s.ID != 0 {
-		sessionRaw = s
-		sessionFound = true
+	// Si l'en-tête Authorization optionnel contient un JWT lisible, on extrait `dev`
+	// afin de tenter la recherche L1 (SessionIndexes) avant de retomber sur L2/L3.
+	var deviceIDHint string
+	if authHeader != "" {
+		var hintClaims refreshJWTClaims
+		if _, _, err := jwtUnverifiedParser.ParseUnverified(authHeader, &hintClaims); err == nil && hintClaims.Dev != "" {
+			deviceIDHint = hintClaims.Dev
+		}
 	}
 
-	// Tentative L2 (MongoDB - Warm Storage) avec auto-guérison L1
+	// Tentative L1 (Object Cache RAM)
+	if deviceIDHint != "" {
+		if s, err := cache_service.LoadSessionFromCache(c, input.UserID, deviceIDHint, input.MasterToken); err == nil && s.ID != 0 {
+			sessionRaw = s
+			sessionFound = true
+		}
+	}
+
+	// Tentative L2 (MongoDB - Warm Storage)
 	if !sessionFound {
 		if s, err := mongo.MongoLoadSession(c, input.UserID, "", input.MasterToken, ""); err == nil && s.ID != 0 {
 			sessionRaw = s
 			sessionFound = true
-			if err := cache_service.SetSessionInCache(c, sessionRaw); err != nil {
-				numan_error.RespondWithError(c, err)
-				return
-			}
+			fromL2 = true
 		}
 	}
 
-	// Tentative L3 (PostgreSQL - Cold Storage) avec auto-guérison L1 & L2
+	// Tentative L3 (PostgreSQL - Cold Storage)
 	if !sessionFound {
 		s, err := postgres.FuncLoadSession(c, -1, input.UserID, "", input.MasterToken)
 		if err == nil && s.ID != 0 {
 			sessionRaw = s
 			sessionFound = true
-			err = redis.EnqueueDB(c, s.ID, 0, redis.EntitySession, redis.ActionCreate, s, redis.TargetMongo)
-			if err != nil {
-				numan_log.Warn(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l2_promote_enqueue_failed")
-			}
-			if err := cache_service.SetSessionInCache(c, s); err != nil {
-				numan_error.RespondWithError(c, err)
-				return
-			}
+			fromL3 = true
 		}
 	}
 
@@ -197,10 +196,20 @@ func RefreshMaster(c *gin.Context) {
 
 	// ── ÉTAPE 4 : VÉRIFICATION CRYPTOGRAPHIQUE (HMAC) ──────────────────────
 
-	contentToSign := security.GetBodyToSign(c.Request, bodyBytes)
-	stringToSign := security.BuildStringToSign(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign)
-
-	if !security.CheckHMAC(stringToSign, input.MasterToken, clientHMAC) {
+	contentToSign := security.GetBodyToSignBytes(c.Request, bodyBytes)
+	if !security.CheckHMACParts(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign, input.MasterToken, clientHMAC) {
+		// En cas d'échec HMAC après un hit L2/L3, on réchauffe quand même le cache (anti-DoS DB).
+		if fromL3 {
+			if err := redis.EnqueueDB(c, sessionRaw.ID, 0, redis.EntitySession, redis.ActionCreate, sessionRaw, redis.TargetMongo); err != nil {
+				numan_log.Warn(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l2_promote_enqueue_failed")
+			}
+		}
+		if fromL2 || fromL3 {
+			if err := cache_service.SetSessionInCache(c, sessionRaw); err != nil {
+				numan_error.RespondWithError(c, err)
+				return
+			}
+		}
 		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Signature HMAC invalide (Master Check).", nil))
 		return
 	}
@@ -234,22 +243,61 @@ func RefreshMaster(c *gin.Context) {
 
 	// ── ÉTAPE 6 : MISE À JOUR ET PERSISTANCE DE LA SESSION ─────────────────
 
+	now := domain.NowTime()
 	sessionRaw.MasterToken = newMasterToken
 	sessionRaw.LastSecret = sessionRaw.FirebaseInstallationID
 	sessionRaw.LastJWT = authHeader
-	sessionRaw.ToleranceTime = domain.TimeToMillis(domain.NowTime().Add(time.Duration(variables.ToleranceTimeSeconds) * time.Second))
-	sessionRaw.ExpiresAt = domain.TimeToMillis(domain.NowTime().Add(time.Duration(variables.MasterTokenExpirationSeconds) * time.Second))
+	sessionRaw.ToleranceTime = domain.TimeToMillis(now.Add(time.Duration(variables.ToleranceTimeSeconds) * time.Second))
+	sessionRaw.ExpiresAt = domain.TimeToMillis(now.Add(time.Duration(variables.MasterTokenExpirationSeconds) * time.Second))
 
-	// Persistance L1
+	// Persistance L1 (1 seule écriture avec l'état final)
 	if errAdd := cache_service.SetSessionInCache(c, sessionRaw); errAdd != nil {
+		if fromL3 {
+			if errPromo := redis.EnqueueDB(c, sessionRaw.ID, 0, redis.EntitySession, redis.ActionCreate, sessionRaw, redis.TargetMongo); errPromo != nil {
+				numan_log.Warn(c.Request.Context()).Err(errPromo).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l2_promote_enqueue_failed")
+			}
+			numan_error.RespondWithError(c, errAdd)
+			return
+		}
+		if fromL2 {
+			numan_error.RespondWithError(c, errAdd)
+			return
+		}
 		numan_log.Warn(c.Request.Context()).Err(errAdd).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_l1_update_failed")
 	}
 
-	// Persistance Asynchrone (Write-Behind)
-	if err := redis.EnqueueDB(c, sessionRaw.ID, 0, redis.EntitySession, redis.ActionUpdate, sessionRaw, redis.TargetAll); err != nil {
-		numan_log.Error(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_enqueue_failed")
+	// Persistance Asynchrone (Write-Behind) regroupée en 1 seul pipeline Redis (session + LCEN)
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(c.Request.Context(), sessionRaw.UserID, sessionRaw.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionRaw.ID)
+	var batch []redis.EnqueueItem
+	if lcenOK {
+		batch = []redis.EnqueueItem{
+			{
+				ID:           sessionRaw.ID,
+				PartitionKey: 0,
+				Entity:       redis.EntitySession,
+				Action:       redis.ActionUpdate,
+				Data:         sessionRaw,
+				Target:       redis.TargetAll,
+			},
+			lcenItem,
+		}
+	} else {
+		batch = []redis.EnqueueItem{
+			{
+				ID:           sessionRaw.ID,
+				PartitionKey: 0,
+				Entity:       redis.EntitySession,
+				Action:       redis.ActionUpdate,
+				Data:         sessionRaw,
+				Target:       redis.TargetAll,
+			},
+		}
 	}
-	compliance_service.RecordLCENEvent(c.Request.Context(), sessionRaw.UserID, sessionRaw.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionRaw.ID)
+	if err := redis.EnqueueDBBatch(c, batch); err != nil {
+		numan_log.Error(c.Request.Context()).Err(err).Dep(numan_log.DepRedis).SessionID(sessionRaw.ID).Msg("refresh_master_session_enqueue_failed")
+	} else if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	// ── ÉTAPE 7 : CONSTRUCTION ET SIGNATURE DE LA RÉPONSE ──────────────────
 
@@ -265,22 +313,9 @@ func RefreshMaster(c *gin.Context) {
 		return
 	}
 
-	respTs := fmt.Sprintf("%d", domain.TimeToSeconds(domain.NowTime()))
-
-	stringToSignResp := security.BuildStringToSign(
-		c.Request.Method,
-		c.Request.URL.Path,
-		respTs,
-		string(respBytes),
-	)
-
+	respTs := strconv.FormatInt(domain.TimeToSeconds(domain.NowTime()), 10)
 	// La réponse est signée avec l'ancien MasterToken pour validation côté client
-	h := hmac.New(sha256.New, []byte(input.MasterToken))
-	if _, err := h.Write([]byte(stringToSignResp)); err != nil {
-		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec du calcul de signature HMAC de la réponse: %w", err)))
-		return
-	}
-	respSig := hex.EncodeToString(h.Sum(nil))
+	respSig := security.SignPartsHex(c.Request.Method, c.Request.URL.Path, respTs, respBytes, input.MasterToken)
 
 	c.Header("X-Timestamp", respTs)
 	c.Header("X-Signature", respSig)

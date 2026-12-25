@@ -1,0 +1,11 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — community_recommendation_handlers
+  Date: 2026-12-24T15:47:24+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkGetCommunityRecommendationsHandler | POST /communities/recommendations |     1923 |       645104 |     0.6451 |     113335 |       1145
+BenchmarkPinCommunityHandler               | POST /admin/communities/pin    |     1933 |       667982 |     0.6680 |      13608 |        151
+BenchmarkSetPartnerHandler                 | POST /admin/communities/partner |     1866 |       681978 |     0.6820 |      12847 |        135
+BenchmarkUnpinCommunityHandler             | POST /admin/communities/unpin  |     2492 |       533185 |     0.5332 |       9179 |         77
+====================================================================================================

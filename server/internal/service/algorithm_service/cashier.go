@@ -14,13 +14,13 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // PersonalizedFeedOptions regroupe les paramètres d'entrée du pipeline algorithmique.
 type PersonalizedFeedOptions struct {
 	UserID         int64           // Identifiant de l'utilisateur cible
 	UserVec        []float32       // û ∈ R^224 (normalisé L2) — nil si profil vierge
+	UserTopTags    []string        // Tags déjà chargés en amont pour éviter de relire GetTelemetryProfile
 	UserConfidence float64         // [0.0, 1.0] — seuil de confiance. Active le LSH si > 0.70
 	FriendIDs      map[int64]bool  // Set des amis directs de l'utilisateur (Pour le boost B(u,p))
 	Date           time.Time       // Date de référence pour les clés ZSET quotidiennes
@@ -198,6 +198,9 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 	}
 
 	allCandidates := make([]postCandidate, 0, len(postIDs))
+	// Slab contigu unique pour tous les vecteurs 224D : zéro allocation par candidat et localité cache optimale pour MMR.
+	vecSlab := make([]float32, len(postIDs)*variables.VectorDimTotal)
+	slabIdx := 0
 
 	// 1. Traitement des hits du Cache L1 (RAM)
 	for _, id := range postIDs {
@@ -206,17 +209,19 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 			continue // Sera traité par le fallback juste après
 		}
 
-		var payload contentVectorPayload
-		if err := msgpack.Unmarshal(rawData, &payload); err != nil || len(payload.Vector) != variables.VectorDimTotal {
+		vecSlice := vecSlab[slabIdx : slabIdx+variables.VectorDimTotal : slabIdx+variables.VectorDimTotal]
+		authorID, prio, _, ok := decodeContentVectorInto(rawData, vecSlice)
+		if !ok {
 			continue
 		}
+		slabIdx += variables.VectorDimTotal
 
 		allCandidates = append(allCandidates, postCandidate{
 			PostID:        id,
-			AuthorID:      payload.AuthorID,
+			AuthorID:      authorID,
 			TrendScore:    trendScoresMap[id],
-			ContentVec:    payload.Vector,
-			PriorityLevel: payload.PriorityLevel,
+			ContentVec:    vecSlice,
+			PriorityLevel: prio,
 			MatrixIdx:     len(allCandidates),
 		})
 	}

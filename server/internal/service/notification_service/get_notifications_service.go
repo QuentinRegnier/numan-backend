@@ -26,7 +26,7 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 		return nil, err
 	}
 	if input.Limit == 0 {
-		input.Limit = 50
+		input.Limit = 20
 	}
 
 	// ── ÉTAPE 0 : MODE FORCE (PURGE RAM) ────────────────────────────────────
@@ -55,27 +55,23 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 			return nil, errMongo
 		}
 
-		// AUTO-GUÉRISON L2 -> L1 (Mise en cache ZSET et Object JSON en parallèle)
-		go func(notifsBatch []notification_models.NotificationPayload, currentOffset int64) {
-			backgroundCtx := numan_log.DetachContext(ctx)
-			for _, notificationPayload := range notifsBatch {
-				if errSet := object_cache_service.SetNotificationInObjectCache(backgroundCtx, notificationPayload); errSet != nil {
-					numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).Action(numan_log.ActionHydrate).Msg("notification_object_cache_rehydrate_failed")
+		// AUTO-GUÉRISON L2 -> L1 (Mise en cache Object Cache et ZSET batchée)
+		if len(notificationsFromMongo) > 0 {
+			go func(notifsBatch []notification_models.NotificationPayload, currentOffset int64) {
+				backgroundCtx := numan_log.DetachContext(ctx)
+				if errSet := object_cache_service.SetNotificationsInObjectCacheBatch(backgroundCtx, notifsBatch); errSet != nil {
+					numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).Count(len(notifsBatch)).Action(numan_log.ActionHydrate).Msg("notification_object_cache_rehydrate_failed")
 				}
 				if currentOffset < 100 {
-					if errZSet := cache_service.AddNotificationToZSET(backgroundCtx, notificationPayload.UserID, notificationPayload.ID, notificationPayload.CreatedAt); errZSet != nil {
-						numan_log.Warn(backgroundCtx).Err(errZSet).Dep(numan_log.DepRedis).Entity("notification", notificationPayload.ID).Action(numan_log.ActionHydrate).Msg("notification_zset_rehydrate_failed")
+					if errZSet := cache_service.AddNotificationsToZSETBatch(backgroundCtx, notifsBatch); errZSet != nil {
+						numan_log.Warn(backgroundCtx).Err(errZSet).Dep(numan_log.DepRedis).Count(len(notifsBatch)).Action(numan_log.ActionHydrate).Msg("notification_zset_rehydrate_failed")
 					}
 				}
-			}
-		}(notificationsFromMongo, input.Offset)
+			}(notificationsFromMongo, input.Offset)
+		}
 
 		// Hydratation immédiate depuis les payloads BDD sans repasser par le cache L1
-		var mongoGeneratedViews []notification_models.NotificationView
-		for _, notificationPayload := range notificationsFromMongo {
-			mongoGeneratedViews = append(mongoGeneratedViews, hydrateNotificationView(ctx, callerID, notificationPayload))
-		}
-		return mongoGeneratedViews, nil
+		return hydrateNotificationViewsBatch(ctx, callerID, notificationsFromMongo), nil
 	}
 
 	// ── ÉTAPE 3 : CACHE HIT -> HYDRATATION MASSIVE DEPUIS L1 (MGET) ─────────
@@ -85,12 +81,7 @@ func GetNotifications(ctx context.Context, callerID int64, input notification_mo
 		return nil, numan_error.NewInternal(errObjectCache)
 	}
 
-	// ── ÉTAPE 4 : ASSEMBLAGE FINAL DES DTO (BOUCLE O(N)) ────────────────────
+	// ── ÉTAPE 4 : ASSEMBLAGE FINAL DES DTO (BATCH ACTEURS + AVATARS) ────────
 
-	finalHydratedViews := make([]notification_models.NotificationView, 0, len(notificationsPayloadsFromCache))
-	for _, notificationPayload := range notificationsPayloadsFromCache {
-		finalHydratedViews = append(finalHydratedViews, hydrateNotificationView(ctx, callerID, notificationPayload))
-	}
-
-	return finalHydratedViews, nil
+	return hydrateNotificationViewsBatch(ctx, callerID, notificationsPayloadsFromCache), nil
 }

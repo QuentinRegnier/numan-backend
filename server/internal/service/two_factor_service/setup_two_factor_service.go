@@ -2,7 +2,7 @@ package two_factor_service
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -133,7 +133,7 @@ func SetupTwoFactor(ctx context.Context, userID int64, input two_factor_models.S
 				"id":   security.GetRPID(),
 			},
 			"user": map[string]any{
-				"id":           fmt.Sprintf("%d", userPayload.ID),
+				"id":           strconv.FormatInt(userPayload.ID, 10),
 				"name":         userPayload.Username,
 				"display_name": userPayload.Username,
 			},

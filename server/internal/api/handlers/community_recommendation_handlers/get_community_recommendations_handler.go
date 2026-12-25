@@ -1,6 +1,7 @@
 package community_recommendation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"io"
 	"net/http"
 
@@ -26,15 +27,15 @@ import (
 // @Description  - Optional fields:
 // @Description    - `limit` (`int`, optionnel) : nombre maximal de communautés retournées sur la page. Défaut `20` (si omis ou `0`), bornes strictes `[1, 50]` (valeurs `< 0` ou `> 50` rejetées en `400`).
 // @Description    - `offset` (`int`, optionnel) : décalage 0-based dans le classement assemblé. Défaut `0`, bornes strictes `[0, 500]`.
-// @Description    - `lang` (`string`, optionnel) : code langue ISO 639-1 supporté (`fr`, `en`, `es`, `it`, `pt`, `de`, `nl`, `ru`, `ar`, insensible à la casse/espaces). Si omis ou vide, la langue est résolue automatiquement depuis `UserSettings.DisplayAndContent.Language`, puis repli déterministe sur `"fr"`. Les locales composées (ex: `"fr-FR"`) et `"un"` sont rejetées.
+// @Description    - `lang` (`string`, optionnel) : code langue ISO 639-1 supporté (`fr`, `en`, `es`, `it`, `pt`, `de`, `nl`, `ru`, `ar`, insensible à la casse/espaces). Si omis ou vide, repli déterministe sur `"fr"`. Les locales composées (ex: `"fr-FR"`) et `"un"` sont rejetées.
 // @Description
 // @Description  **Execution Workflow:**
 // @Description  1. **Extraction d'identité et binding JSON (Handler) :**
 // @Description     - Extraction de `callerID` via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`) si absent ou `<= 0`.
-// @Description     - Désérialisation du JSON via `c.ShouldBindJSON(&input)` ; `io.EOF` est toléré pour permettre un appel sans body, tout autre JSON malformé est rejeté en `400` (`CodeInvalidPayload`).
+// @Description     - Désérialisation du JSON via `jsoncodec.BindJSON(c, &input)` ; `io.EOF` est toléré pour permettre un appel sans body, tout autre JSON malformé est rejeté en `400` (`CodeInvalidPayload`).
 // @Description  2. **Validation métier et résolution linguistique (`community_recommendation_service.GetCommunityRecommendations`) :**
 // @Description     - Validation stricte via `input.Validate()` : bornes de `limit` (`0` = défaut `20`, sinon `1..50`), bornes de `offset` (`0..500`), et vérification de `lang` contre la whitelist centrale (`variables.NormalizeCommunityLang`).
-// @Description     - Résolution de `resolvedLang` : `input.Lang` explicite → `object_cache_service.GetUserSettingsCascade(callerID)` → défaut `"fr"`.
+// @Description     - Résolution de `resolvedLang` : `input.Lang` explicite → défaut `"fr"`.
 // @Description  3. **Lecture du classement global précalculé (L1 Redis) :**
 // @Description     - Lecture complète du ZSET `community:reco:ranked:{lang}` (`cache_service.GetRankedCommunitiesByLang`, ordre décroissant de `S_global`). En cas d'indisponibilité Redis, échec `500` (`CodeCacheError`).
 // @Description  4. **Personnalisation par affinité amis de degré 1 (dégradation gracieuse) :**
@@ -140,13 +141,15 @@ func GetCommunityRecommendationsHandler(c *gin.Context) {
 	}
 
 	var input community_recommendation_models.GetCommunityRecommendationsInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest(
-			numan_error.CodeInvalidPayload,
-			"Format de requête JSON invalide.",
-			errBind,
-		))
-		return
+	if c.Request != nil && c.Request.Body != nil && c.Request.ContentLength != 0 {
+		if errBind := jsoncodec.BindJSON(c, &input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
+			numan_error.RespondWithError(c, numan_error.NewBadRequest(
+				numan_error.CodeInvalidPayload,
+				"Format de requête JSON invalide.",
+				errBind,
+			))
+			return
+		}
 	}
 
 	output, errSvc := community_recommendation_service.GetCommunityRecommendations(ctx, callerID, input)
@@ -155,5 +158,5 @@ func GetCommunityRecommendationsHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

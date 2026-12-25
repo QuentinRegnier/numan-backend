@@ -20,24 +20,51 @@ import (
 // LeftMember vérifie que l'utilisateur fait partie de la conversation
 // et retourne son profil de membre complet (L1 -> L2 -> L3) pour analyse.
 func LeftMember(ctx context.Context, conversationID int64, userID int64) (member_models.MemberPayload, error) {
+	return leftMemberInternal(ctx, conversationID, userID, false, true)
+}
+
+// LeftMemberSkipL1 est identique à LeftMember mais saute la lecture L1 initiale lorsque
+// l'appelant vient déjà de constater un cache miss L1 via MGET.
+func LeftMemberSkipL1(ctx context.Context, conversationID int64, userID int64) (member_models.MemberPayload, error) {
+	return leftMemberInternal(ctx, conversationID, userID, true, true)
+}
+
+// LeftMemberRoleCheck vérifie l'appartenance et le rôle sans déclencher le CountDocuments de recount
+// unread_count sur MongoDB. Ne réhydrate pas le L1 depuis L2 afin de ne jamais stocker un unread_count périmé.
+func LeftMemberRoleCheck(ctx context.Context, conversationID int64, userID int64) (member_models.MemberPayload, error) {
+	return leftMemberInternal(ctx, conversationID, userID, false, false)
+}
+
+func leftMemberInternal(ctx context.Context, conversationID int64, userID int64, skipL1 bool, recountUnread bool) (member_models.MemberPayload, error) {
 	var memberPayload member_models.MemberPayload
 	var isMemberFound bool
 
 	// ── ÉTAPE 1 : TENTATIVE L1 (OBJECT CACHE - LFU) ─────────────────────────
 
-	if cachedMember, err := object_cache_service.GetMemberFromObjectCache(ctx, conversationID, userID); err == nil && cachedMember.ID != 0 {
-		memberPayload = cachedMember
-		isMemberFound = true
+	if !skipL1 {
+		if cachedMember, err := object_cache_service.GetMemberFromObjectCache(ctx, conversationID, userID); err == nil && cachedMember.ID != 0 {
+			memberPayload = cachedMember
+			isMemberFound = true
+		}
 	}
 
 	// ── ÉTAPE 2 : CASCADE L2 (MONGODB WARM STORAGE) ─────────────────────────
 
 	if !isMemberFound {
-		if mongoMember, err := mongo.MongoGetMember(ctx, conversationID, userID); err == nil && mongoMember.ID != 0 {
+		var mongoMember member_models.MemberPayload
+		var err error
+		if recountUnread {
+			mongoMember, err = mongo.MongoGetMember(ctx, conversationID, userID)
+		} else {
+			mongoMember, err = mongo.MongoGetMemberNoRecount(ctx, conversationID, userID)
+		}
+		if err == nil && mongoMember.ID != 0 {
 			memberPayload = mongoMember
 			isMemberFound = true
-			if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("left_member_l1_heal_from_l2_failed")
+			if recountUnread {
+				if errSet := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSet != nil {
+					numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("left_member_l1_heal_from_l2_failed")
+				}
 			}
 		}
 	}

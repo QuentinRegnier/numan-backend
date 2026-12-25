@@ -2,7 +2,7 @@ package auth_handlers_benchmark_test
 
 import (
 	"bytes"
-	"database/sql/driver"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,25 +11,28 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/auth_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/gin-gonic/gin"
+	cuckoolib "github.com/seiflotfy/cuckoofilter"
 	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkSignUpHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 	require.NoError(b, pkg.InitSnowflake(1))
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-key")
 	b.Setenv("NUMAN_IDENTITY_HMAC_SECRET", "bench-hmac-secret-key")
 
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"exists"}, [][]driver.Value{{false}}), nil
-	}, func(query string, args []driver.NamedValue) (driver.Result, error) {
-		return driver.RowsAffected(1), nil
-	})
-	b.Cleanup(cleanup)
+	// Initialise un Cuckoo Filter en RAM (sans goroutine pub/sub) pour refléter le chemin nominal O(1)
+	prevCuckoo := cuckoo.GlobalCuckoo
+	cuckoo.GlobalCuckoo = cuckoolib.NewFilter(100000)
+	b.Cleanup(func() { cuckoo.GlobalCuckoo = prevCuckoo })
 
 	r := gin.New()
 	r.POST("/signup", auth_handlers.SignUpHandler)

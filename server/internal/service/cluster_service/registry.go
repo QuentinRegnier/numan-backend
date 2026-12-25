@@ -2,8 +2,8 @@ package cluster_service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"os"
 	"sort"
 	"strings"
@@ -211,7 +211,7 @@ func GetDatacenterTopology(ctx context.Context, datacenter string) (*ClusterTopo
 		return nodes[i].NodeID < nodes[j].NodeID
 	})
 
-	queueDepth, errQueue := repoRedis.TotalQueueDepth(ctx)
+	queueDepth, errQueue := repoRedis.TotalQueueDepthCached(ctx, time.Second)
 	if errQueue != nil {
 		numan_log.Warn(ctx).Err(errQueue).Dep(numan_log.DepRedis).Datacenter(dc).Msg("cluster_queue_depth_read_failed")
 	}

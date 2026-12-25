@@ -44,7 +44,7 @@ func seedTestUserForReco(
 		Desactivated: desactivated,
 		TrustScore:   0.8,
 	}
-	require.NoError(t, redis.Users.SetObject(ctx, id, uPayload))
+	require.NoError(t, redis.UsersAuth.SetObjectInt64(ctx, id, uPayload))
 
 	var vec []float32
 	if vecVal != 0 {

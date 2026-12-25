@@ -46,18 +46,14 @@ func GetPOIsInBBoxService(
 	}
 
 	if len(geoIDs) > 0 {
-		// ── ÉTAPE 2 : HYDRATATION BATCH L1 (MGET) ───────────────────────────
-		foundMap, missingIDs, errBatch := object_cache_service.GetPOIsBatchFromObjectCache(ctx, geoIDs)
+		// ── ÉTAPE 2 : HYDRATATION BATCH L1 (MGET -> SLICE DIRECTE) ──────────
+		l1POIs, missingIDs, errBatch := object_cache_service.GetPOIsSliceFromObjectCache(ctx, geoIDs)
 		if errBatch != nil {
 			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Msg("poi_object_cache_mget_failed")
 			missingIDs = geoIDs
-			foundMap = make(map[int64]map_models.POIPayload)
-		}
-
-		for _, id := range geoIDs {
-			if p, ok := foundMap[id]; ok {
-				pois = append(pois, p)
-			}
+			pois = make([]map_models.POIPayload, 0, len(geoIDs))
+		} else {
+			pois = l1POIs
 		}
 
 		// ── ÉTAPE 3 : AUTO-GUÉRISON PARTIELLE L3 -> L1 (CACHE MISS OBJET) ───
@@ -131,6 +127,8 @@ func GetPOIsInBBoxService(
 	}, nil
 }
 
+var emptyMediaViews = []media_models.MediaView{}
+
 // BuildPOIViewsBatch résout les médias de tous les POIs en évitant le problème N+1
 // et construit les DTOs `POIView`.
 func BuildPOIViewsBatch(ctx context.Context, pois []map_models.POIPayload, callerID int64) []map_models.POIView {
@@ -138,11 +136,27 @@ func BuildPOIViewsBatch(ctx context.Context, pois []map_models.POIPayload, calle
 		return make([]map_models.POIView, 0)
 	}
 
+	hasAnyMedia := false
+	for i := range pois {
+		if len(pois[i].MediaIDs) > 0 {
+			hasAnyMedia = true
+			break
+		}
+	}
+
+	if !hasAnyMedia {
+		views := make([]map_models.POIView, 0, len(pois))
+		for i := range pois {
+			views = append(views, pois[i].ToView(emptyMediaViews))
+		}
+		return views
+	}
+
 	// Collecte dédupliquée de tous les MediaIDs à travers tous les POIs du lot
-	uniqueMediaIDs := make([]int64, 0)
-	mediaSeen := make(map[int64]struct{})
-	for _, p := range pois {
-		for _, mid := range p.MediaIDs {
+	uniqueMediaIDs := make([]int64, 0, len(pois))
+	mediaSeen := make(map[int64]struct{}, len(pois))
+	for i := range pois {
+		for _, mid := range pois[i].MediaIDs {
 			if mid > 0 {
 				if _, ok := mediaSeen[mid]; !ok {
 					mediaSeen[mid] = struct{}{}
@@ -153,23 +167,28 @@ func BuildPOIViewsBatch(ctx context.Context, pois []map_models.POIPayload, calle
 	}
 
 	// Pré-chargement groupé des médias en L1/L2/L3 en une seule passe
-	resolvedMediaMap := make(map[int64]media_models.MediaView, len(uniqueMediaIDs))
+	var resolvedMediaMap map[int64]media_models.MediaView
 	if len(uniqueMediaIDs) > 0 {
 		batchViews := media_service.FormatMediaViewsCascade(ctx, uniqueMediaIDs, 0, 0, callerID)
+		resolvedMediaMap = make(map[int64]media_models.MediaView, len(batchViews))
 		for _, mv := range batchViews {
 			resolvedMediaMap[mv.MediaID] = mv
 		}
 	}
 
 	views := make([]map_models.POIView, 0, len(pois))
-	for _, p := range pois {
-		poiMedia := make([]media_models.MediaView, 0, len(p.MediaIDs))
-		for _, mid := range p.MediaIDs {
+	for i := range pois {
+		if len(pois[i].MediaIDs) == 0 || len(resolvedMediaMap) == 0 {
+			views = append(views, pois[i].ToView(emptyMediaViews))
+			continue
+		}
+		poiMedia := make([]media_models.MediaView, 0, len(pois[i].MediaIDs))
+		for _, mid := range pois[i].MediaIDs {
 			if mv, ok := resolvedMediaMap[mid]; ok {
 				poiMedia = append(poiMedia, mv)
 			}
 		}
-		views = append(views, p.ToView(poiMedia))
+		views = append(views, pois[i].ToView(poiMedia))
 	}
 
 	return views

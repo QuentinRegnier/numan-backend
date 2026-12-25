@@ -1,0 +1,13 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — admin_handlers/variables_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:39:58+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetVariables_Redis            | GET /admin/variables/get     | redis    | 200 users    |     4732 |       261553 |     0.2616 |      57349 |         62
+BenchmarkStressGetVariables_Mongo            | GET /admin/variables/get     | mongo    | 200 users    |      649 |      2116280 |     2.1163 |      78262 |        378
+BenchmarkStressGetVariables_Postgres         | GET /admin/variables/get     | postgres | 200 users    |      566 |      2179917 |     2.1799 |      84135 |        471
+BenchmarkStressUpdateVariables_Redis         | PATCH /admin/variables/update | redis    | 200 users    |     1753 |       660381 |     0.6604 |      14690 |        141
+BenchmarkStressUpdateVariables_Mongo         | PATCH /admin/variables/update | mongo    | 200 users    |      530 |      2331785 |     2.3318 |      35533 |        455
+BenchmarkStressUpdateVariables_Postgres      | PATCH /admin/variables/update | postgres | 200 users    |      456 |      2501407 |     2.5014 |      41315 |        549
+========================================================================================================================

@@ -2,7 +2,6 @@ package conversation_service
 
 import (
 	"context"
-	"fmt"
 	"sort"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -23,7 +22,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/message_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ############################################################################
@@ -184,44 +182,41 @@ func getConversationAvatars(ctx context.Context, conversationID int64, callerID 
 
 	// ── CAS B & C : Groupes et Communautés (Tri Complexe RAM) ───────────────
 
-	// A. MGET sur ConvMembers pour extraire l'ancienneté et le rôle de chacun
-	var memberRedisKeys []any
-	for _, pID := range participantIDs {
-		memberRedisKeys = append(memberRedisKeys, fmt.Sprintf("%d:%d", conversationID, pID))
-	}
-	membersValuesBatch, errMGet := redis.ConvMembers.MGet(ctx, memberRedisKeys...)
+	// A. MGET sur ConvMembers pour extraire l'ancienneté et le rôle de chacun (sans fmt.Sprintf)
+	rawMembers, foundMembers, errMGet := redis.ConvMembers.MGetCompositeInt64(ctx, conversationID, participantIDs)
 	if errMGet != nil {
 		numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conversation_avatars_members_mget_failed")
 		return avatarsToDisplay
 	}
 
 	// B. Création de la liste des candidats et identification du propriétaire
-	var avatarCandidates []candidate
+	avatarCandidates := make([]candidate, 0, len(participantIDs))
+	candidateUserIDs := make([]int64, 0, len(participantIDs))
 	var ownerUserID int64
 
-	for _, rawValue := range membersValuesBatch {
-		if rawValue == nil {
+	for i, ok := range foundMembers {
+		if !ok {
 			continue
 		}
-		if stringValue, ok := rawValue.(string); ok {
-			var liteMember lite_models.MemberLiteRequest
-			if msgpack.Unmarshal([]byte(stringValue), &liteMember) == nil {
-
-				if liteMember.Role == variables.MemberRoleOwner {
-					ownerUserID = liteMember.UserID
-				}
-
-				// On récupère la relation (2 = Ami, 1 = Abonné, 0 = Rien)
-				// Sur 50 membres, la boucle O(1) de L1 prendra < 1ms.
-				relationScore := cache_service.RelationValue(ctx, liteMember.UserID, callerID)
-
-				avatarCandidates = append(avatarCandidates, candidate{
-					UserID:   liteMember.UserID,
-					Role:     liteMember.Role,
-					JoinedAt: liteMember.JoinedAt,
-					Relation: relationScore,
-				})
+		var liteMember lite_models.MemberLiteRequest
+		if redis.UnmarshalMsgPackString(rawMembers[i], &liteMember) == nil {
+			if liteMember.Role == variables.MemberRoleOwner {
+				ownerUserID = liteMember.UserID
 			}
+			avatarCandidates = append(avatarCandidates, candidate{
+				UserID:   liteMember.UserID,
+				Role:     liteMember.Role,
+				JoinedAt: liteMember.JoinedAt,
+			})
+			candidateUserIDs = append(candidateUserIDs, liteMember.UserID)
+		}
+	}
+
+	// Récupération batchée des relations en 1 RTT (2 = Ami, 1 = Abonné, 0 = Rien)
+	if len(candidateUserIDs) > 0 {
+		relations := cache_service.RelationValuesBatch(ctx, candidateUserIDs, callerID)
+		for i := range avatarCandidates {
+			avatarCandidates[i].Relation = relations[i]
 		}
 	}
 
@@ -266,34 +261,31 @@ func getConversationAvatars(ctx context.Context, conversationID int64, callerID 
 
 // fetchAvatarsForUsers résout l'Object Cache Média et signe cryptographiquement (HMAC) les URL en un éclair.
 func fetchAvatarsForUsers(ctx context.Context, targetUserIDs []int64, conversationID int64, callerID int64) []media_models.MediaView {
-	var generatedAvatars []media_models.MediaView
 	if len(targetUserIDs) == 0 {
-		return generatedAvatars
+		return nil
 	}
 
-	userLiteBatchResult, errBatch := redis.UsersLite.GetMany(ctx, targetUserIDs)
+	rawUsers, foundUsers, errBatch := redis.UsersLite.MGetInt64Strings(ctx, targetUserIDs)
 	if errBatch != nil {
-		return generatedAvatars
+		return nil
 	}
+
+	generatedAvatars := make([]media_models.MediaView, 0, len(targetUserIDs))
 
 	// On boucle sur targetUserIDs pour conserver rigoureusement l'ordre du classement
-	for _, targetUID := range targetUserIDs {
-		if rawData, isFound := userLiteBatchResult.Found[targetUID]; isFound {
-			var liteUser lite_models.UserLiteRequest
-			if msgpack.Unmarshal(rawData, &liteUser) == nil && liteUser.ProfilePictureID > 0 {
-
-				// Signature instantanée via le domaine Média
-				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, liteUser.ProfilePictureID, liteUser.ID, conversationID, callerID); errMedia == nil {
-					generatedAvatars = append(generatedAvatars, mediaView)
-				}
+	for i := range targetUserIDs {
+		if !foundUsers[i] {
+			continue
+		}
+		var liteUser lite_models.UserLiteRequest
+		if redis.UnmarshalMsgPackString(rawUsers[i], &liteUser) == nil && liteUser.ProfilePictureID > 0 {
+			// Signature instantanée via le domaine Média
+			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, liteUser.ProfilePictureID, liteUser.ID, conversationID, callerID); errMedia == nil {
+				generatedAvatars = append(generatedAvatars, mediaView)
 			}
 		}
 	}
 
-	// Évite le retour null dans les réponses JSON
-	if generatedAvatars == nil {
-		generatedAvatars = make([]media_models.MediaView, 0)
-	}
 	return generatedAvatars
 }
 

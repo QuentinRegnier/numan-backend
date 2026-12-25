@@ -18,7 +18,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/message_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -36,8 +35,8 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.AcceptCommunityRequestOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DÉCIDEUR (ADMIN OU OWNER) ─────────────
-	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
+	// ── ÉTAPE 1 & 2 : CONTRÔLE D'ACCÈS & RÉCUPÉRATION CANDIDATURE (BATCH L1) ─
+	callerMemberPayload, errSecurity, targetMemberPayload, targetFoundInL1 := resolveActiveCallerAndCachedTargetMembers(ctx, input.ConversationID, callerID, input.TargetUserID)
 	if errSecurity != nil {
 		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.AcceptCommunityRequestOutput{}, errSecurity
@@ -46,12 +45,8 @@ func AcceptCommunityRequest(ctx context.Context, callerID int64, input member_mo
 		return member_models.AcceptCommunityRequestOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous devez être administrateur pour accepter une candidature.", nil)
 	}
 
-	// ── ÉTAPE 2 : RÉCUPÉRATION DE LA CANDIDATURE (CASCADE L1 -> L2 -> L3) ───
-	// Récupération manuelle car security_service.LeftMember bloque par défaut les rôles < 0
-	var targetMemberPayload member_models.MemberPayload
-
-	targetMemberPayload, errCache := object_cache_service.GetMemberFromObjectCache(ctx, input.ConversationID, input.TargetUserID)
-	if errCache != nil || targetMemberPayload.ID == 0 {
+	// Fallback L2 -> L3 si la candidature n'était pas en L1
+	if !targetFoundInL1 {
 		var errMongo error
 		targetMemberPayload, errMongo = mongo.MongoGetMember(ctx, input.ConversationID, input.TargetUserID)
 

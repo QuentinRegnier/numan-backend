@@ -65,14 +65,30 @@ func RevokeSession(ctx context.Context, callerID int64, targetSessionID int64) e
 		return err
 	}
 
-	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (Write-Behind vers BDD) ───────────
+	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (Write-Behind en 1 seul pipeline) ──
 	minimalPayloadForDeletion := auth_models.SessionsPayload{ID: targetSessionID, UserID: callerID}
 
-	if errQueue := redis.EnqueueDB(ctx, targetSessionID, callerID, redis.EntitySession, redis.ActionDelete, minimalPayloadForDeletion, redis.TargetAll); errQueue != nil {
-		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+	batch := make([]redis.EnqueueItem, 0, 2)
+	batch = append(batch, redis.EnqueueItem{
+		ID:           targetSessionID,
+		PartitionKey: callerID,
+		Entity:       redis.EntitySession,
+		Action:       redis.ActionDelete,
+		Data:         minimalPayloadForDeletion,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, callerID, targetSessionID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, targetSessionID)
+	if lcenOK {
+		batch = append(batch, lcenItem)
+	}
+
+	if errQueue := redis.EnqueueDBBatch(ctx, batch); errQueue != nil {
+		// Error already wrapped by EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, targetSessionID, compliance_models.LCENActionLogout, compliance_models.LCENEntitySession, targetSessionID)
+	if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	return nil
 }

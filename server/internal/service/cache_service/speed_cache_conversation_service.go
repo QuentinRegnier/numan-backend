@@ -265,59 +265,81 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		postgresParticipantIDs, errPg := postgres.FuncGetConversationParticipantIDs(ctx, conversationID)
 		if errPg != nil {
 			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_participants_l3_fallback_failed")
-		} else {
-			for _, participantID := range postgresParticipantIDs {
+		} else if len(postgresParticipantIDs) > 0 {
+			membersAny := make([]any, len(postgresParticipantIDs))
+			for i, participantID := range postgresParticipantIDs {
 				participantStringsList = append(participantStringsList, strconv.FormatInt(participantID, 10))
-				err := redis.ConvParticipants.SAdd(ctx, conversationID, participantID) // Réhydrate le SET L1
-				if err != nil {
-					return nil, numan_error.NewAppError(
-						http.StatusInternalServerError,
-						numan_error.CodeCacheError,
-						"Impossible d'ajouter le participant dans le cache de la conversation.",
-						err,
-					)
-				}
+				membersAny[i] = participantID
+			}
+			if err := redis.ConvParticipants.SAdd(ctx, conversationID, membersAny...); err != nil { // Réhydrate le SET L1 en 1 seul RTT
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeCacheError,
+					"Impossible d'ajouter les participants dans le cache de la conversation.",
+					err,
+				)
 			}
 		}
 	}
 
-	// 3. INCRÉMENTATION DES "UNREAD" ET MISE À JOUR DE L'INBOX
+	// 3. INCRÉMENTATION DES "UNREAD" ET MISE À JOUR DE L'INBOX (PIPELINÉ : O(1) RTT)
+	participantIDs := make([]int64, 0, len(participantStringsList))
+	recipientIDs := make([]int64, 0, len(participantStringsList))
 	for _, participantString := range participantStringsList {
-		currentParticipantID := pkg.ParseInt64(participantString)
-
-		// A. Mise à jour de l'Inbox ZSET pour TOUS les participants (remonte la conv en haut)
-		err := redis.UserInbox.ZAddWithCap(ctx, currentParticipantID, float64(messageID), conversationID, variables.MaxZsetInbox)
-		if err != nil {
-			return nil, numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'inbox de l'utilisateur dans le cache.",
-				err,
-			)
+		pid := pkg.ParseInt64(participantString)
+		participantIDs = append(participantIDs, pid)
+		if pid != senderID {
+			recipientIDs = append(recipientIDs, pid)
 		}
-		err = redis.InboxActivity.SetPrimitive(ctx, currentParticipantID, domain.NowMillis())
-		if err != nil {
-			return nil, numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'activité de l'inbox dans le cache.",
-				err,
-			)
+	}
+
+	notifiedUserIDs = recipientIDs
+
+	// A. Lecture batchée L1 de tous les ConvMembers destinataires en 1 RTT
+	updatedMembers := make([]redis.MemberSpeedCacheWrite, 0, len(recipientIDs))
+	if len(recipientIDs) > 0 {
+		raws, found, errMGet := redis.ConvMembers.MGetCompositeInt64(ctx, conversationID, recipientIDs)
+		if errMGet != nil {
+			// Dégradation gracieuse : on tente L3 individuellement si MGET échoue
+			raws = nil
+			found = nil
 		}
 
-		// B. Incrémentation du compteur de non-lus (Unread) pour les destinataires uniquement
-		if currentParticipantID != senderID {
+		var missingRecipientIDs []int64
+		for i, recipientID := range recipientIDs {
 			var memberLiteRequest lite_models.MemberLiteRequest
-			compositeMemberKey := fmt.Sprintf("%d:%d", conversationID, currentParticipantID)
-			errMemberGet := redis.ConvMembers.GetObject(ctx, compositeMemberKey, &memberLiteRequest)
+			loadedFromL1 := false
+			if found != nil && found[i] {
+				if errDec := redis.UnmarshalMsgPackString(raws[i], &memberLiteRequest); errDec == nil && memberLiteRequest.ConversationID != 0 {
+					loadedFromL1 = true
+				}
+			}
 
-			if errMemberGet != nil || memberLiteRequest.ConversationID == 0 {
-				// Cache Miss Membre : Réhydratation depuis Postgres (L3)
-				pgMemberRecord, errPgMem := postgres.FuncGetMember(ctx, conversationID, currentParticipantID)
-				if errPgMem != nil {
-					numan_log.Warn(ctx).Err(errPgMem).Dep(numan_log.DepPostgres).ConversationID(conversationID).TargetUserID(currentParticipantID).Msg("conv_member_l3_fallback_failed")
-				} else if pgMemberRecord.ID != 0 {
-					memberLiteRequest = lite_models.MemberLiteRequest{
+			if !loadedFromL1 {
+				missingRecipientIDs = append(missingRecipientIDs, recipientID)
+				continue
+			}
+
+			memberLiteRequest.UnreadCount++
+			updatedMembers = append(updatedMembers, redis.MemberSpeedCacheWrite{
+				ConversationID: conversationID,
+				UserID:         recipientID,
+				Data:           memberLiteRequest,
+			})
+		}
+
+		// Réhydratation batchée L3 (1 seule requête SQL ANY($2) au lieu d'un N+1 de 500 FuncGetMember)
+		if len(missingRecipientIDs) > 0 {
+			pgMembersByID, errPgBatch := postgres.FuncLoadMembersByIDsBatch(ctx, conversationID, missingRecipientIDs)
+			if errPgBatch != nil {
+				numan_log.Warn(ctx).Err(errPgBatch).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_members_l3_batch_fallback_failed")
+			} else {
+				for _, recipientID := range missingRecipientIDs {
+					pgMemberRecord, ok := pgMembersByID[recipientID]
+					if !ok || pgMemberRecord.ID == 0 {
+						continue
+					}
+					memberLiteRequest := lite_models.MemberLiteRequest{
 						ConversationID:    pgMemberRecord.ConversationID,
 						UserID:            pgMemberRecord.UserID,
 						Role:              pgMemberRecord.Role,
@@ -327,30 +349,26 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 						UnreadCount:       pgMemberRecord.UnreadCount + 1,
 						JoinedAt:          pgMemberRecord.JoinedAt,
 					}
-					err := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
-					if err != nil {
-						return nil, numan_error.NewAppError(
-							http.StatusInternalServerError,
-							numan_error.CodeCacheError,
-							"Impossible de mettre à jour le membre dans le cache.",
-							err,
-						)
-					}
-				}
-			} else {
-				memberLiteRequest.UnreadCount++
-				err := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
-				if err != nil {
-					return nil, numan_error.NewAppError(
-						http.StatusInternalServerError,
-						numan_error.CodeCacheError,
-						"Impossible de mettre à jour le membre dans le cache.",
-						err,
-					)
+					updatedMembers = append(updatedMembers, redis.MemberSpeedCacheWrite{
+						ConversationID: conversationID,
+						UserID:         recipientID,
+						Data:           memberLiteRequest,
+					})
 				}
 			}
+		}
+	}
 
-			notifiedUserIDs = append(notifiedUserIDs, currentParticipantID)
+	// B. Écriture batchée L1 en 1 RTT : UserInbox ZAddWithCap + InboxActivity + ConvMembers
+	if len(participantIDs) > 0 || len(updatedMembers) > 0 {
+		nowMs := domain.NowMillis()
+		if errPipe := redis.ExecSpeedCacheNewMessagePipeline(ctx, conversationID, participantIDs, messageID, variables.MaxZsetInbox, nowMs, updatedMembers); errPipe != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de mettre à jour le cache de messagerie des participants.",
+				errPipe,
+			)
 		}
 	}
 
@@ -359,82 +377,92 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 
 // AddMemberToSpeedCache indexe un nouveau membre dans le cache de messagerie L1.
 func AddMemberToSpeedCache(ctx context.Context, memberPayload lite_models.MemberLiteRequest) error {
-	err := redis.ConvParticipants.SAdd(ctx, memberPayload.ConversationID, memberPayload.UserID)
-	if err != nil {
+	return AddMemberToSpeedCacheForType(ctx, memberPayload, variables.ConversationTypeCommunityPub)
+}
+
+// AddMemberToSpeedCacheForType indexe un nouveau membre dans le Speed Cache L1 en ne touchant
+// SpeedCommunity que si convType == variables.ConversationTypeCommunityPub (évite 1 RTT inutile).
+func AddMemberToSpeedCacheForType(ctx context.Context, memberPayload lite_models.MemberLiteRequest, convType int) error {
+	if errPipe := redis.ExecAddMemberSpeedCachePipeline(ctx, memberPayload.ConversationID, memberPayload.UserID, memberPayload); errPipe != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
-			"Impossible d'ajouter le participant dans le cache de la conversation.",
-			err,
+			"Impossible d'ajouter le membre dans le cache de la conversation.",
+			errPipe,
 		)
 	}
-	compositeMemberKey := fmt.Sprintf("%d:%d", memberPayload.ConversationID, memberPayload.UserID)
 
-	if memberPayload.Role >= 0 {
+	if convType == variables.ConversationTypeCommunityPub && memberPayload.Role >= 0 {
 		updateCommunityMemberCountInSpeedCache(ctx, memberPayload.ConversationID, 1)
-	}
-
-	errSet := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberPayload)
-	if errSet != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible d'ajouter le membre dans le cache.",
-			errSet,
-		)
 	}
 
 	return nil
 }
 
-// RemoveMemberFromSpeedCache nettoie les index lorsqu'un membre quitte ou est expulsé.
-func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userID int64) error {
-	compositeMemberKey := fmt.Sprintf("%d:%d", conversationID, userID)
-
-	var oldMemberPayload lite_models.MemberLiteRequest
-	if errGet := redis.ConvMembers.GetObject(ctx, compositeMemberKey, &oldMemberPayload); errGet == nil && oldMemberPayload.Role >= 0 {
-		updateCommunityMemberCountInSpeedCache(ctx, conversationID, -1)
+// AddMembersToSpeedCacheForType indexe un lot de nouveaux membres d'une conversation en 1 RTT
+// dans ConvParticipants + ConvMembers, et met à jour SpeedCommunity en une seule passe si nécessaire.
+func AddMembersToSpeedCacheForType(ctx context.Context, convID int64, convType int, members ...lite_models.MemberLiteRequest) error {
+	if len(members) == 0 {
+		return nil
+	}
+	if len(members) == 1 {
+		return AddMemberToSpeedCacheForType(ctx, members[0], convType)
 	}
 
-	errSRem := redis.ConvParticipants.SRem(ctx, conversationID, userID)
-	if errSRem != nil {
+	writes := make([]redis.MemberSpeedCacheWrite, len(members))
+	activeDelta := 0
+	for i := range members {
+		writes[i] = redis.MemberSpeedCacheWrite{
+			ConversationID: members[i].ConversationID,
+			UserID:         members[i].UserID,
+			Data:           members[i],
+		}
+		if members[i].Role >= 0 {
+			activeDelta++
+		}
+	}
+	if errPipe := redis.ExecAddMembersSpeedCachePipeline(ctx, convID, writes); errPipe != nil {
 		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible d'ajouter les membres dans le cache de la conversation.",
+			errPipe,
+		)
+	}
+	if convType == variables.ConversationTypeCommunityPub && activeDelta > 0 {
+		updateCommunityMemberCountInSpeedCache(ctx, convID, activeDelta)
+	}
+	return nil
+}
+
+// RemoveMemberFromSpeedCache nettoie les index lorsqu'un membre quitte ou est expulsé.
+func RemoveMemberFromSpeedCache(ctx context.Context, conversationID int64, userID int64) error {
+	_, err := RemoveMemberFromSpeedCacheWithTimestampForType(ctx, conversationID, userID, variables.ConversationTypeCommunityPub)
+	return err
+}
+
+// RemoveMemberFromSpeedCacheWithTimestampForType nettoie les index L1 en 1 RTT et retourne
+// le timestamp InboxActivity écrit (évite un second TouchInboxActivity), tout en ne touchant
+// SpeedCommunity que si convType == variables.ConversationTypeCommunityPub.
+func RemoveMemberFromSpeedCacheWithTimestampForType(ctx context.Context, conversationID int64, userID int64, convType int) (int64, error) {
+	if convType == variables.ConversationTypeCommunityPub {
+		var oldMemberPayload lite_models.MemberLiteRequest
+		if errGet := redis.ConvMembers.GetObjectCompositeInt64(ctx, conversationID, userID, &oldMemberPayload); errGet == nil && oldMemberPayload.Role >= 0 {
+			updateCommunityMemberCountInSpeedCache(ctx, conversationID, -1)
+		}
+	}
+
+	nowMs := domain.NowMillis()
+	if errPipe := redis.ExecRemoveMemberSpeedCachePipeline(ctx, conversationID, userID, nowMs); errPipe != nil {
+		return -1, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de retirer le participant du cache de la conversation.",
-			errSRem,
-		)
-	}
-	errDelete := redis.ConvMembers.DeleteObject(ctx, compositeMemberKey)
-	if errDelete != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de supprimer le membre du cache.",
-			errDelete,
+			errPipe,
 		)
 	}
 
-	errRem := redis.UserInbox.ZRem(ctx, userID, strconv.FormatInt(conversationID, 10))
-	if errRem != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de retirer la conversation de l'inbox dans le cache.",
-			errRem,
-		)
-	}
-	err := redis.InboxActivity.SetPrimitive(ctx, userID, domain.NowMillis())
-	if err != nil {
-		return numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de mettre à jour l'activité de l'inbox dans le cache.",
-			err,
-		)
-	}
-
-	return nil
+	return nowMs, nil
 }
 
 // ResetMemberUnreadCountInSpeedCache remet le compteur à 0 et met à jour le watermark de lecture.
@@ -497,48 +525,38 @@ func PurgeUserConversations(ctx context.Context, userID int64) error {
 
 // RehydrateConversationItemInSpeedCache réhydrate le cache L1 à partir d'une donnée fraîche L2/L3.
 func RehydrateConversationItemInSpeedCache(ctx context.Context, fullConversation conversation_models.ConversationPayload, fullMember member_models.MemberPayload, paginationOffset int64) {
-	if paginationOffset >= 100 {
+	RehydrateConversationWithMembersInSpeedCache(ctx, fullConversation, paginationOffset, fullMember)
+}
+
+// RehydrateConversationWithMembersInSpeedCache réhydrate ConvMeta (1 seule fois) et un lot de membres
+// dans le Speed Cache L1 en un seul Pipeline Redis (1 RTT).
+func RehydrateConversationWithMembersInSpeedCache(ctx context.Context, fullConversation conversation_models.ConversationPayload, paginationOffset int64, fullMembers ...member_models.MemberPayload) {
+	if paginationOffset >= 100 || len(fullMembers) == 0 {
 		return
 	}
 
 	convLiteRequest := service.ToConvLiteRequest(fullConversation)
-
-	memberLiteRequest := lite_models.MemberLiteRequest{
-		ConversationID:    fullMember.ConversationID,
-		UserID:            fullMember.UserID,
-		Role:              fullMember.Role,
-		Settings:          service.ToMemberSettingsLite(fullMember.Settings),
-		FrozenMessageID:   fullMember.FrozenMessageID,
-		LastReadMessageID: fullMember.LastReadMessageID,
-		UnreadCount:       fullMember.UnreadCount,
-		JoinedAt:          fullMember.JoinedAt,
-	}
-
-	err := redis.ConvMeta.SetObject(ctx, convLiteRequest.ID, convLiteRequest)
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(convLiteRequest.ID).Msg("conv_meta_l1_rehydration_failed")
-		return
-	}
-
-	compositeMemberKey := fmt.Sprintf("%d:%d", memberLiteRequest.ConversationID, memberLiteRequest.UserID)
-	err = redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberLiteRequest)
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(memberLiteRequest.ConversationID).Msg("conv_member_l1_rehydration_failed")
-		return
-	}
-
-	err = redis.ConvParticipants.SAdd(ctx, memberLiteRequest.ConversationID, memberLiteRequest.UserID)
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(memberLiteRequest.ConversationID).Msg("conv_participants_l1_rehydration_failed")
-		return
-	}
-
-	if convLiteRequest.LastMessageID > 0 {
-		err = redis.UserInbox.ZAddWithCap(ctx, memberLiteRequest.UserID, float64(convLiteRequest.LastMessageID), convLiteRequest.ID, 100)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(convLiteRequest.ID).Msg("user_inbox_l1_rehydration_failed")
-			return
+	writes := make([]redis.MemberSpeedCacheWrite, len(fullMembers))
+	for i := range fullMembers {
+		m := fullMembers[i]
+		writes[i] = redis.MemberSpeedCacheWrite{
+			ConversationID: m.ConversationID,
+			UserID:         m.UserID,
+			Data: lite_models.MemberLiteRequest{
+				ConversationID:    m.ConversationID,
+				UserID:            m.UserID,
+				Role:              m.Role,
+				Settings:          service.ToMemberSettingsLite(m.Settings),
+				FrozenMessageID:   m.FrozenMessageID,
+				LastReadMessageID: m.LastReadMessageID,
+				UnreadCount:       m.UnreadCount,
+				JoinedAt:          m.JoinedAt,
+			},
 		}
+	}
+
+	if err := redis.ExecRehydrateConversationPipeline(ctx, convLiteRequest.ID, convLiteRequest, writes, convLiteRequest.LastMessageID, 100); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ConversationID(convLiteRequest.ID).Msg("conv_l1_rehydration_pipeline_failed")
 	}
 }
 
@@ -680,66 +698,71 @@ func GetDirectConversationCache(ctx context.Context, userOneID int64, userTwoID 
 	return 0, numan_error.NewNotFound(numan_error.CodeNotFound, "Conversation directe introuvable dans le cache.", nil)
 }
 
-// UpdateMemberSpeedCache écrase l'état complet du membre en RAM (O(1))
-// et gère dynamiquement sa présence dans les listes de Fan-Out.
-func UpdateMemberSpeedCache(ctx context.Context, memberPayload lite_models.MemberLiteRequest) error {
-	compositeMemberKey := fmt.Sprintf("%d:%d", memberPayload.ConversationID, memberPayload.UserID)
-
-	var oldMemberPayload lite_models.MemberLiteRequest
-	wasActive := false
-	if errGet := redis.ConvMembers.GetObject(ctx, compositeMemberKey, &oldMemberPayload); errGet == nil && oldMemberPayload.ConversationID != 0 {
-		wasActive = oldMemberPayload.Role >= 0
-	}
+// UpdateMemberSpeedCacheKnownActive met à jour le Speed Cache du membre en 1 RTT en évitant
+// la lecture préalable ConvMembers lorsque l'état actif antérieur (wasActive) est déjà connu de l'appelant.
+func UpdateMemberSpeedCacheKnownActive(ctx context.Context, memberPayload lite_models.MemberLiteRequest, wasActive bool) error {
 	isActive := memberPayload.Role >= 0
-
 	if isActive && !wasActive {
 		updateCommunityMemberCountInSpeedCache(ctx, memberPayload.ConversationID, 1)
 	} else if !isActive && wasActive {
 		updateCommunityMemberCountInSpeedCache(ctx, memberPayload.ConversationID, -1)
 	}
 
-	errSet := redis.ConvMembers.SetObject(ctx, compositeMemberKey, memberPayload)
-	if errSet != nil {
+	nowMs := domain.NowMillis()
+	if errPipe := redis.ExecUpdateMemberSpeedCachePipeline(ctx, memberPayload.ConversationID, memberPayload.UserID, memberPayload, isActive, nowMs); errPipe != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de mettre à jour le membre dans le cache.",
-			errSet,
+			errPipe,
+		)
+	}
+	return nil
+}
+
+// UpdateMemberSpeedCache écrase l'état complet du membre en RAM (O(1))
+// et gère dynamiquement sa présence dans les listes de Fan-Out.
+func UpdateMemberSpeedCache(ctx context.Context, memberPayload lite_models.MemberLiteRequest) error {
+	_, err := UpdateMemberSpeedCacheWithTimestamp(ctx, memberPayload)
+	return err
+}
+
+// UpdateMemberSpeedCacheWithTimestamp met à jour le Speed Cache du membre en un seul Pipeline (1 RTT)
+// et retourne le timestamp d'activité Inbox écrit (pour éviter un second TouchInboxActivity redondant).
+func UpdateMemberSpeedCacheWithTimestamp(ctx context.Context, memberPayload lite_models.MemberLiteRequest) (int64, error) {
+	return UpdateMemberSpeedCacheWithTimestampForType(ctx, memberPayload, variables.ConversationTypeCommunityPub, true)
+}
+
+// UpdateMemberSpeedCacheWithTimestampForType met à jour le Speed Cache du membre en 1 RTT
+// en évitant la lecture préalable ConvMembers + SpeedCommunity lorsque convType != CommunityPub
+// ou lorsque checkMemberCount est false (ex: Pin/Unpin qui ne modifie pas le statut actif).
+func UpdateMemberSpeedCacheWithTimestampForType(ctx context.Context, memberPayload lite_models.MemberLiteRequest, convType int, checkMemberCount bool) (int64, error) {
+	isActive := memberPayload.Role >= 0
+	if checkMemberCount && convType == variables.ConversationTypeCommunityPub {
+		var oldMemberPayload lite_models.MemberLiteRequest
+		wasActive := false
+		if errGet := redis.ConvMembers.GetObjectCompositeInt64(ctx, memberPayload.ConversationID, memberPayload.UserID, &oldMemberPayload); errGet == nil && oldMemberPayload.ConversationID != 0 {
+			wasActive = oldMemberPayload.Role >= 0
+		}
+
+		if isActive && !wasActive {
+			updateCommunityMemberCountInSpeedCache(ctx, memberPayload.ConversationID, 1)
+		} else if !isActive && wasActive {
+			updateCommunityMemberCountInSpeedCache(ctx, memberPayload.ConversationID, -1)
+		}
+	}
+
+	nowMs := domain.NowMillis()
+	if errPipe := redis.ExecUpdateMemberSpeedCachePipeline(ctx, memberPayload.ConversationID, memberPayload.UserID, memberPayload, isActive, nowMs); errPipe != nil {
+		return -1, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de mettre à jour le membre dans le cache.",
+			errPipe,
 		)
 	}
 
-	if memberPayload.Role < 0 {
-		err := redis.ConvParticipants.SRem(ctx, memberPayload.ConversationID, memberPayload.UserID)
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de retirer le participant du cache de la conversation.",
-				err,
-			)
-		}
-	} else {
-		err := redis.ConvParticipants.SAdd(ctx, memberPayload.ConversationID, memberPayload.UserID)
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible d'ajouter le participant dans le cache de la conversation.",
-				err,
-			)
-		}
-		err = redis.InboxActivity.SetPrimitive(ctx, memberPayload.UserID, domain.NowMillis())
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour l'activité de l'inbox dans le cache.",
-				err,
-			)
-		}
-	}
-
-	return nil
+	return nowMs, nil
 }
 
 // AddConversationToUserInbox ajoute une conversation dans la boîte de réception d'un utilisateur.

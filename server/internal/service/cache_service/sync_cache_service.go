@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -68,15 +67,22 @@ func RecordMessageMutation(ctx context.Context, conversationID int64, messageID 
 // # SERVICE : LECTURES DEPUIS LE LEDGER (PULL SYNCHRONIZATION)
 // ############################################################################
 
+// formatExclusiveMinScore formate "(" + sinceTimestampMs via un buffer stack sans fmt.Sprintf.
+func formatExclusiveMinScore(sinceTimestampMs int64) string {
+	var stack [24]byte
+	stack[0] = '('
+	return string(strconv.AppendInt(stack[:1], sinceTimestampMs, 10))
+}
+
 // GetModifiedConversationIDs retourne la liste des IDs de conversations ayant muté depuis un timestamp.
 func GetModifiedConversationIDs(ctx context.Context, userID int64, sinceTimestampMs int64) ([]int64, error) {
 
 	// Syntaxe Redis : "(" indique "strictement supérieur"
-	minScoreThreshold := fmt.Sprintf("(%d", sinceTimestampMs)
+	minScoreThreshold := formatExclusiveMinScore(sinceTimestampMs)
 	maxScoreThreshold := "+inf"
 
 	// DÉLÉGATION DDD : O(log N) abstrait et sécurisé (limite arbitraire fixée à 1000 pour protéger la RAM)
-	idStringsList, errRedis := redis.UserSyncLedger.ZRangeByScore(ctx, userID, minScoreThreshold, maxScoreThreshold, 1000)
+	idStringsList, errRedis := redis.UserSyncLedger.ZRangeByScoreInt64(ctx, userID, minScoreThreshold, maxScoreThreshold, 1000)
 
 	if errRedis != nil {
 		return nil, numan_error.NewAppError(
@@ -95,11 +101,11 @@ func GetModifiedConversationIDs(ctx context.Context, userID int64, sinceTimestam
 // GetModifiedMessageIDs retourne la liste des IDs de messages ayant muté dans une conversation spécifique.
 func GetModifiedMessageIDs(ctx context.Context, conversationID int64, sinceTimestampMs int64) ([]int64, error) {
 
-	minScoreThreshold := fmt.Sprintf("(%d", sinceTimestampMs)
+	minScoreThreshold := formatExclusiveMinScore(sinceTimestampMs)
 	maxScoreThreshold := "+inf"
 
 	// DÉLÉGATION DDD
-	idStringsList, errRedis := redis.ConvMessageLedger.ZRangeByScore(ctx, conversationID, minScoreThreshold, maxScoreThreshold, 1000)
+	idStringsList, errRedis := redis.ConvMessageLedger.ZRangeByScoreInt64(ctx, conversationID, minScoreThreshold, maxScoreThreshold, 1000)
 
 	if errRedis != nil {
 		return nil, numan_error.NewAppError(

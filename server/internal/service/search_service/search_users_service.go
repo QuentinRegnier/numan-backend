@@ -2,9 +2,9 @@ package search_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/search_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -50,24 +50,49 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 
 	// ── ÉTAPE 2 : HYDRATATION VIA LE DOMAINE MÉDIA ──────────────────────────
 
-	hydratedUserViews := make([]auth_models.UserLiteView, 0, len(liteUsersResults))
+	userIDs := make([]int64, len(liteUsersResults))
+	for i, userLite := range liteUsersResults {
+		userIDs[i] = userLite.ID
+	}
+	onlineFlags := cache_service.AreUsersOnlineSlice(ctx, userIDs)
 
-	for _, userLite := range liteUsersResults {
-
-		var resolvedAvatar media_models.MediaView
-
+	hydratedUserViews := make([]auth_models.UserLiteView, len(liteUsersResults))
+	avatarCount := 0
+	for i, userLite := range liteUsersResults {
+		hydratedUserViews[i] = auth_models.UserLiteView{
+			User:     userLite,
+			IsOnline: onlineFlags[i],
+		}
 		if userLite.ProfilePictureID > 0 {
-			// contextID = 0 car l'avatar n'est pas lié contextuellement à un Post/Conversation
-			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLite.ProfilePictureID, userLite.ID, 0, callerID); errMedia == nil {
-				resolvedAvatar = mediaView
+			avatarCount++
+		}
+	}
+
+	if avatarCount == 1 {
+		for i, userLite := range liteUsersResults {
+			if userLite.ProfilePictureID > 0 {
+				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLite.ProfilePictureID, userLite.ID, 0, callerID); errMedia == nil {
+					hydratedUserViews[i].Avatar = mediaView
+				}
+				break
 			}
 		}
-
-		hydratedUserViews = append(hydratedUserViews, auth_models.UserLiteView{
-			User:     userLite,
-			Avatar:   resolvedAvatar,
-			IsOnline: cache_service.IsUserOnline(ctx, userLite.ID),
-		})
+	} else if avatarCount > 1 {
+		var wg sync.WaitGroup
+		for i, userLite := range liteUsersResults {
+			if userLite.ProfilePictureID <= 0 {
+				continue
+			}
+			wg.Add(1)
+			go func(idx int, picID, ownerID int64) {
+				defer wg.Done()
+				// contextID = 0 car l'avatar n'est pas lié contextuellement à un Post/Conversation
+				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, picID, ownerID, 0, callerID); errMedia == nil {
+					hydratedUserViews[idx].Avatar = mediaView
+				}
+			}(i, userLite.ProfilePictureID, userLite.ID)
+		}
+		wg.Wait()
 	}
 
 	return search_models.UserSearchOutput{

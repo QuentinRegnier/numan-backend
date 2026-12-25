@@ -24,12 +24,15 @@ func TestSearchPostInput_Validate(t *testing.T) {
 
 	require.NoError(t, (&search_models.SearchPostInput{Query: "nature", Offset: 0, Limit: 10}).Validate())
 	require.NoError(t, (&search_models.SearchPostInput{Query: "", Filter: variables.SearchFilterLikes, Offset: 0, Limit: 10}).Validate())
+	require.NoError(t, (&search_models.SearchPostInput{Query: "nature", Lang: variables.DefaultContentLanguage, Offset: 0, Limit: 10}).Validate())
+	require.NoError(t, (&search_models.SearchPostInput{Query: "nature", Lang: variables.LangLegacyUnknown, Offset: 0, Limit: 10}).Validate())
 
 	var nilPtr *search_models.SearchPostInput
 	assertBadRequest(t, nilPtr.Validate())
 	assertBadRequest(t, (&search_models.SearchPostInput{Query: "   ", Filter: "", Offset: 0, Limit: 10}).Validate())
 	assertBadRequest(t, (&search_models.SearchPostInput{Query: strings.Repeat("x", 201), Offset: 0, Limit: 10}).Validate())
 	assertBadRequest(t, (&search_models.SearchPostInput{Query: "go", Filter: "unknown", Offset: 0, Limit: 10}).Validate())
+	assertBadRequest(t, (&search_models.SearchPostInput{Query: "go", Lang: -2, Offset: 0, Limit: 10}).Validate())
 	assertBadRequest(t, (&search_models.SearchPostInput{Query: "go", Offset: -1, Limit: 10}).Validate())
 	assertBadRequest(t, (&search_models.SearchPostInput{Query: "go", Offset: 0, Limit: 51}).Validate())
 }

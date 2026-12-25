@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"net"
+	"net/netip"
 	"strings"
 )
 
@@ -46,14 +46,13 @@ func NormalizeClientIP(raw string) string {
 	if trimmed == "" {
 		return "0.0.0.0"
 	}
-	if host, _, err := net.SplitHostPort(trimmed); err == nil {
-		trimmed = host
+	if addr, err := netip.ParseAddr(trimmed); err == nil {
+		return addr.Unmap().String()
 	}
-	ip := net.ParseIP(trimmed)
-	if ip == nil {
-		return "0.0.0.0"
+	if addrPort, err := netip.ParseAddrPort(trimmed); err == nil {
+		return addrPort.Addr().Unmap().String()
 	}
-	return ip.String()
+	return "0.0.0.0"
 }
 
 // HashUserAgent hashes the raw User-Agent header with SHA-256 to avoid storing raw browser PII.
@@ -63,5 +62,7 @@ func HashUserAgent(ua string) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(trimmed))
-	return hex.EncodeToString(sum[:])
+	var hexBuf [64]byte
+	hex.Encode(hexBuf[:], sum[:])
+	return string(hexBuf[:])
 }

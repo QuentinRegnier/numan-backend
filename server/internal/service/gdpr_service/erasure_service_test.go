@@ -465,9 +465,8 @@ func TestAdminGDPRServices_ForceErasure_RequisitionExport_Replay(t *testing.T) {
 							{int64(2), int64(43), strings.Repeat("e", 64), int64(1700000200000)},
 						},
 					), nil
-				case strings.Contains(query, "SELECT EXISTS(SELECT 1 FROM auth.users"):
-					uid, _ := args[0].Value.(int64)
-					return test.NewMockRows([]string{"exists"}, [][]driver.Value{{uid == 42}}), nil
+				case strings.Contains(query, "SELECT id FROM auth.users WHERE id = ANY"):
+					return test.NewMockRows([]string{"id"}, [][]driver.Value{{int64(42)}}), nil
 				}
 				return test.NewMockRows(nil, nil), nil
 			},

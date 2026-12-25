@@ -50,7 +50,8 @@ var (
 // l'initialisation des 101 collections dans internal/repository/redis/collections.go.
 //
 // Famille 1  — OBJECT Cache (Tier 2)                 : StandardTTL (7j) | POIs: NoTTL (0)
-// Famille 2  — Auth, Sessions & 2FA (Tier 1)         : Sessions/Passkeys/SessionIndexes: StandardTTL (7j)
+// Famille 2  — Auth, Sessions & 2FA (Tier 1)         : UsersAuth: NoTTL (0)
+//                                                      Sessions/Passkeys/SessionIndexes: StandardTTL (7j)
 //                                                      SessionBlacklist: ShortTTL (24h)
 //                                                      PreAuth: TwoFactorPreAuthTTL (5m = VeryShortTTL)
 // Famille 3  — SPEED Cache (Tier 1)                  : UsersLite/Lex/Relations*: NoTTL (0)

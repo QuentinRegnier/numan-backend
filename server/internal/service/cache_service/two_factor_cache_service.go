@@ -2,8 +2,8 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -14,7 +14,7 @@ import (
 
 // SavePreAuthSession stocke une PreAuthSession en RAM (L1) via l'Object Cache.
 func SavePreAuthSession(ctx context.Context, session auth_models.PreAuthSession) error {
-	if err := redis.PreAuth.SetObject(ctx, session.Token, session); err != nil {
+	if err := redis.PreAuth.SetObjectString(ctx, session.Token, session); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -29,7 +29,7 @@ func SavePreAuthSession(ctx context.Context, session auth_models.PreAuthSession)
 func GetPreAuthSession(ctx context.Context, token string) (auth_models.PreAuthSession, error) {
 	var session auth_models.PreAuthSession
 
-	if err := redis.PreAuth.GetObject(ctx, token, &session); err != nil {
+	if err := redis.PreAuth.GetObjectString(ctx, token, &session); err != nil {
 		return auth_models.PreAuthSession{}, numan_error.NewUnauthorized(numan_error.CodeTwoFactorExpired, "La session de vérification a expiré ou est introuvable.", err)
 	}
 
@@ -53,7 +53,7 @@ func IncrementPreAuthAttempts(ctx context.Context, session auth_models.PreAuthSe
 		return numan_error.NewForbidden(numan_error.CodeForbidden, "Trop de tentatives échouées. Session révoquée.", nil)
 	}
 
-	if err := redis.PreAuth.SetObject(ctx, session.Token, session); err != nil {
+	if err := redis.PreAuth.SetObjectString(ctx, session.Token, session); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -66,7 +66,7 @@ func IncrementPreAuthAttempts(ctx context.Context, session auth_models.PreAuthSe
 
 // DeletePreAuthSession supprime immédiatement la session temporaire 2FA de l'Object Cache L1.
 func DeletePreAuthSession(ctx context.Context, token string) error {
-	if err := redis.PreAuth.DeleteObject(ctx, token); err != nil {
+	if err := redis.PreAuth.DeleteObjectString(ctx, token); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
@@ -79,7 +79,12 @@ func DeletePreAuthSession(ctx context.Context, token string) error {
 
 // ConsumeTOTPCode empêche le rejeu d'un même code TOTP dans sa fenêtre de validité de 90s.
 func ConsumeTOTPCode(ctx context.Context, userID int64, code string) (bool, error) {
-	replayID := fmt.Sprintf("totp_replay:%d:%s", userID, code)
+	var stack [64]byte
+	buf := append(stack[:0], "totp_replay:"...)
+	buf = strconv.AppendInt(buf, userID, 10)
+	buf = append(buf, ':')
+	buf = append(buf, code...)
+	replayID := string(buf)
 	ok, err := redis.PreAuth.SetNX(ctx, replayID, 1, variables.WebAuthnTimeoutMs)
 	if err != nil {
 		return false, numan_error.NewAppError(

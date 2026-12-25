@@ -3,7 +3,6 @@ package like_handlers_benchmark_test
 import (
 	"bytes"
 	"context"
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,18 +23,15 @@ import (
 
 func BenchmarkGetPostLikesHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	nowMs := domain.NowMillis()
 
 	require.NoError(b, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{ID: 1001, Username: "like_author", Grade: variables.UserGradeUser}))
 	require.NoError(b, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
 		ID: 5101, UserID: 1001, Content: "Post bench", Visibility: variables.PostVisibilityAll, CreatedAt: nowMs, UpdatedAt: nowMs,
 	}))
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
 
 	r := gin.New()
 	r.POST("/like/post/get", func(c *gin.Context) {

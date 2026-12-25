@@ -1,6 +1,7 @@
 package saved_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	_ "github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
@@ -78,7 +79,11 @@ func GetSavedPostsHandler(c *gin.Context) {
 	}
 
 	var input saved_models.GetSavedInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindJSONPooled(c, &input); err != nil {
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
+		return
+	}
+	if err := input.Validate(); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -89,5 +94,5 @@ func GetSavedPostsHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, results)
+	jsoncodec.WriteJSON(c, http.StatusOK, results)
 }

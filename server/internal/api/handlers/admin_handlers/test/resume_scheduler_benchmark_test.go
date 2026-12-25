@@ -16,7 +16,8 @@ import (
 
 func BenchmarkResumeSchedulerHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(context.Background()))
 	scheduler_service.SetDefault(nil)
 	require.NoError(b, scheduler_service.PauseGlobal(context.Background(), 10*time.Minute, "maintenance"))
 

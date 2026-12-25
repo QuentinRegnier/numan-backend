@@ -1,6 +1,7 @@
 package comment_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -10,6 +11,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/comment_service"
 )
+
+var msgCommentDeletedJSON = []byte(`{"message":"Commentaire supprimé avec succès"}`)
 
 // DeleteCommentHandler godoc
 // @Summary      Supprimer un commentaire
@@ -105,7 +108,7 @@ func DeleteCommentHandler(c *gin.Context) {
 	}
 
 	var input comment_models.DeleteCommentInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou comment_id manquant.", err))
 		return
 	}
@@ -118,5 +121,5 @@ func DeleteCommentHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Commentaire supprimé avec succès"})
+	c.Data(http.StatusOK, jsonContentType, msgCommentDeletedJSON)
 }

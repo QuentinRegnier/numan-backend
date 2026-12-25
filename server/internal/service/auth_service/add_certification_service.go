@@ -2,7 +2,6 @@ package auth_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -11,8 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
@@ -42,18 +39,11 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 		return auth_models.AddCertificationOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "La fédération n'a pas pu valider votre certification. Vérifiez votre ID de licence.", errCall)
 	}
 
-	// ÉTAPE 2 : RÉCUPÉRATION DE L'UTILISATEUR (Cascade L2 -> L3)
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, userID, "", "", "")
-	if errMongo != nil || userPayload.ID == 0 {
-		var errPg error
-		userPayload, errPg = postgres.FuncLoadUser(ctx, userID, "", "", "")
-		if errPg != nil {
-			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
-			return auth_models.AddCertificationOutput{}, errPg
-		}
-		if userPayload.ID == 0 {
-			return auth_models.AddCertificationOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil introuvable.", nil)
-		}
+	// ÉTAPE 2 : RÉCUPÉRATION DE L'UTILISATEUR (Cascade L1 UsersAuth -> L2 -> L3)
+	userPayload, errUser := cache_service.GetUserAuthCascade(ctx, userID)
+	if errUser != nil {
+		// Error already wrapped by GetUserAuthCascade; propagate it without wrapping again.
+		return auth_models.AddCertificationOutput{}, errUser
 	}
 
 	// ÉTAPE 3 : VÉRIFICATION ET ATTRIBUTION DU BADGE
@@ -87,10 +77,11 @@ func AddCertification(ctx context.Context, userID int64, input auth_models.AddCe
 
 	// ÉTAPE 4 : SYNCHRONISATION DES CACHES ET BDD
 
-	// A. Éviction du cache L1 (RAM).
-	// Comme vu dans ton architecture, on supprime la clé en RAM pour forcer le prochain GET
-	// à recharger la donnée fraîche depuis Mongo/Postgres et l'hydrater avec ses nouveaux badges.
-	errCache := redis.UsersLite.DeleteObject(ctx, fmt.Sprintf("%d", userID))
+	// A. Mise à jour synchrone du cache L1 UsersAuth + éviction de UsersLite
+	if errAuth := cache_service.SetUserAuthInCache(ctx, userPayload); errAuth != nil {
+		numan_log.Warn(ctx).Err(errAuth).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).Msg("certification_user_auth_cache_set_failed")
+	}
+	errCache := redis.UsersLite.DeleteObject(ctx, userID)
 	if errCache != nil {
 		return auth_models.AddCertificationOutput{}, numan_error.NewInternal(errCache)
 	}

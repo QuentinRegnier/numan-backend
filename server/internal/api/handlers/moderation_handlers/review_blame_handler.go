@@ -1,6 +1,7 @@
 package moderation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
@@ -125,7 +126,7 @@ func ReviewBlameHandler(c *gin.Context) {
 	grade := c.GetInt("user_grade")
 
 	var input moderation_models.ReviewBlameInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou décision manquante (validate/oppose).", err))
 		return
 	}
@@ -136,5 +137,5 @@ func ReviewBlameHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, view)
+	jsoncodec.WriteJSON(c, http.StatusOK, view)
 }

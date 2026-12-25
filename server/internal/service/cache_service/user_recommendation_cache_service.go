@@ -87,6 +87,9 @@ func SwitchUserLanguageIndex(ctx context.Context, userID int64, oldLang int, new
 			numan_error.New("redis.UsersLang collection is nil"),
 		)
 	}
+	if oldLang == newLang {
+		return nil
+	}
 	if oldLang >= 0 && oldLang != newLang {
 		if err := redis.UsersLang.SRem(ctx, oldLang, userID); err != nil {
 			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int("old_lang", oldLang).Msg("user_lang_old_index_remove_failed")
@@ -170,7 +173,7 @@ func EnsureUserRecoSkipCuckooFilter(ctx context.Context, userID int64) error {
 		)
 	}
 
-	exists, err := redis.CuckooUserRecoSkips.Exists(ctx, userID)
+	exists, err := redis.CuckooUserRecoSkips.ExistsInt64(ctx, userID)
 	if err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -255,7 +258,7 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 		return errEnsure
 	}
 
-	if errAdd := redis.CuckooUserRecoSkips.CFAddItems(ctx, userID, []any{skippedUserID}); errAdd != nil {
+	if errAdd := redis.CuckooUserRecoSkips.CFAddInt64WithRefreshTTL(ctx, userID, skippedUserID); errAdd != nil {
 		// Gestion de la saturation de capacité : réinitialisation/reconstruction propre du filtre
 		numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepCuckoo).TargetUserID(skippedUserID).Msg("user_reco_cuckoo_add_reallocate")
 		if errDel := redis.CuckooUserRecoSkips.DeleteObject(ctx, userID); errDel != nil {
@@ -273,7 +276,7 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 				errReserve,
 			)
 		}
-		if errRetry := redis.CuckooUserRecoSkips.CFAddItems(ctx, userID, []any{skippedUserID}); errRetry != nil {
+		if errRetry := redis.CuckooUserRecoSkips.CFAddInt64WithRefreshTTL(ctx, userID, skippedUserID); errRetry != nil {
 			return numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -283,26 +286,112 @@ func AddUserRecoSkipToCuckoo(ctx context.Context, userID int64, skippedUserID in
 		}
 	}
 
-	if errTTL := redis.CuckooUserRecoSkips.RefreshTTL(ctx, userID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepCuckoo).Msg("user_reco_cuckoo_ttl_refresh_failed")
-	}
-
-	// Retrait immédiat des listes L1 pré-calculées pour que l'utilisateur ignoré disparaisse instantanément
+	// Retrait immédiat en un seul pipeline des listes L1 pré-calculées (Global, Geo, Aff, Taste)
 	skippedMember := strconv.FormatInt(skippedUserID, 10)
-	recoLists := []*redis.Collection{
+	if errs := redis.ZRemMemberFromCollectionsInt64(
+		ctx,
+		userID,
+		skippedMember,
 		redis.UserRecoListGlobal,
 		redis.UserRecoListGeo,
 		redis.UserRecoListAff,
 		redis.UserRecoListTaste,
-	}
-	for _, listColl := range recoLists {
-		if listColl != nil {
-			if errRem := listColl.ZRem(ctx, userID, skippedMember); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).TargetUserID(skippedUserID).Collection(listColl.Prefix).Msg("user_reco_list_skip_remove_failed")
+	); errs != nil {
+		recoLists := [4]*redis.Collection{
+			redis.UserRecoListGlobal,
+			redis.UserRecoListGeo,
+			redis.UserRecoListAff,
+			redis.UserRecoListTaste,
+		}
+		for i, errRem := range errs {
+			if errRem != nil && recoLists[i] != nil {
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).TargetUserID(skippedUserID).Collection(recoLists[i].Prefix).Msg("user_reco_list_skip_remove_failed")
 			}
 		}
 	}
 
+	return nil
+}
+
+// AddUserRecoSkipToCuckooAndEnqueue insère l'exclusion dans le Cuckoo Filter L1 puis fusionne
+// dans un seul pipeline Redis Core le retrait des 4 ZSETs et la mise en file Write-Behind MongoDB.
+func AddUserRecoSkipToCuckooAndEnqueue(ctx context.Context, userID int64, skippedUserID int64, skipPayload any) error {
+	if userID <= 0 || skippedUserID <= 0 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Identifiants utilisateurs invalides pour le skip.", nil)
+	}
+	if redis.CuckooUserRecoSkips == nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Le service de filtre de Cuckoo est indisponible.",
+			numan_error.New("redis.CuckooUserRecoSkips collection is nil"),
+		)
+	}
+
+	if errEnsure := EnsureUserRecoSkipCuckooFilter(ctx, userID); errEnsure != nil {
+		// Error already wrapped by EnsureUserRecoSkipCuckooFilter; propagate it without wrapping again.
+		return errEnsure
+	}
+
+	if errAdd := redis.CuckooUserRecoSkips.CFAddInt64WithRefreshTTL(ctx, userID, skippedUserID); errAdd != nil {
+		numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepCuckoo).TargetUserID(skippedUserID).Msg("user_reco_cuckoo_add_reallocate")
+		if errDel := redis.CuckooUserRecoSkips.DeleteObject(ctx, userID); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepCuckoo).Msg("user_reco_cuckoo_saturated_delete_failed")
+		}
+		if errReserve := redis.CuckooUserRecoSkips.CFReserve(
+			ctx,
+			userID,
+			variables.UserRecoCuckooCapacity,
+		); errReserve != nil {
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de réinitialiser le filtre de Cuckoo après saturation.",
+				errReserve,
+			)
+		}
+		if errRetry := redis.CuckooUserRecoSkips.CFAddInt64WithRefreshTTL(ctx, userID, skippedUserID); errRetry != nil {
+			return numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible d'enregistrer l'exclusion dans le filtre de Cuckoo.",
+				errRetry,
+			)
+		}
+	}
+
+	skippedMember := strconv.FormatInt(skippedUserID, 10)
+	errQueue, zremErrs := redis.EnqueueDBWithZRemInt64(
+		ctx,
+		userID,
+		skippedUserID,
+		redis.EntityUserRecoSkip,
+		redis.ActionCreate,
+		skipPayload,
+		redis.TargetMongo,
+		userID,
+		skippedMember,
+		redis.UserRecoListGlobal,
+		redis.UserRecoListGeo,
+		redis.UserRecoListAff,
+		redis.UserRecoListTaste,
+	)
+	if zremErrs != nil {
+		recoLists := [4]*redis.Collection{
+			redis.UserRecoListGlobal,
+			redis.UserRecoListGeo,
+			redis.UserRecoListAff,
+			redis.UserRecoListTaste,
+		}
+		for i, errRem := range zremErrs {
+			if errRem != nil && recoLists[i] != nil {
+				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).TargetUserID(skippedUserID).Collection(recoLists[i].Prefix).Msg("user_reco_list_skip_remove_failed")
+			}
+		}
+	}
+	if errQueue != nil {
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(skippedUserID).Action(numan_log.ActionSync).Msg("user_reco_skip_enqueue_failed")
+	}
 	return nil
 }
 
@@ -355,7 +444,7 @@ func AcquireUserRecoComputeLock(ctx context.Context, userID int64) (bool, error)
 		)
 	}
 
-	acquired, err := redis.LockUserRecoCompute.SetNX(ctx, userID, domain.NowMillis(), variables.UserRecoComputeLockTTL)
+	acquired, err := redis.LockUserRecoCompute.SetNXInt64(ctx, userID, domain.NowMillis(), variables.UserRecoComputeLockTTL)
 	if err != nil {
 		return false, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -417,19 +506,6 @@ func GetUserRecommendationIDs(ctx context.Context, userID int64, sortMode string
 		)
 	}
 
-	exists, errExists := coll.Exists(ctx, userID)
-	if errExists != nil {
-		return nil, false, numan_error.NewAppError(
-			http.StatusInternalServerError,
-			numan_error.CodeCacheError,
-			"Impossible de vérifier la présence de la liste de recommandations en cache.",
-			errExists,
-		)
-	}
-	if !exists {
-		return []int64{}, false, nil
-	}
-
 	if limit <= 0 {
 		limit = variables.UserRecoDefaultLimit
 	}
@@ -437,14 +513,25 @@ func GetUserRecommendationIDs(ctx context.Context, userID int64, sortMode string
 		limit = variables.UserRecoMaxLimit
 	}
 
-	rawMembers, errRange := coll.ZRevRange(ctx, userID, 0, limit-1)
-	if errRange != nil {
+	exists, rawMembers, errRead := coll.ZRevRangeInt64WithExists(ctx, userID, 0, limit-1)
+	if errRead != nil {
+		if !exists {
+			return nil, false, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de vérifier la présence de la liste de recommandations en cache.",
+				errRead,
+			)
+		}
 		return nil, false, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de lire la liste de recommandations depuis Redis.",
-			errRange,
+			errRead,
 		)
+	}
+	if !exists {
+		return []int64{}, false, nil
 	}
 
 	validMembers := make([]string, 0, len(rawMembers))

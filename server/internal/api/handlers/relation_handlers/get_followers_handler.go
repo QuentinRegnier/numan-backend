@@ -1,8 +1,7 @@
 package relation_handlers
 
 import (
-	"net/http"
-
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -73,7 +72,7 @@ func GetFollowersHandler(c *gin.Context) {
 	}
 
 	var input relation_models.GetFollowersInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON ou validation échouée.", err))
 		return
 	}
@@ -85,5 +84,5 @@ func GetFollowersHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	writeRelationJSONOK(c, output)
 }

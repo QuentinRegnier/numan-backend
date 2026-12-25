@@ -1,6 +1,7 @@
 package admin_handlers_benchmark_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -15,7 +16,8 @@ import (
 
 func BenchmarkSetDelegationSwitchHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	require.NoError(b, env.FlushRedis(context.Background()))
 
 	r := gin.New()
 	r.POST("/admin/moderation/delegation-switch", func(c *gin.Context) {

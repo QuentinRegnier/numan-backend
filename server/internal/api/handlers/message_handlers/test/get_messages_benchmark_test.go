@@ -3,7 +3,6 @@ package message_handlers_benchmark_test
 import (
 	"bytes"
 	"context"
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,19 +23,15 @@ import (
 
 func BenchmarkGetMessagesHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	now := domain.NowMillis()
 	conv := conversation_models.ConversationPayload{ID: 8102, Type: variables.ConversationTypeGroup, Title: "Chat", State: variables.ConversationStateActive, CreatedAt: now, UpdatedAt: now}
 	member := member_models.MemberPayload{ID: 81021, ConversationID: 8102, UserID: 1001, Role: variables.MemberRoleOwner, Settings: member_models.DefaultMemberSettings(conv.Type), JoinedAt: now, CreatedAt: now, UpdatedAt: now}
 	require.NoError(b, object_cache_service.SetConversationInObjectCache(ctx, conv))
 	require.NoError(b, object_cache_service.SetMemberInObjectCache(ctx, member))
 	require.NoError(b, redis.ConvParticipants.SAdd(ctx, int64(8102), int64(1001)))
-
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
 
 	r := gin.New()
 	r.POST("/messages/get", func(c *gin.Context) {

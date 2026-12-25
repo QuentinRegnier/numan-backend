@@ -12,15 +12,19 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkUpdateProfileHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchSettingsDBQuery(42, "alice"), nil)
-	b.Cleanup(dbCleanup)
-	if err := object_cache_service.SetUserSettings(context.Background(), user_settings_models.UserSettingsPayload{
-		ID: 501, UserID: 42,
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	require.NoError(b, env.CleanMongo(ctx))
+	userID := ds.PrimaryUserID
+	if err := object_cache_service.SetUserSettings(ctx, user_settings_models.UserSettingsPayload{
+		ID: 1, UserID: userID,
 	}); err != nil {
 		b.Fatalf("seed settings: %v", err)
 	}
@@ -28,12 +32,12 @@ func BenchmarkUpdateProfileHandler(b *testing.B) {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-update-profile")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.PUT("/settings/profile/update", user_settings_handlers.UpdateProfileHandler)
 
-	body := []byte(`{"username":"alice","email":"alice@example.com","first_name":"Alice","last_name":"Dupont","bio":"Bench bio","location":"Lyon"}`)
+	body := []byte(`{"username":"alicebench01","email":"` + ds.Users[0].Email + `","first_name":"Alice","last_name":"Dupont","bio":"Bench bio","location":"Lyon"}`)
 
 	b.ReportAllocs()
 	b.ResetTimer()

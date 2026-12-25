@@ -1,6 +1,7 @@
 package article_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -208,5 +209,5 @@ func UploadArticleAssetHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

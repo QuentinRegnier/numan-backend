@@ -53,17 +53,34 @@ func CreatePOIReviewService(
 
 	content := strings.TrimSpace(input.Content)
 
-	// 1. Récupération du POI parent (L1 -> L3)
-	poi, errPOI := getPOIWithFallback(ctx, input.POIID)
-	if errPOI != nil {
-		// Error already wrapped by getPOIWithFallback; propagate it without wrapping again.
-		return map_models.CreatePOIReviewOutput{}, errPOI
+	// 1. Préchargement pipeline L1 : POI parent + index avis utilisateur en 1 RTT
+	poi, poiFound, prefetchedReviewID, idxFound, errPrefetch := object_cache_service.PrefetchPOIAndUserReviewID(ctx, input.POIID, callerID)
+	if errPrefetch != nil {
+		return map_models.CreatePOIReviewOutput{}, errPrefetch
+	}
+	if poiFound {
+		if poi.Visibility < variables.POIVisibilityPublic {
+			if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{input.POIID}); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", input.POIID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
+			}
+			return map_models.CreatePOIReviewOutput{}, numan_error.NewNotFound(
+				numan_error.CodeNotFound,
+				fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
+				nil,
+			)
+		}
+	} else {
+		var errPOI error
+		poi, errPOI = getPOIWithFallback(ctx, input.POIID)
+		if errPOI != nil {
+			return map_models.CreatePOIReviewOutput{}, errPOI
+		}
 	}
 
 	// 2. Vérification d'existence d'un avis/note précédent (contrainte 1 avis par utilisateur et par POI)
-	existing, exists, errFind := findUserPOIReview(ctx, input.POIID, callerID)
+	existing, exists, errFind := resolveUserPOIReviewWithPrefetch(ctx, input.POIID, callerID, prefetchedReviewID, idxFound)
 	if errFind != nil {
-		// Error already wrapped by findUserPOIReview; propagate it without wrapping again.
+		// Error already wrapped by resolveUserPOIReviewWithPrefetch; propagate it without wrapping again.
 		return map_models.CreatePOIReviewOutput{}, errFind
 	}
 
@@ -112,44 +129,39 @@ func CreatePOIReviewService(
 		return map_models.CreatePOIReviewOutput{}, errVal
 	}
 
-	// 3. Mise à jour synchrone L1 (Object Cache de l'avis + Index utilisateur + ZSET textuel)
-	if errSet := object_cache_service.SetPOIReviewInObjectCache(ctx, review); errSet != nil {
-		// Error already wrapped by object_cache_service.SetPOIReviewInObjectCache; propagate it without wrapping again.
-		return map_models.CreatePOIReviewOutput{}, errSet
-	}
-	if errIdx := object_cache_service.SetUserPOIReviewID(ctx, input.POIID, callerID, review.ID); errIdx != nil {
-		// Error already wrapped by object_cache_service.SetUserPOIReviewID; propagate it without wrapping again.
-		return map_models.CreatePOIReviewOutput{}, errIdx
-	}
-
-	if review.Content != "" {
-		if errZ := object_cache_service.AddTextReviewToZSET(ctx, input.POIID, review.ID, review.CreatedAt); errZ != nil {
-			numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Msg("poi_review_zset_add_failed")
-		}
-	} else if isUpdate && oldHadText {
-		if errZ := object_cache_service.RemoveTextReviewFromZSET(ctx, input.POIID, review.ID); errZ != nil {
-			numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Msg("poi_review_zset_remove_failed")
-		}
-	}
-
-	// 4. Recalcul instantané en RAM du POIPayload (L1 uniquement — aucune écriture complète POI en BDD)
+	// 3 & 4. Mise à jour synchrone L1 en 1 seul pipeline (Avis + Index + ZSET textuel + POI sans GEOADD)
 	applyPOICounterDelta(&poi, ratingDelta, countDelta, now)
-	if errPOICache := object_cache_service.SetPOIInObjectCache(ctx, poi); errPOICache != nil {
-		// Error already wrapped by object_cache_service.SetPOIInObjectCache; propagate it without wrapping again.
-		return map_models.CreatePOIReviewOutput{}, errPOICache
+	if errPipe := object_cache_service.SavePOIReviewL1Pipeline(ctx, review, poi, isUpdate, oldHadText); errPipe != nil {
+		// Error already wrapped by object_cache_service.SavePOIReviewL1Pipeline; propagate it without wrapping again.
+		return map_models.CreatePOIReviewOutput{}, errPipe
 	}
 
-	// 5. Persistance asynchrone Write-Behind de l'avis via ActionCreate (routé vers func_upsert_poi_review en L3)
-	if errQ := redis.EnqueueDB(ctx, review.ID, input.POIID, redis.EntityPOIReview, redis.ActionCreate, review, redis.TargetPostgres); errQ != nil {
-		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionCreate).Msg("poi_review_upsert_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-		return map_models.CreatePOIReviewOutput{}, errQ
-	}
+	// 5. Persistance asynchrone Write-Behind de l'avis + LCEN en un seul pipeline
 	lcenAction := compliance_models.LCENActionCreate
 	if isUpdate {
 		lcenAction = compliance_models.LCENActionUpdate
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, lcenAction, compliance_models.LCENEntityPOIReview, review.ID)
+	enqueueItems := make([]redis.EnqueueItem, 0, 2)
+	enqueueItems = append(enqueueItems, redis.EnqueueItem{
+		ID:           review.ID,
+		PartitionKey: input.POIID,
+		Entity:       redis.EntityPOIReview,
+		Action:       redis.ActionCreate,
+		Data:         review,
+		Target:       redis.TargetPostgres,
+	})
+	lcenItem, lcenLabel, hasLCEN := compliance_service.BuildLCENEnqueueItem(ctx, callerID, 0, lcenAction, compliance_models.LCENEntityPOIReview, review.ID)
+	if hasLCEN {
+		enqueueItems = append(enqueueItems, lcenItem)
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi_review", review.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionCreate).Msg("poi_review_upsert_enqueue_failed")
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+		return map_models.CreatePOIReviewOutput{}, errQ
+	}
+	if hasLCEN {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	// 6. Enregistrement du delta de compteurs dans l'Interaction Worker (flush batché unique par POI)
 	if ratingDelta != 0 || countDelta != 0 {
@@ -190,51 +202,72 @@ func GetPOIReviewsService(
 		limit = variables.MaxPOIReviewLimit
 	}
 
-	// Vérification que le POI existe (L1 -> L3)
-	if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
-		// Error already wrapped by getPOIWithFallback; propagate it without wrapping again.
-		return map_models.GetPOIReviewsOutput{}, errPOI
+	// 1. Préchargement pipeline L1 : POI parent + ZSET IDs en 1 RTT
+	var (
+		zsetIDs  []int64
+		poi      map_models.POIPayload
+		poiFound bool
+	)
+	if input.Offset < variables.MaxZsetPOIReview {
+		var errPrefetch error
+		poi, poiFound, zsetIDs, errPrefetch = object_cache_service.PrefetchPOIAndReviewIDs(ctx, input.POIID, input.Offset, limit)
+		if errPrefetch != nil {
+			return map_models.GetPOIReviewsOutput{}, errPrefetch
+		}
+		if poiFound {
+			if poi.Visibility < variables.POIVisibilityPublic {
+				if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{input.POIID}); errDel != nil {
+					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", input.POIID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
+				}
+				return map_models.GetPOIReviewsOutput{}, numan_error.NewNotFound(
+					numan_error.CodeNotFound,
+					fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
+					nil,
+				)
+			}
+		} else {
+			if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
+				return map_models.GetPOIReviewsOutput{}, errPOI
+			}
+		}
+	} else {
+		if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
+			return map_models.GetPOIReviewsOutput{}, errPOI
+		}
 	}
 
 	var reviews []map_models.POIReviewPayload
 
-	// 1. Fast Path L1 (ZSET des avis textuels uniquement)
-	if input.Offset < variables.MaxZsetPOIReview {
-		zsetIDs, errZ := object_cache_service.GetPOIReviewIDsFromZSET(ctx, input.POIID, input.Offset, limit)
-		if errZ == nil && len(zsetIDs) > 0 {
-			foundMap, missingIDs, errBatch := object_cache_service.GetPOIReviewsBatchFromObjectCache(ctx, zsetIDs)
-			if errBatch != nil {
-				numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Msg("poi_reviews_object_cache_mget_failed")
-				foundMap = make(map[int64]map_models.POIReviewPayload)
-				missingIDs = zsetIDs
-			}
-
-			if len(missingIDs) > 0 && infradb.PostgresDB != nil {
-				l3Missing, errL3 := postgres.FuncGetPOIReviewsByIDs(ctx, missingIDs)
-				if errL3 != nil {
-					numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Int64("poi_id", input.POIID).Msg("poi_reviews_l3_missing_fetch_failed")
-				} else if len(l3Missing) > 0 {
-					if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, l3Missing); errRehydrate != nil {
-						numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_l1_missing_rehydrate_failed")
-					}
-					for _, r := range l3Missing {
-						foundMap[r.ID] = r
-					}
-				}
-			}
-
-			for _, id := range zsetIDs {
-				if r, ok := foundMap[id]; ok && r.Visibility >= variables.POIReviewVisibilityPublic && strings.TrimSpace(r.Content) != "" {
-					reviews = append(reviews, r)
-				}
-			}
-
-			views := make([]map_models.POIReviewView, 0, len(reviews))
-			for _, r := range reviews {
-				views = append(views, hydratePOIReviewView(ctx, callerID, r))
-			}
-			return map_models.GetPOIReviewsOutput{Reviews: views}, nil
+	// 2. Fast Path L1 (ZSET des avis textuels uniquement)
+	if input.Offset < variables.MaxZsetPOIReview && len(zsetIDs) > 0 {
+		foundMap, missingIDs, errBatch := object_cache_service.GetPOIReviewsBatchFromObjectCache(ctx, zsetIDs)
+		if errBatch != nil {
+			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Msg("poi_reviews_object_cache_mget_failed")
+			foundMap = make(map[int64]map_models.POIReviewPayload)
+			missingIDs = zsetIDs
 		}
+
+		if len(missingIDs) > 0 && infradb.PostgresDB != nil {
+			l3Missing, errL3 := postgres.FuncGetPOIReviewsByIDs(ctx, missingIDs)
+			if errL3 != nil {
+				numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Int64("poi_id", input.POIID).Msg("poi_reviews_l3_missing_fetch_failed")
+			} else if len(l3Missing) > 0 {
+				if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, l3Missing); errRehydrate != nil {
+					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_l1_missing_rehydrate_failed")
+				}
+				for _, r := range l3Missing {
+					foundMap[r.ID] = r
+				}
+			}
+		}
+
+		for _, id := range zsetIDs {
+			if r, ok := foundMap[id]; ok && r.Visibility >= variables.POIReviewVisibilityPublic && strings.TrimSpace(r.Content) != "" {
+				reviews = append(reviews, r)
+			}
+		}
+
+		return map_models.GetPOIReviewsOutput{Reviews: hydratePOIReviewViewsBatch(ctx, callerID, reviews)}, nil
 	}
 
 	// 2. Fallback PostgreSQL L3 (lorsque le ZSET L1 est vide ou au-delà du plafond)
@@ -268,11 +301,7 @@ func GetPOIReviewsService(
 		}
 	}
 
-	views := make([]map_models.POIReviewView, 0, len(reviews))
-	for _, r := range reviews {
-		views = append(views, hydratePOIReviewView(ctx, callerID, r))
-	}
-	return map_models.GetPOIReviewsOutput{Reviews: views}, nil
+	return map_models.GetPOIReviewsOutput{Reviews: hydratePOIReviewViewsBatch(ctx, callerID, reviews)}, nil
 }
 
 // DeletePOIReviewService supprime l'avis/note de l'utilisateur appelant sur un POI,
@@ -295,15 +324,32 @@ func DeletePOIReviewService(
 		return map_models.DeletePOIReviewOutput{}, err
 	}
 
-	poi, errPOI := getPOIWithFallback(ctx, input.POIID)
-	if errPOI != nil {
-		// Error already wrapped by getPOIWithFallback; propagate it without wrapping again.
-		return map_models.DeletePOIReviewOutput{}, errPOI
+	poi, poiFound, prefetchedReviewID, idxFound, errPrefetch := object_cache_service.PrefetchPOIAndUserReviewID(ctx, input.POIID, callerID)
+	if errPrefetch != nil {
+		return map_models.DeletePOIReviewOutput{}, errPrefetch
+	}
+	if poiFound {
+		if poi.Visibility < variables.POIVisibilityPublic {
+			if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{input.POIID}); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", input.POIID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
+			}
+			return map_models.DeletePOIReviewOutput{}, numan_error.NewNotFound(
+				numan_error.CodeNotFound,
+				fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
+				nil,
+			)
+		}
+	} else {
+		var errPOI error
+		poi, errPOI = getPOIWithFallback(ctx, input.POIID)
+		if errPOI != nil {
+			return map_models.DeletePOIReviewOutput{}, errPOI
+		}
 	}
 
-	existing, exists, errFind := findUserPOIReview(ctx, input.POIID, callerID)
+	existing, exists, errFind := resolveUserPOIReviewWithPrefetch(ctx, input.POIID, callerID, prefetchedReviewID, idxFound)
 	if errFind != nil {
-		// Error already wrapped by findUserPOIReview; propagate it without wrapping again.
+		// Error already wrapped by resolveUserPOIReviewWithPrefetch; propagate it without wrapping again.
 		return map_models.DeletePOIReviewOutput{}, errFind
 	}
 	if !exists {
@@ -320,39 +366,41 @@ func DeletePOIReviewService(
 	existing.Visibility = variables.POIReviewVisibilitySoftDeleted
 	existing.UpdatedAt = now
 
-	// 1. Purge synchrone L1
-	if errDel := object_cache_service.DeletePOIReviewFromObjectCache(ctx, existing.ID); errDel != nil {
-		// Error already wrapped by object_cache_service.DeletePOIReviewFromObjectCache; propagate it without wrapping again.
-		return map_models.DeletePOIReviewOutput{}, errDel
-	}
-	if errIdx := object_cache_service.DeleteUserPOIReviewID(ctx, input.POIID, callerID); errIdx != nil {
-		// Error already wrapped by object_cache_service.DeleteUserPOIReviewID; propagate it without wrapping again.
-		return map_models.DeletePOIReviewOutput{}, errIdx
-	}
-	if errZ := object_cache_service.RemoveTextReviewFromZSET(ctx, input.POIID, existing.ID); errZ != nil {
-		numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).Entity("poi_review", existing.ID).Int64("poi_id", input.POIID).Msg("poi_review_delete_zset_remove_failed")
-	}
-
-	// 2. Recalcul instantané en RAM du POIPayload
+	// 1 & 2. Purge synchrone L1 + recalcul POI en 1 seul pipeline Redis (1 RTT)
 	applyPOICounterDelta(&poi, ratingDelta, countDelta, now)
-	if errPOICache := object_cache_service.SetPOIInObjectCache(ctx, poi); errPOICache != nil {
-		// Error already wrapped by object_cache_service.SetPOIInObjectCache; propagate it without wrapping again.
-		return map_models.DeletePOIReviewOutput{}, errPOICache
+	if errPipe := object_cache_service.DeletePOIReviewL1Pipeline(ctx, poi, callerID, existing.ID); errPipe != nil {
+		// Error already wrapped by object_cache_service.DeletePOIReviewL1Pipeline; propagate it without wrapping again.
+		return map_models.DeletePOIReviewOutput{}, errPipe
 	}
 
-	// 3. Persistance Write-Behind (Soft Delete visibilité = -1 pour conservation légale + batching du compteur)
-	delPayload := map[string]any{
-		"poi_id":     input.POIID,
-		"user_id":    callerID,
-		"visibility": variables.POIReviewVisibilitySoftDeleted,
-		"updated_at": now,
+	// 3. Persistance Write-Behind (Soft Delete + LCEN en un seul pipeline + batching du compteur)
+	delPayload := poiReviewSoftDeletePayload{
+		POIID:      input.POIID,
+		UserID:     callerID,
+		Visibility: variables.POIReviewVisibilitySoftDeleted,
+		UpdatedAt:  now,
 	}
-	if errQ := redis.EnqueueDB(ctx, existing.ID, input.POIID, redis.EntityPOIReview, redis.ActionDelete, delPayload, redis.TargetPostgres); errQ != nil {
+	enqueueItems := make([]redis.EnqueueItem, 0, 2)
+	enqueueItems = append(enqueueItems, redis.EnqueueItem{
+		ID:           existing.ID,
+		PartitionKey: input.POIID,
+		Entity:       redis.EntityPOIReview,
+		Action:       redis.ActionDelete,
+		Data:         delPayload,
+		Target:       redis.TargetPostgres,
+	})
+	lcenItem, lcenLabel, hasLCEN := compliance_service.BuildLCENEnqueueItem(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOIReview, existing.ID)
+	if hasLCEN {
+		enqueueItems = append(enqueueItems, lcenItem)
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
 		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi_review", existing.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionSoftDelete).Msg("poi_review_delete_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return map_models.DeletePOIReviewOutput{}, errQ
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOIReview, existing.ID)
+	if hasLCEN {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	worker.RegisterPOIReview(input.POIID, ratingDelta, countDelta)
 
@@ -427,10 +475,9 @@ func getPOIWithFallback(ctx context.Context, poiID int64) (map_models.POIPayload
 	return poi, nil
 }
 
-func findUserPOIReview(ctx context.Context, poiID, userID int64) (map_models.POIReviewPayload, bool, error) {
-	reviewID, errIdx := object_cache_service.GetUserPOIReviewID(ctx, poiID, userID)
-	if errIdx == nil && reviewID > 0 {
-		review, errObj := object_cache_service.GetPOIReviewFromObjectCache(ctx, reviewID)
+func resolveUserPOIReviewWithPrefetch(ctx context.Context, poiID, userID, prefetchedReviewID int64, idxFound bool) (map_models.POIReviewPayload, bool, error) {
+	if idxFound && prefetchedReviewID > 0 {
+		review, errObj := object_cache_service.GetPOIReviewFromObjectCache(ctx, prefetchedReviewID)
 		if errObj == nil {
 			if review.Visibility < variables.POIReviewVisibilityPublic {
 				if errDel := object_cache_service.DeletePOIReviewFromObjectCache(ctx, review.ID); errDel != nil {
@@ -443,12 +490,8 @@ func findUserPOIReview(ctx context.Context, poiID, userID int64) (map_models.POI
 				return review, true, nil
 			}
 		} else if !isNotFoundError(errObj) {
-			// Error already wrapped by object_cache_service.GetPOIReviewFromObjectCache; propagate it without wrapping again.
 			return map_models.POIReviewPayload{}, false, errObj
 		}
-	} else if errIdx != nil && !isNotFoundError(errIdx) {
-		// Error already wrapped by object_cache_service.GetUserPOIReviewID; propagate it without wrapping again.
-		return map_models.POIReviewPayload{}, false, errIdx
 	}
 
 	if infradb.PostgresDB == nil {
@@ -457,7 +500,6 @@ func findUserPOIReview(ctx context.Context, poiID, userID int64) (map_models.POI
 
 	existing, found, errL3 := postgres.FuncGetPOIReviewByUser(ctx, poiID, userID)
 	if errL3 != nil {
-		// Error already wrapped by postgres.FuncGetPOIReviewByUser; propagate it without wrapping again.
 		return map_models.POIReviewPayload{}, false, errL3
 	}
 	if !found || existing.Visibility < variables.POIReviewVisibilityPublic {
@@ -496,6 +538,13 @@ func applyPOICounterDelta(poi *map_models.POIPayload, ratingDelta int64, countDe
 	poi.UpdatedAt = updatedAt
 }
 
+type poiReviewSoftDeletePayload struct {
+	POIID      int64 `json:"poi_id"`
+	UserID     int64 `json:"user_id"`
+	Visibility int   `json:"visibility"`
+	UpdatedAt  int64 `json:"updated_at"`
+}
+
 func hydratePOIReviewView(ctx context.Context, callerID int64, r map_models.POIReviewPayload) map_models.POIReviewView {
 	var authorUsername string
 	var avatarView media_models.MediaView
@@ -510,4 +559,62 @@ func hydratePOIReviewView(ctx context.Context, callerID int64, r map_models.POIR
 	}
 
 	return r.ToView(authorUsername, avatarView)
+}
+
+func hydratePOIReviewViewsBatch(ctx context.Context, callerID int64, reviews []map_models.POIReviewPayload) []map_models.POIReviewView {
+	if len(reviews) == 0 {
+		return make([]map_models.POIReviewView, 0)
+	}
+	if len(reviews) == 1 {
+		return []map_models.POIReviewView{hydratePOIReviewView(ctx, callerID, reviews[0])}
+	}
+
+	uniqueUserIDs := make([]int64, 0, len(reviews))
+	userSeen := make(map[int64]struct{}, len(reviews))
+	for i := range reviews {
+		uid := reviews[i].UserID
+		if uid > 0 {
+			if _, ok := userSeen[uid]; !ok {
+				userSeen[uid] = struct{}{}
+				uniqueUserIDs = append(uniqueUserIDs, uid)
+			}
+		}
+	}
+
+	usersMap, errUsers := cache_service.GetUsersLiteBatch(ctx, uniqueUserIDs)
+	if errUsers != nil {
+		usersMap = nil
+	}
+
+	var avatarIDs []int64
+	for _, u := range usersMap {
+		if u.ProfilePictureID > 0 {
+			avatarIDs = append(avatarIDs, u.ProfilePictureID)
+		}
+	}
+
+	var mediaMap map[int64]media_models.MediaView
+	if len(avatarIDs) > 0 {
+		mediaViews := media_service.FormatMediaViewsCascade(ctx, avatarIDs, 0, 0, callerID)
+		mediaMap = make(map[int64]media_models.MediaView, len(mediaViews))
+		for _, mv := range mediaViews {
+			mediaMap[mv.MediaID] = mv
+		}
+	}
+
+	views := make([]map_models.POIReviewView, 0, len(reviews))
+	for i := range reviews {
+		var authorUsername string
+		var avatarView media_models.MediaView
+		if u, ok := usersMap[reviews[i].UserID]; ok {
+			authorUsername = u.Username
+			if u.ProfilePictureID > 0 && len(mediaMap) > 0 {
+				if mv, okM := mediaMap[u.ProfilePictureID]; okM {
+					avatarView = mv
+				}
+			}
+		}
+		views = append(views, reviews[i].ToView(authorUsername, avatarView))
+	}
+	return views
 }

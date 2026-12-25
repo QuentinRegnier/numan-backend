@@ -166,22 +166,17 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		}
 	}
 
-	// ── ÉTAPE 4 : INDEXATION EN CACHE L1 ET SPEED CACHE ─────────────────────
-	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, communityPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_object_cache_set_failed")
-	}
-	if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, ownerMemberPayload); errSetOwner != nil {
-		numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(newConversationID).TargetUserID(designatedOwnerID).Msg("community_create_owner_cache_set_failed")
-	}
-	cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, ownerMemberPayload, 0)
-
+	// ── ÉTAPE 4 : INDEXATION EN CACHE L1 ET SPEED CACHE (PIPELINÉ) ──────────
 	initialMembers := 1
+	membersToIndex := make([]member_models.MemberPayload, 0, 2)
+	membersToIndex = append(membersToIndex, ownerMemberPayload)
 	if adminCreatorPayload != nil {
 		initialMembers = 2
-		if errSetAdmin := object_cache_service.SetMemberInObjectCache(ctx, *adminCreatorPayload); errSetAdmin != nil {
-			numan_log.Warn(ctx).Err(errSetAdmin).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_creator_cache_set_failed")
-		}
-		cache_service.RehydrateConversationItemInSpeedCache(ctx, communityPayload, *adminCreatorPayload, 0)
+		membersToIndex = append(membersToIndex, *adminCreatorPayload)
+	}
+
+	if errSetObj := object_cache_service.SetConversationAndMembersInObjectCache(ctx, communityPayload, membersToIndex...); errSetObj != nil {
+		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_object_cache_set_failed")
 	}
 
 	communitySearchRecord := lite_models.CommunityLiteRequest{
@@ -191,18 +186,11 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		Description:      "",
 		MemberCount:      initialMembers,
 	}
-	if errStoreLite := cache_service.StoreCommunityLiteInSpeedCache(ctx, communitySearchRecord); errStoreLite != nil {
-		numan_log.Warn(ctx).Err(errStoreLite).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_lite_cache_store_failed")
-	}
 
-	// ── ÉTAPE 4B : INDEXATION RECOMMANDATION COMMUNAUTÉS PUBLIQUES (L1) ─────
-	if _, errIdx := cache_service.AddUserPublicCommunity(ctx, designatedOwnerID, newConversationID); errIdx != nil {
-		numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(newConversationID).TargetUserID(designatedOwnerID).Msg("community_create_owner_public_comm_index_failed")
-	}
+	publicCommUserIDs := make([]int64, 0, 2)
+	publicCommUserIDs = append(publicCommUserIDs, designatedOwnerID)
 	if adminCreatorPayload != nil {
-		if _, errIdx := cache_service.AddUserPublicCommunity(ctx, callerID, newConversationID); errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(newConversationID).Msg("community_create_creator_public_comm_index_failed")
-		}
+		publicCommUserIDs = append(publicCommUserIDs, callerID)
 	}
 
 	initialScore := community_recommendation_service.ComputeInitialCreationScore(
@@ -214,27 +202,61 @@ func CreateCommunity(ctx context.Context, callerID int64, input conversation_mod
 		currentTime,
 		community_recommendation_service.LoadScoringConfig(),
 	)
-	if errRank := cache_service.UpsertRankedCommunityScore(ctx, normalizedLang, newConversationID, initialScore); errRank != nil {
-		numan_log.Warn(ctx).Err(errRank).Dep(numan_log.DepRedis).ConversationID(newConversationID).Lang(normalizedLang).Msg("community_create_recommendation_score_init_failed")
+
+	// Pipeline CoreClient unique (1 RTT) : ConvMeta, ConvParticipants, ConvMembers,
+	// SpeedCommunity, CommunitiesLex, UserPublicComms, CommunityRecoRanked, InboxActivity.
+	timestampMs, errSpeedPipe := cache_service.IndexNewCommunityInSpeedCache(
+		ctx,
+		communityPayload,
+		membersToIndex,
+		communitySearchRecord,
+		publicCommUserIDs,
+		normalizedLang,
+		initialScore,
+		callerID,
+	)
+	if errSpeedPipe != nil {
+		numan_log.Warn(ctx).Err(errSpeedPipe).Dep(numan_log.DepRedis).ConversationID(newConversationID).Lang(normalizedLang).Msg("community_create_speed_cache_pipeline_failed")
 	}
 
-	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE WRITE-BEHIND ───────────────────────
-	if errQueue := redis.EnqueueDB(ctx, communityPayload.ID, communityPayload.ID, redis.EntityConversation, redis.ActionCreate, communityPayload, redis.TargetAll); errQueue != nil {
+	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE WRITE-BEHIND (BATCH 1 RTT) ─────────
+	enqueueItems := make([]redis.EnqueueItem, 0, 3)
+	enqueueItems = append(enqueueItems,
+		redis.EnqueueItem{
+			ID:           communityPayload.ID,
+			PartitionKey: communityPayload.ID,
+			Entity:       redis.EntityConversation,
+			Action:       redis.ActionCreate,
+			Data:         communityPayload,
+			Target:       redis.TargetAll,
+		},
+		redis.EnqueueItem{
+			ID:           ownerMemberPayload.ID,
+			PartitionKey: communityPayload.ID,
+			Entity:       redis.EntityMembers,
+			Action:       redis.ActionCreate,
+			Data:         ownerMemberPayload,
+			Target:       redis.TargetAll,
+		},
+	)
+	if adminCreatorPayload != nil {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           adminCreatorPayload.ID,
+			PartitionKey: communityPayload.ID,
+			Entity:       redis.EntityMembers,
+			Action:       redis.ActionCreate,
+			Data:         *adminCreatorPayload,
+			Target:       redis.TargetAll,
+		})
+	}
+	if errQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityConversation), communityPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).Msg("community_create_enqueue_failed")
 	}
 
-	if errQueue := redis.EnqueueDB(ctx, ownerMemberPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, ownerMemberPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), ownerMemberPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).TargetUserID(designatedOwnerID).Msg("community_create_owner_enqueue_failed")
-	}
-
-	if adminCreatorPayload != nil {
-		if errQueue := redis.EnqueueDB(ctx, adminCreatorPayload.ID, communityPayload.ID, redis.EntityMembers, redis.ActionCreate, *adminCreatorPayload, redis.TargetAll); errQueue != nil {
-			numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), adminCreatorPayload.ID).Action(numan_log.ActionCreate).ConversationID(communityPayload.ID).Msg("community_create_creator_enqueue_failed")
-		}
-	}
-
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ ───────────────────────────────────────
-	timestampMs := cache_service.TouchInboxActivity(ctx, callerID)
+	if errSpeedPipe != nil || timestampMs <= 0 {
+		timestampMs = cache_service.TouchInboxActivity(ctx, callerID)
+	}
 
 	return conversation_models.CreateCommunityOutput{
 		ConversationID: newConversationID,

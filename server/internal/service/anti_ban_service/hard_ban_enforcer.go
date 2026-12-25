@@ -10,7 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	pgInfra "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/attestation_service"
@@ -162,13 +161,8 @@ func loadUserBestEffort(ctx context.Context, userID int64) auth_models.UserPaylo
 	if userID <= 0 {
 		return auth_models.UserPayload{}
 	}
-	if u, err := mongo.MongoLoadUser(ctx, userID, "", "", ""); err == nil && u.ID > 0 {
+	if u, err := cache_service.GetUserAuthCascade(ctx, userID); err == nil && u.ID > 0 {
 		return u
-	}
-	if pgInfra.ReadDB() != nil {
-		if u, err := postgres.FuncLoadUser(ctx, userID, "", "", ""); err == nil && u.ID > 0 {
-			return u
-		}
 	}
 	return auth_models.UserPayload{}
 }

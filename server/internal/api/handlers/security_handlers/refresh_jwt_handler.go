@@ -1,13 +1,11 @@
 package security_handlers
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
+	"bytes"
+	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
@@ -15,11 +13,40 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
+
+const maxPreallocBodyBytes = 1 << 20
+
+var jwtUnverifiedParser = new(jwt.Parser)
+
+type refreshJWTClaims struct {
+	Sub string `json:"sub"`
+	Dev string `json:"dev"`
+}
+
+func (c refreshJWTClaims) GetExpirationTime() (*jwt.NumericDate, error) { return nil, nil }
+func (c refreshJWTClaims) GetIssuedAt() (*jwt.NumericDate, error)       { return nil, nil }
+func (c refreshJWTClaims) GetNotBefore() (*jwt.NumericDate, error)      { return nil, nil }
+func (c refreshJWTClaims) GetIssuer() (string, error)                   { return "", nil }
+func (c refreshJWTClaims) GetSubject() (string, error)                  { return c.Sub, nil }
+func (c refreshJWTClaims) GetAudience() (jwt.ClaimStrings, error)       { return nil, nil }
+
+// readRequestBody lit le corps HTTP en pré-allouant le buffer quand ContentLength est connu.
+func readRequestBody(req *http.Request) ([]byte, error) {
+	if req.ContentLength > 0 && req.ContentLength <= maxPreallocBodyBytes {
+		buf := bytes.NewBuffer(make([]byte, 0, int(req.ContentLength)))
+		if _, err := buf.ReadFrom(req.Body); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
+	}
+	return io.ReadAll(req.Body)
+}
 
 // RefreshJWT godoc
 // @Summary      Renouveler le JWT (Ratchet Rotation)
@@ -96,7 +123,7 @@ func RefreshJWT(c *gin.Context) {
 
 	// ── ÉTAPE 1 : LECTURE DU CORPS DE REQUÊTE ──────────────────────────────
 
-	bodyBytes, err := io.ReadAll(c.Request.Body)
+	bodyBytes, err := readRequestBody(c.Request)
 	if err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Erreur lecture body.", err))
 		return
@@ -120,42 +147,28 @@ func RefreshJWT(c *gin.Context) {
 	// ── ÉTAPE 3 : EXTRACTION DES DONNÉES DU JWT (MODE DÉGRADÉ) ─────────────
 
 	// Parsing "Unverified" : on utilise l'ancien JWT uniquement comme transport de claims
-	token, _, err := new(jwt.Parser).ParseUnverified(authHeader, jwt.MapClaims{})
-	if err != nil {
+	var claims refreshJWTClaims
+	if _, _, err := jwtUnverifiedParser.ParseUnverified(authHeader, &claims); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Token illisible.", err))
 		return
 	}
 
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Claims JWT invalides.", nil))
-		return
-	}
-
-	sub, err := claims.GetSubject()
-	if err != nil {
-		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "UserID manquant dans le token.", err))
-		return
-	}
-
-	userID, err := pkg.ParseInt64Strict(sub)
+	userID, err := pkg.ParseInt64Strict(claims.Sub)
 	if err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format UserID invalide.", err))
 		return
 	}
 
-	firebaseInstallationID, ok := claims["dev"].(string)
-	if !ok || firebaseInstallationID == "" {
+	firebaseInstallationID := claims.Dev
+	if firebaseInstallationID == "" {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "FirebaseInstallationID manquant dans le token.", nil))
 		return
 	}
 
 	// ── ÉTAPE 4 : VÉRIFICATION CRYPTOGRAPHIQUE (HMAC) ──────────────────────
 
-	contentToSign := security.GetBodyToSign(c.Request, bodyBytes)
-	stringToSign := security.BuildStringToSign(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign)
-
-	if !security.CheckHMAC(stringToSign, clientSecret, clientHMAC) {
+	contentToSign := security.GetBodyToSignBytes(c.Request, bodyBytes)
+	if !security.CheckHMACParts(c.Request.Method, c.Request.URL.Path, clientTs, contentToSign, clientSecret, clientHMAC) {
 		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Signature HMAC invalide.", nil))
 		return
 	}
@@ -172,12 +185,21 @@ func RefreshJWT(c *gin.Context) {
 		return
 	}
 
-	// RotateRatchet effectue l'avancement mathématique de la clé de session et gère la persistance
-	if err := security.RotateRatchet(c, userID, firebaseInstallationID, clientSecret, authHeader); err != nil {
+	var extraItems []redis.EnqueueItem
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(c.Request.Context(), userID, 0, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, userID)
+	if lcenOK {
+		extraItems = []redis.EnqueueItem{lcenItem}
+	}
+
+	// RotateRatchetWithBatch effectue l'avancement mathématique de la clé de session et regroupe
+	// la persistance asynchrone de la session + du log LCEN en 1 seul pipeline Redis.
+	if err := security.RotateRatchetWithBatch(c, userID, firebaseInstallationID, clientSecret, authHeader, extraItems); err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
-	compliance_service.RecordLCENEvent(c.Request.Context(), userID, 0, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, userID)
+	if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	// ── ÉTAPE 6 : CONSTRUCTION ET SIGNATURE DE LA RÉPONSE ──────────────────
 
@@ -192,16 +214,9 @@ func RefreshJWT(c *gin.Context) {
 		return
 	}
 
-	respTs := fmt.Sprintf("%d", domain.TimeToSeconds(domain.NowTime()))
-	stringToSignResp := security.BuildStringToSign(c.Request.Method, c.Request.URL.Path, respTs, string(respBytes))
-
+	respTs := strconv.FormatInt(domain.TimeToSeconds(domain.NowTime()), 10)
 	// La réponse est signée avec le secret fourni par le client pour prouver l'authenticité du serveur
-	h := hmac.New(sha256.New, []byte(clientSecret))
-	if _, err := h.Write([]byte(stringToSignResp)); err != nil {
-		numan_error.RespondWithError(c, numan_error.NewInternal(numan_error.Errorf("échec du calcul de signature HMAC de la réponse: %w", err)))
-		return
-	}
-	respSig := hex.EncodeToString(h.Sum(nil))
+	respSig := security.SignPartsHex(c.Request.Method, c.Request.URL.Path, respTs, respBytes, clientSecret)
 
 	c.Header("X-Timestamp", respTs)
 	c.Header("X-Signature", respSig)

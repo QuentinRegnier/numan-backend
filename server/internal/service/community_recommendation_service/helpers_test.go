@@ -22,7 +22,7 @@ func TestResolveTargetCommunityLang(t *testing.T) {
 	// 1. Explicit lang always wins and is normalized
 	assert.Equal(t, "en", resolveTargetCommunityLang(ctx, 10, "EN"))
 
-	// 2. Falls back to UserSettings language when explicit lang is empty
+	// 2. Ignores UserSettings language and falls back to platform default ("fr") when explicit lang is empty
 	settings := user_settings_models.UserSettingsPayload{
 		ID:     20,
 		UserID: 20,
@@ -31,7 +31,7 @@ func TestResolveTargetCommunityLang(t *testing.T) {
 		},
 	}
 	require.NoError(t, object_cache_service.SetUserSettings(ctx, settings))
-	assert.Equal(t, "es", resolveTargetCommunityLang(ctx, 20, ""))
+	assert.Equal(t, variables.DefaultLanguageISO, resolveTargetCommunityLang(ctx, 20, ""))
 
 	// 3. Falls back to platform default ("fr") when neither explicit nor settings exist
 	assert.Equal(t, variables.DefaultLanguageISO, resolveTargetCommunityLang(ctx, 99999, ""))

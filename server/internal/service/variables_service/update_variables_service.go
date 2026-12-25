@@ -41,6 +41,7 @@ func UpdateVariables(
 	if errSync := SyncVariablesFromRedis(ctx); errSync != nil {
 		numan_log.Warn(ctx).Err(errSync).Dep(numan_log.DepRedis).Int64("admin_id", callerID).Int64("version", newVersion).Msg("dynamic_variables_resync_after_write_failed")
 		variables.ApplyPreparedPatchInMemory(preparedPatch, newVersion)
+		InvalidateVariablesJSONCache()
 	}
 
 	// 5. JOURNALISATION D'AUDIT SÉCURISÉE

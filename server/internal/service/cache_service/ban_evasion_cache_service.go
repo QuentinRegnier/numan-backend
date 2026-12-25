@@ -89,6 +89,69 @@ func RemoveBannedCertificationHashes(ctx context.Context, hashes []string) error
 	return redis.BanEvasionIdentityBlacklist.SRem(ctx, variables.BanEvasionSetCert, members...)
 }
 
+// CheckSignupBansCascade vérifie en 1 seul pipeline Redis L1 synchrone (puis fallback L3 PostgreSQL)
+// si l'email, le téléphone ou l'appareil appartient à un compte hard-banni.
+// Retourne le signal déclencheur ("email_hash", "phone_hash", "identity_hash", "firebase_installation_id") et true si banni.
+func CheckSignupBansCascade(ctx context.Context, emailHash, phoneHash, deviceType, deviceHash string) (string, bool) {
+	e := strings.TrimSpace(emailHash)
+	p := strings.TrimSpace(phoneHash)
+	d := strings.TrimSpace(deviceHash)
+
+	if redis.BanEvasionIdentityBlacklist != nil && redis.BanEvasionIdentityBlacklist.IsReady() {
+		checks := make([]redis.SetMemberCheck, 0, 3)
+		signals := make([]string, 0, 3)
+		if e != "" {
+			checks = append(checks, redis.SetMemberCheck{Key: variables.BanEvasionSetEmail, Member: e})
+			signals = append(signals, "email_hash")
+		}
+		if p != "" {
+			checks = append(checks, redis.SetMemberCheck{Key: variables.BanEvasionSetPhone, Member: p})
+			signals = append(signals, "phone_hash")
+		}
+		if d != "" {
+			checks = append(checks, redis.SetMemberCheck{Key: deviceSetKey(deviceType), Member: d})
+			signals = append(signals, "firebase_installation_id")
+		}
+		if len(checks) > 0 {
+			hits, err := redis.BanEvasionIdentityBlacklist.SIsMemberBatch(ctx, checks)
+			if err != nil {
+				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("ban_evasion_signup_l1_batch_check_failed")
+			} else {
+				for i, banned := range hits {
+					if banned {
+						return signals[i], true
+					}
+				}
+			}
+		}
+	}
+
+	if pgInfra.ReadDB() != nil {
+		nowMs := domain.NowMillis()
+		if e != "" || p != "" {
+			banned, errPg := postgres.FuncIsIdentityBanned(ctx, e, p, nowMs)
+			if errPg != nil {
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("ban_evasion_identity_l3_check_failed")
+			} else if banned {
+				return "identity_hash", true
+			}
+		}
+		if d != "" {
+			banned, errPg := postgres.FuncIsDeviceBanned(ctx, d, deviceType, nowMs)
+			if errPg != nil {
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Str("device_type", deviceType).Msg("ban_evasion_device_l3_check_failed")
+			} else if banned {
+				if errAdd := AddBannedDeviceHash(ctx, deviceType, d); errAdd != nil {
+					numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Str("device_type", deviceType).Msg("ban_evasion_device_l1_rehydrate_failed")
+				}
+				return "firebase_installation_id", true
+			}
+		}
+	}
+
+	return "", false
+}
+
 // IsEmailHashBannedCascade vérifie en O(1) L1 Redis puis en fallback L3 PostgreSQL (avec réhydratation L1)
 // si l'empreinte email appartient à un compte hard-banni.
 func IsEmailHashBannedCascade(ctx context.Context, emailHash string) bool {

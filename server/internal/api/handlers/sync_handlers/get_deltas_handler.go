@@ -74,7 +74,7 @@ func GetDeltasHandler(c *gin.Context) {
 
 	// 2. Parsage du JSON plat
 	var input sync_models.GetDeltasInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindJSONFast(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètre since_ms manquant.", err))
 		return
 	}
@@ -87,5 +87,5 @@ func GetDeltasHandler(c *gin.Context) {
 	}
 
 	// 4. Renvoi du résultat
-	c.JSON(http.StatusOK, output)
+	writeGetDeltasOutputFast(c, http.StatusOK, output)
 }

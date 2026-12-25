@@ -11,13 +11,15 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkAutocompleteTagHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
+
 	for _, tag := range []string{"golang", "gopher", "go125", "graphql", "rust"} {
 		if err := cache_service.StoreTagInSpeedCache(ctx, tag); err != nil {
 			b.Fatalf("seed tag failed: %v", err)

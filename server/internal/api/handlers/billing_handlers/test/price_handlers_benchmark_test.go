@@ -12,10 +12,12 @@ import (
 	"github.com/google/uuid"
 )
 
+var benchPriceUUID = uuid.NewString()
+
 type benchPriceCatalogFacade struct{}
 
 func (m *benchPriceCatalogFacade) AdminCreatePrice(_ context.Context, actorID int64, req billing_models.AdminCreatePriceRequest) (billing_models.PriceRecord, error) {
-	return billing_models.PriceRecord{ID: uuid.NewString(), Name: req.Name, PriceType: req.PriceType, Active: true, AmountEURMinor: req.AmountEURMinor, Version: 1, CreatedByUserID: actorID}, nil
+	return billing_models.PriceRecord{ID: benchPriceUUID, Name: req.Name, PriceType: req.PriceType, Active: true, AmountEURMinor: req.AmountEURMinor, Version: 1, CreatedByUserID: actorID}, nil
 }
 func (m *benchPriceCatalogFacade) AdminGetPrice(_ context.Context, _ int64, req billing_models.AdminGetPriceRequest) (billing_models.AdminPriceResponse, error) {
 	return billing_models.AdminPriceResponse{Price: billing_models.PriceRecord{ID: req.PriceID, Active: true, AmountEURMinor: 999, Version: 1}}, nil

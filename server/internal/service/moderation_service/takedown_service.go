@@ -2,8 +2,8 @@ package moderation_service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"strconv"
 	"strings"
 
@@ -107,7 +107,8 @@ func TakedownIllicitContentService(
 	}
 
 	nowMs := domain.NowMillis()
-	snap := loadTargetForTakedown(ctx, input.TargetType, input.TargetID)
+	isSevere := input.SevereIllicit || moderation_models.IsSevereIllicitCategory(input.DSACategory)
+	snap := loadTargetForTakedown(ctx, input.TargetType, input.TargetID, isSevere)
 
 	out := moderation_models.TakedownContentOutput{
 		TargetType:   input.TargetType,
@@ -119,7 +120,6 @@ func TakedownIllicitContentService(
 	// 1. Severe illicit content preservation (LCEN art. 6 VI / Décret 2022-1567) BEFORE active removal.
 	// STRICT COST & CNIL RULE: JSON snapshot goes ONLY into PostgreSQL moderation.legal_holds.snapshot_json;
 	// minio-legal-vault stores ONLY binary media files.
-	isSevere := input.SevereIllicit || moderation_models.IsSevereIllicitCategory(input.DSACategory)
 	if isSevere {
 		holdID := pkg.SafeGenerateID()
 		vaultPaths := sealMediaListToLegalVault(ctx, snap.MediaIDs, snap.Media, "illicit", holdID)
@@ -209,7 +209,7 @@ func applyMultiEntityContentTakedown(ctx context.Context, actorID int64, targetT
 		return
 	}
 	nowMs := domain.NowMillis()
-	snap := loadTargetForTakedown(ctx, targetType, targetID)
+	snap := loadTargetForTakedown(ctx, targetType, targetID, false)
 	if err := executeMultiEntityRemoval(ctx, targetType, targetID, snap, nowMs); err != nil {
 		numan_log.Warn(ctx).
 			Err(err).
@@ -229,7 +229,7 @@ func applyMultiEntityContentTakedown(ctx context.Context, actorID int64, targetT
 	}
 }
 
-func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) loadedTargetSnapshot {
+func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64, needSnapshot bool) loadedTargetSnapshot {
 	var snap loadedTargetSnapshot
 
 	switch targetType {
@@ -244,8 +244,10 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 			snap.Post = &post
 			snap.AuthorUserID = post.UserID
 			snap.MediaIDs = append([]int64(nil), post.MediaIDs...)
-			if raw, errM := json.Marshal(post); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(post); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 
@@ -254,8 +256,10 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 		if err == nil && comment.ID > 0 {
 			snap.Comment = &comment
 			snap.AuthorUserID = comment.UserID
-			if raw, errM := json.Marshal(comment); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(comment); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 
@@ -265,8 +269,10 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 			snap.Message = &msg
 			snap.AuthorUserID = msg.SenderID
 			snap.MediaIDs = extractMediaIDsFromAttachments(msg.Attachments)
-			if raw, errM := json.Marshal(msg); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(msg); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 
@@ -281,8 +287,10 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 			snap.Media = &med
 			snap.AuthorUserID = med.OwnerID
 			snap.MediaIDs = []int64{med.ID}
-			if raw, errM := json.Marshal(med); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(med); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 
@@ -291,8 +299,10 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 		if err == nil && poi.ID > 0 {
 			snap.POI = &poi
 			snap.MediaIDs = append([]int64(nil), poi.MediaIDs...)
-			if raw, errM := json.Marshal(poi); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(poi); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 
@@ -301,13 +311,15 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64) 
 		if err == nil && rev.ID > 0 {
 			snap.POIReview = &rev
 			snap.AuthorUserID = rev.UserID
-			if raw, errM := json.Marshal(rev); errM == nil {
-				snap.SnapshotJSON = raw
+			if needSnapshot {
+				if raw, errM := json.Marshal(rev); errM == nil {
+					snap.SnapshotJSON = raw
+				}
 			}
 		}
 	}
 
-	if len(snap.SnapshotJSON) == 0 {
+	if needSnapshot && len(snap.SnapshotJSON) == 0 {
 		fallback, _ := json.Marshal(map[string]any{
 			"target_type": targetType,
 			"target_id":   targetID,
@@ -346,10 +358,8 @@ func executeMultiEntityRemoval(ctx context.Context, targetType int, targetID int
 			numan_log.Warn(ctx).Err(errVec).Dep(numan_log.DepRedis).PostID(targetID).Msg("takedown_post_vector_purge_failed")
 		}
 		cache_service.EvictPostFromPublicTrends(ctx, postPayload)
-		for _, mid := range postPayload.MediaIDs {
-			if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).PostID(targetID).Msg("takedown_post_media_cache_evict_failed")
-			}
+		if errDel := object_cache_service.DeleteMediaBatchFromObjectCache(ctx, postPayload.MediaIDs); errDel != nil {
+			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).PostID(targetID).Msg("takedown_post_media_cache_evict_failed")
 		}
 		// 2. Write-Behind cascade to L2 Mongo + L3 Postgres
 		return redis.EnqueueDB(ctx, targetID, 0, redis.EntityPost, redis.ActionDelete, postPayload, redis.TargetAll)
@@ -603,7 +613,10 @@ func blockAuthorOnTakedown(ctx context.Context, targetUserID int64, sourceTarget
 			}
 		}
 	}
-	// 3. Persist banned flag via Write-Behind on EntityUser
+	// 3. Invalidate L1 UsersAuth (patch partiel -> jamais de SetObject partiel) & persist banned flag via Write-Behind
+	if errInv := cache_service.InvalidateUserAuthCache(ctx, targetUserID); errInv != nil {
+		numan_log.Warn(ctx).Err(errInv).Dep(numan_log.DepRedis).TargetUserID(targetUserID).Msg("takedown_user_auth_cache_invalidate_failed")
+	}
 	banPatch := map[string]any{
 		"id":                 targetUserID,
 		"banned":             true,

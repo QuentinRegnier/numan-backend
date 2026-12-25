@@ -2,10 +2,10 @@ package cuckoo
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	redisgo "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	json "github.com/goccy/go-json"
 	cuckoo "github.com/seiflotfy/cuckoofilter"
 )
 

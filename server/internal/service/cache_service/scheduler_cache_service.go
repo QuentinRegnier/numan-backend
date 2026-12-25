@@ -2,8 +2,8 @@ package cache_service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"net/http"
 	"sort"
 	"strconv"
@@ -299,8 +299,11 @@ func AuditLexAutocompleteCaches(ctx context.Context) (int64, int64, error) {
 	return done, total, nil
 }
 
-// InvalidateUserProfilesFromCache invalide les entrées L1 Users et UsersLite après réconciliation de ban temporaire.
+// InvalidateUserProfilesFromCache invalide les entrées L1 UsersAuth, Users et UsersLite après réconciliation de ban temporaire.
 func InvalidateUserProfilesFromCache(ctx context.Context, userID int64) {
+	if err := InvalidateUserAuthCache(ctx, userID); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_auth_cache_invalidate_failed")
+	}
 	if repoRedis.Users != nil {
 		if err := repoRedis.Users.DeleteObject(ctx, userID); err != nil {
 			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_cache_invalidate_failed")

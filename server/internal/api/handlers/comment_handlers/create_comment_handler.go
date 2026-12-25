@@ -1,6 +1,7 @@
 package comment_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -10,6 +11,10 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/comment_service"
 )
+
+const jsonContentType = "application/json; charset=utf-8"
+
+var msgCommentCreatedJSON = []byte(`{"message":"Commentaire en cours de publication"}`)
 
 // CreateCommentHandler godoc
 // @Summary      Créer un commentaire
@@ -89,7 +94,7 @@ func CreateCommentHandler(c *gin.Context) {
 
 	// 2. Parsing du JSON
 	var input comment_models.CreateCommentInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou champs manquants.", err))
 		return
 	}
@@ -102,5 +107,5 @@ func CreateCommentHandler(c *gin.Context) {
 	}
 
 	// 6. Confirmation immédiate (Latence ~1ms)
-	c.JSON(http.StatusOK, gin.H{"message": "Commentaire en cours de publication"})
+	c.Data(http.StatusOK, jsonContentType, msgCommentCreatedJSON)
 }

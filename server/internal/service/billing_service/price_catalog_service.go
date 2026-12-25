@@ -3,7 +3,7 @@ package billing_service
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"math"
 	"math/big"
 	"net/http"

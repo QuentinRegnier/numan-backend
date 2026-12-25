@@ -64,6 +64,27 @@ func TestAddCertificationHandler(t *testing.T) {
 		assert.Equal(t, numan_error.CodeInvalidPayload, errResp.Code)
 	})
 
+	t.Run("404 Not Found when user profile does not exist", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return mockEmptyUserRows(), nil
+		}, nil)
+
+		r := setupAuthTestRouter(int64(999999), "fb-1")
+		body, _ := json.Marshal(auth_models.AddCertificationInput{
+			Prestataire:     "federation_francaise",
+			CertificationID: "LIC-98765",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/certification", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		var errResp numan_error.PublicErrorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
+		assert.Equal(t, numan_error.CodeNotFound, errResp.Code)
+	})
+
 	t.Run("403 Forbidden on unknown federation", func(t *testing.T) {
 		r := setupAuthTestRouter(int64(456789), "fb-1")
 		body, _ := json.Marshal(auth_models.AddCertificationInput{

@@ -1,0 +1,12 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — user_recommendation_handlers
+  Date: 2026-12-24T16:53:37+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkGetUserRecommendationsHandler     | POST /users/recommendations    |     3975 |       265171 |     0.2652 |      11916 |         85
+BenchmarkGetUserRecommendationsHandlerWithAvatarsAndPresence | POST /users/recommendations (avatars+presence) |     2222 |       544459 |     0.5445 |      17343 |        134
+BenchmarkGetUserRecommendationsHandlerCacheMiss | POST /users/recommendations (cache miss) |     4951 |       300443 |     0.3004 |       8743 |         77
+BenchmarkForceUserRecommendationsHandler   | POST /users/recommendations/force |     2524 |       424759 |     0.4248 |      12204 |         94
+BenchmarkSkipUserRecommendationHandler     | POST /users/recommendations/skips |     3951 |       374000 |     0.3740 |      10081 |        114
+====================================================================================================

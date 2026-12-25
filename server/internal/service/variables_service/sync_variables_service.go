@@ -2,7 +2,7 @@ package variables_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -47,6 +47,7 @@ func SyncVariablesFromRedis(ctx context.Context) error {
 	if errApply := variables.ApplyRemoteState(overrides, remoteVersion); errApply != nil {
 		return numan_error.NewInternal(errApply)
 	}
+	InvalidateVariablesJSONCache()
 	return nil
 }
 

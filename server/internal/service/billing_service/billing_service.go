@@ -607,7 +607,7 @@ func NewService(deps Dependencies) *Service {
 	}
 	if deps.LookupUserEmail == nil {
 		deps.LookupUserEmail = func(ctx context.Context, userID int64) (string, error) {
-			u, err := postgres.FuncLoadUser(ctx, userID, "", "", "")
+			u, err := cache_service.GetUserAuthCascade(ctx, userID)
 			if err != nil {
 				return "", err
 			}

@@ -44,17 +44,12 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	phoneHash := security.HashPhoneE164(input.Phone)
 	deviceHash := security.HashDeviceToken(input.FirebaseInstallationID)
 
-	if cache_service.IsEmailHashBannedCascade(ctx, emailHash) {
-		numan_log.Warn(ctx).Str("signal", "email_hash").Msg("signup_blocked_hard_ban_evasion")
+	if bannedSignal, isBanned := cache_service.CheckSignupBansCascade(ctx, emailHash, phoneHash, variables.BannedDeviceTypeFirebase, deviceHash); isBanned {
+		numan_log.Warn(ctx).Str("signal", bannedSignal).Msg("signup_blocked_hard_ban_evasion")
+		if bannedSignal == "firebase_installation_id" {
+			return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée depuis cet appareil.", nil)
+		}
 		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée avec ces informations.", nil)
-	}
-	if cache_service.IsPhoneHashBannedCascade(ctx, phoneHash) {
-		numan_log.Warn(ctx).Str("signal", "phone_hash").Msg("signup_blocked_hard_ban_evasion")
-		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée avec ces informations.", nil)
-	}
-	if cache_service.IsDeviceHashBannedCascade(ctx, variables.BannedDeviceTypeFirebase, deviceHash) {
-		numan_log.Warn(ctx).Str("signal", "firebase_installation_id").Msg("signup_blocked_hard_ban_evasion")
-		return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée depuis cet appareil.", nil)
 	}
 
 	attRes, errAtt := attestation_service.VerifySignupAttestation(ctx, attestation_service.AttestationRequest{
@@ -233,6 +228,10 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 
 	// ── ÉTAPE 3 : MISE EN CACHE IMMÉDIATE (L1 RAM - Évite les latences) ────
 
+	if errCache := cache_service.SetUserAuthInCache(ctx, userPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_auth_cache_set_failed")
+	}
+
 	if errCache := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errCache != nil {
 		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_timeline_init_failed")
 	}
@@ -249,20 +248,23 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_settings_cache_set_failed")
 	}
 
-	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (Write-Behind vers L2/L3) ─────────
+	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (Write-Behind en 1 seul pipeline) ──
 
-	if errQueue := redis.EnqueueDB(ctx, newUserID, 0, redis.EntityUser, redis.ActionCreate, userPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("signup_user_enqueue_failed")
+	enqueueBatch := make([]redis.EnqueueItem, 0, 4)
+	enqueueBatch = append(enqueueBatch,
+		redis.EnqueueItem{ID: newUserID, PartitionKey: 0, Entity: redis.EntityUser, Action: redis.ActionCreate, Data: userPayload, Target: redis.TargetAll},
+		redis.EnqueueItem{ID: newSessionID, PartitionKey: newUserID, Entity: redis.EntitySession, Action: redis.ActionCreate, Data: sessionPayload, Target: redis.TargetAll},
+		redis.EnqueueItem{ID: settingsID, PartitionKey: newUserID, Entity: redis.EntityUserSettings, Action: redis.ActionCreate, Data: userSettingsPayload, Target: redis.TargetAll},
+	)
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
+	if lcenOK {
+		enqueueBatch = append(enqueueBatch, lcenItem)
 	}
-
-	if errQueue := redis.EnqueueDB(ctx, newSessionID, newUserID, redis.EntitySession, redis.ActionCreate, sessionPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(newSessionID).Action(numan_log.ActionCreate).Msg("signup_session_enqueue_failed")
+	if errQueue := redis.EnqueueDBBatch(ctx, enqueueBatch); errQueue != nil {
+		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("signup_batch_enqueue_failed")
+	} else if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
 	}
-
-	if errQueue := redis.EnqueueDB(ctx, settingsID, newUserID, redis.EntityUserSettings, redis.ActionCreate, userSettingsPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity("user_settings", settingsID).Action(numan_log.ActionCreate).Msg("signup_user_settings_enqueue_failed")
-	}
-	compliance_service.RecordLCENEvent(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
 
 	if riskAssessment.ShouldSilentQuarantine {
 		anti_ban_service.RaiseModerationEvasionAlert(ctx, newUserID, riskAssessment.RiskScore, riskAssessment.Signals, "silent_quarantine_on_signup")

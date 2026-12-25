@@ -37,7 +37,11 @@ func FuncGetMessageReactionsPaginated(ctx context.Context, messageID int64, befo
 		}
 	}()
 
-	reactions := make([]message_models.MessageReactionPayload, 0)
+	capHint := limit
+	if capHint < 0 {
+		capHint = 0
+	}
+	reactions := make([]message_models.MessageReactionPayload, 0, capHint)
 	for rows.Next() {
 		var r message_models.MessageReactionPayload
 		if err := rows.Scan(&r.ID, &r.MessageID, &r.UserID, &r.Reaction, &r.CreatedAt); err == nil {

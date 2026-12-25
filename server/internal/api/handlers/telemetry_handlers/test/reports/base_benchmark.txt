@@ -1,0 +1,11 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — telemetry_handlers
+  Date: 2026-12-24T16:51:07+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkSyncTelemetryHandler              | PATCH /sync/telemetry (L1 hit) |     1179 |       924477 |     0.9245 |      22817 |        445
+BenchmarkSyncTelemetryHandler_ColdMiss     | PATCH /sync/telemetry (cold miss) |     1670 |       770471 |     0.7705 |      18501 |        436
+BenchmarkSyncTelemetryHandler_BatchEvents  | PATCH /sync/telemetry (50 events) |      328 |      3919664 |     3.9197 |     365014 |       3443
+BenchmarkSyncTelemetryStress               | PATCH /sync/telemetry (parallel stress) |     1186 |       995012 |     0.9950 |     193938 |       1932
+====================================================================================================

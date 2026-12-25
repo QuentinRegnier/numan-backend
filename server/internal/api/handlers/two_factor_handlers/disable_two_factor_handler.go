@@ -1,6 +1,7 @@
 package two_factor_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
@@ -86,7 +87,7 @@ func DisableTwoFactorHandler(c *gin.Context) {
 	}
 
 	var input two_factor_models.DisableTwoFactorInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format de requête invalide.", err))
 		return
 	}

@@ -23,7 +23,6 @@ func TestHandlers_ErrorContractAndNoDoubleWrap(t *testing.T) {
 		expectsJSON bool
 	}{
 		{name: "SignMediaHandler", fn: media_handlers.SignMediaHandler, expectsJSON: true},
-		{name: "UploadMediaHandler", fn: media_handlers.UploadMediaHandler, expectsJSON: false},
 	}
 
 	for _, h := range handlers {

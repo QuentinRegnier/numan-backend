@@ -13,7 +13,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 )
@@ -67,13 +66,13 @@ func AdminRedactMessageService(
 		if errL2 := mongo.FuncRedactMessageContentL2(ctx, input.MessageID, message_models.GDPRRedactedMessagePlaceholder, input.PurgeAttachments, nowMs); errL2 != nil {
 			numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).MessageID(input.MessageID).ConversationID(input.ConversationID).Msg("gdpr_redact_message_l2_failed")
 		}
-		if errDel := object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(input.MessageID).Msg("gdpr_redact_message_cache_evict_failed")
-		}
+		batch := redis.NewPurgeBatch()
+		batch.UnlinkInt64(redis.Messages, input.MessageID)
 		for _, mid := range purgedMediaIDs {
-			if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
-				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).MessageID(input.MessageID).Msg("gdpr_redact_media_cache_evict_failed")
-			}
+			batch.UnlinkInt64(redis.Media, mid)
+		}
+		if _, errBatch := batch.Exec(ctx); errBatch != nil {
+			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).MessageID(input.MessageID).Msg("gdpr_redact_cache_evict_failed")
 		}
 
 		wsPayload := map[string]any{
@@ -100,11 +99,6 @@ func AdminRedactMessageService(
 			if errMed != nil {
 				return gdpr_models.AdminRedactMessageOutput{}, errMed
 			}
-			for _, mid := range purgedMediaIDs {
-				if errDel := object_cache_service.DeleteMediaFromObjectCache(ctx, mid); errDel != nil {
-					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MediaID(mid).MessageID(input.MessageID).Msg("gdpr_hard_delete_media_cache_evict_failed")
-				}
-			}
 		}
 
 		// Atomic Write-Behind physical hard delete across PostgreSQL L3 + MongoDB L2
@@ -123,14 +117,15 @@ func AdminRedactMessageService(
 			return gdpr_models.AdminRedactMessageOutput{}, numan_error.NewInternal(errQ)
 		}
 
-		// Immediate L1 eviction (Object Cache + Conversation MessagesIndex ZSET)
-		if errDel := object_cache_service.DeleteMessageFromObjectCache(ctx, input.MessageID); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).MessageID(input.MessageID).Msg("gdpr_hard_delete_message_cache_evict_failed")
+		// Immediate L1 eviction (Object Cache + Media + Conversation MessagesIndex ZSET) in 1 batch
+		batch := redis.NewPurgeBatch()
+		batch.UnlinkInt64(redis.Messages, input.MessageID)
+		for _, mid := range purgedMediaIDs {
+			batch.UnlinkInt64(redis.Media, mid)
 		}
-		if redis.MessagesIndex != nil && redis.MessagesIndex.IsReady() {
-			if errRem := redis.MessagesIndex.ZRem(ctx, input.ConversationID, strconv.FormatInt(input.MessageID, 10)); errRem != nil {
-				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).MessageID(input.MessageID).Msg("gdpr_hard_delete_message_index_remove_failed")
-			}
+		batch.ZRem(redis.MessagesIndex, input.ConversationID, strconv.FormatInt(input.MessageID, 10))
+		if _, errBatch := batch.Exec(ctx); errBatch != nil {
+			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).MessageID(input.MessageID).Msg("gdpr_hard_delete_l1_evict_failed")
 		}
 
 		if errWS := realtime_service.BroadcastToConversation(ctx, input.ConversationID, "message.deleted", map[string]any{

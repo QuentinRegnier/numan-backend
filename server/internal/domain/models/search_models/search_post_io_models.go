@@ -13,6 +13,7 @@ import (
 type SearchPostInput struct {
 	Query  string `json:"query" binding:"omitempty"`
 	Filter string `json:"filter" binding:"omitempty,oneof=views likes comments recent oldest trend"`
+	Lang   int    `json:"lang,omitempty" binding:"omitempty"`
 	Offset int64  `form:"offset" json:"offset" binding:"gte=0"`
 	Limit  int64  `json:"limit" binding:"omitempty,min=1,max=50"`
 }
@@ -40,6 +41,9 @@ func (p *SearchPostInput) Validate() error {
 		default:
 			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le filtre de recherche est invalide.", nil)
 		}
+	}
+	if p.Lang != variables.LangLegacyUnknown && !variables.IsSupportedLanguage(p.Lang) {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La langue de recherche est invalide.", nil)
 	}
 	if p.Offset < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'offset de pagination ne peut pas être négatif.", nil)

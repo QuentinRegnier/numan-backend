@@ -1,6 +1,7 @@
 package auth_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -105,7 +106,7 @@ func AddCertificationHandler(c *gin.Context) {
 
 	// 2. Lecture et validation stricte du JSON
 	var input auth_models.AddCertificationInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Les données de certification (JSON) sont invalides.", err))
 		return
 	}
@@ -118,5 +119,5 @@ func AddCertificationHandler(c *gin.Context) {
 	}
 
 	// 4. Réponse HTTP
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

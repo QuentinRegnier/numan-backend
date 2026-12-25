@@ -1,0 +1,19 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — member_handlers
+  Date: 2026-12-25T05:08:41+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAcceptCommunityRequestHandler     | POST /conversation/community/members/requests/accept |      183 |      1688140 |     1.6881 |      22508 |        342
+BenchmarkBanMemberHandler                  | DELETE /group/user/ban/set     |      432 |       750624 |     0.7506 |      17819 |        250
+BenchmarkDemoteMemberHandler               | DELETE /group/promote/delete   |      358 |       824459 |     0.8245 |      18548 |        257
+BenchmarkGetBannedMembersHandler           | POST /group/user/ban/get       |      730 |       609747 |     0.6097 |      12083 |         71
+BenchmarkGetCommunityRequestsHandler       | POST /conversation/community/members/requests/get |      428 |       647599 |     0.6476 |      22828 |        163
+BenchmarkGetConversationMembersHandler     | POST /conversation/members/get |      423 |       642351 |     0.6424 |      13970 |        113
+BenchmarkGetMutedMembersHandler            | POST /conversations/members/muted |      685 |       432224 |     0.4322 |       8686 |         59
+BenchmarkMuteMemberHandler                 | POST /conversations/members/mute |      363 |       900367 |     0.9004 |      36497 |        539
+BenchmarkPromoteMemberHandler              | POST /group/promote/set        |      298 |       978438 |     0.9784 |      19040 |        265
+BenchmarkRefuseCommunityRequestHandler     | POST /conversation/community/members/requests/refusal |      302 |       891324 |     0.8913 |      13333 |        179
+BenchmarkUnbanMembersHandler               | POST /group/user/ban/delete    |      508 |       636965 |     0.6370 |      10681 |        113
+BenchmarkUpdateMemberSettingsHandler       | PATCH /conversation/settings   |      508 |       590727 |     0.5907 |      11280 |        136
+====================================================================================================

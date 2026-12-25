@@ -2,7 +2,7 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"os"
 	"strconv"
 	"sync"

@@ -18,15 +18,17 @@ import (
 
 func BenchmarkSendTwoFactorEmailCodeHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", variables.TwoFactorBitEmail), nil)
-	b.Cleanup(dbCleanup)
-
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", variables.TwoFactorBitEmail)
+
 	if err := cache_service.SavePreAuthSession(ctx, auth_models.PreAuthSession{
 		Token:            "bench-send-email-1",
 		Flow:             "login",
-		UserID:           42,
+		UserID:           userID,
 		Method:           variables.TwoFactorMethodEmail,
 		AvailableMethods: []int{variables.TwoFactorMethodEmail},
 		CreatedAt:        domain.NowMillis(),

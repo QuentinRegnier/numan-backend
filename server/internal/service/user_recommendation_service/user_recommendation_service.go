@@ -9,7 +9,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_recommendation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -137,31 +136,37 @@ func GetUserRecommendations(
 }
 
 // hydrateRecommendedUsers hydrate une tranche d'identifiants recommandés en UserLiteView
-// via un MGET groupé en L1 suivi d'un fallback unitaire, tout en préservant l'ordre exact de classement Redis.
+// via un MGET groupé en L1 suivi de résolutions groupées des avatars et de la présence,
+// tout en préservant l'ordre exact de classement Redis.
 func hydrateRecommendedUsers(ctx context.Context, callerID int64, recommendedIDs []int64) []auth_models.UserLiteView {
 	if len(recommendedIDs) == 0 {
 		return make([]auth_models.UserLiteView, 0)
 	}
 
-	liteByID := make(map[int64]lite_models.UserLiteRequest, len(recommendedIDs))
-
+	var mgetFound map[int64][]byte
 	if redis.UsersLite != nil {
 		if mgetRes, errMGet := redis.UsersLite.GetMany(ctx, recommendedIDs); errMGet == nil && mgetRes != nil {
-			for uID, rawBytes := range mgetRes.Found {
-				var uLite lite_models.UserLiteRequest
-				if errUnmarshal := msgpack.Unmarshal(rawBytes, &uLite); errUnmarshal == nil && uLite.ID != 0 {
-					liteByID[uID] = uLite
-				}
-			}
+			mgetFound = mgetRes.Found
 		}
 	}
 
 	hydrated := make([]auth_models.UserLiteView, 0, len(recommendedIDs))
+	var avatarReqs []media_service.AvatarMediaRequest
+	var avatarIdx []int
+	var onlineIDs []int64
+	var onlineIdx []int
+
 	for _, targetID := range recommendedIDs {
 		if targetID <= 0 || targetID == callerID {
 			continue
 		}
-		uLite, found := liteByID[targetID]
+		var uLite lite_models.UserLiteRequest
+		found := false
+		if rawBytes, ok := mgetFound[targetID]; ok {
+			if errUnmarshal := msgpack.Unmarshal(rawBytes, &uLite); errUnmarshal == nil && uLite.ID != 0 {
+				found = true
+			}
+		}
 		if !found {
 			fetchedLite, errFetch := cache_service.GetUserLite(ctx, targetID)
 			if errFetch != nil || fetchedLite.ID == 0 {
@@ -170,23 +175,40 @@ func hydrateRecommendedUsers(ctx context.Context, callerID int64, recommendedIDs
 			uLite = fetchedLite
 		}
 
-		var avatarView media_models.MediaView
+		pos := len(hydrated)
+		hydrated = append(hydrated, auth_models.UserLiteView{
+			User: uLite,
+		})
+
 		if uLite.ProfilePictureID > 0 {
-			if generatedAvatar, errMedia := media_service.GenerateMediaViewCascade(ctx, uLite.ProfilePictureID, uLite.ID, 0, callerID); errMedia == nil {
-				avatarView = generatedAvatar
+			avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+				MediaID:  uLite.ProfilePictureID,
+				AuthorID: uLite.ID,
+			})
+			avatarIdx = append(avatarIdx, pos)
+		}
+		if uLite.ShowOnlineStatus {
+			onlineIDs = append(onlineIDs, uLite.ID)
+			onlineIdx = append(onlineIdx, pos)
+		}
+	}
+
+	if len(avatarReqs) > 0 {
+		views, errs := media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		for i, pos := range avatarIdx {
+			if i < len(views) && (i >= len(errs) || errs[i] == nil) {
+				hydrated[pos].Avatar = views[i]
 			}
 		}
+	}
 
-		isOnline := false
-		if uLite.ShowOnlineStatus {
-			isOnline = cache_service.IsUserOnline(ctx, uLite.ID)
+	if len(onlineIDs) > 0 {
+		onlineStates := cache_service.AreUsersOnlineSlice(ctx, onlineIDs)
+		for i, pos := range onlineIdx {
+			if i < len(onlineStates) {
+				hydrated[pos].IsOnline = onlineStates[i]
+			}
 		}
-
-		hydrated = append(hydrated, auth_models.UserLiteView{
-			User:     uLite,
-			Avatar:   avatarView,
-			IsOnline: isOnline,
-		})
 	}
 
 	return hydrated
@@ -216,28 +238,15 @@ func SkipUserRecommendation(
 		)
 	}
 
-	// 1. Écriture synchrone dans le Cuckoo Filter L1 Redis (succès obligatoire pour valider la requête)
-	if errL1 := cache_service.AddUserRecoSkipToCuckoo(ctx, callerID, input.SkippedUserID); errL1 != nil {
-		// Error already wrapped by cache_service.AddUserRecoSkipToCuckoo; propagate it without wrapping again.
-		return user_recommendation_models.SkipUserRecommendationOutput{}, errL1
-	}
-
-	// 2. Persistance asynchrone vers MongoDB L2 (collection user_reco_skips)
+	// 1. Écriture synchrone dans le Cuckoo Filter L1 Redis, puis pipeline unique ZREM×4 + EnqueueDB L2 MongoDB
 	skipPayload := user_recommendation_models.UserRecoSkipPayload{
 		UserID:        callerID,
 		SkippedUserID: input.SkippedUserID,
 		CreatedAt:     time.Now().UTC(),
 	}
-	if errQueue := redis.EnqueueDB(
-		ctx,
-		callerID,
-		input.SkippedUserID,
-		redis.EntityUserRecoSkip,
-		redis.ActionCreate,
-		skipPayload,
-		redis.TargetMongo,
-	); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(input.SkippedUserID).Action(numan_log.ActionSync).Msg("user_reco_skip_enqueue_failed")
+	if errSkip := cache_service.AddUserRecoSkipToCuckooAndEnqueue(ctx, callerID, input.SkippedUserID, skipPayload); errSkip != nil {
+		// Error already wrapped by cache_service.AddUserRecoSkipToCuckooAndEnqueue; propagate it without wrapping again.
+		return user_recommendation_models.SkipUserRecommendationOutput{}, errSkip
 	}
 
 	return user_recommendation_models.SkipUserRecommendationOutput{
@@ -460,9 +469,9 @@ func loadUserProfileAndSettings(ctx context.Context, userID int64) (auth_models.
 	var settingsPayload user_settings_models.UserSettingsPayload
 	foundUser := false
 
-	// 1. Tentative Object Cache L1 (Users)
-	if redis.Users != nil {
-		if err := redis.Users.GetObject(ctx, userID, &userPayload); err == nil && userPayload.ID != 0 {
+	// 1. Tentative Tier 1 Core L1 (UsersAuth)
+	if redis.UsersAuth != nil {
+		if err := redis.UsersAuth.GetObjectInt64(ctx, userID, &userPayload); err == nil && userPayload.ID != 0 {
 			foundUser = true
 		}
 	}
@@ -602,10 +611,10 @@ func filterEligibleCandidatesBatch(ctx context.Context, candidateIDs []int64) ([
 	viable := make([]int64, 0, len(candidateIDs))
 	metaMap := make(map[int64]candidateMetadata, len(candidateIDs))
 
-	// 1. Batch MGET sur redis.Users (Object Cache L1)
+	// 1. Batch MGET sur redis.UsersAuth (Tier 1 Core L1)
 	foundInUsers := make(map[int64]auth_models.UserPayload, len(candidateIDs))
-	if redis.Users != nil {
-		if res, err := redis.Users.GetMany(ctx, candidateIDs); err == nil && res != nil {
+	if redis.UsersAuth != nil {
+		if res, err := redis.UsersAuth.GetMany(ctx, candidateIDs); err == nil && res != nil {
 			for uID, raw := range res.Found {
 				var u auth_models.UserPayload
 				if err := msgpack.Unmarshal(raw, &u); err == nil && u.ID != 0 {

@@ -62,6 +62,7 @@ func TestSearchServices_ValidationAndPagination(t *testing.T) {
 	postOut, errPost := search_service.SearchPosts(ctx, 1, search_models.SearchPostInput{
 		Query:  "",
 		Filter: variables.SearchFilterLikes,
+		Lang:   variables.LangLegacyUnknown,
 		Offset: 0,
 		Limit:  10,
 	})

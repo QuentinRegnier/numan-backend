@@ -2,6 +2,7 @@ package two_factor_handlers_benchmark_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,14 +15,17 @@ import (
 
 func BenchmarkDisableTwoFactorHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "bench-pw-hash", "", variables.TwoFactorBitEmail), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "bench-pw-hash", "", variables.TwoFactorBitEmail)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-2fa-disable")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.POST("/auth/2fa/disable", two_factor_handlers.DisableTwoFactorHandler)

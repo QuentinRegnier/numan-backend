@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	_ "github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
@@ -95,5 +96,5 @@ func ResumeSchedulerHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

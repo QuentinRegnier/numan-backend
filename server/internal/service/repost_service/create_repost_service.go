@@ -22,6 +22,15 @@ func CreateRepost(ctx context.Context, callerID int64, input repost_models.Creat
 	if err := input.Validate(); err != nil {
 		return repost_models.CreateRepostOutput{}, err
 	}
+	return createRepostValidated(ctx, callerID, input)
+}
+
+// CreateRepostValidated exécute CreateRepost en supposant input déjà validé par l'appelant.
+func CreateRepostValidated(ctx context.Context, callerID int64, input repost_models.CreateRepostInput) (repost_models.CreateRepostOutput, error) {
+	return createRepostValidated(ctx, callerID, input)
+}
+
+func createRepostValidated(ctx context.Context, callerID int64, input repost_models.CreateRepostInput) (repost_models.CreateRepostOutput, error) {
 	if callerID <= 0 {
 		return repost_models.CreateRepostOutput{}, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
@@ -33,19 +42,24 @@ func CreateRepost(ctx context.Context, callerID int64, input repost_models.Creat
 	// 1. Règle anti-chaîne : résolution vers le post original racine
 	rootPostID := cache_service.ResolveRootPostIDCascade(ctx, input.PostID)
 
-	// 2. Chargement du post original (L1 -> L2 -> L3) et contrôle de visibilité / blocage
-	posts, errLoad := object_cache_service.GetPostsView(ctx, []int64{rootPostID})
-	if errLoad != nil {
-		return repost_models.CreateRepostOutput{}, errLoad
+	// 2. Chargement du post original (fast-path L1 direct -> fallback cascade L1/L2/L3) et contrôle de visibilité / blocage
+	var targetPost post_models.PostPayload
+	if cached, errCache := object_cache_service.GetPostFromObjectCache(ctx, rootPostID); errCache == nil && cached.ID > 0 {
+		targetPost = cached
+	} else {
+		posts, errLoad := object_cache_service.GetPostsView(ctx, []int64{rootPostID})
+		if errLoad != nil {
+			return repost_models.CreateRepostOutput{}, errLoad
+		}
+		if len(posts) == 0 || posts[0].ID <= 0 {
+			return repost_models.CreateRepostOutput{}, numan_error.NewNotFound(
+				numan_error.CodeNotFound,
+				"Publication introuvable.",
+				nil,
+			)
+		}
+		targetPost = posts[0]
 	}
-	if len(posts) == 0 || posts[0].ID <= 0 {
-		return repost_models.CreateRepostOutput{}, numan_error.NewNotFound(
-			numan_error.CodeNotFound,
-			"Publication introuvable.",
-			nil,
-		)
-	}
-	targetPost := posts[0]
 
 	// Statut supprimé ou modéré -> 404 NotFound
 	if targetPost.Visibility == variables.PostVisibilityDeleted || targetPost.Visibility == variables.PostVisibilityModerated {
@@ -56,10 +70,10 @@ func CreateRepost(ctx context.Context, callerID int64, input repost_models.Creat
 		)
 	}
 
-	// Blocage bidirectionnel auteur <-> lecteur -> 404 NotFound (stealth)
+	// Blocage bidirectionnel auteur <-> lecteur -> 404 NotFound (stealth, 1 seul RTT L1 pipeline)
 	if targetPost.UserID != callerID {
-		if cache_service.RelationValue(ctx, targetPost.UserID, callerID) == variables.RelationStateBlocked ||
-			cache_service.RelationValue(ctx, callerID, targetPost.UserID) == variables.RelationStateBlocked {
+		authorToCaller, callerToAuthor := cache_service.BilateralRelationValues(ctx, targetPost.UserID, callerID)
+		if authorToCaller == variables.RelationStateBlocked || callerToAuthor == variables.RelationStateBlocked {
 			return repost_models.CreateRepostOutput{}, numan_error.NewNotFound(
 				numan_error.CodeNotFound,
 				"Publication introuvable.",
@@ -101,7 +115,7 @@ func CreateRepost(ctx context.Context, callerID int64, input repost_models.Creat
 	}
 
 	// 5. Mises à jour synchrones L1 (<5ms) : Object Cache, user_reposts_index, repost_count
-	if errObj := cache_service.SetRepostInObjectCache(ctx, payload); errObj != nil {
+	if errObj := cache_service.SetRepostInObjectCacheValidated(ctx, payload); errObj != nil {
 		numan_log.Warn(ctx).Err(errObj).Dep(numan_log.DepRedis).PostID(rootPostID).Int64("repost_id", repostID).Msg("repost_l1_object_set_failed")
 	}
 	if errIdx := cache_service.AddRepostToUserIndex(ctx, callerID, repostID, rootPostID, nowMs); errIdx != nil {
@@ -136,11 +150,9 @@ func CreateRepost(ctx context.Context, callerID int64, input repost_models.Creat
 	}, nil
 }
 
-// incrementPostRepostCountL1 met à jour le compteur dénormalisé repost_count en L1 avec garde-fou >= 0.
+// incrementPostRepostCountL1 met à jour le compteur dénormalisé repost_count en L1 avec garde-fou >= 0
+// à partir du snapshot post déjà chargé (sans double lecture Redis).
 func incrementPostRepostCountL1(ctx context.Context, post post_models.PostPayload, delta int) post_models.PostPayload {
-	if cached, err := object_cache_service.GetPostFromObjectCache(ctx, post.ID); err == nil && cached.ID > 0 {
-		post = cached
-	}
 	post.RepostCount += delta
 	if post.RepostCount < 0 {
 		post.RepostCount = 0

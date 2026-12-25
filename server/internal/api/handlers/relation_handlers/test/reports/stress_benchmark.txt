@@ -1,0 +1,34 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — relation_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-25T22:44:31+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressBlock_Redis                   | POST /block/set              | redis    | 250 rels     |     2217 |       126003 |     0.1260 |       7315 |         39
+BenchmarkStressBlock_Mongo                   | POST /block/set              | mongo    | 250 rels     |      180 |      1658335 |     1.6583 |      21458 |        324
+BenchmarkStressBlock_Postgres                | POST /block/set              | postgres | 250 rels     |      195 |      1493833 |     1.4938 |      21579 |        325
+BenchmarkStressUnBlock_Redis                 | DELETE /block/delete         | redis    | 250 rels     |      782 |       383244 |     0.3832 |      10278 |        119
+BenchmarkStressUnBlock_Mongo                 | DELETE /block/delete         | mongo    | 250 rels     |      798 |       384697 |     0.3847 |      10301 |        119
+BenchmarkStressUnBlock_Postgres              | DELETE /block/delete         | postgres | 250 rels     |      831 |       384804 |     0.3848 |      10326 |        119
+BenchmarkStressFollow_Redis                  | POST /follow/set             | redis    | 250 rels     |     2163 |       122986 |     0.1230 |       7335 |         40
+BenchmarkStressFollow_Mongo                  | POST /follow/set             | mongo    | 250 rels     |      316 |       890339 |     0.8903 |      16270 |        173
+BenchmarkStressFollow_Postgres               | POST /follow/set             | postgres | 250 rels     |      396 |       735429 |     0.7354 |      16267 |        173
+BenchmarkStressUnFollow_Redis                | DELETE /follow/delete        | redis    | 250 rels     |      541 |       483790 |     0.4838 |      13596 |        192
+BenchmarkStressUnFollow_Mongo                | DELETE /follow/delete        | mongo    | 250 rels     |      775 |       391856 |     0.3919 |      10334 |        120
+BenchmarkStressUnFollow_Postgres             | DELETE /follow/delete        | postgres | 250 rels     |      752 |       387835 |     0.3878 |      10335 |        120
+BenchmarkStressFriend_Redis                  | POST /friend/set             | redis    | 250 rels     |     2194 |       124294 |     0.1243 |       7339 |         40
+BenchmarkStressFriend_Mongo                  | POST /friend/set             | mongo    | 250 rels     |      328 |       882390 |     0.8824 |      16266 |        173
+BenchmarkStressFriend_Postgres               | POST /friend/set             | postgres | 250 rels     |      404 |       732485 |     0.7325 |      16241 |        173
+BenchmarkStressUnFriend_Redis                | DELETE /friend/delete        | redis    | 250 rels     |      706 |       505246 |     0.5052 |      14213 |        204
+BenchmarkStressUnFriend_Mongo                | DELETE /friend/delete        | mongo    | 250 rels     |      760 |       404716 |     0.4047 |      10900 |        132
+BenchmarkStressUnFriend_Postgres             | DELETE /friend/delete        | postgres | 250 rels     |      769 |       403307 |     0.4033 |      10898 |        132
+BenchmarkStressGetBlocked_Redis              | POST /block/get              | redis    | 50/250 rels  |      369 |       833107 |     0.8331 |     150152 |        921
+BenchmarkStressGetBlocked_Mongo              | POST /block/get              | mongo    | 50/250 rels  |       74 |      3496893 |     3.4969 |     242927 |       1684
+BenchmarkStressGetBlocked_Postgres           | POST /block/get              | postgres | 50/250 rels  |       94 |      3175975 |     3.1760 |     238106 |       1683
+BenchmarkStressGetFollowers_Redis            | POST /follow/get             | redis    | 50/250 rels  |      361 |       836671 |     0.8367 |     154232 |        922
+BenchmarkStressGetFollowers_Mongo            | POST /follow/get             | mongo    | 50/250 rels  |       76 |      3538833 |     3.5388 |     236362 |       1531
+BenchmarkStressGetFollowers_Postgres         | POST /follow/get             | postgres | 50/250 rels  |       82 |      3368502 |     3.3685 |     244929 |       1534
+BenchmarkStressGetFriends_Redis              | POST /friend/get             | redis    | 50/250 rels  |      367 |       830629 |     0.8306 |     149279 |        921
+BenchmarkStressGetFriends_Mongo              | POST /friend/get             | mongo    | 50/250 rels  |      292 |       976001 |     0.9760 |      10475 |         78
+BenchmarkStressGetFriends_Postgres           | POST /friend/get             | postgres | 50/250 rels  |      363 |       940983 |     0.9410 |      10477 |         78
+========================================================================================================================

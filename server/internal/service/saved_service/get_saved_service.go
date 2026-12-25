@@ -44,13 +44,19 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 		savedPayloadsFromMongo, errMongo := mongo.MongoLoadSavedPosts(ctx, callerID, input.Limit, input.Offset)
 
 		if errMongo == nil && len(savedPayloadsFromMongo) > 0 {
+			targetPostIDs = make([]int64, 0, len(savedPayloadsFromMongo))
+			zsetHealItems := make([]redis.ZAddItem, 0, len(savedPayloadsFromMongo))
 			for _, savedPayload := range savedPayloadsFromMongo {
 				targetPostIDs = append(targetPostIDs, savedPayload.PostID)
+				zsetHealItems = append(zsetHealItems, redis.ZAddItem{
+					Score:  float64(savedPayload.CreatedAt),
+					Member: savedPayload.PostID,
+				})
+			}
 
-				// AUTO-GUÉRISON L1 (ZSET)
-				if errRehydrate := object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt)); errRehydrate != nil {
-					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).PostID(savedPayload.PostID).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l2_failed")
-				}
+			// AUTO-GUÉRISON L1 (ZSET en 1 seul RTT)
+			if errRehydrate := object_cache_service.AddSavedToZSETBatch(ctx, callerID, zsetHealItems); errRehydrate != nil {
+				numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l2_failed")
 			}
 		} else {
 
@@ -62,23 +68,39 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 			}
 
 			if len(savedPayloadsFromPostgres) > 0 {
+				targetPostIDs = make([]int64, 0, len(savedPayloadsFromPostgres))
+				zsetHealItems := make([]redis.ZAddItem, 0, len(savedPayloadsFromPostgres))
+				l2HealItems := make([]redis.EnqueueItem, 0, len(savedPayloadsFromPostgres))
 				for _, savedPayload := range savedPayloadsFromPostgres {
 					targetPostIDs = append(targetPostIDs, savedPayload.PostID)
+					zsetHealItems = append(zsetHealItems, redis.ZAddItem{
+						Score:  float64(savedPayload.CreatedAt),
+						Member: savedPayload.PostID,
+					})
 
-					// AUTO-GUÉRISON L1 (Synchrone en RAM)
-					if errRehydrate := object_cache_service.AddSavedToZSET(ctx, callerID, savedPayload.PostID, float64(savedPayload.CreatedAt)); errRehydrate != nil {
-						numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).PostID(savedPayload.PostID).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l3_failed")
-					}
-
-					// AUTO-GUÉRISON L2 (Asynchrone via Workers)
-					go func(payload saved_models.SavedPayload) {
-						backgroundCtx := numan_log.DetachContext(ctx)
-						// PartitionKey = UserID pour centraliser les favoris d'un même utilisateur
-						if errQueue := redis.EnqueueDB(backgroundCtx, payload.ID, payload.UserID, redis.EntitySaved, redis.ActionUpdate, payload, redis.TargetMongo); errQueue != nil {
-							numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).PostID(payload.PostID).Action(numan_log.ActionHydrate).Msg("saved_l2_heal_enqueue_failed")
-						}
-					}(savedPayload)
+					// PartitionKey = UserID pour centraliser les favoris d'un même utilisateur
+					l2HealItems = append(l2HealItems, redis.EnqueueItem{
+						ID:           savedPayload.ID,
+						PartitionKey: savedPayload.UserID,
+						Entity:       redis.EntitySaved,
+						Action:       redis.ActionUpdate,
+						Data:         savedPayload,
+						Target:       redis.TargetMongo,
+					})
 				}
+
+				// AUTO-GUÉRISON L1 (Synchrone en RAM en 1 seul RTT)
+				if errRehydrate := object_cache_service.AddSavedToZSETBatch(ctx, callerID, zsetHealItems); errRehydrate != nil {
+					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l3_failed")
+				}
+
+				// AUTO-GUÉRISON L2 (Asynchrone en un seul batch via Workers)
+				go func(items []redis.EnqueueItem) {
+					backgroundCtx := numan_log.DetachContext(ctx)
+					if errQueue := redis.EnqueueDBBatch(backgroundCtx, items); errQueue != nil {
+						numan_log.Warn(backgroundCtx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("saved_l2_heal_enqueue_failed")
+					}
+				}(l2HealItems)
 			}
 		}
 	}

@@ -21,9 +21,10 @@ import (
 func BenchmarkListArticlesHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
 	b.Setenv("PUBLIC_MEDIA_BASE_URL", "https://cdn.numan.app/public")
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	now := domain.NowMillis()
 	require.NoError(b, object_cache_service.SetMediaInObjectCache(ctx, media_models.MediaPayload{
 		ID: 8201, OwnerID: 9001, StoragePath: "articles/doc.md", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now,

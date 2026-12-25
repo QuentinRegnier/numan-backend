@@ -19,6 +19,15 @@ func DeleteRepost(ctx context.Context, callerID int64, input repost_models.Delet
 	if err := input.Validate(); err != nil {
 		return err
 	}
+	return deleteRepostValidated(ctx, callerID, input)
+}
+
+// DeleteRepostValidated exécute DeleteRepost en supposant input déjà validé par l'appelant.
+func DeleteRepostValidated(ctx context.Context, callerID int64, input repost_models.DeleteRepostInput) error {
+	return deleteRepostValidated(ctx, callerID, input)
+}
+
+func deleteRepostValidated(ctx context.Context, callerID int64, input repost_models.DeleteRepostInput) error {
 	if callerID <= 0 {
 		return numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,

@@ -1,0 +1,22 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — sync_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-25T04:48:48+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetDeltas_Redis               | POST /sync/deltas            | redis    | 250 deltas   |     1886 |       161850 |     0.1618 |      17069 |        293
+BenchmarkStressGetDeltas_Mongo               | POST /sync/deltas            | mongo    | 250 deltas   |     2329 |       134700 |     0.1347 |       7627 |         42
+BenchmarkStressGetDeltas_Postgres            | POST /sync/deltas            | postgres | 250 deltas   |     2318 |       196586 |     0.1966 |       7626 |         42
+BenchmarkStressSyncActivity_Redis            | POST /sync/activity          | redis    | 200 notifs   |      164 |      1864011 |     1.8640 |     248957 |       2151
+BenchmarkStressSyncActivity_Mongo            | POST /sync/activity          | mongo    | 200 notifs   |       74 |      3939889 |     3.9399 |    1332928 |      12647
+BenchmarkStressSyncActivity_Postgres         | POST /sync/activity          | postgres | 200 notifs   |      674 |       425076 |     0.4251 |      22423 |        143
+BenchmarkStressSyncIdentity_Redis            | POST /sync/identity          | redis    | 500 users    |      367 |       788221 |     0.7882 |      22628 |        207
+BenchmarkStressSyncIdentity_Mongo            | POST /sync/identity          | mongo    | 500 users    |      260 |      1161296 |     1.1613 |      39765 |        454
+BenchmarkStressSyncIdentity_Postgres         | POST /sync/identity          | postgres | 500 users    |      181 |      1623020 |     1.6230 |      48379 |        607
+BenchmarkStressSyncInbox_Redis               | POST /sync/inbox             | redis    | 120 convs    |      192 |      1511152 |     1.5112 |     144682 |       2151
+BenchmarkStressSyncInbox_Mongo               | POST /sync/inbox             | mongo    | 120 convs    |      202 |      1411020 |     1.4110 |      27447 |        424
+BenchmarkStressSyncInbox_Postgres            | POST /sync/inbox             | postgres | 120 convs    |      183 |      1598979 |     1.5990 |      34218 |        489
+BenchmarkStressSyncMessages_Redis            | POST /sync/messages          | redis    | 300 msgs     |       88 |      3693836 |     3.6938 |    1147046 |       8485
+BenchmarkStressSyncMessages_Mongo            | POST /sync/messages          | mongo    | 300 msgs     |      526 |       570310 |     0.5703 |      16780 |        179
+BenchmarkStressSyncMessages_Postgres         | POST /sync/messages          | postgres | 300 msgs     |      331 |       861769 |     0.8618 |      19702 |        239
+========================================================================================================================

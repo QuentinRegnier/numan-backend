@@ -20,8 +20,9 @@ import (
 
 func BenchmarkDeletePostHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	nowMs := domain.NowMillis()
 
 	r := gin.New()

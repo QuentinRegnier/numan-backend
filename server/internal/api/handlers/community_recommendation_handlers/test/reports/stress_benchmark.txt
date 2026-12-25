@@ -1,0 +1,19 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — community_recommendation_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:47:35+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetCommunityRecos_Redis       | POST /communities/recommendations | redis    | 120c/250f    |     1338 |      1009112 |     1.0091 |     201327 |       3348
+BenchmarkStressGetCommunityRecos_Mongo       | POST /communities/recommendations | mongo    | 120c/250f    |     9200 |       126951 |     0.1270 |       8057 |         56
+BenchmarkStressGetCommunityRecos_Postgres    | POST /communities/recommendations | postgres | 120c/250f    |     9006 |       129247 |     0.1292 |       8057 |         56
+BenchmarkStressPinCommunity_Redis            | POST /admin/communities/pin  | redis    | 120 convs    |     1866 |       656054 |     0.6561 |      13888 |        155
+BenchmarkStressPinCommunity_Mongo            | POST /admin/communities/pin  | mongo    | 120 convs    |      915 |      1101702 |     1.1017 |      17078 |        221
+BenchmarkStressPinCommunity_Postgres         | POST /admin/communities/pin  | postgres | 120 convs    |     1063 |      1141634 |     1.1416 |      17110 |        221
+BenchmarkStressSetPartner_Redis              | POST /admin/communities/partner | redis    | 120 convs    |     1886 |       694499 |     0.6945 |      13205 |        139
+BenchmarkStressSetPartner_Mongo              | POST /admin/communities/partner | mongo    | 120 convs    |     1088 |      1133036 |     1.1330 |      16379 |        205
+BenchmarkStressSetPartner_Postgres           | POST /admin/communities/partner | postgres | 120 convs    |     1053 |      1138785 |     1.1388 |      16356 |        205
+BenchmarkStressUnpinCommunity_Redis          | POST /admin/communities/unpin | redis    | 120 convs    |     2275 |       497885 |     0.4979 |       9299 |         80
+BenchmarkStressUnpinCommunity_Mongo          | POST /admin/communities/unpin | mongo    | 120 convs    |     2503 |       503783 |     0.5038 |       9321 |         80
+BenchmarkStressUnpinCommunity_Postgres       | POST /admin/communities/unpin | postgres | 120 convs    |     2238 |       519142 |     0.5191 |       9338 |         80
+========================================================================================================================

@@ -10,8 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
@@ -37,20 +35,13 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 		return user_settings_models.UpdateProfileOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : RÉCUPÉRATION DU PROFIL ACTUEL (CASCADE L2 -> L3) ──────────
+	// ── ÉTAPE 1 : RÉCUPÉRATION DU PROFIL ACTUEL (CASCADE L1 UsersAuth -> L2 -> L3) ──
 	// Nécessaire pour préserver les champs critiques (Grade, Banni, etc.) non soumis au PUT.
 
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, userID, "", "", "")
-	if errMongo != nil || userPayload.ID == 0 {
-		var errPg error
-		userPayload, errPg = postgres.FuncLoadUser(ctx, userID, "", "", "")
-		if errPg != nil {
-			// Error already wrapped by FuncLoadUser; propagate it without wrapping again.
-			return user_settings_models.UpdateProfileOutput{}, errPg
-		}
-		if userPayload.ID == 0 {
-			return user_settings_models.UpdateProfileOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
-		}
+	userPayload, errUser := cache_service.GetUserAuthCascade(ctx, userID)
+	if errUser != nil {
+		// Error already wrapped by GetUserAuthCascade; propagate it without wrapping again.
+		return user_settings_models.UpdateProfileOutput{}, errUser
 	}
 
 	// Variables tampons pour mettre à jour le Cuckoo Filter si besoin
@@ -127,12 +118,16 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 
 	// ── ÉTAPE 5 : RAFRAÎCHISSEMENT IMMÉDIAT DU CACHE RAM (L1) ───────────────
 
+	if errAuth := cache_service.SetUserAuthInCache(ctx, userPayload); errAuth != nil {
+		numan_log.Warn(ctx).Err(errAuth).Dep(numan_log.DepRedis).Msg("profile_user_auth_cache_update_failed")
+	}
+
 	// Récupération asynchrone/rapide des settings pour construire l'objet Lite du profil public
 	settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, userID)
 	if errSettings != nil {
 		numan_log.Warn(ctx).Err(errSettings).Msg("profile_settings_speed_cache_load_failed")
 	}
-	if errCache := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errCache != nil {
+	if errCache := cache_service.UpdateUserProfileInSpeedCache(ctx, userPayload, settingsPayload, newUsername != ""); errCache != nil {
 		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Msg("profile_user_speed_cache_update_failed")
 	}
 
@@ -153,18 +148,34 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 
 	// ── ÉTAPE 7 : ENVOI NOTIFICATION TEMPS RÉEL (WebSockets) ────────────────
 
-	if errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationProfileUpdated, userPayload, []int64{userID}); errBroadcast != nil {
+	if errBroadcast := realtime_service.DistributeToUser(ctx, variables.NotificationProfileUpdated, userPayload, userID); errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("profile_update_ws_broadcast_failed")
 	}
 
 	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (Write-Behind) ─────────────────────
 
-	errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll)
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
+	var batchBuf [2]redis.EnqueueItem
+	batchBuf[0] = redis.EnqueueItem{
+		ID:           userPayload.ID,
+		PartitionKey: 0,
+		Entity:       redis.EntityUser,
+		Action:       redis.ActionUpdate,
+		Data:         userPayload,
+		Target:       redis.TargetAll,
+	}
+	batch := batchBuf[:1]
+	if lcenOK {
+		batchBuf[1] = lcenItem
+		batch = batchBuf[:2]
+	}
+	errQueue := redis.EnqueueDBBatch(ctx, batch)
 	if errQueue != nil {
 		// Log en erreur car le worker n'a pas reçu l'ordre, mais on ne fait pas crasher la requête HTTP.
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("profile_update_enqueue_failed")
+	} else if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
 	}
-	compliance_service.RecordLCENEvent(ctx, userPayload.ID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityUser, userPayload.ID)
 
 	return user_settings_models.UpdateProfileOutput{
 		ProfileUpdatedAt: userPayload.UpdatedAt,

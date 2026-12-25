@@ -1,6 +1,7 @@
 package community_recommendation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/community_recommendation_models"
@@ -30,7 +31,7 @@ import (
 // @Description  **Execution Workflow:**
 // @Description  1. **Identification et binding JSON (Handler) :**
 // @Description     - Extraction de `adminID` via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`) si absent ou `<= 0`.
-// @Description     - Validation syntaxique et présence des champs requis (`conversation_id`, `slot`) via `c.ShouldBindJSON(&input)`.
+// @Description     - Validation syntaxique et présence des champs requis (`conversation_id`, `slot`) via `jsoncodec.BindJSON(c, &input)`.
 // @Description  2. **Contrôle Zero-Trust administrateur et validation métier (`community_recommendation_service.PinCommunity`) :**
 // @Description     - Appel de `security_service.LeftAdmin(ctx, adminID)` (L1 `UsersLite` → L2 MongoDB → L3 PostgreSQL).
 // @Description     - Appel de `input.Validate()` vérifiant `conversation_id > 0` et `1 <= slot <= 100`.
@@ -172,7 +173,7 @@ func PinCommunityHandler(c *gin.Context) {
 	}
 
 	var input community_recommendation_models.PinCommunityInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"Format de requête JSON invalide.",
@@ -187,5 +188,5 @@ func PinCommunityHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

@@ -87,6 +87,7 @@ func ZCardBatch(ctx context.Context, keys []string) (map[string]int64, error) {
 }
 
 // ZRevRangeByRanksMulti extrait plusieurs rangs sur plusieurs ZSETs en un seul pipeline sur Tier 1 Redis Core.
+// Pour les rangs denses (fréquent avec RankSkew), regroupe en un seul ZREVRANGE [minRank, maxRank] sans perte d'ordre.
 func ZRevRangeByRanksMulti(ctx context.Context, reqs []ZSetRankRequest) (map[string][]string, error) {
 	core := redisgo.CoreClient()
 	if core == nil {
@@ -96,12 +97,38 @@ func ZRevRangeByRanksMulti(ctx context.Context, reqs []ZSetRankRequest) (map[str
 		return map[string][]string{}, nil
 	}
 	type cmdRef struct {
-		key string
-		cmd *goredis.StringSliceCmd
+		key     string
+		cmd     *goredis.StringSliceCmd
+		minRank int64
+		ranks   []int64 // non-nil si mode plage dense
 	}
 	pipe := core.Pipeline()
 	refs := make([]cmdRef, 0, len(reqs)*4)
 	for _, req := range reqs {
+		if len(req.Ranks) == 0 {
+			continue
+		}
+		if len(req.Ranks) > 4 {
+			minR, maxR := req.Ranks[0], req.Ranks[0]
+			for _, r := range req.Ranks[1:] {
+				if r < minR {
+					minR = r
+				}
+				if r > maxR {
+					maxR = r
+				}
+			}
+			span := maxR - minR
+			if minR >= 0 && span < 1024 && span <= int64(len(req.Ranks)*3) {
+				refs = append(refs, cmdRef{
+					key:     req.Key,
+					cmd:     pipe.ZRevRange(ctx, req.Key, minR, maxR),
+					minRank: minR,
+					ranks:   req.Ranks,
+				})
+				continue
+			}
+		}
 		for _, rank := range req.Ranks {
 			refs = append(refs, cmdRef{
 				key: req.Key,
@@ -124,6 +151,15 @@ func ZRevRangeByRanksMulti(ctx context.Context, reqs []ZSetRankRequest) (map[str
 			}
 			return nil, errCmd
 		}
+		if ref.ranks != nil {
+			for _, r := range ref.ranks {
+				idx := int(r - ref.minRank)
+				if idx >= 0 && idx < len(vals) {
+					out[ref.key] = append(out[ref.key], vals[idx])
+				}
+			}
+			continue
+		}
 		if len(vals) > 0 {
 			out[ref.key] = append(out[ref.key], vals[0])
 		}
@@ -139,6 +175,35 @@ func ZRevRangeByRanks(ctx context.Context, key string, ranks []int64) ([]string,
 	}
 	if len(ranks) == 0 {
 		return nil, nil
+	}
+	if len(ranks) > 4 {
+		minR, maxR := ranks[0], ranks[0]
+		for _, r := range ranks[1:] {
+			if r < minR {
+				minR = r
+			}
+			if r > maxR {
+				maxR = r
+			}
+		}
+		span := maxR - minR
+		if minR >= 0 && span < 1024 && span <= int64(len(ranks)*3) {
+			vals, err := core.ZRevRange(ctx, key, minR, maxR).Result()
+			if err != nil {
+				if numan_error.Is(err, goredis.Nil) {
+					return nil, nil
+				}
+				return nil, err
+			}
+			results := make([]string, 0, len(ranks))
+			for _, r := range ranks {
+				idx := int(r - minR)
+				if idx >= 0 && idx < len(vals) {
+					results = append(results, vals[idx])
+				}
+			}
+			return results, nil
+		}
 	}
 	pipe := core.Pipeline()
 	cmds := make([]*goredis.StringSliceCmd, 0, len(ranks))

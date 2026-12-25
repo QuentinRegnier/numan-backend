@@ -1,6 +1,7 @@
 package moderation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
@@ -34,7 +35,7 @@ func TakedownContentHandler(c *gin.Context) {
 	}
 
 	var input moderation_models.TakedownContentInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres de retrait manquants.", errBind))
 		return
 	}
@@ -45,5 +46,5 @@ func TakedownContentHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

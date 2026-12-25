@@ -1,0 +1,46 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — moderation_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T16:25:54+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressClaimTicket_Redis             | POST /moderation/tickets/claim | redis    | 500u/500p    |     1825 |       636931 |     0.6369 |      10488 |         86
+BenchmarkStressClaimTicket_Mongo             | POST /moderation/tickets/claim | mongo    | 500u/500p    |     1734 |       643300 |     0.6433 |      10470 |         86
+BenchmarkStressClaimTicket_Postgres          | POST /moderation/tickets/claim | postgres | 500u/500p    |     2035 |       629999 |     0.6300 |      10465 |         86
+BenchmarkStressCloseTicket_Redis             | POST /moderation/tickets/close | redis    | 500u/500p    |     1492 |       796612 |     0.7966 |      12534 |        151
+BenchmarkStressCloseTicket_Mongo             | POST /moderation/tickets/close | mongo    | 500u/500p    |     1515 |       787380 |     0.7874 |      12515 |        151
+BenchmarkStressCloseTicket_Postgres          | POST /moderation/tickets/close | postgres | 500u/500p    |     1498 |       782097 |     0.7821 |      12527 |        151
+BenchmarkStressEscalateTicket_Redis          | POST /moderation/tickets/escalate | redis    | 500u/500p    |     1864 |       569431 |     0.5694 |      10546 |         81
+BenchmarkStressEscalateTicket_Mongo          | POST /moderation/tickets/escalate | mongo    | 500u/500p    |     1870 |       638563 |     0.6386 |      10542 |         81
+BenchmarkStressEscalateTicket_Postgres       | POST /moderation/tickets/escalate | postgres | 500u/500p    |     1905 |       625137 |     0.6251 |      10542 |         81
+BenchmarkStressFinalVoteBlame_Redis          | POST /moderation/tickets/blame/final-vote | redis    | 500u/500p    |     1290 |       894642 |     0.8946 |      11703 |        106
+BenchmarkStressFinalVoteBlame_Mongo          | POST /moderation/tickets/blame/final-vote | mongo    | 500u/500p    |     1341 |       929177 |     0.9292 |      11690 |        106
+BenchmarkStressFinalVoteBlame_Postgres       | POST /moderation/tickets/blame/final-vote | postgres | 500u/500p    |     1293 |       907908 |     0.9079 |      11716 |        106
+BenchmarkStressGetModerationQueue_Redis      | POST /moderation/queue       | redis    | 50m/50r      |     1046 |      1142305 |     1.1423 |     138520 |       1287
+BenchmarkStressGetModerationQueue_Mongo      | POST /moderation/queue       | mongo    | 50m/50r      |      262 |      4259892 |     4.2599 |     184781 |       1970
+BenchmarkStressGetModerationQueue_Postgres   | POST /moderation/queue       | postgres | 50m/50r      |      235 |      5165770 |     5.1658 |     198490 |       2167
+BenchmarkStressModBatchLike_Redis            | POST /moderation/batch-like  | redis    | 20 authors   |     9204 |       161256 |     0.1613 |       8759 |         82
+BenchmarkStressModBatchLike_Mongo            | POST /moderation/batch-like  | mongo    | 20 authors   |     8716 |       134477 |     0.1345 |       8768 |         82
+BenchmarkStressModBatchLike_Postgres         | POST /moderation/batch-like  | postgres | 20 authors   |     8793 |       136048 |     0.1360 |       8767 |         82
+BenchmarkStressProposeBlame_Redis            | POST /moderation/tickets/blame/propose | redis    | 500u/500p    |     1956 |      1244875 |     1.2449 |      10426 |         81
+BenchmarkStressProposeBlame_Mongo            | POST /moderation/tickets/blame/propose | mongo    | 500u/500p    |     1808 |       639705 |     0.6397 |      10424 |         81
+BenchmarkStressProposeBlame_Postgres         | POST /moderation/tickets/blame/propose | postgres | 500u/500p    |     1957 |       637643 |     0.6376 |      10440 |         81
+BenchmarkStressReleaseTicket_Redis           | POST /moderation/tickets/release | redis    | 500u/500p    |     1988 |       604248 |     0.6042 |      10225 |         81
+BenchmarkStressReleaseTicket_Mongo           | POST /moderation/tickets/release | mongo    | 500u/500p    |     1986 |       619457 |     0.6195 |      10230 |         81
+BenchmarkStressReleaseTicket_Postgres        | POST /moderation/tickets/release | postgres | 500u/500p    |     1898 |       628687 |     0.6287 |      10208 |         81
+BenchmarkStressReplyTicketInfo_Redis         | POST /moderation/tickets/info/reply | redis    | 500u/500p    |     2594 |       485933 |     0.4859 |      10400 |         76
+BenchmarkStressReplyTicketInfo_Mongo         | POST /moderation/tickets/info/reply | mongo    | 500u/500p    |     1836 |       629679 |     0.6297 |      10746 |         88
+BenchmarkStressReplyTicketInfo_Postgres      | POST /moderation/tickets/info/reply | postgres | 500u/500p    |     1761 |       638394 |     0.6384 |      10766 |         88
+BenchmarkStressRequestTicketInfo_Redis       | POST /moderation/tickets/info/request | redis    | 500u/500p    |     1928 |       608812 |     0.6088 |      10650 |         84
+BenchmarkStressRequestTicketInfo_Mongo       | POST /moderation/tickets/info/request | mongo    | 500u/500p    |     1936 |       629290 |     0.6293 |      10642 |         84
+BenchmarkStressRequestTicketInfo_Postgres    | POST /moderation/tickets/info/request | postgres | 500u/500p    |     1922 |       625374 |     0.6254 |      10647 |         84
+BenchmarkStressReviewBlame_Redis             | POST /moderation/tickets/blame/review | redis    | 500u/500p    |      328 |      3920725 |     3.9207 |     201087 |       1433
+BenchmarkStressReviewBlame_Mongo             | POST /moderation/tickets/blame/review | mongo    | 500u/500p    |      243 |      4870772 |     4.8708 |     145954 |       1232
+BenchmarkStressReviewBlame_Postgres          | POST /moderation/tickets/blame/review | postgres | 500u/500p    |      252 |      4838536 |     4.8385 |     146028 |       1232
+BenchmarkStressReviewQuarantine_Redis        | POST /moderation/quarantine/review | redis    | 500u/500p    |      760 |      1571469 |     1.5715 |      28230 |        390
+BenchmarkStressReviewQuarantine_Mongo        | POST /moderation/quarantine/review | mongo    | 500u/500p    |      363 |      3166138 |     3.1661 |      49241 |        713
+BenchmarkStressReviewQuarantine_Postgres     | POST /moderation/quarantine/review | postgres | 500u/500p    |      325 |      3800274 |     3.8003 |      53856 |        753
+BenchmarkStressTakedownContent_Redis         | POST /moderation/content/takedown | redis    | 500u/500p    |      441 |      2600651 |     2.6007 |     123389 |        878
+BenchmarkStressTakedownContent_Mongo         | POST /moderation/content/takedown | mongo    | 500u/500p    |      404 |      3019596 |     3.0196 |     128442 |        968
+BenchmarkStressTakedownContent_Postgres      | POST /moderation/content/takedown | postgres | 500u/500p    |      379 |      3036494 |     3.0365 |     128352 |        968
+========================================================================================================================

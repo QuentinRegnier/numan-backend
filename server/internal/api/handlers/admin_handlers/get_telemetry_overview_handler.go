@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"io"
 	"net/http"
 
@@ -103,7 +104,7 @@ func GetTelemetryOverviewHandler(c *gin.Context) {
 	}
 
 	var input admin_models.GetTelemetryOverviewInput
-	if err := c.ShouldBindJSON(&input); err != nil && !numan_error.Is(err, io.EOF) {
+	if err := jsoncodec.BindJSON(c, &input); err != nil && !numan_error.Is(err, io.EOF) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -114,5 +115,5 @@ func GetTelemetryOverviewHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

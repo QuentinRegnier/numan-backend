@@ -22,6 +22,12 @@ import (
 // GetTelemetryProfile récupère le profil télémétrique unifié (Vector, Tags, Confidence, Timestamp).
 // Implémente le fallback L1 (Redis) -> L2 (Mongo) -> L3 (Postgres).
 func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.TelemetryProfileLite, error) {
+	return GetTelemetryProfileWithTrustScore(ctx, userID, -1)
+}
+
+// GetTelemetryProfileWithTrustScore évite un second appel à GetUserLite en cas de miss L1
+// lorsque l'appelant serveur a déjà résolu le Trust Score faisant autorité (valeur < 0 = non fourni).
+func GetTelemetryProfileWithTrustScore(ctx context.Context, userID int64, serverTrustScore float64) (lite_models.TelemetryProfileLite, error) {
 	var profile lite_models.TelemetryProfileLite
 
 	// ── L1 : REDIS ──────────────────────────────────
@@ -31,9 +37,12 @@ func GetTelemetryProfile(ctx context.Context, userID int64) (lite_models.Telemet
 	}
 
 	// Résolution du TrustScore actuel de l'utilisateur pour hydrater ConfidenceScore
-	resolvedTrustScore := variables.TrustScoreInitial
-	if uLite, errLite := GetUserLite(ctx, userID); errLite == nil && uLite.TrustScore > 0 {
-		resolvedTrustScore = uLite.TrustScore
+	resolvedTrustScore := serverTrustScore
+	if resolvedTrustScore < 0 {
+		resolvedTrustScore = variables.TrustScoreInitial
+		if uLite, errLite := GetUserLite(ctx, userID); errLite == nil && uLite.TrustScore > 0 {
+			resolvedTrustScore = uLite.TrustScore
+		}
 	}
 
 	// ─── L2 : MONGODB ───

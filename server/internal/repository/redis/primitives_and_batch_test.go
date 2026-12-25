@@ -358,3 +358,46 @@ func TestScanKeysAndCoreListOps(t *testing.T) {
 	_, err = repoRedis.ScanKeysOnCore(canceledCtx, "*", 100)
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestZWindowTrackAndCountAndZAddWithCapBatch(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	ctx := context.Background()
+
+	// 1. ZWindowTrackAndCount: prune expired, add in-window, skip out-of-window, return atomic ZCARD
+	count, err := repoRedis.AuthorPostWindows.ZWindowTrackAndCount(ctx, int64(42), 1000, 1500, "p1", time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
+
+	count, err = repoRedis.AuthorPostWindows.ZWindowTrackAndCount(ctx, int64(42), 1000, 2000, "p2", time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+
+	// Advance cutoff past p1 (1500 <= 1600): p1 is pruned, p3 (2500) is added -> count remains 2
+	count, err = repoRedis.AuthorPostWindows.ZWindowTrackAndCount(ctx, int64(42), 1600, 2500, "p3", time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+
+	// Out-of-window item (createdMs < cutoffMs) is not inserted, existing 2 remain
+	count, err = repoRedis.AuthorPostWindows.ZWindowTrackAndCount(ctx, int64(42), 1600, 1200, "p_old", time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+
+	// 2. ZAddWithCapBatch: cold NOSCRIPT fallback + warm EVALSHA pipeline + capping
+	batch1 := []repoRedis.ZAddWithCapBatchItem{
+		{Collection: repoRedis.RankedPosts, ID: "strict:recent", Score: 10, Member: "m1", MaxSize: 2},
+		{Collection: repoRedis.TrendGlobalHourly, ID: "h1", Score: 100, Member: "m1", MaxSize: 2},
+		{Collection: repoRedis.TrendGlobalDaily, ID: "d1", Score: 100, Member: "m1", MaxSize: 2},
+	}
+	require.NoError(t, repoRedis.ZAddWithCapBatch(ctx, batch1))
+
+	// Second call hits warm EVALSHA in a single pipeline and caps ZSET at MaxSize=2
+	batch2 := []repoRedis.ZAddWithCapBatchItem{
+		{Collection: repoRedis.RankedPosts, ID: "strict:recent", Score: 20, Member: "m2", MaxSize: 2},
+		{Collection: repoRedis.RankedPosts, ID: "strict:recent", Score: 30, Member: "m3", MaxSize: 2},
+	}
+	require.NoError(t, repoRedis.ZAddWithCapBatch(ctx, batch2))
+
+	top, err := repoRedis.RankedPosts.ZRevRange(ctx, "strict:recent", 0, -1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"m3", "m2"}, top)
+}

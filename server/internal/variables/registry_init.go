@@ -173,6 +173,7 @@ func init() {
 		}
 	})
 	registerInt("MaxZsetPostComment", "object_cache", &MaxZsetPostComment, positiveInt)
+	registerInt("MaxPreviewPostComments", "object_cache", &MaxPreviewPostComments, positiveInt)
 
 	// 14. post_constants.go
 	registerInt("MaxHashtagsPerPost", "post", &MaxHashtagsPerPost, positiveInt)

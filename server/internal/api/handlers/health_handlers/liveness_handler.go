@@ -51,6 +51,5 @@ import (
 // @Failure      500  {object}  numan_error.PublicErrorResponse "Internal Server Error"
 // @Router       /healthz [get]
 func LivenessHandler(c *gin.Context) {
-	out := health_service.CheckLiveness(c.Request.Context())
-	c.JSON(http.StatusOK, out)
+	c.Data(http.StatusOK, "application/json; charset=utf-8", health_service.CheckLivenessJSON())
 }

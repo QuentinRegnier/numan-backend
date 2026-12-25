@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -27,10 +26,19 @@ func SetRepostInObjectCache(ctx context.Context, payload repost_models.RepostPay
 	if err := payload.Validate(); err != nil {
 		return err
 	}
+	return setRepostInObjectCacheValidated(ctx, payload)
+}
+
+// SetRepostInObjectCacheValidated stocke un RepostPayload déjà validé sans re-exécuter Validate().
+func SetRepostInObjectCacheValidated(ctx context.Context, payload repost_models.RepostPayload) error {
+	return setRepostInObjectCacheValidated(ctx, payload)
+}
+
+func setRepostInObjectCacheValidated(ctx context.Context, payload repost_models.RepostPayload) error {
 	if redis.RepostObjects == nil || !redis.RepostObjects.IsReady() {
 		return nil
 	}
-	return redis.RepostObjects.SetObject(ctx, payload.ID, payload)
+	return redis.RepostObjects.SetObjectInt64(ctx, payload.ID, payload)
 }
 
 func GetRepostFromObjectCache(ctx context.Context, repostID int64) (repost_models.RepostPayload, error) {
@@ -38,7 +46,7 @@ func GetRepostFromObjectCache(ctx context.Context, repostID int64) (repost_model
 		return repost_models.RepostPayload{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Republication absente du cache L1.", nil)
 	}
 	var payload repost_models.RepostPayload
-	if err := redis.RepostObjects.GetObject(ctx, repostID, &payload); err != nil {
+	if err := redis.RepostObjects.GetObjectInt64(ctx, repostID, &payload); err != nil {
 		return repost_models.RepostPayload{}, err
 	}
 	return payload, nil
@@ -143,12 +151,11 @@ func TryAddRepostIdempotency(ctx context.Context, originalPostID, userID int64) 
 		return !hasUserRepostedInStorage(ctx, originalPostID, userID)
 	}
 	truncated := ensurePostRepostsSetRehydrated(ctx, originalPostID)
-	added, err := redis.PostRepostsSet.SAddCount(ctx, originalPostID, userID)
+	added, err := redis.PostRepostsSet.SAddCountAndRefreshTTL(ctx, originalPostID, userID)
 	if err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(originalPostID).TargetUserID(userID).Msg("repost_idempotency_sadd_failed")
 		return !hasUserRepostedInStorage(ctx, originalPostID, userID)
 	}
-	_ = redis.PostRepostsSet.RefreshTTL(ctx, originalPostID)
 	if added == 0 {
 		return false
 	}
@@ -188,15 +195,37 @@ func HasUserReposted(ctx context.Context, originalPostID, userID int64) bool {
 		return false
 	}
 	if redis.PostRepostsSet != nil && redis.PostRepostsSet.IsReady() {
-		exists, err := redis.PostRepostsSet.Exists(ctx, originalPostID)
-		if err == nil && exists {
-			isMember, errMem := redis.PostRepostsSet.SIsMember(ctx, originalPostID, userID)
-			if errMem == nil {
-				return isMember
-			}
+		isMember, errMem := redis.PostRepostsSet.SIsMember(ctx, originalPostID, userID)
+		if errMem == nil {
+			return isMember
 		}
 	}
 	return false
+}
+
+// HasUserRepostedBatch vérifie en 1 seul RTT pipeline (SISMEMBER) si userID a republié chacun des originalPostIDs.
+func HasUserRepostedBatch(ctx context.Context, originalPostIDs []int64, userID int64) map[int64]bool {
+	out := make(map[int64]bool, len(originalPostIDs))
+	if userID <= 0 || len(originalPostIDs) == 0 || redis.PostRepostsSet == nil || !redis.PostRepostsSet.IsReady() {
+		return out
+	}
+	checks := make([]redis.SetMemberCheck, len(originalPostIDs))
+	for i, pid := range originalPostIDs {
+		checks[i] = redis.SetMemberCheck{Key: pid, Member: userID}
+	}
+	flags, err := redis.PostRepostsSet.SIsMemberBatch(ctx, checks)
+	if err != nil {
+		for _, pid := range originalPostIDs {
+			out[pid] = HasUserReposted(ctx, pid, userID)
+		}
+		return out
+	}
+	for i, pid := range originalPostIDs {
+		if flags[i] {
+			out[pid] = true
+		}
+	}
+	return out
 }
 
 // ############################################################################
@@ -204,7 +233,11 @@ func HasUserReposted(ctx context.Context, originalPostID, userID int64) bool {
 // ############################################################################
 
 func formatUserRepostMember(repostID, originalPostID int64) string {
-	return fmt.Sprintf("%d:%d", repostID, originalPostID)
+	var stack [48]byte
+	buf := strconv.AppendInt(stack[:0], repostID, 10)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, originalPostID, 10)
+	return string(buf)
 }
 
 func parseUserRepostMember(raw string) (repostID int64, originalPostID int64, ok bool) {
@@ -230,8 +263,7 @@ func AddRepostToUserIndex(ctx context.Context, userID, repostID, originalPostID,
 	if redis.UserRepostsIndex == nil || !redis.UserRepostsIndex.IsReady() {
 		return nil
 	}
-	_ = redis.UserRepostsIndex.ZRem(ctx, userID, variables.UserRepostsEmptyMarker)
-	return redis.UserRepostsIndex.ZAdd(ctx, userID, float64(createdAtMs), formatUserRepostMember(repostID, originalPostID))
+	return redis.UserRepostsIndex.ZRemAndAddInt64(ctx, userID, variables.UserRepostsEmptyMarker, float64(createdAtMs), formatUserRepostMember(repostID, originalPostID))
 }
 
 func RemoveRepostFromUserIndex(ctx context.Context, userID, repostID, originalPostID int64) error {
@@ -282,12 +314,11 @@ func GetUserRepostsCascade(ctx context.Context, userID, offset, limit int64, for
 		offset = 0
 	}
 
-	// 1. L1 Redis ZSET
+	// 1. L1 Redis ZSET (lecture directe sans EXISTS redondant sur les cache hits)
 	if !force && redis.UserRepostsIndex != nil && redis.UserRepostsIndex.IsReady() {
-		exists, errEx := redis.UserRepostsIndex.Exists(ctx, userID)
-		if errEx == nil && exists {
-			zItems, errRange := redis.UserRepostsIndex.ZRevRangeWithScores(ctx, userID, offset, offset+limit-1)
-			if errRange == nil {
+		zItems, errRange := redis.UserRepostsIndex.ZRevRangeWithScores(ctx, userID, offset, offset+limit-1)
+		if errRange == nil {
+			if len(zItems) > 0 {
 				entries := make([]repost_models.RepostIndexEntry, 0, len(zItems))
 				for _, z := range zItems {
 					raw, okStr := z.Member.(string)
@@ -306,6 +337,11 @@ func GetUserRepostsCascade(ctx context.Context, userID, offset, limit int64, for
 				}
 				return entries, nil
 			}
+			// ZSET vide : vérifier si la clé existe réellement (marqueur vide / offset hors bornes)
+			if exists, errEx := redis.UserRepostsIndex.Exists(ctx, userID); errEx == nil && exists {
+				return []repost_models.RepostIndexEntry{}, nil
+			}
+		} else {
 			numan_log.Warn(ctx).Err(errRange).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_reposts_l1_read_failed")
 		}
 	}
@@ -359,7 +395,38 @@ func GetUserRepostsCascade(ctx context.Context, userID, offset, limit int64, for
 
 // FormatVIPRepostTag retourne le tag technique d'identité célébrité `user:<B_id>`.
 func FormatVIPRepostTag(actorID int64) string {
-	return fmt.Sprintf("%s%d", variables.VIPRepostTagPrefix, actorID)
+	var stack [32]byte
+	buf := append(stack[:0], variables.VIPRepostTagPrefix...)
+	buf = strconv.AppendInt(buf, actorID, 10)
+	return string(buf)
+}
+
+func formatISOWeek(year, week int) string {
+	var stack [12]byte
+	buf := strconv.AppendInt(stack[:0], int64(year), 10)
+	buf = append(buf, 'W')
+	if week < 10 {
+		buf = append(buf, '0')
+	}
+	buf = strconv.AppendInt(buf, int64(week), 10)
+	return string(buf)
+}
+
+func formatTagBucketKey(tag, bucket string) string {
+	var stack [64]byte
+	buf := append(stack[:0], tag...)
+	buf = append(buf, ':')
+	buf = append(buf, bucket...)
+	return string(buf)
+}
+
+func appendUniqueString(dst []string, val string) []string {
+	for _, existing := range dst {
+		if existing == val {
+			return dst
+		}
+	}
+	return append(dst, val)
 }
 
 // InjectVIPRepostTag injecte dynamiquement le tag `user:<B_id>` dans l'index de tags du post original A
@@ -381,7 +448,7 @@ func InjectVIPRepostTag(ctx context.Context, post post_models.PostPayload, actor
 	nowTime := domain.MillisToTime(nowMs)
 	bucketDate := nowTime.Format("20060102")
 	year, week := nowTime.ISOWeek()
-	bucketWeek := fmt.Sprintf("%dW%02d", year, week)
+	bucketWeek := formatISOWeek(year, week)
 	score := float64(nowMs)
 
 	if redis.TagPosts != nil && redis.TagPosts.IsReady() {
@@ -390,11 +457,11 @@ func InjectVIPRepostTag(ctx context.Context, post post_models.PostPayload, actor
 	}
 	if redis.TrendTagDaily != nil && redis.TrendTagDaily.IsReady() {
 		_ = redis.TrendTagDaily.ZAddWithCap(ctx, variables.TrendTagDailySubKey(normLang, vipTag, bucketDate), 1.0, postIDStr, variables.TDDMaxZSET)
-		_ = redis.TrendTagDaily.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", vipTag, bucketDate), 1.0, postIDStr, variables.TDDMaxZSET)
+		_ = redis.TrendTagDaily.ZAddWithCap(ctx, formatTagBucketKey(vipTag, bucketDate), 1.0, postIDStr, variables.TDDMaxZSET)
 	}
 	if redis.TrendTagWeekly != nil && redis.TrendTagWeekly.IsReady() {
 		_ = redis.TrendTagWeekly.ZAddWithCap(ctx, variables.TrendTagWeeklySubKey(normLang, vipTag, bucketWeek), 1.0, postIDStr, variables.TDDMaxZSET)
-		_ = redis.TrendTagWeekly.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", vipTag, bucketWeek), 1.0, postIDStr, variables.TDDMaxZSET)
+		_ = redis.TrendTagWeekly.ZAddWithCap(ctx, formatTagBucketKey(vipTag, bucketWeek), 1.0, postIDStr, variables.TDDMaxZSET)
 	}
 	if redis.PostVIPRepostTags != nil && redis.PostVIPRepostTags.IsReady() {
 		_ = redis.PostVIPRepostTags.SAdd(ctx, post.ID, actorID)
@@ -408,6 +475,14 @@ func RemoveVIPRepostTag(ctx context.Context, post post_models.PostPayload, actor
 	if post.ID <= 0 || actorID <= 0 {
 		return nil
 	}
+	// Fast-path O(1) : si l'utilisateur n'a pas posé de tag VIP sur ce post, aucun ZREM nécessaire (13 RTT -> 1 RTT).
+	if redis.PostVIPRepostTags != nil && redis.PostVIPRepostTags.IsReady() {
+		removed, err := redis.PostVIPRepostTags.SRemCount(ctx, post.ID, actorID)
+		if err == nil && removed == 0 {
+			return nil
+		}
+	}
+
 	vipTag := FormatVIPRepostTag(actorID)
 	normLang := variables.NormalizeLangForCache(post.Lang)
 	postIDStr := strconv.FormatInt(post.ID, 10)
@@ -418,29 +493,33 @@ func RemoveVIPRepostTag(ctx context.Context, post post_models.PostPayload, actor
 		createdTime = nowTime
 	}
 
-	dates := []string{nowTime.Format("20060102"), nowTime.AddDate(0, 0, -1).Format("20060102"), createdTime.Format("20060102")}
+	var dateBuf [3]string
+	dates := appendUniqueString(dateBuf[:0], nowTime.Format("20060102"))
+	dates = appendUniqueString(dates, nowTime.AddDate(0, 0, -1).Format("20060102"))
+	dates = appendUniqueString(dates, createdTime.Format("20060102"))
+
 	y1, w1 := nowTime.ISOWeek()
 	y2, w2 := createdTime.ISOWeek()
-	weeks := []string{fmt.Sprintf("%dW%02d", y1, w1), fmt.Sprintf("%dW%02d", y2, w2)}
+	var weekBuf [2]string
+	weeks := appendUniqueString(weekBuf[:0], formatISOWeek(y1, w1))
+	weeks = appendUniqueString(weeks, formatISOWeek(y2, w2))
 
 	if redis.TagPosts != nil && redis.TagPosts.IsReady() {
-		_ = redis.TagPosts.ZRem(ctx, variables.TagIndexSubKey(normLang, vipTag), postIDStr)
-		_ = redis.TagPosts.ZRem(ctx, vipTag, postIDStr)
+		_ = redis.TagPosts.ZRemBatch(ctx, []string{variables.TagIndexSubKey(normLang, vipTag), vipTag}, postIDStr)
 	}
 	if redis.TrendTagDaily != nil && redis.TrendTagDaily.IsReady() {
+		dailyKeys := make([]string, 0, len(dates)*2)
 		for _, d := range dates {
-			_ = redis.TrendTagDaily.ZRem(ctx, variables.TrendTagDailySubKey(normLang, vipTag, d), postIDStr)
-			_ = redis.TrendTagDaily.ZRem(ctx, fmt.Sprintf("%s:%s", vipTag, d), postIDStr)
+			dailyKeys = append(dailyKeys, variables.TrendTagDailySubKey(normLang, vipTag, d), formatTagBucketKey(vipTag, d))
 		}
+		_ = redis.TrendTagDaily.ZRemBatch(ctx, dailyKeys, postIDStr)
 	}
 	if redis.TrendTagWeekly != nil && redis.TrendTagWeekly.IsReady() {
+		weeklyKeys := make([]string, 0, len(weeks)*2)
 		for _, w := range weeks {
-			_ = redis.TrendTagWeekly.ZRem(ctx, variables.TrendTagWeeklySubKey(normLang, vipTag, w), postIDStr)
-			_ = redis.TrendTagWeekly.ZRem(ctx, fmt.Sprintf("%s:%s", vipTag, w), postIDStr)
+			weeklyKeys = append(weeklyKeys, variables.TrendTagWeeklySubKey(normLang, vipTag, w), formatTagBucketKey(vipTag, w))
 		}
-	}
-	if redis.PostVIPRepostTags != nil && redis.PostVIPRepostTags.IsReady() {
-		_ = redis.PostVIPRepostTags.SRem(ctx, post.ID, actorID)
+		_ = redis.TrendTagWeekly.ZRemBatch(ctx, weeklyKeys, postIDStr)
 	}
 	return nil
 }

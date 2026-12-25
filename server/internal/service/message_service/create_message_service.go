@@ -10,6 +10,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -32,9 +33,35 @@ import (
 // # SERVICE : CRÉATION D'UN MESSAGE
 // ############################################################################
 
+// CreateSystemMessageAsync publie un message système en arrière-plan (goroutine détachée)
+// sans bloquer la requête HTTP appelante. Si input.PreGeneratedMessageID > 0, cet ID est utilisé.
+func CreateSystemMessageAsync(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput) {
+	bgCtx := numan_log.DetachContext(ctx)
+	go func() {
+		if _, err := CreateMessage(bgCtx, senderID, conversationID, input, true); err != nil {
+			numan_log.Warn(bgCtx).Err(err).ConversationID(conversationID).Msg("system_message_async_create_failed")
+		}
+	}()
+}
+
+// CreateSystemMessageAsyncPreloaded évite de relire le membre expéditeur et évite le double TouchInboxActivity
+// lorsque l'appelant (ex: BanMember) l'a déjà effectué.
+func CreateSystemMessageAsyncPreloaded(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, preloadedSender member_models.MemberPayload) {
+	bgCtx := numan_log.DetachContext(ctx)
+	go func() {
+		if _, err := createMessageInternal(bgCtx, senderID, conversationID, input, true, preloadedSender, true); err != nil {
+			numan_log.Warn(bgCtx).Err(err).ConversationID(conversationID).Msg("system_message_async_create_failed")
+		}
+	}()
+}
+
 // CreateMessage construit le message, vérifie les droits d'écriture, active les
 // médias orphelins, distribue l'événement en WebSocket et en Push FCM.
 func CreateMessage(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, isInternalCall bool) (message_models.CreateMessageOutput, error) {
+	return createMessageInternal(ctx, senderID, conversationID, input, isInternalCall, member_models.MemberPayload{}, false)
+}
+
+func createMessageInternal(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, isInternalCall bool, preloadedSender member_models.MemberPayload, skipTouchInboxActivity bool) (message_models.CreateMessageOutput, error) {
 	if senderID <= 0 {
 		return message_models.CreateMessageOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'expéditeur est invalide.", nil)
 	}
@@ -64,15 +91,33 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		return message_models.CreateMessageOutput{}, err
 	}
 
-	// ── ÉTAPE 2 : VÉRIFICATION DE LA DISCIPLINE DU MEMBRE ───────────────────
+	// ── ÉTAPE 2 & 3 : PIPELINE L1 MEMBRE + CONVERSATION (1 RTT) & FALLBACKS ─
 
-	senderMemberPayload, errSecurity := security_service.LeftMember(ctx, conversationID, senderID)
-	if errSecurity != nil {
-		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
-		return message_models.CreateMessageOutput{}, errSecurity
+	var (
+		senderMemberPayload member_models.MemberPayload
+		memberOK            bool
+		conversationPayload conversation_models.ConversationPayload
+		convOK              bool
+	)
+	if preloadedSender.ID != 0 {
+		senderMemberPayload = preloadedSender
+		memberOK = true
+		if conv, errConv := object_cache_service.GetConversationFromObjectCache(ctx, conversationID); errConv == nil && conv.ID != 0 {
+			conversationPayload = conv
+			convOK = true
+		}
+	} else {
+		senderMemberPayload, memberOK, conversationPayload, convOK = object_cache_service.GetMemberAndConversationL1(ctx, conversationID, senderID)
 	}
 
-	if senderMemberPayload.Role < variables.MemberRoleNormal {
+	if !memberOK {
+		var errSecurity error
+		senderMemberPayload, errSecurity = security_service.LeftMember(ctx, conversationID, senderID)
+		if errSecurity != nil {
+			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+			return message_models.CreateMessageOutput{}, errSecurity
+		}
+	} else if senderMemberPayload.Role < variables.MemberRoleNormal {
 		return message_models.CreateMessageOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : Vous êtes banni ou vous ne faites plus partie de cette conversation.", nil)
 	}
 
@@ -104,11 +149,7 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		}
 	}
 
-	// ── ÉTAPE 3 : RÉCUPÉRATION ET RÈGLES DE LA CONVERSATION (CASCADE) ───────
-
-	conversationPayload, errCache := object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
-
-	if errCache != nil || conversationPayload.ID == 0 {
+	if !convOK {
 		var errMongo error
 		conversationPayload, errMongo = mongo.MongoGetConversation(ctx, conversationID)
 
@@ -259,18 +300,32 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 	}
 
 	// Extraction O(N) des mentions d'utilisateurs (@{ID}) validées.
-	validatedMentionUserIDs := pkg.ExtractMentions(input.Content)
+	var validatedMentionUserIDs []int64
+	if input.Content != "" {
+		validatedMentionUserIDs = pkg.ExtractMentions(input.Content)
+	}
 
 	// ── ÉTAPE 5 : PRÉPARATION DU PAYLOAD ET CACHE IMMÉDIAT (L1) ─────────────
-	newMessageID := pkg.GenerateID()
+	var newMessageID int64
+	if isInternalCall && input.PreGeneratedMessageID > 0 {
+		newMessageID = input.PreGeneratedMessageID
+	} else {
+		newMessageID = pkg.GenerateID()
+	}
 	currentTimestamp := domain.NowTime()
 
 	// Si le message comporte une image (MessageTypeMedia), évaluation combinée (P_ia, T_auteur)
 	// pour émettre un signalement automatique Robot si le seuil de risque est dépassé.
+	var cachedSenderLite lite_models.UserLiteRequest
+	var hasSenderLite bool
 	if input.MessageType == variables.MessageTypeMedia && messageMediaIAScore > 0 {
 		senderTrustScore := variables.TrustScoreInitial
-		if senderLite, errLite := cache_service.GetUserLite(ctx, senderID); errLite == nil && senderLite.TrustScore > 0 {
-			senderTrustScore = senderLite.TrustScore
+		if senderLite, errLite := cache_service.GetUserLite(ctx, senderID); errLite == nil {
+			cachedSenderLite = senderLite
+			hasSenderLite = true
+			if senderLite.TrustScore > 0 {
+				senderTrustScore = senderLite.TrustScore
+			}
 		}
 		_, _, _ = moderation_service.EvaluateAndTriggerAutoReport(
 			ctx, senderID, senderTrustScore, variables.ReportTargetMessage, newMessageID, messageMediaIAScore,
@@ -311,27 +366,25 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionFanOut).Msg("message_speed_cache_update_failed")
 	}
 
-	// Rechargement léger de la conversation pour avoir les données fraîches pour le WebSocket.
-	refreshedConv, errReload := object_cache_service.GetConversationFromObjectCache(ctx, conversationID)
-	if errReload != nil {
-		numan_log.Warn(ctx).Err(errReload).Dep(numan_log.DepRedis).ConversationID(conversationID).MessageID(newMessageID).Msg("message_conversation_cache_reload_failed")
-	} else if refreshedConv.ID != 0 {
-		conversationPayload = refreshedConv
-	}
-
 	// ── ÉTAPE 6 : DISTRIBUTION TEMPS RÉEL (WEBSOCKETS) ──────────────────────
 
 	messageViewDto := message_models.MessageView{
 		MessagePayload: messagePayload,
 	}
 
-	if senderUserLite, errLite := cache_service.GetUserLite(ctx, senderID); errLite == nil {
-		messageViewDto.SenderUsername = senderUserLite.Username
+	if !hasSenderLite {
+		if senderLite, errLite := cache_service.GetUserLite(ctx, senderID); errLite == nil {
+			cachedSenderLite = senderLite
+			hasSenderLite = true
+		}
+	}
+	if hasSenderLite {
+		messageViewDto.SenderUsername = cachedSenderLite.Username
 
 		if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
-			messageViewDto.SenderAvatarCommunityID = senderUserLite.ProfilePictureID // Mode Twitch sans signatures pour scaler
-		} else if senderUserLite.ProfilePictureID > 0 {
-			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, senderUserLite.ProfilePictureID, senderID, 0, senderID); errMedia == nil {
+			messageViewDto.SenderAvatarCommunityID = cachedSenderLite.ProfilePictureID // Mode Twitch sans signatures pour scaler
+		} else if cachedSenderLite.ProfilePictureID > 0 {
+			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, cachedSenderLite.ProfilePictureID, senderID, 0, senderID); errMedia == nil {
 				messageViewDto.SenderAvatar = mediaView
 			}
 		}
@@ -374,7 +427,10 @@ func CreateMessage(ctx context.Context, senderID int64, conversationID int64, in
 
 	// ── ÉTAPE 8 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
 
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, senderID)
+	var latestActivityTimestampMs int64
+	if !skipTouchInboxActivity {
+		latestActivityTimestampMs = cache_service.TouchInboxActivity(ctx, senderID)
+	}
 
 	return message_models.CreateMessageOutput{
 		MessageID:     newMessageID,

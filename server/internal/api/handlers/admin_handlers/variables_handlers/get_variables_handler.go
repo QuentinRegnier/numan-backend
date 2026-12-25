@@ -103,11 +103,11 @@ func GetVariablesHandler(c *gin.Context) {
 		return
 	}
 
-	output, err := variables_service.GetVariables(c.Request.Context(), callerID)
+	rawJSON, err := variables_service.GetVariablesJSON(c.Request.Context(), callerID)
 	if err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	c.Data(http.StatusOK, "application/json; charset=utf-8", rawJSON)
 }

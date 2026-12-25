@@ -4,8 +4,9 @@
 
 ENV_ARGS = --env-file k8s/infrastructure.env --env-file k8s/01-config/secrets.env
 COMPOSE  = docker compose $(ENV_ARGS) -f docker-compose.dev.yml
+BENCH_COMPOSE = docker compose -f docker-compose.bench.yml
 
-.PHONY: help docs dev down logs test test-server test-watermark test-payment lint check-sql check build-server build-watermark build-payment build-images clean
+.PHONY: help docs dev down logs test test-server test-watermark test-payment lint check-sql check-json check build-server build-watermark build-payment build-images clean bench-up bench-down bench-real
 
 default: help
 
@@ -71,7 +72,17 @@ lint: ## Run go vet (and staticcheck when built for Go 1.25+) on all modules
 check-sql: ## Verify alignment between server/schema.sql and Go rows.Scan()
 	@python3 skills/schema-contract-validator/scripts/check_sql_scans.py
 
-check: lint check-sql test ## Run static analysis, SQL contract checks, and all module tests
+check-json: ## Ban direct "encoding/json" imports in production Go code (server/internal, server/cmd)
+	@echo "🔍 Checking for banned \"encoding/json\" imports in production code..."
+	@FOUND=$$(grep -rn --include='*.go' --exclude='*_test.go' '"encoding/json"' server/internal server/cmd || true); \
+	if [ -n "$$FOUND" ]; then \
+		echo "❌ Direct \"encoding/json\" import(s) found in production code:"; \
+		echo "$$FOUND"; \
+		exit 1; \
+	fi
+	@echo "✅ Zero \"encoding/json\" imports in production code."
+
+check: lint check-sql check-json test ## Run static analysis, SQL/JSON contract checks, and all module tests
 
 # ------------------------------------------------------------------------------
 # INDEPENDENT IMAGE BUILDS
@@ -91,3 +102,21 @@ build-images: build-server build-watermark build-payment ## Build server, waterm
 clean: down ## Stop and destroy local dev volumes (Hard Reset)
 	$(COMPOSE) down -v --remove-orphans
 	@echo "✅ Local dev environment reset."
+
+# ------------------------------------------------------------------------------
+# REAL DOCKER BENCHMARKS (Redis 7 + MongoDB 7 + PostgreSQL 16 with schema.sql)
+# ------------------------------------------------------------------------------
+
+bench-up: ## Start ephemeral Redis 7, MongoDB 7, and PostgreSQL 16 (with schema.sql) for real benchmarks
+	@echo "🚀 Starting ephemeral benchmark datastores (Redis 7 :6389, Mongo 7 :27018, Postgres 16 :5433)..."
+	$(BENCH_COMPOSE) up -d --wait
+	@echo "✅ Benchmark datastores are healthy and ready."
+
+bench-down: ## Stop and remove ephemeral benchmark containers
+	@echo "🛑 Stopping ephemeral benchmark datastores..."
+	$(BENCH_COMPOSE) down -v --remove-orphans
+	@echo "✅ Benchmark datastores removed."
+
+bench-real: ## Run real Docker-backed benchmarks (override PKG=... BENCH=... BENCHTIME=...)
+	@echo "⚡ Running real Docker benchmarks (NUMAN_REAL_BENCH=1)..."
+	cd server && NUMAN_REAL_BENCH=1 GOWORK=off go test -v -run=TestRealBenchEnv -bench=$${BENCH:-BenchmarkRealBenchEnv} -benchmem -benchtime=$${BENCHTIME:-1s} $${PKG:-./internal/infrastructure/test}

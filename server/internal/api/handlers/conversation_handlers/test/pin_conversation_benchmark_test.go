@@ -1,7 +1,6 @@
 package conversation_handlers_benchmark_test
 
 import (
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -14,23 +13,28 @@ import (
 
 func BenchmarkPinConversationHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 	seedConvBench(b, 6403, 301, 302)
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"pinned_index"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
 
 	r := gin.New()
 	r.POST("/conversation/pin", func(c *gin.Context) {
 		c.Set("userID", int64(301))
 		conversation_handlers.PinConversationHandler(c)
 	})
-	payload, _ := json.Marshal(conversation_models.PinConversationInput{ConversationID: 6403})
+	r.DELETE("/conversation/unpin", func(c *gin.Context) {
+		c.Set("userID", int64(301))
+		conversation_handlers.UnpinConversationHandler(c)
+	})
+	pinPayload, _ := json.Marshal(conversation_models.PinConversationInput{ConversationID: 6403})
+	unpinPayload, _ := json.Marshal(conversation_models.UnpinConversationInput{ConversationID: 6403})
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		doConvBenchReq(b, r, http.MethodPost, "/conversation/pin", payload)
+		b.StopTimer()
+		doConvBenchReq(b, r, http.MethodDelete, "/conversation/unpin", unpinPayload)
+		b.StartTimer()
+		doConvBenchReq(b, r, http.MethodPost, "/conversation/pin", pinPayload)
 	}
 }

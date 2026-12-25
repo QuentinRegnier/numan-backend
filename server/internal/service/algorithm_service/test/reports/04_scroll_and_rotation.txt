@@ -20,65 +20,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.27 |  0.911 |   0.6h | DIRECT  | cuisine,recette
-  #2   |  100%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.893 |   0.4h | DIRECT  | recette,streetfood
-  #3   |   92%* | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.22 |  0.928 |   0.7h | DIRECT  | gastronomie,patisserie,boulangerie
-  #4   |   91%* | 11013  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_013     | -    |   36.06 |  0.592 |   1.3h | PROCHE  | fitness,running
-  #5   |   81%  | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.82 |  0.532 |   0.8h | DECOUV  | electro,bande_son
-  #6   |   92%* | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.86 |  0.582 |   1.1h | PROCHE  | photographie,thailande,alpes
-  #7   |   84%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.877 |   2.6h | DIRECT  | recette,streetfood
-  #8   |   79%  | 13067  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_070   | -    |    7.51 |  0.901 |   2.2h | DIRECT  | patisserie,recette
-  #9   |   75%  | 21022  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_116   | -    |    5.44 |  0.883 |   1.3h | DIRECT  | recette,boulangerie
-  #10  |   74%  | 35911  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_099   | -    |    4.51 |  0.903 |   1.1h | DIRECT  | cuisine,recette,gastronomie
-  #11  |   83%  | 13012  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_012   | -    |    3.98 |  0.912 |   2.8h | DIRECT  | streetfood,boulangerie,cuisine
-  #12  |   68%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.861 |   4.8h | DIRECT  | recette,streetfood
-  #13  |   70%  | 10011  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_011      | -    |   24.34 |  0.534 |   1.0h | DECOUV  | golang,ia,hardware
-  #14  |   63%  | 13013  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_013   | -    |    5.62 |  0.875 |   2.7h | DIRECT  | patisserie,boulangerie
-  #15  |   73%  | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.14 |  0.555 |   2.1h | DECOUV  | gaming,scifi
-  #16  |   69%  | 34127  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_024   | -    |    3.73 |  0.896 |   1.2h | DIRECT  | cuisine,recette,gastronomie,voyage
-  #17  |   59%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.70 |  0.586 |   0.6h | PROCHE  | thailande,photographie,randonnee
-  #18  |   62%  | 14009  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_009    | -    |   26.02 |  0.525 |   1.1h | DECOUV  | rpg,scifi
-  #19  |   58%  | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.81 |  0.554 |   1.4h | PROCHE  | trail,nutrition,marathon
-  #20  |   71%  | 13025  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_040   | -    |    3.50 |  0.880 |   2.7h | DIRECT  | cuisine,streetfood
-  #21  |   55%  | 14013  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_013    | -    |   25.62 |  0.493 |   1.0h | DECOUV  | streaming,scifi
-  #22  |   56%  | 14007  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_007    | -    |   22.11 |  0.501 |   0.8h | DECOUV  | rpg,esport
-  #23  |   55%  | 17010  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_010 | -    |   26.49 |  0.512 |   0.7h | DECOUV  | actualite,economie
-  #24  |   60%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.66 |  0.548 |   1.4h | PROCHE  | alpes,voyage
-  #25  |   62%  | 12015  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_015    | -    |   13.42 |  0.565 |   2.4h | PROCHE  | photographie,randonnee
-  #26  |   46%  | 24010  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_010    | -    |   19.02 |  0.497 |   2.5h | DECOUV  | animation,cinema,film
-  #27  |   55%  | 13014  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_014   | -    |    3.45 |  0.892 |   2.6h | DIRECT  | cuisine,patisserie,boulangerie
-  #28  |   51%  | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.58 |  0.476 |   1.2h | DECOUV  | film,cinema,serie
-  #29  |   62%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.09 |  0.471 |   0.7h | DECOUV  | cinema,realisation,critique
-  #30  |   50%  | 13046  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_082   | -    |    3.05 |  0.890 |   2.9h | DIRECT  | patisserie,gastronomie
-  #31  |   45%  | 13071  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_036   | -    |    2.86 |  0.896 |   1.6h | DIRECT  | streetfood,boulangerie
-  #32  |   53%  | 11003  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_003     | -    |   13.35 |  0.590 |   2.9h | PROCHE  | running,nutrition,trail
-  #33  |   51%  | 34037  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_110   | -    |    2.76 |  0.904 |   2.2h | DIRECT  | gastronomie,recette,cuisine,thailande
-  #34  |   58%  | 34217  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_141   | -    |    2.92 |  0.871 |   2.3h | DIRECT  | cuisine,thailande,streetfood,voyage
-  #35  |   39%  | 13198  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_004   | -    |    3.13 |  0.893 |   1.1h | DIRECT  | cuisine,recette
-  #36  |   50%  | 13030  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_146   | -    |    3.03 |  0.884 |   3.0h | DIRECT  | patisserie,gastronomie,recette
-  #37  |   50%  | 13010  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_010   | -    |    3.44 |  0.888 |   2.7h | DIRECT  | gastronomie,patisserie,streetfood
-  #38  |   54%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.98 |  0.502 |   2.9h | DECOUV  | rpg,indiegame
-  #39  |   48%  | 10003  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_003      | -    |   16.48 |  0.501 |   1.5h | DECOUV  | hardware,backend,ia
-  #40  |   38%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.40 |  0.525 |   1.8h | PROCHE  | thailande,voyage
-  #41  |   53%  | 13039  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_081   | -    |    3.01 |  0.894 |   2.7h | DIRECT  | patisserie,boulangerie
-  #42  |   47%  | 17006  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_006 | -    |   15.36 |  0.510 |   1.7h | DECOUV  | politique,actualite
-  #43  |   53%  | 13069  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_135   | -    |    3.24 |  0.795 |   5.9h | DIRECT  | cuisine,recette,gastronomie
-  #44  |   38%  | 10013  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_013      | -    |   15.99 |  0.526 |   1.3h | DECOUV  | hardware,golang,ia
-  #45  |   44%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.54 |  0.494 |   0.9h | DECOUV  | bande_son,concert
-  #46  |   72%  | 22007  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_007    | -    |   17.30 |  0.530 |   1.6h | DECOUV  | rpg,scifi,streaming
-  #47  |   97%* | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.32 |  0.666 |   1.0h | DIRECT  | recette,gastronomie,cuisine
-  #48  |   51%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.523 |   2.3h | DECOUV  | streaming,gaming
-  #49  |   34%  | 34043  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_059   | -    |    5.23 |  0.852 |   2.8h | DIRECT  | cuisine,gastronomie,voyage,thailande
-  #50  |   52%  | 21010  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_010   | -    |   17.77 |  0.907 |   1.2h | DIRECT  | recette,cuisine
+  #1   |  100%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.21 |  0.914 |   0.6h | DIRECT  | cuisine,recette
+  #2   |  100%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    1.08 |  0.897 |   0.4h | DIRECT  | recette,streetfood
+  #3   |   92%* | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.17 |  0.931 |   0.7h | DIRECT  | gastronomie,patisserie,boulangerie
+  #4   |   91%* | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.03 |  0.602 |   1.1h | PROCHE  | thailande,camping
+  #5   |   81%  | 37635  | en   | CACHE   | cuisine+sport   | bridge_cross_theme | en_cuisine_033   | -    |    8.39 |  0.862 |   1.4h | DIRECT  | nutrition,recette,fitness
+  #6   |   92%* | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.537 |   0.7h | DECOUV  | devops,hardware,backend
+  #7   |   84%  | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.31 |  0.892 |   1.2h | DIRECT  | recette,gastronomie
+  #8   |   79%  | 25006  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_006 | -    |   37.35 |  0.542 |   1.5h | DECOUV  | science,climat,actualite
+  #9   |   75%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.78 |  0.832 |   2.6h | DIRECT  | recette,streetfood
+  #10  |   74%  | 15004  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_004   | -    |   32.48 |  0.534 |   1.9h | DECOUV  | electro,bande_son
+  #11  |   83%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.71 |  0.844 |   4.8h | DIRECT  | recette,streetfood
+  #12  |   68%  | 10011  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_011      | -    |   24.29 |  0.542 |   1.0h | DECOUV  | golang,ia,hardware
+  #13  |   70%  | 17002  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_002 | -    |   19.67 |  0.560 |   1.8h | DECOUV  | actualite,economie
+  #14  |   63%  | 20005  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_005    | -    |   41.53 |  0.534 |   1.0h | PROCHE  | thailande,alpes,photographie
+  #15  |   73%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.02 |  0.593 |   0.9h | PROCHE  | camping,photographie,voyage
+  #16  |   69%  | 13073  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_145   | -    |    3.74 |  0.893 |   1.8h | DIRECT  | recette,streetfood
+  #17  |   59%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.90 |  0.590 |   1.2h | PROCHE  | trail,velo,voyage
+  #18  |   62%  | 17009  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_009 | -    |   27.99 |  0.509 |   1.4h | DECOUV  | economie,actualite,climat
+  #19  |   58%  | 21011  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_011   | -    |    3.43 |  0.909 |   1.9h | DIRECT  | patisserie,recette
+  #20  |   71%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.05 |  0.480 |   0.7h | DECOUV  | cinema,realisation,critique
+  #21  |   55%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.38 |  0.541 |   1.8h | PROCHE  | thailande,voyage
+  #22  |   56%  | 15013  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_013   | -    |   13.19 |  0.538 |   1.0h | DECOUV  | electro,bande_son,concert
+  #23  |   55%  | 17008  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_008 | -    |   25.11 |  0.515 |   0.9h | DECOUV  | climat,economie
+  #24  |   60%  | 13110  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_006   | -    |    2.51 |  0.909 |   0.7h | DIRECT  | patisserie,boulangerie
+  #25  |   62%  | 19009  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_009     | -    |    9.37 |  0.578 |   1.9h | PROCHE  | fitness,velo,nutrition
+  #26  |   46%  | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.31 |  0.671 |   1.0h | DIRECT  | recette,gastronomie,cuisine
+  #27  |   55%  | 13071  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_036   | -    |    2.86 |  0.903 |   1.6h | DIRECT  | streetfood,boulangerie
+  #28  |   51%  | 36055  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_005   | -    |    3.11 |  0.899 |   1.0h | DIRECT  | voyage,recette,gastronomie
+  #29  |   62%  | 13149  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_039   | -    |    2.16 |  0.892 |   1.5h | DIRECT  | gastronomie,boulangerie
+  #30  |   50%  | 13024  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_141   | -    |    2.78 |  0.842 |   1.3h | DIRECT  | cuisine,patisserie,gastronomie
+  #31  |   45%  | 21535  | en   | CACHE   | cuisine         | niche_gem          | en_cuisine_149   | -    |    2.22 |  0.902 |   1.3h | DIRECT  | cuisine,boulangerie,recette
+  #32  |   53%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.63 |  0.563 |   1.4h | PROCHE  | alpes,voyage
+  #33  |   51%  | 21192  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_088   | -    |    2.16 |  0.902 |   0.7h | DIRECT  | boulangerie,gastronomie
+  #34  |   58%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.533 |   1.7h | PROCHE  | photographie,climat,voyage,societe
+  #35  |   39%  | 37619  | en   | CACHE   | cuisine+sport   | bridge_cross_theme | en_cuisine_146   | -    |    2.45 |  0.872 |   1.8h | DIRECT  | nutrition,running,recette,cuisine
+  #36  |   50%  | 35768  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_012     | -    |    5.72 |  0.646 |   1.4h | DIRECT  | recette,cuisine,fitness
+  #37  |   50%  | 14005  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_005    | -    |   15.70 |  0.516 |   0.7h | DECOUV  | indiegame,scifi,rpg
+  #38  |   54%  | 21175  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_112   | -    |    1.95 |  0.891 |   1.3h | DIRECT  | gastronomie,cuisine
+  #39  |   48%  | 13185  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_096   | -    |    2.17 |  0.900 |   1.2h | DIRECT  | streetfood,gastronomie
+  #40  |   38%  | 13037  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_079   | -    |    2.12 |  0.900 |   1.9h | DIRECT  | patisserie,recette
+  #41  |   53%  | 21036  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_022   | -    |    2.53 |  0.905 |   1.5h | DIRECT  | cuisine,boulangerie
+  #42  |   47%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.05 |  0.544 |   1.5h | DECOUV  | backend,golang
+  #43  |   53%  | 20006  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_006    | -    |    5.64 |  0.584 |   1.2h | PROCHE  | camping,thailande
+  #44  |   38%  | 36036  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_096    | -    |    6.52 |  0.655 |   1.0h | DIRECT  | cuisine,gastronomie,voyage,streetfood
+  #45  |   44%  | 13120  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_024   | -    |    2.17 |  0.887 |   1.6h | DIRECT  | streetfood,recette
+  #46  |   72%  | 21066  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_073   | -    |    3.32 |  0.839 |   1.5h | DIRECT  | recette,patisserie,boulangerie
+  #47  |   97%* | 23045  | en   | CACHE   | musique         | viral_recent       | en_musique_071   | -    |    8.67 |  0.484 |   1.6h | DECOUV  | electro,musique
+  #48  |   51%  | 21088  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_148   | -    |    2.03 |  0.889 |   1.9h | DIRECT  | boulangerie,patisserie
+  #49  |   34%  | 13087  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_131   | -    |    4.53 |  0.905 |   0.7h | DIRECT  | boulangerie,patisserie
+  #50  |   52%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.35 |  0.935 |   1.3h | DIRECT  | streetfood,boulangerie,patisserie
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)]
   • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=25 (50.0%) | PROCHE/PONT=8 (16.0%) | DÉCOUVERTE=17 (34.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[7/2/1] | Pos11-30=[7/4/9] | Pos31-50=[11/2/7]
-  • Vecteur    : Cos Top10=0.8002 | Feed=0.7035 | Dataset=0.4988 (Gain=+0.2047)
+  • Pertinence : DIRECT=29 (58.0%) | PROCHE/PONT=9 (18.0%) | DÉCOUVERTE=12 (24.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[6/1/3] | Pos11-30=[9/5/6] | Pos31-50=[14/3/3]
+  • Vecteur    : Cos Top10=0.7543 | Feed=0.7308 | Dataset=0.4946 (Gain=+0.2362)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=2(4%) | cinema=3(6%) | cuisine=24(48%) | gaming=7(14%) | musique=2(4%) | sport=3(6%) | tech=3(6%) | voyage=6(12%)
-  • Langues    : fr=43(86%) | en=7(14%) (cible: fr=85%/en=15%)
+  • Thèmes     : actualite=4(8%) | cinema=1(2%) | cuisine=26(52%) | gaming=1(2%) | musique=3(6%) | sport=3(6%) | tech=3(6%) | voyage=9(18%)
+  • Langues    : fr=31(62%) | en=19(38%) (cible: fr=85%/en=15%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -88,65 +88,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.09 |  0.609 |   1.9h | PROCHE  | running,nutrition,velo
-  #2   |  100%* | 24003  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_003    | -    |   13.85 |  0.535 |   0.8h | DECOUV  | serie,animation,film
-  #3   |   92%* | 13065  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_084   | -    |    2.92 |  0.906 |   2.8h | DIRECT  | cuisine,patisserie
-  #4   |   91%* | 11010  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_010     | -    |   12.35 |  0.560 |   0.9h | PROCHE  | running,trail
-  #5   |   81%  | 13073  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_145   | -    |    3.75 |  0.886 |   1.8h | DIRECT  | recette,streetfood
-  #6   |   92%* | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.92 |  0.583 |   1.2h | PROCHE  | trail,velo,voyage
-  #7   |   84%  | 13574  | fr   | CACHE   | cuisine         | niche_gem          | fr_cuisine_026   | -    |    3.39 |  0.900 |   1.9h | DIRECT  | boulangerie,recette,cuisine
-  #8   |   79%  | 20011  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_011    | -    |   10.07 |  0.575 |   1.1h | PROCHE  | thailande,camping
-  #9   |   75%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.05 |  0.586 |   0.9h | PROCHE  | camping,photographie,voyage
-  #10  |   74%  | 21051  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_104   | -    |    3.38 |  0.907 |   1.3h | DIRECT  | boulangerie,streetfood
-  #11  |   83%  | 13062  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_089   | -    |    3.04 |  0.890 |   4.9h | DIRECT  | streetfood,boulangerie,recette
-  #12  |   68%  | 13002  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_002   | -    |    5.01 |  0.872 |   2.5h | DIRECT  | recette,patisserie
-  #13  |   70%  | 21029  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_050   | -    |    5.20 |  0.888 |   3.0h | DIRECT  | patisserie,streetfood,recette
-  #14  |   63%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.10 |  0.528 |   0.7h | DECOUV  | golang,backend
-  #15  |   73%  | 25003  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_003 | -    |   17.08 |  0.498 |   2.3h | DECOUV  | societe,actualite,economie
-  #16  |   69%  | 13088  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_070   | -    |    2.80 |  0.901 |   0.6h | DIRECT  | boulangerie,gastronomie
-  #17  |   59%  | 23008  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_008   | -    |   15.50 |  0.485 |   2.4h | DECOUV  | bande_son,guitare
-  #18  |   62%  | 35773  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_058   | -    |    3.78 |  0.867 |   1.8h | DIRECT  | running,nutrition,cuisine,recette
-  #19  |   58%  | 13075  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_001   | -    |    3.77 |  0.890 |   2.7h | DIRECT  | boulangerie,streetfood,patisserie
-  #20  |   71%  | 36036  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_096    | -    |    6.53 |  0.650 |   1.0h | DIRECT  | cuisine,gastronomie,voyage,streetfood
-  #21  |   55%  | 12005  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_005    | -    |   14.34 |  0.562 |   2.0h | PROCHE  | alpes,camping,photographie
-  #22  |   56%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.506 |   1.8h | DECOUV  | ia,rust
-  #23  |   55%  | 21078  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_020   | -    |    4.31 |  0.870 |   5.1h | DIRECT  | cuisine,gastronomie,boulangerie
-  #24  |   60%  | 13019  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_015   | -    |    3.03 |  0.866 |   3.5h | DIRECT  | cuisine,patisserie
-  #25  |   62%  | 13416  | fr   | CACHE   | cuisine         | daily_solid        | fr_cuisine_045   | -    |    2.79 |  0.876 |   2.6h | DIRECT  | boulangerie,streetfood
-  #26  |   46%  | 17009  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_009 | -    |   28.04 |  0.492 |   1.4h | DECOUV  | economie,actualite,climat
-  #27  |   55%  | 17002  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_002 | -    |   19.70 |  0.545 |   1.8h | DECOUV  | actualite,economie
-  #28  |   51%  | 34131  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_127   | -    |    4.84 |  0.872 |   1.4h | DIRECT  | recette,streetfood,thailande
-  #29  |   62%  | 16005  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_005    | -    |   15.76 |  0.478 |   1.5h | DECOUV  | animation,realisation,film
-  #30  |   50%  | 15015  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_015   | -    |   20.55 |  0.540 |   1.2h | DECOUV  | guitare,concert
-  #31  |   45%  | 13110  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_006   | -    |    2.51 |  0.906 |   0.7h | DIRECT  | patisserie,boulangerie
-  #32  |   53%  | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.72 |  0.558 |   0.6h | PROCHE  | running,fitness
-  #33  |   51%  | 39738  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    4.82 |  0.862 |   7.6h | DIRECT  | gastronomie,recette,voyage
-  #34  |   58%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.515 |   1.0h | DECOUV  | electro,guitare
-  #35  |   39%  | 17003  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_003 | -    |   22.45 |  0.535 |   2.1h | DECOUV  | climat,science,actualite
-  #36  |   50%  | 13268  | fr   | CACHE   | cuisine         | daily_solid        | fr_cuisine_088   | -    |    2.68 |  0.871 |   2.8h | DIRECT  | recette,streetfood
-  #37  |   50%  | 15004  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_004   | -    |   32.52 |  0.518 |   1.9h | DECOUV  | electro,bande_son
-  #38  |   54%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.539 |   1.4h | DECOUV  | climat,economie,backend
-  #39  |   48%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.36 |  0.465 |   1.0h | DECOUV  | ia,devops
-  #40  |   38%  | 21028  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_099   | -    |    5.22 |  0.893 |   4.5h | DIRECT  | streetfood,cuisine,gastronomie
-  #41  |   53%  | 34001  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_030   | -    |    5.98 |  0.887 |   3.1h | DIRECT  | cuisine,streetfood,gastronomie,thailande
-  #42  |   47%  | 35721  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_089   | -    |    5.67 |  0.848 |   1.8h | DIRECT  | running,nutrition,cuisine
-  #43  |   53%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.14 |  0.488 |   1.0h | DECOUV  | guitare,musique,bande_son
-  #44  |   38%  | 11011  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_011     | -    |   27.59 |  0.598 |   1.3h | PROCHE  | trail,velo,nutrition
-  #45  |   44%  | 20004  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_004    | -    |    8.00 |  0.580 |   2.5h | PROCHE  | camping,photographie,voyage
-  #46  |   72%  | 21021  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_131   | -    |    7.09 |  0.883 |   2.7h | DIRECT  | cuisine,boulangerie
-  #47  |   97%* | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.89 |  0.598 |   2.5h | DIRECT  | running,cuisine,recette,fitness
-  #48  |   51%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.861 |   2.2h | DIRECT  | nutrition,fitness,cuisine
-  #49  |   34%  | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.10 |  0.595 |   1.1h | PROCHE  | thailande,camping
-  #50  |   52%  | 21073  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_139   | -    |    2.29 |  0.877 |   7.6h | DIRECT  | streetfood,recette,patisserie
+  #1   |  100%* | 11014  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_014     | -    |    4.58 |  0.573 |   1.8h | PROCHE  | velo,running,nutrition
+  #2   |  100%* | 39716  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.71 |  0.848 |   7.0h | DIRECT  | recette,streetfood
+  #3   |   92%* | 13142  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_134   | -    |    1.57 |  0.904 |   1.1h | DIRECT  | cuisine,streetfood
+  #4   |   91%* | 13051  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_041   | -    |    1.70 |  0.836 |   1.8h | DIRECT  | gastronomie,cuisine,patisserie
+  #5   |   81%  | 21172  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_072   | -    |    1.43 |  0.897 |   0.4h | DIRECT  | recette,gastronomie
+  #6   |   92%* | 35983  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_136   | -    |    1.76 |  0.884 |   1.0h | DIRECT  | thailande,recette,gastronomie
+  #7   |   84%  | 35964  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_118    | -    |    3.83 |  0.617 |   1.5h | DIRECT  | voyage,cuisine,recette,streetfood
+  #8   |   79%  | 13091  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_039   | -    |    1.94 |  0.819 |   1.8h | DIRECT  | cuisine,recette
+  #9   |   75%  | 13176  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_130   | -    |    1.34 |  0.897 |   0.6h | DIRECT  | recette,cuisine
+  #10  |   74%  | 35918  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_116    | -    |    4.37 |  0.612 |   1.0h | DIRECT  | thailande,cuisine,gastronomie
+  #11  |   83%  | 13119  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_052   | -    |    1.94 |  0.838 |   0.7h | DIRECT  | patisserie,streetfood
+  #12  |   68%  | 13166  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_058   | -    |    1.53 |  0.895 |   0.8h | DIRECT  | recette,gastronomie
+  #13  |   70%  | 34127  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_024   | -    |    3.73 |  0.896 |   1.2h | DIRECT  | cuisine,recette,gastronomie,voyage
+  #14  |   63%  | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.67 |  0.566 |   0.6h | PROCHE  | running,fitness
+  #15  |   73%  | 34178  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_047    | -    |    5.83 |  0.598 |   0.8h | DIRECT  | voyage,thailande,recette,gastronomie
+  #16  |   69%  | 11053  | fr   | CACHE   | sport           | viral_recent       | fr_sport_044     | -    |    6.72 |  0.480 |   1.1h | PROCHE  | nutrition,trail,running
+  #17  |   59%  | 19004  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_004     | -    |    3.97 |  0.601 |   1.1h | PROCHE  | running,nutrition,trail
+  #18  |   62%  | 13148  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_025   | -    |    1.64 |  0.829 |   1.6h | DIRECT  | boulangerie,patisserie
+  #19  |   58%  | 39742  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    4.21 |  0.858 |  14.0h | DIRECT  | gastronomie,recette,voyage
+  #20  |   71%  | 16101  | fr   | CACHE   | cinema          | fresh_rising       | fr_cinema_142    | -    |    5.22 |  0.500 |   0.3h | DECOUV  | realisation,serie
+  #21  |   55%  | 13164  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_073   | -    |    1.46 |  0.905 |   0.5h | DIRECT  | gastronomie,streetfood
+  #22  |   56%  | 21131  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_060   | -    |    1.33 |  0.893 |   1.8h | DIRECT  | cuisine,patisserie
+  #23  |   55%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.38 |  0.502 |   1.5h | DECOUV  | serie,film
+  #24  |   60%  | 13163  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_077   | -    |    1.48 |  0.889 |   1.6h | DIRECT  | patisserie,recette
+  #25  |   62%  | 21191  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_005   | -    |    1.68 |  0.830 |   1.0h | DIRECT  | gastronomie,boulangerie
+  #26  |   46%  | 19014  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_014     | -    |    4.55 |  0.555 |   0.5h | PROCHE  | trail,running
+  #27  |   55%  | 13105  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_053   | -    |    1.88 |  0.825 |   0.6h | DIRECT  | gastronomie,recette
+  #28  |   51%  | 21129  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_140   | -    |    1.94 |  0.901 |   0.3h | DIRECT  | gastronomie,cuisine
+  #29  |   62%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.862 |   2.4h | DIRECT  | cuisine,streetfood,recette
+  #30  |   50%  | 35300  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_022    | -    |    4.95 |  0.540 |   0.9h | DECOUV  | musique,critique,bande_son
+  #31  |   45%  | 13195  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_004   | -    |    1.65 |  0.834 |   1.0h | DIRECT  | streetfood,gastronomie
+  #32  |   53%  | 13118  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_065   | -    |    1.74 |  0.906 |   0.3h | DIRECT  | streetfood,boulangerie
+  #33  |   51%  | 37667  | en   | CACHE   | cuisine+sport   | bridge_cross_theme | en_cuisine_123   | -    |    1.91 |  0.844 |   1.7h | DIRECT  | fitness,running,cuisine,nutrition
+  #34  |   58%  | 19072  | en   | CACHE   | sport           | viral_recent       | en_sport_133     | -    |    3.51 |  0.577 |   1.2h | PROCHE  | nutrition,fitness,marathon
+  #35  |   39%  | 21111  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_051   | -    |    1.60 |  0.899 |   1.3h | DIRECT  | gastronomie,patisserie
+  #36  |   50%  | 21194  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_138   | -    |    1.44 |  0.894 |   0.5h | DIRECT  | gastronomie,patisserie
+  #37  |   50%  | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.25 |  0.510 |   1.2h | DECOUV  | climat,politique,actualite
+  #38  |   54%  | 35690  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_034     | -    |    2.84 |  0.640 |   1.8h | DIRECT  | cuisine,nutrition,recette
+  #39  |   48%  | 34034  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_120    | -    |    3.07 |  0.644 |   1.0h | DIRECT  | streetfood,thailande,recette,gastronomie
+  #40  |   38%  | 35534  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_076     | -    |    4.85 |  0.577 |   0.9h | PROCHE  | velo,randonnee,alpes,voyage
+  #41  |   53%  | 13154  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_127   | -    |    2.21 |  0.818 |   1.0h | DIRECT  | recette,cuisine
+  #42  |   47%  | 21166  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_078   | -    |    2.23 |  0.823 |   0.9h | DIRECT  | recette,gastronomie
+  #43  |   53%  | 35663  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_061   | -    |    1.30 |  0.886 |   1.1h | DIRECT  | cuisine,recette,running
+  #44  |   38%  | 35766  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_081     | -    |    4.18 |  0.623 |   1.1h | DIRECT  | running,nutrition,cuisine
+  #45  |   44%  | 11009  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_009     | -    |    5.46 |  0.537 |   1.8h | PROCHE  | running,nutrition,velo
+  #46  |   72%  | 13050  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_036   | -    |    2.58 |  0.831 |   1.1h | DIRECT  | patisserie,gastronomie,streetfood
+  #47  |   97%* | 13136  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_144   | -    |    1.29 |  0.901 |   1.8h | DIRECT  | boulangerie,cuisine
+  #48  |   51%  | 13145  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_016   | -    |    1.27 |  0.904 |   1.5h | DIRECT  | cuisine,streetfood
+  #49  |   34%  | 34070  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    4.50 |  0.660 |   1.8h | DIRECT  | thailande,gastronomie,recette,cuisine
+  #50  |   52%  | 11172  | fr   | CACHE   | sport           | fresh_rising       | fr_sport_091     | -    |    4.53 |  0.591 |   1.0h | PROCHE  | marathon,trail
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=49 (max/auteur=2, plafond=3) | Amis=0 | VIP=0
-  • Pertinence : DIRECT=25 (50.0%) | PROCHE/PONT=10 (20.0%) | DÉCOUVERTE=15 (30.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/5/1] | Pos11-30=[11/1/8] | Pos31-50=[10/4/6]
-  • Vecteur    : Cos Top10=0.7046 | Feed=0.7000 | Dataset=0.4988 (Gain=+0.2012)
+  • Total=50 | Doublons=0 | Auteurs uniques=50 (max/auteur=1, plafond=3) | Amis=1 | VIP=0
+  • Pertinence : DIRECT=37 (74.0%) | PROCHE/PONT=9 (18.0%) | DÉCOUVERTE=4 (8.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[9/1/0] | Pos11-30=[13/4/3] | Pos31-50=[15/4/1]
+  • Vecteur    : Cos Top10=0.7889 | Feed=0.7510 | Dataset=0.4946 (Gain=+0.2564)
   • Fraîcheur  : <6h=48 | 6-24h=2 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=5(10%) | cinema=2(4%) | cuisine=23(46%) | musique=5(10%) | sport=6(12%) | tech=3(6%) | voyage=6(12%)
-  • Langues    : fr=37(74%) | en=13(26%) (cible: fr=85%/en=15%)
+  • Thèmes     : actualite=1(2%) | cinema=3(6%) | cuisine=30(60%) | sport=11(22%) | voyage=5(10%)
+  • Langues    : fr=36(72%) | en=14(28%) (cible: fr=85%/en=15%)
 --------------------------------------------------------------------------------
 
 [SCROLL] Overlap Page 1 vs Page 2 = 0 / 50 posts
@@ -158,65 +158,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.27 |  0.911 |   0.6h | DIRECT  | cuisine,recette
-  #2   |  100%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.893 |   0.4h | DIRECT  | recette,streetfood
-  #3   |   92%* | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.22 |  0.928 |   0.7h | DIRECT  | gastronomie,patisserie,boulangerie
-  #4   |   91%* | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.10 |  0.595 |   1.1h | PROCHE  | thailande,camping
-  #5   |   81%  | 11013  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_013     | -    |   36.06 |  0.592 |   1.3h | PROCHE  | fitness,running
-  #6   |   92%* | 21028  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_099   | -    |    5.22 |  0.893 |   4.5h | DIRECT  | streetfood,cuisine,gastronomie
-  #7   |   84%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.877 |   2.6h | DIRECT  | recette,streetfood
-  #8   |   79%  | 21015  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_015   | -    |    9.58 |  0.893 |   2.9h | DIRECT  | recette,gastronomie
-  #9   |   75%  | 34001  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_030   | -    |    5.98 |  0.887 |   3.1h | DIRECT  | cuisine,streetfood,gastronomie,thailande
-  #10  |   74%  | 21029  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_050   | -    |    5.20 |  0.888 |   3.0h | DIRECT  | patisserie,streetfood,recette
-  #11  |   83%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.861 |   4.8h | DIRECT  | recette,streetfood
-  #12  |   68%  | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.72 |  0.558 |   0.6h | PROCHE  | running,fitness
-  #13  |   70%  | 34131  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_127   | -    |    4.84 |  0.872 |   1.4h | DIRECT  | recette,streetfood,thailande
-  #14  |   63%  | 11011  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_011     | -    |   27.59 |  0.598 |   1.3h | PROCHE  | trail,velo,nutrition
-  #15  |   73%  | 34127  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_024   | -    |    3.73 |  0.896 |   1.2h | DIRECT  | cuisine,recette,gastronomie,voyage
-  #16  |   69%  | 21078  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_020   | -    |    4.31 |  0.870 |   5.1h | DIRECT  | cuisine,gastronomie,boulangerie
-  #17  |   59%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.05 |  0.586 |   0.9h | PROCHE  | camping,photographie,voyage
-  #18  |   62%  | 39738  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    4.82 |  0.862 |   7.6h | DIRECT  | gastronomie,recette,voyage
-  #19  |   58%  | 17010  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_010 | -    |   26.49 |  0.512 |   0.7h | DECOUV  | actualite,economie
-  #20  |   71%  | 13014  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_014   | -    |    3.45 |  0.892 |   2.6h | DIRECT  | cuisine,patisserie,boulangerie
-  #21  |   55%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.70 |  0.586 |   0.6h | PROCHE  | thailande,photographie,randonnee
-  #22  |   56%  | 13010  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_010   | -    |    3.44 |  0.888 |   2.7h | DIRECT  | gastronomie,patisserie,streetfood
-  #23  |   55%  | 10011  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_011      | -    |   24.34 |  0.534 |   1.0h | DECOUV  | golang,ia,hardware
-  #24  |   60%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.66 |  0.548 |   1.4h | PROCHE  | alpes,voyage
-  #25  |   62%  | 12005  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_005    | -    |   14.34 |  0.562 |   2.0h | PROCHE  | alpes,camping,photographie
-  #26  |   46%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.92 |  0.583 |   1.2h | PROCHE  | trail,velo,voyage
-  #27  |   55%  | 35773  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_058   | -    |    3.78 |  0.867 |   1.8h | DIRECT  | running,nutrition,cuisine,recette
-  #28  |   51%  | 21051  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_104   | -    |    3.38 |  0.907 |   1.3h | DIRECT  | boulangerie,streetfood
-  #29  |   62%  | 34217  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_141   | -    |    2.92 |  0.871 |   2.3h | DIRECT  | cuisine,thailande,streetfood,voyage
-  #30  |   50%  | 13046  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_082   | -    |    3.05 |  0.890 |   2.9h | DIRECT  | patisserie,gastronomie
-  #31  |   45%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.40 |  0.525 |   1.8h | PROCHE  | thailande,voyage
-  #32  |   53%  | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.58 |  0.476 |   1.2h | DECOUV  | film,cinema,serie
-  #33  |   51%  | 13088  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_070   | -    |    2.80 |  0.901 |   0.6h | DIRECT  | boulangerie,gastronomie
-  #34  |   58%  | 20011  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_011    | -    |   10.07 |  0.575 |   1.1h | PROCHE  | thailande,camping
-  #35  |   39%  | 13062  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_089   | -    |    3.04 |  0.890 |   4.9h | DIRECT  | streetfood,boulangerie,recette
-  #36  |   50%  | 13071  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_036   | -    |    2.86 |  0.896 |   1.6h | DIRECT  | streetfood,boulangerie
-  #37  |   50%  | 13574  | fr   | CACHE   | cuisine         | niche_gem          | fr_cuisine_026   | -    |    3.39 |  0.900 |   1.9h | DIRECT  | boulangerie,recette,cuisine
-  #38  |   54%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.515 |   1.0h | DECOUV  | electro,guitare
-  #39  |   48%  | 17006  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_006 | -    |   15.36 |  0.510 |   1.7h | DECOUV  | politique,actualite
-  #40  |   38%  | 25003  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_003 | -    |   17.08 |  0.498 |   2.3h | DECOUV  | societe,actualite,economie
-  #41  |   53%  | 13065  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_084   | -    |    2.92 |  0.906 |   2.8h | DIRECT  | cuisine,patisserie
-  #42  |   47%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.54 |  0.494 |   0.9h | DECOUV  | bande_son,concert
-  #43  |   53%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.14 |  0.488 |   1.0h | DECOUV  | guitare,musique,bande_son
-  #44  |   38%  | 13039  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_081   | -    |    3.01 |  0.894 |   2.7h | DIRECT  | patisserie,boulangerie
-  #45  |   44%  | 13416  | fr   | CACHE   | cuisine         | daily_solid        | fr_cuisine_045   | -    |    2.79 |  0.876 |   2.6h | DIRECT  | boulangerie,streetfood
-  #46  |   72%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.10 |  0.528 |   0.7h | DECOUV  | golang,backend
-  #47  |   97%* | 20004  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_004    | -    |    8.00 |  0.580 |   2.5h | PROCHE  | camping,photographie,voyage
-  #48  |   51%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.506 |   1.8h | DECOUV  | ia,rust
-  #49  |   34%  | 13002  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_002   | -    |    5.01 |  0.872 |   2.5h | DIRECT  | recette,patisserie
-  #50  |   52%  | 21010  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_010   | -    |   17.77 |  0.907 |   1.2h | DIRECT  | recette,cuisine
+  #1   |  100%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.21 |  0.914 |   0.6h | DIRECT  | cuisine,recette
+  #2   |  100%* | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.17 |  0.931 |   0.7h | DIRECT  | gastronomie,patisserie,boulangerie
+  #3   |   92%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    1.08 |  0.897 |   0.4h | DIRECT  | recette,streetfood
+  #4   |   91%* | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.537 |   0.7h | DECOUV  | devops,hardware,backend
+  #5   |   81%  | 10011  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_011      | -    |   24.29 |  0.542 |   1.0h | DECOUV  | golang,ia,hardware
+  #6   |   92%* | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.05 |  0.480 |   0.7h | DECOUV  | cinema,realisation,critique
+  #7   |   84%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.78 |  0.832 |   2.6h | DIRECT  | recette,streetfood
+  #8   |   79%  | 13087  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_131   | -    |    4.53 |  0.905 |   0.7h | DIRECT  | boulangerie,patisserie
+  #9   |   75%  | 14005  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_005    | -    |   15.70 |  0.516 |   0.7h | DECOUV  | indiegame,scifi,rpg
+  #10  |   74%  | 13071  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_036   | -    |    2.86 |  0.903 |   1.6h | DIRECT  | streetfood,boulangerie
+  #11  |   83%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.71 |  0.844 |   4.8h | DIRECT  | recette,streetfood
+  #12  |   68%  | 21036  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_022   | -    |    2.53 |  0.905 |   1.5h | DIRECT  | cuisine,boulangerie
+  #13  |   70%  | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.31 |  0.671 |   1.0h | DIRECT  | recette,gastronomie,cuisine
+  #14  |   63%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.63 |  0.563 |   1.4h | PROCHE  | alpes,voyage
+  #15  |   73%  | 21192  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_088   | -    |    2.16 |  0.902 |   0.7h | DIRECT  | boulangerie,gastronomie
+  #16  |   69%  | 21535  | en   | CACHE   | cuisine         | niche_gem          | en_cuisine_149   | -    |    2.22 |  0.902 |   1.3h | DIRECT  | cuisine,boulangerie,recette
+  #17  |   59%  | 13120  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_024   | -    |    2.17 |  0.887 |   1.6h | DIRECT  | streetfood,recette
+  #18  |   62%  | 35768  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_012     | -    |    5.72 |  0.646 |   1.4h | DIRECT  | recette,cuisine,fitness
+  #19  |   58%  | 13037  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_079   | -    |    2.12 |  0.900 |   1.9h | DIRECT  | patisserie,recette
+  #20  |   71%  | 21175  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_112   | -    |    1.95 |  0.891 |   1.3h | DIRECT  | gastronomie,cuisine
+  #21  |   55%  | 21088  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_148   | -    |    2.03 |  0.889 |   1.9h | DIRECT  | boulangerie,patisserie
+  #22  |   56%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.38 |  0.502 |   1.5h | DECOUV  | serie,film
+  #23  |   55%  | 13024  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_141   | -    |    2.78 |  0.842 |   1.3h | DIRECT  | cuisine,patisserie,gastronomie
+  #24  |   60%  | 23045  | en   | CACHE   | musique         | viral_recent       | en_musique_071   | -    |    8.67 |  0.484 |   1.6h | DECOUV  | electro,musique
+  #25  |   62%  | 21166  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_078   | -    |    2.23 |  0.823 |   0.9h | DIRECT  | recette,gastronomie
+  #26  |   46%  | 34178  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_047    | -    |    5.83 |  0.598 |   0.8h | DIRECT  | voyage,thailande,recette,gastronomie
+  #27  |   55%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.533 |   1.7h | PROCHE  | photographie,climat,voyage,societe
+  #28  |   51%  | 13119  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_052   | -    |    1.94 |  0.838 |   0.7h | DIRECT  | patisserie,streetfood
+  #29  |   62%  | 13154  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_127   | -    |    2.21 |  0.818 |   1.0h | DIRECT  | recette,cuisine
+  #30  |   50%  | 37667  | en   | CACHE   | cuisine+sport   | bridge_cross_theme | en_cuisine_123   | -    |    1.91 |  0.844 |   1.7h | DIRECT  | fitness,running,cuisine,nutrition
+  #31  |   45%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.05 |  0.544 |   1.5h | DECOUV  | backend,golang
+  #32  |   53%  | 35534  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_076     | -    |    4.85 |  0.577 |   0.9h | PROCHE  | velo,randonnee,alpes,voyage
+  #33  |   51%  | 13142  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_134   | -    |    1.57 |  0.904 |   1.1h | DIRECT  | cuisine,streetfood
+  #34  |   58%  | 39742  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    4.21 |  0.858 |  14.0h | DIRECT  | gastronomie,recette,voyage
+  #35  |   39%  | 35766  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_081     | -    |    4.18 |  0.623 |   1.1h | DIRECT  | running,nutrition,cuisine
+  #36  |   50%  | 21129  | en   | CACHE   | cuisine         | fresh_rising       | en_cuisine_140   | -    |    1.94 |  0.901 |   0.3h | DIRECT  | gastronomie,cuisine
+  #37  |   50%  | 19004  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_004     | -    |    3.97 |  0.601 |   1.1h | PROCHE  | running,nutrition,trail
+  #38  |   54%  | 35918  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_116    | -    |    4.37 |  0.612 |   1.0h | DIRECT  | thailande,cuisine,gastronomie
+  #39  |   48%  | 11172  | fr   | CACHE   | sport           | fresh_rising       | fr_sport_091     | -    |    4.53 |  0.591 |   1.0h | PROCHE  | marathon,trail
+  #40  |   38%  | 20006  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_006    | -    |    5.64 |  0.584 |   1.2h | PROCHE  | camping,thailande
+  #41  |   53%  | 11009  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_009     | -    |    5.46 |  0.537 |   1.8h | PROCHE  | running,nutrition,velo
+  #42  |   47%  | 39716  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.71 |  0.848 |   7.0h | DIRECT  | recette,streetfood
+  #43  |   53%  | 34070  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    4.50 |  0.660 |   1.8h | DIRECT  | thailande,gastronomie,recette,cuisine
+  #44  |   38%  | 13091  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_039   | -    |    1.94 |  0.819 |   1.8h | DIRECT  | cuisine,recette
+  #45  |   44%  | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.25 |  0.510 |   1.2h | DECOUV  | climat,politique,actualite
+  #46  |   72%  | 13164  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_073   | -    |    1.46 |  0.905 |   0.5h | DIRECT  | gastronomie,streetfood
+  #47  |   97%* | 13105  | fr   | CACHE   | cuisine         | fresh_rising       | fr_cuisine_053   | -    |    1.88 |  0.825 |   0.6h | DIRECT  | gastronomie,recette
+  #48  |   51%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.90 |  0.590 |   1.2h | PROCHE  | trail,velo,voyage
+  #49  |   34%  | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.03 |  0.602 |   1.1h | PROCHE  | thailande,camping
+  #50  |   52%  | 35983  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_136   | -    |    1.76 |  0.884 |   1.0h | DIRECT  | thailande,recette,gastronomie
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=48 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=28 (56.0%) | PROCHE/PONT=12 (24.0%) | DÉCOUVERTE=10 (20.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[8/2/0] | Pos11-30=[11/7/2] | Pos31-50=[9/3/8]
-  • Vecteur    : Cos Top10=0.8357 | Feed=0.7367 | Dataset=0.4988 (Gain=+0.2379)
-  • Fraîcheur  : <6h=49 | 6-24h=1 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=3(6%) | cinema=1(2%) | cuisine=28(56%) | musique=3(6%) | sport=4(8%) | tech=3(6%) | voyage=8(16%)
-  • Langues    : fr=39(78%) | en=11(22%) (cible: fr=85%/en=15%)
+  • Total=50 | Doublons=0 | Auteurs uniques=46 (max/auteur=4, plafond=3) | Amis=4 | VIP=0
+  • Pertinence : DIRECT=33 (66.0%) | PROCHE/PONT=9 (18.0%) | DÉCOUVERTE=8 (16.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[6/0/4] | Pos11-30=[16/2/2] | Pos31-50=[11/7/2]
+  • Vecteur    : Cos Top10=0.7457 | Feed=0.7343 | Dataset=0.4946 (Gain=+0.2397)
+  • Fraîcheur  : <6h=48 | 6-24h=2 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
+  • Thèmes     : actualite=1(2%) | cinema=2(4%) | cuisine=27(54%) | gaming=1(2%) | musique=1(2%) | sport=7(14%) | tech=3(6%) | voyage=8(16%)
+  • Langues    : fr=36(72%) | en=14(28%) (cible: fr=85%/en=15%)
 --------------------------------------------------------------------------------
 
 ================================================================================
@@ -224,7 +224,7 @@
 ================================================================================
   Persona                                      | Direct | Proche | Decouv | Ami  | VIP  | MaxAut | CosT10  | GainCos
   ---------------------------------------------+--------+--------+--------+------+------+--------+---------+--------
-  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  50.0% |  16.0% |  34.0% |    3 |    0 |   3/47 |  0.8002 | +0.2047
-  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  50.0% |  20.0% |  30.0% |    0 |    0 |   2/49 |  0.7046 | +0.2012
-  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  56.0% |  24.0% |  20.0% |    3 |    0 |   3/48 |  0.8357 | +0.2379
+  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  58.0% |  18.0% |  24.0% |    3 |    0 |   3/47 |  0.7543 | +0.2362
+  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  74.0% |  18.0% |   8.0% |    1 |    0 |   1/50 |  0.7889 | +0.2564
+  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  66.0% |  18.0% |  16.0% |    4 |    0 |   4/46 |  0.7457 | +0.2397
 ================================================================================

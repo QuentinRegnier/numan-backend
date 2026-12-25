@@ -18,12 +18,14 @@ import (
 
 func BenchmarkLogoutHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 	now := domain.NowMillis()
 	sess := auth_models.SessionsPayload{
 		ID:                     8001,
-		UserID:                 1001,
+		UserID:                 ds.PrimaryUserID,
 		FirebaseInstallationID: "fb-bench-logout",
 		CreatedAt:              now,
 		ExpiresAt:              now + int64(time.Hour/time.Millisecond),
@@ -31,7 +33,7 @@ func BenchmarkLogoutHandler(b *testing.B) {
 
 	r := gin.New()
 	r.POST("/logout", func(c *gin.Context) {
-		c.Set("userID", int64(1001))
+		c.Set("userID", ds.PrimaryUserID)
 		c.Set("firebase_installation_id", "fb-bench-logout")
 		auth_handlers.LogoutHandler(c)
 	})

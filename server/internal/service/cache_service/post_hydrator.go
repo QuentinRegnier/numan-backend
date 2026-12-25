@@ -2,8 +2,8 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -37,12 +37,11 @@ func fetchAndHydrateFromCollection(ctx context.Context, redisCollection *redis.C
 		return []post_models.PostPayload{}, nil
 	}
 
-	var parsedIDsList []int64
+	parsedIDsList := make([]int64, 0, len(idStringsList))
 	for _, idString := range idStringsList {
-		var parsedID int64
-		_, errScan := fmt.Sscanf(idString, "%d", &parsedID)
-		if errScan != nil {
-			numan_log.Warn(ctx).Err(errScan).Dep(numan_log.DepRedis).Str("id_string", idString).Msg("zset_post_id_parse_failed")
+		parsedID, errParse := strconv.ParseInt(idString, 10, 64)
+		if errParse != nil {
+			numan_log.Warn(ctx).Err(errParse).Dep(numan_log.DepRedis).Str("id_string", idString).Msg("zset_post_id_parse_failed")
 			continue
 		}
 		parsedIDsList = append(parsedIDsList, parsedID)

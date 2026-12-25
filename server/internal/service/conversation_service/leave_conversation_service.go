@@ -58,6 +58,8 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 		numan_log.Warn(ctx).Err(errCard).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("leave_conversation_participants_count_failed")
 	}
 
+	enqueueItems := make([]redis.EnqueueItem, 0, 3)
+
 	if conversationPayload.Type > variables.ConversationTypeDirect && memberPayload.Role == variables.MemberRoleOwner && activeParticipantCount > 1 {
 		if input.NewOwnerID == 0 {
 			return conversation_models.LeaveConversationOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Vous devez impérativement transférer la propriété à un administrateur avant de quitter le groupe.", nil)
@@ -82,10 +84,14 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 		if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, newOwnerPayload); errSetOwner != nil {
 			numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(newOwnerPayload.UserID).Msg("leave_conversation_new_owner_cache_update_failed")
 		}
-		errQueueOwner := redis.EnqueueDB(ctx, newOwnerPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, newOwnerPayload, redis.TargetAll)
-		if errQueueOwner != nil {
-			numan_log.Error(ctx).Err(errQueueOwner).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), newOwnerPayload.ID).Action(numan_log.ActionUpdate).ConversationID(input.ConversationID).TargetUserID(newOwnerPayload.UserID).Msg("leave_conversation_new_owner_enqueue_failed")
-		}
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           newOwnerPayload.ID,
+			PartitionKey: input.ConversationID,
+			Entity:       redis.EntityMembers,
+			Action:       redis.ActionUpdate,
+			Data:         newOwnerPayload,
+			Target:       redis.TargetAll,
+		})
 	}
 
 	// ── ÉTAPE 3 : APPLICATION DU DÉPART (SOFT DELETE) ───────────────────────
@@ -95,7 +101,8 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
 		numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("leave_conversation_member_object_cache_update_failed")
 	}
-	if errRemoveSpeed := cache_service.RemoveMemberFromSpeedCache(ctx, memberPayload.ConversationID, memberPayload.UserID); errRemoveSpeed != nil {
+	latestActivityTimestampMs, errRemoveSpeed := cache_service.RemoveMemberFromSpeedCacheWithTimestampForType(ctx, memberPayload.ConversationID, memberPayload.UserID, conversationPayload.Type)
+	if errRemoveSpeed != nil {
 		numan_log.Warn(ctx).Err(errRemoveSpeed).Dep(numan_log.DepRedis).ConversationID(memberPayload.ConversationID).Msg("leave_conversation_member_speed_cache_remove_failed")
 	}
 
@@ -105,9 +112,17 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 		}
 	}
 
-	errQueueLeave := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, memberPayload, redis.TargetAll)
+	enqueueItems = append(enqueueItems, redis.EnqueueItem{
+		ID:           memberPayload.ID,
+		PartitionKey: input.ConversationID,
+		Entity:       redis.EntityMembers,
+		Action:       redis.ActionUpdate,
+		Data:         memberPayload,
+		Target:       redis.TargetAll,
+	})
+	errQueueLeave := redis.EnqueueDBBatch(ctx, enqueueItems)
 	if errQueueLeave != nil {
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return conversation_models.LeaveConversationOutput{}, errQueueLeave
 	}
 
@@ -170,7 +185,9 @@ func LeaveConversation(ctx context.Context, callerID int64, input conversation_m
 	}
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
+	if errRemoveSpeed != nil || latestActivityTimestampMs <= 0 {
+		latestActivityTimestampMs = cache_service.TouchInboxActivity(ctx, callerID)
+	}
 
 	return conversation_models.LeaveConversationOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

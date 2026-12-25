@@ -3,6 +3,7 @@ package notification_service
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -10,7 +11,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -30,28 +30,34 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 		return notification_models.ReadNotificationsOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : ENREGISTREMENT INSTANTANÉ DU CURSEUR (RAM L1) ─────────────
+	now := domain.NowTime()
+	latestActivityTimestampMs := now.UnixMilli()
 
-	errRedis := redis.NotificationCursors.SetPrimitive(ctx, userID, input.ReadUpToID)
-	if errRedis != nil {
-		return notification_models.ReadNotificationsOutput{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de sauvegarder le curseur de lecture des notifications.", errRedis)
+	// ── ÉTAPE 1 & 3 : ENREGISTREMENT DU CURSEUR + DIRTY FLAG EN 1 RTT (PIPELINE CORE) ──
+
+	errCursor, errActivity := redis.SetNotificationReadCursorAndActivity(ctx, userID, input.ReadUpToID, latestActivityTimestampMs)
+	if errCursor != nil {
+		return notification_models.ReadNotificationsOutput{}, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de sauvegarder le curseur de lecture des notifications.", errCursor)
+	}
+	if errActivity != nil {
+		numan_log.Warn(ctx).Err(errActivity).Dep(numan_log.DepRedis).Msg("notification_activity_timestamp_update_failed")
 	}
 
-	// ── ÉTAPE 2 : SYNCHRONISATION MULTI-APPAREILS (WEBSOCKETS) ──────────────
+	// ── ÉTAPE 2 : SYNCHRONISATION MULTI-APPAREILS (WEBSOCKETS, ZÉRO RÉFLEXION) ──
 
-	websocketPayload := map[string]any{
-		"read_up_to_id": input.ReadUpToID,
-		"read_at":       domain.NowTime().Format(time.RFC3339),
-	}
+	var wsBuf [256]byte
+	serializedEvent := wsBuf[:0]
+	serializedEvent = append(serializedEvent, `{"event_type":"`...)
+	serializedEvent = append(serializedEvent, variables.NotificationRead...)
+	serializedEvent = append(serializedEvent, `","payload":{"read_up_to_id":`...)
+	serializedEvent = strconv.AppendInt(serializedEvent, input.ReadUpToID, 10)
+	serializedEvent = append(serializedEvent, `,"read_at":"`...)
+	serializedEvent = now.AppendFormat(serializedEvent, time.RFC3339)
+	serializedEvent = append(serializedEvent, `"}}`...)
 
-	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationRead, websocketPayload, []int64{userID})
-	if errBroadcast != nil {
+	if errBroadcast := realtime_service.DistributeRawToUser(ctx, userID, serializedEvent); errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Str("event_type", variables.NotificationRead).Msg("notification_read_ws_broadcast_failed")
 	}
-
-	// ── ÉTAPE 3 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-
-	latestActivityTimestampMs := cache_service.TouchActivityTimestamp(ctx, userID)
 
 	return notification_models.ReadNotificationsOutput{
 		ActivityUpdateAt: latestActivityTimestampMs,

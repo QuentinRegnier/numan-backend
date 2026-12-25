@@ -21,11 +21,12 @@ import (
 
 func BenchmarkSignMediaHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	b.Setenv("WATERMARK_HMAC_SECRET", "bench-watermark-hmac-secret-32-bytes!")
 	b.Setenv("WATERMARK_SERVICE_URL", "https://media.numan.app")
 
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	now := domain.NowMillis()
 	require.NoError(b, object_cache_service.SetMediaInObjectCache(ctx, media_models.MediaPayload{
 		ID: 9001, OwnerID: 1001, StoragePath: "posts/9001.avif", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now,

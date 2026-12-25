@@ -1,6 +1,7 @@
 package member_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
@@ -89,7 +90,7 @@ func GetCommunityRequestsHandler(c *gin.Context) {
 
 	// 2. Récupération et parsing du JSON (POST)
 	var input member_models.GetCommunityRequestsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Corps de requête invalide.", err))
 		return
 	}
@@ -102,5 +103,5 @@ func GetCommunityRequestsHandler(c *gin.Context) {
 	}
 
 	// 4. Réponse
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

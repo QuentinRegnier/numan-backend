@@ -12,7 +12,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"io"
 	"math"
 	"math/big"

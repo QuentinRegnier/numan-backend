@@ -3,10 +3,9 @@ package community_recommendation_handlers_benchmark_test
 import (
 	"bytes"
 	"context"
-	"database/sql/driver"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/community_recommendation_handlers"
@@ -23,29 +22,27 @@ import (
 
 func BenchmarkPinCommunityHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
-	require.NoError(b, redis.UsersLite.SetObject(ctx, int64(1), lite_models.UserLiteRequest{ID: 1, Username: "admin", Grade: variables.UserGradeAdmin}))
-	conv := conversation_models.ConversationPayload{ID: 4001, Type: variables.ConversationTypeCommunityPub, Title: "Numan Official", State: variables.ConversationStateActive, Lang: "fr"}
+	adminID := ds.Users[1].Lite.ID
+	convID := ds.Conversations[0].ID
+	require.NoError(b, redis.UsersLite.SetObject(ctx, adminID, lite_models.UserLiteRequest{ID: adminID, Username: "admin", Grade: variables.UserGradeAdmin}))
+	conv := conversation_models.ConversationPayload{ID: convID, Type: variables.ConversationTypeCommunityPub, Title: "Numan Official", State: variables.ConversationStateActive, Lang: "fr"}
 	require.NoError(b, object_cache_service.SetConversationInObjectCache(ctx, conv))
-	require.NoError(b, redis.ConvMeta.SetObject(ctx, int64(4001), service.ToConvLiteRequest(conv)))
-
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		if strings.Contains(query, "func_set_community_pin") {
-			return test.NewMockRows([]string{"status_code", "conv_lang", "old_pin_slot", "displaced_conv_id"}, [][]driver.Value{{"OK", "fr", nil, nil}}), nil
-		}
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
+	require.NoError(b, redis.ConvMeta.SetObject(ctx, convID, service.ToConvLiteRequest(conv)))
+	_, err := env.Postgres.ExecContext(ctx, `UPDATE messaging.conversations SET type = $1, lang = 'fr' WHERE id = $2`, variables.ConversationTypeCommunityPub, convID)
+	require.NoError(b, err)
 
 	r := gin.New()
 	r.POST("/admin/communities/pin", func(c *gin.Context) {
-		c.Set("userID", int64(1))
+		c.Set("userID", adminID)
 		community_recommendation_handlers.PinCommunityHandler(c)
 	})
 
-	payload := []byte(`{"conversation_id":4001,"slot":1}`)
+	payload := []byte(fmt.Sprintf(`{"conversation_id":%d,"slot":1}`, convID))
 
 	b.ReportAllocs()
 	b.ResetTimer()

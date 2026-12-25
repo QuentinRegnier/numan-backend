@@ -39,7 +39,7 @@ func seedWorkerRecoUser(t *testing.T, ctx context.Context, id int64, username st
 		CreatedAt: updatedAt,
 		UpdatedAt: updatedAt,
 	}
-	require.NoError(t, redis.Users.SetObject(ctx, id, u))
+	require.NoError(t, redis.UsersAuth.SetObjectInt64(ctx, id, u))
 
 	s := user_settings_models.UserSettingsPayload{
 		ID:     id,

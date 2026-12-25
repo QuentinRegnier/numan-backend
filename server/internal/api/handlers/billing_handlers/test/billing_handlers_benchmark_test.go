@@ -15,6 +15,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var (
+	benchInvoicePDF = []byte("%PDF-1.4\n%numan-bench-invoice\n%%EOF\n")
+	benchInvoiceSHA = func() string {
+		sum := sha256.Sum256(benchInvoicePDF)
+		return hex.EncodeToString(sum[:])
+	}()
+)
+
 type benchBillingFacade struct{}
 
 func (m *benchBillingFacade) GetQuote(_ context.Context, _ int64, ipCountry string, req billing_models.QuoteRequest) (billing_models.QuoteResponse, error) {
@@ -37,9 +45,7 @@ func (m *benchBillingFacade) ListInvoices(_ context.Context, _ int64, _ billing_
 	return []billing_models.InvoiceRecord{{ID: 501, InvoiceNumber: "FAC-2026-000001", Currency: billing_models.CurrencyEUR, GrossAmountMinor: 999}}, nil
 }
 func (m *benchBillingFacade) DownloadInvoicePDF(_ context.Context, _ int64, invoiceID int64) (billing_models.InvoiceRecord, []byte, error) {
-	pdf := []byte("%PDF-1.4\n%numan-bench-invoice\n%%EOF\n")
-	sum := sha256.Sum256(pdf)
-	return billing_models.InvoiceRecord{ID: invoiceID, InvoiceNumber: "FAC-2026-000001", PDFSHA256: hex.EncodeToString(sum[:])}, pdf, nil
+	return billing_models.InvoiceRecord{ID: invoiceID, InvoiceNumber: "FAC-2026-000001", PDFSHA256: benchInvoiceSHA}, benchInvoicePDF, nil
 }
 func (m *benchBillingFacade) AdminExportOSS(_ context.Context, req billing_models.AdminExportRequest) (billing_models.AdminExportResponse, error) {
 	return billing_models.AdminExportResponse{ExportType: "oss", Year: req.Year, Quarter: req.Quarter, RowCount: 1}, nil

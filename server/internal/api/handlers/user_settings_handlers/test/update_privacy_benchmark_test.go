@@ -16,9 +16,13 @@ import (
 
 func BenchmarkUpdatePrivacyHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	if err := object_cache_service.SetUserSettings(context.Background(), user_settings_models.UserSettingsPayload{
-		ID: 501, UserID: 42,
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	if err := object_cache_service.SetUserSettings(ctx, user_settings_models.UserSettingsPayload{
+		ID: 1, UserID: userID,
 	}); err != nil {
 		b.Fatalf("seed settings: %v", err)
 	}
@@ -26,7 +30,7 @@ func BenchmarkUpdatePrivacyHandler(b *testing.B) {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-update-privacy")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.PUT("/settings/privacy/update", user_settings_handlers.UpdatePrivacyHandler)

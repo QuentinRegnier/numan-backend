@@ -2,8 +2,10 @@ package relation_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -71,37 +73,73 @@ func fetchRelationsHydrated(ctx context.Context, callerID int64, primaryTargetID
 		matchedUserIDs = matchedUserIDsFromPg
 	}
 
-	// ── ÉTAPE 3 : HYDRATATION EN MASSE VIA SPEED CACHE (L1) ─────────────────
+	// ── ÉTAPE 3 : HYDRATATION EN MASSE VIA SPEED CACHE (L1 -> L2 -> L3) ─────
+	if len(matchedUserIDs) == 0 {
+		return make([]relation_models.RelationUserView, 0), nil
+	}
 
-	var hydratedUserViews []relation_models.RelationUserView
+	// Vague parallèle 1 : profils allégés + états relationnels + présence en ligne (1 RTT mur)
+	var (
+		usersLiteSlice       []lite_models.UserLiteRequest
+		usersOK              []bool
+		viewerRelationStates []int
+		onlineStates         []bool
+		wgHydrate            sync.WaitGroup
+	)
+	wgHydrate.Add(3)
+	go func() {
+		defer wgHydrate.Done()
+		usersLiteSlice, usersOK = cache_service.GetUsersLiteSlice(ctx, matchedUserIDs)
+	}()
+	go func() {
+		defer wgHydrate.Done()
+		viewerRelationStates = cache_service.RelationValuesBatch(ctx, matchedUserIDs, callerID)
+	}()
+	go func() {
+		defer wgHydrate.Done()
+		onlineStates = cache_service.AreUsersOnlineSlice(ctx, matchedUserIDs)
+	}()
+	wgHydrate.Wait()
 
-	for _, matchedID := range matchedUserIDs {
-		if matchedUserLite, errLite := cache_service.GetUserLite(ctx, matchedID); errLite == nil {
-
-			var userAvatarView media_models.MediaView
-			if matchedUserLite.ProfilePictureID > 0 {
-				if generatedView, errMedia := media_service.GenerateMediaViewCascade(ctx, matchedUserLite.ProfilePictureID, matchedID, 0, callerID); errMedia == nil {
-					userAvatarView = generatedView
-				}
-			}
-
-			// Récupération de la relation existante entre l'appelant et l'utilisateur affiché dans la liste
-			viewerRelationState := cache_service.RelationValue(ctx, matchedID, callerID)
-
-			hydratedUserViews = append(hydratedUserViews, relation_models.RelationUserView{
-				UserLiteView: auth_models.UserLiteView{
-					User:     matchedUserLite,
-					Avatar:   userAvatarView,
-					IsOnline: cache_service.IsUserOnline(ctx, matchedID),
-				},
-				ViewerRelationState: viewerRelationState,
+	// Vague 2 : résolution batchée des avatars (1 MGET L1 -> 1 Mongo $in -> 1 PG ANY)
+	avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(matchedUserIDs))
+	avatarSlotByIdx := make([]int, len(matchedUserIDs))
+	for i, matchedID := range matchedUserIDs {
+		avatarSlotByIdx[i] = -1
+		if usersOK[i] && usersLiteSlice[i].ProfilePictureID > 0 {
+			avatarSlotByIdx[i] = len(avatarReqs)
+			avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+				MediaID:  usersLiteSlice[i].ProfilePictureID,
+				AuthorID: matchedID,
 			})
 		}
 	}
 
-	// Prévention stricte du `null` en JSON
-	if hydratedUserViews == nil {
-		hydratedUserViews = make([]relation_models.RelationUserView, 0)
+	var avatarViews []media_models.MediaView
+	var avatarErrs []error
+	if len(avatarReqs) > 0 {
+		avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+	}
+
+	hydratedUserViews := make([]relation_models.RelationUserView, 0, len(matchedUserIDs))
+	for i := range matchedUserIDs {
+		if !usersOK[i] {
+			continue
+		}
+
+		var userAvatarView media_models.MediaView
+		if slot := avatarSlotByIdx[i]; slot >= 0 && slot < len(avatarErrs) && avatarErrs[slot] == nil {
+			userAvatarView = avatarViews[slot]
+		}
+
+		hydratedUserViews = append(hydratedUserViews, relation_models.RelationUserView{
+			UserLiteView: auth_models.UserLiteView{
+				User:     usersLiteSlice[i],
+				Avatar:   userAvatarView,
+				IsOnline: onlineStates[i],
+			},
+			ViewerRelationState: viewerRelationStates[i],
+		})
 	}
 
 	return hydratedUserViews, nil

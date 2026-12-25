@@ -100,7 +100,7 @@ func IsUnique(ctx context.Context, entityType redis.EntityType, fieldName string
 		lexResults, err := redis.UsersLex.ZRangeByLex(ctx, "lex", lowercaseValue, 0, 1)
 		if err == nil && len(lexResults) > 0 {
 			// Le format stocké est "username:id"
-			if strings.Split(lexResults[0], ":")[0] == lowercaseValue {
+			if prefix, _, _ := strings.Cut(lexResults[0], ":"); prefix == lowercaseValue {
 				return 0 // Refusé : Le pseudo existe déjà en RAM
 			}
 		}

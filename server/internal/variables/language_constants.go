@@ -165,12 +165,12 @@ func SnowballLanguageForCode(code int) string {
 // 2. Sinon, si explicitISO != "" : parse, valide et utilise le code ISO fourni par le client.
 // 3. Sinon, utilise userSettingsLang si supporté.
 // 4. Sinon, repli déterministe sur DefaultContentLanguage (LangFR = 0).
-func ResolveContentLanguage(explicitLang *int, explicitISO string, userSettingsLang int) (int, error) {
-	if explicitLang != nil {
-		if !IsSupportedLanguage(*explicitLang) {
-			return DefaultContentLanguage, numan_error.Errorf("unsupported language code: %d", *explicitLang)
+func ResolveContentLanguage(explicitLang int, explicitISO string, userSettingsLang int) (int, error) {
+	if explicitLang != LangLegacyUnknown {
+		if !IsSupportedLanguage(explicitLang) {
+			return DefaultContentLanguage, numan_error.Errorf("unsupported language code: %d", explicitLang)
 		}
-		return *explicitLang, nil
+		return explicitLang, nil
 	}
 	if strings.TrimSpace(explicitISO) != "" {
 		code, err := ParseLanguageISO(explicitISO)

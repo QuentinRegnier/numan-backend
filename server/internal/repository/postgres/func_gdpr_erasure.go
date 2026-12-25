@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
@@ -263,6 +263,34 @@ func FuncCheckUserExistsPG(ctx context.Context, userID int64) (bool, error) {
 		return false, complianceDBError("échec de vérification d'existence utilisateur", err)
 	}
 	return exists, nil
+}
+
+// FuncCheckUsersExistPG checks in a single SQL query which user IDs still exist in auth.users.
+func FuncCheckUsersExistPG(ctx context.Context, userIDs []int64) (map[int64]bool, error) {
+	existing := make(map[int64]bool, len(userIDs))
+	if len(userIDs) == 0 {
+		return existing, nil
+	}
+	db := pgInfra.ReadDB()
+	if db == nil {
+		return nil, numan_error.NewInternal(numan_error.New("PostgreSQL DB not initialized"))
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id FROM auth.users WHERE id = ANY($1)`, pq.Array(userIDs))
+	if err != nil {
+		return nil, complianceDBError("échec de vérification par lot d'existence utilisateurs", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if errScan := rows.Scan(&id); errScan != nil {
+			return nil, complianceDBError("échec de lecture d'existence utilisateurs", errScan)
+		}
+		existing[id] = true
+	}
+	if errRows := rows.Err(); errRows != nil {
+		return nil, complianceDBError("échec d'itération d'existence utilisateurs", errRows)
+	}
+	return existing, nil
 }
 
 // FuncListUserMediaForErasure returns a bounded batch of user media eligible for physical S3 + SQL deletion.

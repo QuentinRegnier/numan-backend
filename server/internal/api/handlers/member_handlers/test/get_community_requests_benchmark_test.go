@@ -1,7 +1,6 @@
 package member_handlers_benchmark_test
 
 import (
-	"database/sql/driver"
 	"net/http"
 	"testing"
 
@@ -13,12 +12,9 @@ import (
 
 func BenchmarkGetCommunityRequestsHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 	seedMemberBenchL1(b, 7105, 1001, 1002, variables.MemberRolePending)
-	_, cleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, nil)
-	b.Cleanup(cleanup)
 
 	r := gin.New()
 	r.POST("/conversation/community/members/requests/get", func(c *gin.Context) {

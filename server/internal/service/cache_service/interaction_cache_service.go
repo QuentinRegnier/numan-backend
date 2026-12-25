@@ -57,10 +57,14 @@ func rehydrateLikesSetFromStorage(ctx context.Context, col *redis.Collection, ta
 	}
 
 	if len(userIDs) == 0 {
-		if likes, err := postgres.FuncLoadLikes(ctx, targetEntityType, targetID, 0, likesRehydrationCap, 0); err == nil && len(likes) > 0 {
-			userIDs = make([]int64, 0, len(likes))
-			for _, l := range likes {
-				userIDs = append(userIDs, l.UserID)
+		if ids, err := postgres.FuncLoadTargetLikeUserIDs(ctx, targetEntityType, targetID, likesRehydrationCap); err == nil && len(ids) > 0 {
+			userIDs = ids
+		} else if err != nil {
+			if likes, errLegacy := postgres.FuncLoadLikes(ctx, targetEntityType, targetID, 0, likesRehydrationCap, 0); errLegacy == nil && len(likes) > 0 {
+				userIDs = make([]int64, 0, len(likes))
+				for _, l := range likes {
+					userIDs = append(userIDs, l.UserID)
+				}
 			}
 		}
 	}
@@ -94,19 +98,37 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 		return false
 	}
 
-	exists, errExists := redisCollection.Exists(ctx, targetID)
-	truncated := false
-	if errExists == nil && !exists {
-		truncated = rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
-		if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
-			if errSAdd := redisCollection.SAdd(ctx, targetID, userID); errSAdd != nil {
-				numan_log.Warn(ctx).Err(errSAdd).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_cache_write_failed")
-			}
-			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-				numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
-			}
+	// Chemin chaud O(1) en 1 seul RTT via Lua (EXISTS + SADD + EXPIRE + SCARD)
+	exists, elementsAddedCount, card, errLua := redisCollection.SAddIfExistsWithTTL(ctx, targetID, userID)
+	if errLua != nil {
+		numan_log.Warn(ctx).Err(errLua).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_add_failed")
+		return false
+	}
+
+	if exists {
+		if elementsAddedCount == 0 {
 			return false
 		}
+		// Si le SET existait déjà et atteint le plafond de réhydratation (post très viral),
+		// on vérifie en L2/L3 avant de valider un nouveau like pour exclure tout doublon.
+		if card > likesRehydrationCap {
+			if hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Chemin froid (cache miss) : réhydratation depuis L2 Mongo -> L3 Postgres
+	truncated := rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
+	if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
+		if errSAdd := redisCollection.SAdd(ctx, targetID, userID); errSAdd != nil {
+			numan_log.Warn(ctx).Err(errSAdd).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_cache_write_failed")
+		}
+		if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
+			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
+		}
+		return false
 	}
 
 	elementsAddedCount, errRedis := redisCollection.SAddCount(ctx, targetID, userID)
@@ -119,21 +141,7 @@ func TryAddLikeIdempotency(ctx context.Context, targetEntityType int, targetID i
 		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 	}
 
-	if elementsAddedCount == 0 {
-		return false
-	}
-
-	// Si le SET existait déjà et atteint le plafond de réhydratation (post très viral),
-	// on vérifie en L2/L3 avant de valider un nouveau like pour exclure tout doublon.
-	if exists && !truncated {
-		if card, errCard := redisCollection.SCard(ctx, targetID); errCard == nil && card > likesRehydrationCap {
-			if hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
-				return false
-			}
-		}
-	}
-
-	return true
+	return elementsAddedCount > 0
 }
 
 // TryRemoveLikeIdempotency gère la suppression d'idempotence pour les Likes (O(1) à chaud).
@@ -147,44 +155,35 @@ func TryRemoveLikeIdempotency(ctx context.Context, targetEntityType int, targetI
 		return false
 	}
 
-	elementsRemovedCount, errRedis := redisCollection.SRemCount(ctx, targetID, userID)
-	if errRedis != nil {
-		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_remove_failed")
+	// Chemin chaud O(1) en 1 seul RTT via Lua (EXISTS + SREM + EXPIRE + SCARD)
+	exists, elementsRemovedCount, card, errLua := redisCollection.SRemWithTTL(ctx, targetID, userID)
+	if errLua != nil {
+		numan_log.Warn(ctx).Err(errLua).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_remove_failed")
 		return false
 	}
 
-	if elementsRemovedCount > 0 {
+	if exists {
+		if elementsRemovedCount > 0 {
+			return true
+		}
+		// Si le SET est présent mais potentiellement tronqué (>= likesRehydrationCap), vérifier en L2/L3
+		if card >= likesRehydrationCap {
+			return hasUserLikedInStorage(ctx, targetEntityType, targetID, userID)
+		}
+		return false
+	}
+
+	// Chemin froid : la clé L1 a peut-être expiré après LongTTL (30j)
+	truncated := rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
+	retriedRemoved, errRetry := redisCollection.SRemCount(ctx, targetID, userID)
+	if errRetry == nil && retriedRemoved > 0 {
 		if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
 			numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
 		}
 		return true
 	}
-
-	// Chemin froid : la clé L1 a peut-être expiré après LongTTL (30j)
-	exists, errExists := redisCollection.Exists(ctx, targetID)
-	if errExists != nil {
-		return false
+	if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
+		return true
 	}
-
-	if !exists {
-		truncated := rehydrateLikesSetFromStorage(ctx, redisCollection, targetEntityType, targetID)
-		retriedRemoved, errRetry := redisCollection.SRemCount(ctx, targetID, userID)
-		if errRetry == nil && retriedRemoved > 0 {
-			if errTTL := redisCollection.RefreshTTL(ctx, targetID); errTTL != nil {
-				numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Int("target_type", targetEntityType).Int64("target_id", targetID).Msg("likes_idempotency_ttl_refresh_failed")
-			}
-			return true
-		}
-		if truncated && hasUserLikedInStorage(ctx, targetEntityType, targetID, userID) {
-			return true
-		}
-		return false
-	}
-
-	// Si le SET est présent mais potentiellement tronqué (> likesRehydrationCap), vérifier en L2/L3
-	if card, errCard := redisCollection.SCard(ctx, targetID); errCard == nil && card >= likesRehydrationCap {
-		return hasUserLikedInStorage(ctx, targetEntityType, targetID, userID)
-	}
-
 	return false
 }

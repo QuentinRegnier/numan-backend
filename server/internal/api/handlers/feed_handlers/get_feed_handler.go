@@ -1,16 +1,29 @@
 package feed_handlers
 
 import (
+	"bytes"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/gin-gonic/gin"
+	gojson "github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/feed_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/feed_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
+
+var feedJSONBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(64 * 1024)
+		return b
+	},
+}
 
 // GetFeedHandler godoc
 // @Summary      Récupérer le fil d'actualité
@@ -23,7 +36,7 @@ import (
 // @Description
 // @Description  **Request Contract:**
 // @Description  - Required fields: `last_seen_index` (int, envoyé dans le corps JSON, 0 pour un premier appel).
-// @Description  - Optional fields: Le booléen `force` est déduit automatiquement si l'URL se termine par `/force`.
+// @Description  - Optional fields: Le booléen `force` est déduit automatiquement si l'URL se termine par `/force`. Le champ `lang` (int, optionnel) permet de spécifier la langue du feed (0=fr, 1=en, ... ; défaut `fr` si omis).
 // @Description  - Validation rules: Binding JSON classique.
 // @Description
 // @Description  **Execution Workflow:**
@@ -84,8 +97,10 @@ func GetFeedHandler(c *gin.Context) {
 		return
 	}
 
-	var input feed_models.GetFeedInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	input := feed_models.GetFeedInput{
+		Lang: variables.LangLegacyUnknown,
+	}
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -100,10 +115,36 @@ func GetFeedHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, feed_models.GetFeedOutput{
+	// Les champs ML/télémétrie internes (Vector 224D, compteurs dwell) ne sont pas utilisés par les clients :
+	// on les omet de la réponse HTTP sans affecter le PostPayload en cache ni EnqueueDB.
+	for i := range postOutput {
+		postOutput[i].Post.Data.Vector = nil
+		postOutput[i].Post.Data.VectorVersion = 0
+		postOutput[i].Post.Data.TelemetryDwellSum = 0
+		postOutput[i].Post.Data.TelemetryDwellSq = 0
+		postOutput[i].Post.Data.TelemetryClicks = 0
+	}
+
+	out := feed_models.GetFeedOutput{
 		Status:        "Feed généré et hydraté avec succès",
 		ActiveFeed:    activeFeed,
 		LastSeenIndex: endIndex,
 		Posts:         postOutput,
-	})
+	}
+
+	buf := feedJSONBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	enc := gojson.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(&out); err != nil {
+		if buf.Cap() <= 512*1024 {
+			feedJSONBufPool.Put(buf)
+		}
+		jsoncodec.WriteJSON(c, http.StatusOK, out)
+		return
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", buf.Bytes())
+	if buf.Cap() <= 512*1024 {
+		feedJSONBufPool.Put(buf)
+	}
 }

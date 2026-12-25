@@ -1,6 +1,7 @@
 package report_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/report_models"
@@ -74,7 +75,7 @@ func CreateReportHandler(c *gin.Context) {
 	}
 
 	var input report_models.CreateReportInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -84,5 +85,5 @@ func CreateReportHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Votre signalement a été pris en compte et sera étudié par nos équipes."})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Votre signalement a été pris en compte et sera étudié par nos équipes."})
 }

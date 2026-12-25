@@ -15,8 +15,10 @@ import (
 
 func BenchmarkSyncInboxHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	if err := redis.InboxActivity.SetPrimitive(context.Background(), int64(42), int64(1000)); err != nil {
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
+	if err := redis.InboxActivity.SetPrimitive(ctx, int64(42), int64(1000)); err != nil {
 		b.Fatalf("seed inbox activity failed: %v", err)
 	}
 

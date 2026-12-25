@@ -1,0 +1,20 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — moderation_handlers
+  Date: 2026-12-24T16:25:25+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkClaimTicketHandler                | POST /moderation/tickets/claim |     1777 |       666837 |     0.6668 |      10457 |         84
+BenchmarkCloseTicketHandler                | POST /moderation/tickets/close |     1422 |       770082 |     0.7701 |      12535 |        151
+BenchmarkEscalateTicketHandler             | POST /moderation/tickets/escalate |     1933 |       627031 |     0.6270 |      10560 |         81
+BenchmarkFinalVoteBlameHandler             | POST /moderation/tickets/blame/final-vote |     1341 |       885854 |     0.8859 |      11726 |        106
+BenchmarkGetModerationQueueHandler         | POST /moderation/queue         |     1106 |      1052149 |     1.0521 |      64676 |        593
+BenchmarkModBatchLikeHandler               | POST /moderation/batch-like    |     9356 |       128503 |     0.1285 |       7971 |         48
+BenchmarkProposeBlameHandler               | POST /moderation/tickets/blame/propose |     1992 |       619390 |     0.6194 |      10442 |         81
+BenchmarkReleaseTicketHandler              | POST /moderation/tickets/release |     1969 |       627973 |     0.6280 |      10225 |         81
+BenchmarkReplyTicketInfoHandler            | POST /moderation/tickets/info/reply |     2356 |       499312 |     0.4993 |      10403 |         76
+BenchmarkRequestTicketInfoHandler          | POST /moderation/tickets/info/request |     1923 |       624253 |     0.6243 |      10667 |         84
+BenchmarkReviewBlameHandler                | POST /moderation/tickets/blame/review |      556 |      2704048 |     2.7040 |     202486 |       1162
+BenchmarkReviewQuarantineHandler           | POST /moderation/quarantine/review |      758 |      1591601 |     1.5916 |      28283 |        390
+BenchmarkTakedownContentHandler            | POST /moderation/content/takedown |      454 |      2644402 |     2.6444 |     123334 |        878
+====================================================================================================

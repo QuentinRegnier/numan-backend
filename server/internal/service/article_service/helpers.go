@@ -2,16 +2,44 @@ package article_service
 
 import (
 	"context"
+	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
+
+// buildArticleDetailViewWithResolvedMedia construit l'ArticleDetailView directement depuis les MediaPayload
+// déjà chargés lors de la validation, évitant un second aller-retour Redis.
+func buildArticleDetailViewWithResolvedMedia(payload article_models.ArticlePayload, resolved map[int64]media_models.MediaPayload) article_models.ArticleDetailView {
+	payload.Normalize()
+	mediaMap := make(map[int64]article_models.ArticleAssetView, len(resolved))
+	for id, mp := range resolved {
+		cleanPath := strings.TrimPrefix(strings.TrimSpace(mp.StoragePath), "/")
+		if mp.ID <= 0 || mp.Visibility != variables.MediaVisibilityPublic || !strings.HasPrefix(cleanPath, variables.ArticleMediaStoragePrefix) {
+			continue
+		}
+		if pubURL := media_service.GeneratePublicMediaURL(cleanPath); pubURL != "" {
+			mediaMap[id] = article_models.ArticleAssetView{
+				MediaID:     mp.ID,
+				StoragePath: cleanPath,
+				URL:         pubURL,
+			}
+		}
+	}
+	return assembleArticleDetailView(payload, mediaMap)
+}
 
 // BuildArticleDetailView hydrate un ArticlePayload en ArticleDetailView avec résolution en batch des URLs publiques S3.
 // Ne télécharge ni ne retourne jamais le contenu Markdown brut.
 func BuildArticleDetailView(ctx context.Context, payload article_models.ArticlePayload) article_models.ArticleDetailView {
 	payload.Normalize()
 	mediaMap := media_service.ResolvePublicMediaMapCascade(ctx, payload.ReferencedMediaIDs())
+	return assembleArticleDetailView(payload, mediaMap)
+}
+
+func assembleArticleDetailView(payload article_models.ArticlePayload, mediaMap map[int64]article_models.ArticleAssetView) article_models.ArticleDetailView {
 
 	var coverURL string
 	if payload.CoverMediaID > 0 {

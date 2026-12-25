@@ -20,65 +20,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.531 |   1.4h | PROCHE  | societe,science,politique
-  #2   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.82 |  0.534 |   0.8h | PROCHE  | electro,bande_son
-  #3   |   92%* | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.532 |   0.4h | DIRECT  | randonnee,alpes
-  #4   |   91%* | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.33 |  0.533 |   0.8h | DIRECT  | rust,hardware,ia
-  #5   |   81%  | 17010  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_010 | -    |   26.49 |  0.533 |   0.7h | PROCHE  | actualite,economie
-  #6   |   92%* | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.81 |  0.525 |   1.4h | PROCHE  | trail,nutrition,marathon
-  #7   |   84%  | 11011  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_011     | -    |   27.59 |  0.533 |   1.3h | PROCHE  | trail,velo,nutrition
-  #8   |   79%  | 39701  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.00 |  0.532 |   0.4h | DIRECT  | golang,backend
-  #9   |   75%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.09 |  0.539 |   0.7h | PROCHE  | cinema,realisation,critique
-  #10  |   74%  | 10003  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_003      | -    |   16.48 |  0.531 |   1.5h | DIRECT  | hardware,backend,ia
-  #11  |   83%  | 39706  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.514 |   2.6h | DIRECT  | randonnee,alpes
-  #12  |   68%  | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.58 |  0.524 |   2.1h | PROCHE  | politique,economie,climat
-  #13  |   70%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.40 |  0.525 |   1.8h | DIRECT  | thailande,voyage
-  #14  |   63%  | 15010  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_010   | -    |   21.48 |  0.513 |   2.4h | PROCHE  | vinyl,bande_son
-  #15  |   73%  | 19015  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_015     | -    |   13.20 |  0.533 |   1.1h | PROCHE  | marathon,trail
-  #16  |   69%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.14 |  0.538 |   1.0h | PROCHE  | guitare,musique,bande_son
-  #17  |   59%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.98 |  0.514 |   2.9h | PROCHE  | rpg,indiegame
-  #18  |   62%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.66 |  0.530 |   1.4h | DIRECT  | alpes,voyage
-  #19  |   58%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.530 |   1.8h | DIRECT  | ia,rust
-  #20  |   71%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.532 |   1.4h | PROCHE  | climat,economie,backend
-  #21  |   55%  | 39702  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.00 |  0.514 |   2.6h | DIRECT  | golang,backend
-  #22  |   56%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.09 |  0.526 |   1.9h | PROCHE  | running,nutrition,velo
-  #23  |   55%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.539 |   1.0h | PROCHE  | economie,backend,ia
-  #24  |   60%  | 13008  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_008   | -    |   13.76 |  0.538 |   1.2h | PROCHE  | streetfood,recette,cuisine
-  #25  |   62%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.532 |   2.2h | PROCHE  | nutrition,fitness,cuisine
-  #26  |   46%  | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.27 |  0.534 |   1.2h | PROCHE  | climat,politique,actualite
-  #27  |   55%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.74 |  0.532 |   0.7h | PROCHE  | bande_son,electro
-  #28  |   51%  | 21008  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_008   | -    |   10.94 |  0.520 |   2.3h | PROCHE  | streetfood,boulangerie
-  #29  |   62%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.513 |   2.3h | PROCHE  | streaming,gaming
-  #30  |   50%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.76 |  0.509 |   3.4h | PROCHE  | trail,fitness
-  #31  |   45%  | 39707  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.497 |   4.8h | DIRECT  | randonnee,alpes
-  #32  |   53%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.82 |  0.525 |   1.7h | DIRECT  | photographie,climat,voyage,societe
-  #33  |   51%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.06 |  0.525 |   1.5h | DIRECT  | backend,golang
-  #34  |   58%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.16 |  0.525 |   1.3h | PROCHE  | climat,backend,ia
-  #35  |   39%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.53 |  0.532 |   1.8h | PROCHE  | realisation,animation
-  #36  |   50%  | 10010  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_010      | -    |    7.58 |  0.515 |   3.0h | DIRECT  | backend,hardware
-  #37  |   50%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.39 |  0.525 |   1.5h | PROCHE  | serie,film
-  #38  |   54%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.523 |   1.4h | PROCHE  | serie,film,cinema
-  #39  |   48%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.49 |  0.526 |   2.0h | DIRECT  | voyage,randonnee,photographie
-  #40  |   38%  | 15012  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_012   | -    |    6.51 |  0.525 |   1.7h | PROCHE  | guitare,concert
-  #41  |   53%  | 39703  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.00 |  0.497 |   4.8h | DIRECT  | golang,backend
-  #42  |   47%  | 13067  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_070   | -    |    7.51 |  0.531 |   2.2h | PROCHE  | patisserie,recette
-  #43  |   53%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.93 |  0.525 |   2.3h | PROCHE  | musique,electro,guitare
-  #44  |   38%  | 15002  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_002   | -    |    8.87 |  0.524 |   1.9h | PROCHE  | vinyl,concert
-  #45  |   44%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.86 |  0.513 |   2.9h | PROCHE  | running,velo,fitness
-  #46  |   72%  | 34335  | fr   | CACHE   | gaming+tech     | bridge_cross_theme | fr_gaming_035    | -    |    6.07 |  0.534 |   1.1h | PROCHE  | gaming,devops,ia
-  #47  |   97%* | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.32 |  0.534 |   1.2h | PROCHE  | recette,gastronomie
-  #48  |   51%  | 20009  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_009    | -    |    7.33 |  0.520 |   2.8h | DIRECT  | randonnee,camping,voyage
-  #49  |   34%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.539 |   1.1h | PROCHE  | concert,musique,guitare
-  #50  |   52%  | 22002  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_002    | -    |    6.00 |  0.532 |   0.6h | PROCHE  | gaming,rpg
+  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.536 |   1.4h | PROCHE  | societe,science,politique
+  #2   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.73 |  0.533 |   0.8h | PROCHE  | electro,bande_son
+  #3   |   92%* | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    1.08 |  0.532 |   0.4h | DIRECT  | randonnee,alpes
+  #4   |   91%* | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.53 |  0.531 |   1.2h | PROCHE  | film,cinema,serie
+  #5   |   81%  | 11011  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_011     | -    |   27.55 |  0.530 |   1.3h | PROCHE  | trail,velo,nutrition
+  #6   |   92%* | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.79 |  0.530 |   1.4h | PROCHE  | trail,nutrition,marathon
+  #7   |   84%  | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.22 |  0.538 |   0.6h | PROCHE  | cuisine,recette
+  #8   |   79%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.05 |  0.539 |   0.7h | PROCHE  | cinema,realisation,critique
+  #9   |   75%  | 39701  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    1.08 |  0.532 |   0.4h | DIRECT  | golang,backend
+  #10  |   74%  | 25009  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_009 | -    |   18.94 |  0.520 |   2.6h | PROCHE  | climat,science
+  #11  |   83%  | 39706  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.78 |  0.522 |   2.6h | DIRECT  | randonnee,alpes
+  #12  |   68%  | 17006  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_006 | -    |   15.34 |  0.536 |   1.7h | PROCHE  | politique,actualite
+  #13  |   70%  | 18014  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_014      | -    |   15.47 |  0.530 |   1.5h | DIRECT  | devops,ia
+  #14  |   63%  | 15010  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_010   | -    |   21.46 |  0.521 |   2.4h | PROCHE  | vinyl,bande_son
+  #15  |   73%  | 18012  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_012      | -    |   14.21 |  0.518 |   2.9h | DIRECT  | backend,hardware,ia
+  #16  |   69%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.53 |  0.535 |   1.8h | DIRECT  | ia,rust
+  #17  |   59%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.90 |  0.530 |   1.2h | PROCHE  | trail,velo,voyage
+  #18  |   62%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.63 |  0.535 |   1.4h | DIRECT  | alpes,voyage
+  #19  |   58%  | 12005  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_005    | -    |   14.32 |  0.521 |   2.0h | DIRECT  | alpes,camping,photographie
+  #20  |   71%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.47 |  0.523 |   2.0h | DIRECT  | voyage,randonnee,photographie
+  #21  |   55%  | 39702  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.78 |  0.522 |   2.6h | DIRECT  | golang,backend
+  #22  |   56%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.08 |  0.524 |   1.9h | PROCHE  | running,nutrition,velo
+  #23  |   55%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.47 |  0.536 |   1.0h | PROCHE  | economie,backend,ia
+  #24  |   60%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.38 |  0.522 |   1.8h | DIRECT  | thailande,voyage
+  #25  |   62%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.530 |   1.7h | DIRECT  | photographie,climat,voyage,societe
+  #26  |   46%  | 18002  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_002      | -    |    8.84 |  0.536 |   1.8h | DIRECT  | hardware,devops,ia
+  #27  |   55%  | 10015  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_015      | -    |    8.79 |  0.528 |   2.2h | DIRECT  | rust,golang
+  #28  |   51%  | 18015  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_015      | -    |   10.94 |  0.523 |   1.8h | DIRECT  | backend,devops
+  #29  |   62%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.97 |  0.512 |   2.9h | PROCHE  | rpg,indiegame
+  #30  |   50%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.86 |  0.536 |   1.5h | PROCHE  | recette,cuisine,running
+  #31  |   45%  | 39707  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.71 |  0.497 |   4.8h | DIRECT  | randonnee,alpes
+  #32  |   53%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.72 |  0.532 |   0.7h | PROCHE  | bande_son,electro
+  #33  |   51%  | 18016  | en   | CACHE   | tech            | viral_recent       | en_tech_141      | -    |    7.68 |  0.530 |   1.2h | DIRECT  | golang,rust,backend
+  #34  |   58%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.536 |   1.0h | PROCHE  | electro,guitare
+  #35  |   39%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.92 |  0.522 |   2.3h | PROCHE  | musique,electro,guitare
+  #36  |   50%  | 25156  | en   | CACHE   | actualite       | fresh_rising       | en_actualite_001 | -    |    6.95 |  0.532 |   0.5h | PROCHE  | actualite,science
+  #37  |   50%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.06 |  0.535 |   1.4h | PROCHE  | musique,electro,streaming
+  #38  |   54%  | 14012  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_012    | -    |    7.44 |  0.536 |   1.5h | PROCHE  | gaming,rpg,scifi
+  #39  |   48%  | 23001  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_001   | -    |    9.96 |  0.535 |   1.2h | PROCHE  | concert,musique,guitare
+  #40  |   38%  | 23015  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_015   | -    |    6.25 |  0.536 |   1.0h | PROCHE  | musique,guitare
+  #41  |   53%  | 20004  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_004    | -    |    7.99 |  0.521 |   2.5h | DIRECT  | camping,photographie,voyage
+  #42  |   47%  | 39703  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.71 |  0.497 |   4.8h | DIRECT  | golang,backend
+  #43  |   53%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.75 |  0.518 |   3.4h | PROCHE  | trail,fitness
+  #44  |   38%  | 18013  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_013      | -    |    8.97 |  0.530 |   0.8h | DIRECT  | golang,backend
+  #45  |   44%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.527 |   2.5h | PROCHE  | musique,electro,guitare
+  #46  |   72%  | 14001  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_001    | -    |    6.10 |  0.528 |   2.6h | PROCHE  | esport,indiegame
+  #47  |   97%* | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.25 |  0.530 |   1.2h | PROCHE  | climat,politique,actualite
+  #48  |   51%  | 10010  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_010      | -    |    7.58 |  0.514 |   3.0h | DIRECT  | backend,hardware
+  #49  |   34%  | 17005  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_005 | -    |   10.02 |  0.523 |   2.1h | PROCHE  | actualite,politique
+  #50  |   52%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.04 |  0.530 |   1.4h | PROCHE  | recette,patisserie
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 01. Alice (Tech & Outdoor — 90%FR/10%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=44 (max/auteur=3, plafond=3) | Amis=6 | VIP=0
-  • Pertinence : DIRECT=16 (32.0%) | PROCHE/PONT=34 (68.0%) | DÉCOUVERTE=0 (0.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/6/0] | Pos11-30=[5/15/0] | Pos31-50=[7/13/0]
-  • Vecteur    : Cos Top10=0.5322 | Feed=0.5260 | Dataset=0.4735 (Gain=+0.0524)
+  • Total=50 | Doublons=0 | Auteurs uniques=46 (max/auteur=3, plafond=3) | Amis=6 | VIP=0
+  • Pertinence : DIRECT=21 (42.0%) | PROCHE/PONT=29 (58.0%) | DÉCOUVERTE=0 (0.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[2/8/0] | Pos11-30=[13/7/0] | Pos31-50=[6/14/0]
+  • Vecteur    : Cos Top10=0.5321 | Feed=0.5274 | Dataset=0.4748 (Gain=+0.0527)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=7(14%) | cinema=4(8%) | cuisine=5(10%) | gaming=4(8%) | musique=8(16%) | sport=6(12%) | tech=8(16%) | voyage=8(16%)
-  • Langues    : fr=42(84%) | en=8(16%) (cible: fr=90%/en=10%)
+  • Thèmes     : actualite=7(14%) | cinema=2(4%) | cuisine=2(4%) | gaming=4(8%) | musique=8(16%) | sport=6(12%) | tech=12(24%) | voyage=9(18%)
+  • Langues    : fr=35(70%) | en=15(30%) (cible: fr=90%/en=10%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -88,64 +88,64 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.23 |  0.600 |   1.9h | DIRECT  | velo,fitness
-  #2   |  100%* | 39709  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.00 |  0.583 |   0.4h | DIRECT  | running,trail
-  #3   |   92%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.87 |  0.585 |   0.9h | DECOUV  | esport,scifi
-  #4   |   91%* | 13007  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_007   | -    |   23.42 |  0.593 |   1.3h | PROCHE  | patisserie,boulangerie
-  #5   |   81%  | 15010  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_010   | -    |   21.48 |  0.604 |   2.4h | DECOUV  | vinyl,bande_son
-  #6   |   92%* | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.58 |  0.592 |   2.1h | DECOUV  | politique,economie,climat
-  #7   |   84%  | 14013  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_013    | -    |   25.62 |  0.581 |   1.0h | DECOUV  | streaming,scifi
-  #8   |   79%  | 10013  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_013      | -    |   15.99 |  0.601 |   1.3h | DECOUV  | hardware,golang,ia
-  #9   |   75%  | 39710  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.00 |  0.605 |   2.6h | DIRECT  | running,trail
-  #10  |   74%  | 12015  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_015    | -    |   13.42 |  0.612 |   2.4h | PROCHE  | photographie,randonnee
-  #11  |   83%  | 39711  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.00 |  0.626 |   4.8h | DIRECT  | running,trail
-  #12  |   68%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.604 |   2.3h | DECOUV  | streaming,gaming
-  #13  |   70%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.32 |  0.582 |   1.1h | PROCHE  | gastronomie,patisserie,cuisine
-  #14  |   63%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.10 |  0.589 |   0.7h | DECOUV  | golang,backend
-  #15  |   73%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.588 |   1.0h | DECOUV  | economie,backend,ia
-  #16  |   69%  | 17067  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_073 | -    |   10.29 |  0.598 |   2.0h | DECOUV  | science,economie
-  #17  |   59%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.599 |   1.4h | DECOUV  | musique,electro,streaming
-  #18  |   62%  | 11010  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_010     | -    |   12.36 |  0.581 |   0.9h | DIRECT  | running,trail
-  #19  |   58%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.49 |  0.594 |   2.0h | PROCHE  | voyage,randonnee,photographie
-  #20  |   71%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.12 |  0.611 |   2.5h | DECOUV  | musique,electro,guitare
-  #21  |   55%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.74 |  0.580 |   0.7h | DECOUV  | bande_son,electro
-  #22  |   56%  | 11072  | fr   | CACHE   | sport           | viral_recent       | fr_sport_045     | -    |    7.21 |  0.606 |   2.4h | DIRECT  | velo,marathon,running
-  #23  |   55%  | 17014  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_014 | -    |   10.43 |  0.606 |   2.7h | DECOUV  | societe,politique,science
-  #24  |   60%  | 39737  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |    5.78 |  0.631 |   7.0h | DECOUV  | ia,devops
-  #25  |   62%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.87 |  0.601 |   1.5h | DIRECT  | recette,cuisine,running
-  #26  |   46%  | 12047  | fr   | CACHE   | voyage          | viral_recent       | fr_voyage_129    | -    |    6.23 |  0.613 |   2.5h | PROCHE  | thailande,alpes,randonnee
-  #27  |   55%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.53 |  0.601 |   1.8h | DECOUV  | realisation,animation
-  #28  |   51%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.591 |   1.4h | DECOUV  | serie,film,cinema
-  #29  |   62%  | 35768  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_012     | -    |    5.73 |  0.599 |   1.4h | DIRECT  | recette,cuisine,fitness
-  #30  |   50%  | 34502  | fr   | CACHE   | tech+actualite  | bridge_cross_theme | fr_tech_073      | -    |    6.51 |  0.601 |   1.4h | DECOUV  | economie,backend,climat
-  #31  |   45%  | 35758  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_051     | -    |    5.96 |  0.606 |   2.9h | DIRECT  | cuisine,nutrition,fitness,recette
-  #32  |   53%  | 10010  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_010      | -    |    7.58 |  0.606 |   3.0h | DECOUV  | backend,hardware
-  #33  |   51%  | 35880  | fr   | CACHE   | actualite+voyage | bridge_cross_theme | fr_actualite_045 | -    |    5.62 |  0.611 |   3.0h | PROCHE  | photographie,societe,actualite
-  #34  |   58%  | 34715  | fr   | CACHE   | cinema+tech     | bridge_cross_theme | fr_cinema_093    | -    |    5.10 |  0.620 |   4.0h | DECOUV  | realisation,ia,animation
-  #35  |   39%  | 15058  | fr   | CACHE   | musique         | viral_recent       | fr_musique_020   | -    |    6.71 |  0.588 |   1.3h | DECOUV  | bande_son,concert
-  #36  |   50%  | 34001  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_030   | -    |    5.98 |  0.606 |   3.1h | PROCHE  | cuisine,streetfood,gastronomie,thailande
-  #37  |   50%  | 13067  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_070   | -    |    7.51 |  0.599 |   2.2h | PROCHE  | patisserie,recette
-  #38  |   54%  | 16027  | fr   | CACHE   | cinema          | viral_recent       | fr_cinema_024    | -    |    5.12 |  0.606 |   2.5h | DECOUV  | serie,realisation
-  #39  |   48%  | 16003  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_003    | -    |    5.80 |  0.606 |   2.9h | DECOUV  | serie,film
-  #40  |   38%  | 17040  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_064 | -    |    5.91 |  0.600 |   2.0h | DECOUV  | economie,politique
-  #41  |   53%  | 16012  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_012    | -    |    6.36 |  0.606 |   2.8h | DECOUV  | critique,cinema
-  #42  |   47%  | 13013  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_013   | -    |    5.62 |  0.605 |   2.7h | PROCHE  | patisserie,boulangerie
-  #43  |   53%  | 13002  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_002   | -    |    5.01 |  0.606 |   2.5h | PROCHE  | recette,patisserie
-  #44  |   38%  | 34435  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_127 | -    |    6.78 |  0.588 |   1.0h | DECOUV  | climat,actualite,science,ia
-  #45  |   44%  | 12007  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_007    | -    |    5.68 |  0.593 |   2.0h | PROCHE  | thailande,randonnee
-  #46  |   72%  | 15003  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_003   | -    |    6.80 |  0.606 |   2.4h | DECOUV  | concert,electro
-  #47  |   97%* | 34411  | fr   | CACHE   | gaming+tech     | bridge_cross_theme | fr_gaming_126    | -    |    4.40 |  0.634 |   6.1h | DECOUV  | hardware,streaming,gaming
-  #48  |   51%  | 17047  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_147 | -    |    4.82 |  0.630 |   6.3h | DECOUV  | politique,actualite
-  #49  |   34%  | 13008  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_008   | -    |   13.76 |  0.587 |   1.2h | PROCHE  | streetfood,recette,cuisine
-  #50  |   52%  | 11013  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_013     | -    |   36.07 |  0.579 |   1.3h | DIRECT  | fitness,running
+  #1   |  100%* | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.18 |  0.600 |   1.9h | DIRECT  | velo,fitness
+  #2   |  100%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.79 |  0.586 |   0.9h | DECOUV  | esport,scifi
+  #3   |   92%* | 39709  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    1.08 |  0.578 |   0.4h | DIRECT  | running,trail
+  #4   |   91%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.22 |  0.582 |   0.6h | PROCHE  | cuisine,recette
+  #5   |   81%  | 17008  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_008 | -    |   25.11 |  0.583 |   0.9h | DECOUV  | climat,economie
+  #6   |   92%* | 10003  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_003      | -    |   16.46 |  0.590 |   1.5h | DECOUV  | hardware,backend,ia
+  #7   |   84%  | 39710  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.78 |  0.593 |   2.6h | DIRECT  | running,trail
+  #8   |   79%  | 17003  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_003 | -    |   22.42 |  0.601 |   2.1h | DECOUV  | climat,science,actualite
+  #9   |   75%  | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.79 |  0.583 |   1.4h | DIRECT  | trail,nutrition,marathon
+  #10  |   74%  | 16006  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_006    | -    |   15.17 |  0.594 |   1.9h | DECOUV  | film,serie,critique
+  #11  |   83%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.97 |  0.607 |   2.9h | DECOUV  | rpg,indiegame
+  #12  |   68%  | 39711  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.71 |  0.627 |   4.8h | DIRECT  | running,trail
+  #13  |   70%  | 13008  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_008   | -    |   13.74 |  0.589 |   1.2h | PROCHE  | streetfood,recette,cuisine
+  #14  |   63%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.36 |  0.591 |   1.3h | PROCHE  | streetfood,boulangerie,patisserie
+  #15  |   73%  | 17067  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_073 | -    |   10.28 |  0.599 |   2.0h | DECOUV  | science,economie
+  #16  |   69%  | 11010  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_010     | -    |   12.33 |  0.582 |   0.9h | DIRECT  | running,trail
+  #17  |   59%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.04 |  0.589 |   1.1h | DECOUV  | concert,musique,guitare
+  #18  |   62%  | 17004  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_004 | -    |   13.26 |  0.594 |   2.0h | DECOUV  | societe,economie
+  #19  |   58%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.08 |  0.596 |   1.9h | DIRECT  | running,nutrition,velo
+  #20  |   71%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.40 |  0.582 |   1.4h | DECOUV  | serie,film,cinema
+  #21  |   55%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.584 |   1.7h | PROCHE  | photographie,climat,voyage,societe
+  #22  |   56%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.05 |  0.585 |   1.5h | DECOUV  | backend,golang
+  #23  |   55%  | 15013  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_013   | -    |   13.20 |  0.582 |   1.0h | DECOUV  | electro,bande_son,concert
+  #24  |   60%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.598 |   2.5h | DECOUV  | musique,electro,guitare
+  #25  |   62%  | 35475  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_030    | -    |    6.61 |  0.619 |   4.0h | DIRECT  | alpes,trail,velo
+  #26  |   46%  | 11072  | fr   | CACHE   | sport           | viral_recent       | fr_sport_045     | -    |    7.21 |  0.592 |   2.4h | DIRECT  | velo,marathon,running
+  #27  |   55%  | 14015  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_015    | -    |    7.91 |  0.596 |   2.4h | DECOUV  | indiegame,esport
+  #28  |   51%  | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.25 |  0.582 |   1.2h | DECOUV  | climat,politique,actualite
+  #29  |   62%  | 39738  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    4.81 |  0.636 |   7.6h | PROCHE  | gastronomie,recette,voyage
+  #30  |   50%  | 11008  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_008     | -    |    6.73 |  0.601 |   2.0h | DIRECT  | nutrition,fitness,velo
+  #31  |   45%  | 10004  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_004      | -    |    5.86 |  0.613 |   2.8h | DECOUV  | ia,backend
+  #32  |   53%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.68 |  0.601 |   2.2h | DIRECT  | nutrition,fitness,cuisine
+  #33  |   51%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.599 |   2.4h | PROCHE  | cuisine,streetfood,recette
+  #34  |   58%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.04 |  0.586 |   1.4h | PROCHE  | recette,patisserie
+  #35  |   39%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.88 |  0.592 |   2.5h | DIRECT  | running,cuisine,recette,fitness
+  #36  |   50%  | 12047  | fr   | CACHE   | voyage          | viral_recent       | fr_voyage_129    | -    |    6.23 |  0.600 |   2.5h | PROCHE  | thailande,alpes,randonnee
+  #37  |   50%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.06 |  0.589 |   1.4h | DECOUV  | musique,electro,streaming
+  #38  |   54%  | 11026  | fr   | CACHE   | sport           | viral_recent       | fr_sport_128     | -    |    5.14 |  0.606 |   2.8h | DIRECT  | marathon,fitness,velo
+  #39  |   48%  | 35558  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_007     | -    |    5.96 |  0.599 |   2.6h | DIRECT  | randonnee,voyage,camping,trail
+  #40  |   38%  | 17040  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_064 | -    |    5.90 |  0.600 |   2.0h | DECOUV  | economie,politique
+  #41  |   53%  | 12002  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_002    | -    |    7.13 |  0.599 |   2.4h | PROCHE  | thailande,voyage
+  #42  |   47%  | 15066  | fr   | CACHE   | musique         | viral_recent       | fr_musique_026   | -    |    5.93 |  0.591 |   2.7h | DECOUV  | bande_son,guitare
+  #43  |   53%  | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.31 |  0.591 |   1.0h | PROCHE  | recette,gastronomie,cuisine
+  #44  |   38%  | 39736  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    6.45 |  0.626 |   4.4h | PROCHE  | gastronomie,recette,voyage
+  #45  |   44%  | 15030  | fr   | CACHE   | musique         | viral_recent       | fr_musique_115   | -    |    4.83 |  0.630 |   5.2h | DECOUV  | musique,vinyl
+  #46  |   72%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.66 |  0.591 |   1.1h | DIRECT  | fitness,nutrition,cuisine
+  #47  |   97%* | 12001  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_001    | -    |    5.27 |  0.593 |   2.5h | PROCHE  | camping,thailande
+  #48  |   51%  | 13080  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_080   | -    |    5.13 |  0.613 |   3.3h | PROCHE  | cuisine,patisserie,recette
+  #49  |   34%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.25 |  0.585 |   1.7h | DIRECT  | velo,trail,fitness
+  #50  |   52%  | 15004  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_004   | -    |   32.48 |  0.593 |   1.9h | DECOUV  | electro,bande_son
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 02. Bob (Sport & Trail — 100% FR strict)]
-  • Total=50 | Doublons=0 | Auteurs uniques=48 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=10 (20.0%) | PROCHE/PONT=12 (24.0%) | DÉCOUVERTE=28 (56.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/2/5] | Pos11-30=[5/3/12] | Pos31-50=[2/7/11]
-  • Vecteur    : Cos Top10=0.5956 | Feed=0.6008 | Dataset=0.5624 (Gain=+0.0384)
-  • Fraîcheur  : <6h=47 | 6-24h=3 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=8(16%) | cinema=6(12%) | cuisine=7(14%) | gaming=5(10%) | musique=5(10%) | sport=10(20%) | tech=5(10%) | voyage=4(8%)
+  • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
+  • Pertinence : DIRECT=16 (32.0%) | PROCHE/PONT=13 (26.0%) | DÉCOUVERTE=21 (42.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/1/5] | Pos11-30=[6/4/10] | Pos31-50=[6/8/6]
+  • Vecteur    : Cos Top10=0.5891 | Feed=0.5963 | Dataset=0.5614 (Gain=+0.0350)
+  • Fraîcheur  : <6h=49 | 6-24h=1 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
+  • Thèmes     : actualite=6(12%) | cinema=2(4%) | cuisine=10(20%) | gaming=4(8%) | musique=6(12%) | sport=13(26%) | tech=3(6%) | voyage=6(12%)
   • Langues    : fr=50(100%) (cible: fr=100% (strict))
 --------------------------------------------------------------------------------
 
@@ -156,64 +156,64 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.87 |  0.701 |   0.9h | DECOUV  | esport,scifi
-  #2   |  100%* | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.10 |  0.701 |   1.1h | PROCHE  | thailande,camping
-  #3   |   92%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.672 |   0.4h | DIRECT  | recette,streetfood
-  #4   |   91%* | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.58 |  0.675 |   1.2h | DECOUV  | film,cinema,serie
-  #5   |   81%  | 21009  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_009   | -    |   23.19 |  0.701 |   1.1h | DIRECT  | gastronomie,streetfood,recette
-  #6   |   92%* | 11007  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_007     | -    |   19.25 |  0.665 |   1.5h | PROCHE  | nutrition,running,velo
-  #7   |   84%  | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.86 |  0.701 |   1.1h | PROCHE  | photographie,thailande,alpes
-  #8   |   79%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.651 |   2.6h | DIRECT  | recette,streetfood
-  #9   |   75%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.10 |  0.697 |   0.7h | DECOUV  | golang,backend
-  #10  |   74%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.05 |  0.700 |   0.9h | PROCHE  | camping,photographie,voyage
-  #11  |   83%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.630 |   4.8h | DIRECT  | recette,streetfood
-  #12  |   68%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.32 |  0.700 |   1.1h | DIRECT  | gastronomie,patisserie,cuisine
-  #13  |   70%  | 23007  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_007   | -    |   14.60 |  0.679 |   2.9h | DECOUV  | musique,concert,bande_son
-  #14  |   63%  | 13005  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_005   | -    |   17.09 |  0.691 |   1.7h | DIRECT  | cuisine,streetfood
-  #15  |   73%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.40 |  0.691 |   2.1h | DECOUV  | backend,devops,rust
-  #16  |   69%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.678 |   2.3h | DECOUV  | streaming,gaming
-  #17  |   59%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.685 |   1.4h | DECOUV  | musique,electro,streaming
-  #18  |   62%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.685 |   1.8h | DECOUV  | ia,rust
-  #19  |   58%  | 21014  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_014   | -    |   11.39 |  0.679 |   2.6h | DIRECT  | recette,patisserie,boulangerie
-  #20  |   71%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.87 |  0.687 |   1.5h | DIRECT  | recette,cuisine,running
-  #21  |   55%  | 24009  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_009    | -    |    7.93 |  0.687 |   1.8h | DECOUV  | serie,cinema,critique
-  #22  |   56%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.12 |  0.673 |   2.5h | DECOUV  | musique,electro,guitare
-  #23  |   55%  | 12015  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_015    | -    |   13.42 |  0.674 |   2.4h | PROCHE  | photographie,randonnee
-  #24  |   60%  | 12047  | fr   | CACHE   | voyage          | viral_recent       | fr_voyage_129    | -    |    6.23 |  0.674 |   2.5h | PROCHE  | thailande,alpes,randonnee
-  #25  |   62%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.05 |  0.693 |   1.4h | DIRECT  | recette,patisserie
-  #26  |   46%  | 37165  | en   | CACHE   | musique+cinema  | bridge_cross_theme | en_musique_079   | -    |    6.60 |  0.665 |   1.3h | DECOUV  | film,musique,cinema
-  #27  |   55%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.76 |  0.660 |   3.4h | PROCHE  | trail,fitness
-  #28  |   51%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.74 |  0.673 |   0.7h | DECOUV  | bande_son,electro
-  #29  |   62%  | 35534  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_076     | -    |    4.86 |  0.697 |   0.9h | PROCHE  | velo,randonnee,alpes,voyage
-  #30  |   50%  | 21013  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_013   | -    |    5.90 |  0.686 |   1.4h | DIRECT  | recette,streetfood
-  #31  |   45%  | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.32 |  0.697 |   1.0h | DIRECT  | recette,gastronomie,cuisine
-  #32  |   53%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.82 |  0.665 |   1.7h | PROCHE  | photographie,climat,voyage,societe
-  #33  |   51%  | 35475  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_030    | -    |    6.62 |  0.638 |   4.0h | PROCHE  | alpes,trail,velo
-  #34  |   58%  | 14008  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_008    | -    |    4.95 |  0.686 |   2.0h | DECOUV  | esport,streaming
-  #35  |   39%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.04 |  0.674 |   2.4h | DIRECT  | cuisine,streetfood,recette
-  #36  |   50%  | 39736  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |    6.46 |  0.651 |   4.4h | DIRECT  | gastronomie,recette,voyage
-  #37  |   50%  | 36036  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_096    | -    |    6.53 |  0.695 |   1.0h | DIRECT  | cuisine,gastronomie,voyage,streetfood
-  #38  |   54%  | 13080  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_080   | -    |    5.13 |  0.662 |   3.3h | DIRECT  | cuisine,patisserie,recette
-  #39  |   48%  | 35915  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_078   | -    |    6.47 |  0.639 |   3.6h | DIRECT  | recette,gastronomie,cuisine
-  #40  |   38%  | 16012  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_012    | -    |    6.36 |  0.650 |   2.8h | DECOUV  | critique,cinema
-  #41  |   53%  | 10007  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_007      | -    |    5.66 |  0.692 |   1.4h | DECOUV  | rust,hardware,ia
-  #42  |   47%  | 34001  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_030   | -    |    5.98 |  0.652 |   3.1h | DIRECT  | cuisine,streetfood,gastronomie,thailande
-  #43  |   53%  | 34070  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    4.50 |  0.686 |   1.8h | DIRECT  | thailande,gastronomie,recette,cuisine
-  #44  |   38%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.89 |  0.651 |   2.5h | DIRECT  | running,cuisine,recette,fitness
-  #45  |   44%  | 16065  | fr   | CACHE   | cinema          | viral_recent       | fr_cinema_053    | -    |    4.92 |  0.686 |   1.4h | DECOUV  | serie,critique
-  #46  |   72%  | 34502  | fr   | CACHE   | tech+actualite  | bridge_cross_theme | fr_tech_073      | -    |    6.51 |  0.687 |   1.4h | DECOUV  | economie,backend,climat
-  #47  |   97%* | 34429  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_118 | -    |    4.96 |  0.665 |   2.2h | DECOUV  | economie,science,ia,actualite
-  #48  |   51%  | 21022  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_116   | -    |    5.44 |  0.665 |   1.3h | DIRECT  | recette,boulangerie
-  #49  |   34%  | 12005  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_005    | -    |   14.34 |  0.691 |   2.0h | PROCHE  | alpes,camping,photographie
-  #50  |   52%  | 19005  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_005     | -    |   30.72 |  0.701 |   0.6h | PROCHE  | nutrition,fitness,velo
+  #1   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.73 |  0.702 |   0.8h | DECOUV  | electro,bande_son
+  #2   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.693 |   1.4h | DECOUV  | societe,science,politique
+  #3   |   92%* | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    1.08 |  0.672 |   0.4h | DIRECT  | recette,streetfood
+  #4   |   91%* | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.697 |   0.7h | DECOUV  | devops,hardware,backend
+  #5   |   81%  | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.82 |  0.698 |   1.1h | PROCHE  | photographie,thailande,alpes
+  #6   |   92%* | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.36 |  0.693 |   1.3h | DIRECT  | streetfood,boulangerie,patisserie
+  #7   |   84%  | 39714  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.78 |  0.661 |   2.6h | DIRECT  | recette,streetfood
+  #8   |   79%  | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.22 |  0.697 |   0.6h | DIRECT  | cuisine,recette
+  #9   |   75%  | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.12 |  0.689 |   2.1h | DECOUV  | gaming,scifi
+  #10  |   74%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.25 |  0.699 |   1.7h | PROCHE  | velo,trail,fitness
+  #11  |   83%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.51 |  0.671 |   0.9h | DECOUV  | bande_son,concert
+  #12  |   68%  | 39715  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.71 |  0.631 |   4.8h | DIRECT  | recette,streetfood
+  #13  |   70%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.79 |  0.694 |   1.2h | DIRECT  | gastronomie,recette,voyage
+  #14  |   63%  | 13005  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_005   | -    |   17.07 |  0.697 |   1.7h | DIRECT  | cuisine,streetfood
+  #15  |   73%  | 21014  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_014   | -    |   11.38 |  0.689 |   2.6h | DIRECT  | recette,patisserie,boulangerie
+  #16  |   69%  | 11003  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_003     | -    |   13.34 |  0.680 |   2.9h | PROCHE  | running,nutrition,trail
+  #17  |   59%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.68 |  0.685 |   2.2h | DIRECT  | nutrition,fitness,cuisine
+  #18  |   62%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.30 |  0.698 |   1.1h | DIRECT  | gastronomie,patisserie,cuisine
+  #19  |   58%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.23 |  0.689 |   2.3h | DECOUV  | streaming,gaming
+  #20  |   71%  | 12002  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_002    | -    |    7.13 |  0.684 |   2.4h | PROCHE  | thailande,voyage
+  #21  |   55%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.66 |  0.694 |   1.1h | DIRECT  | fitness,nutrition,cuisine
+  #22  |   56%  | 36036  | en   | CACHE   | voyage+cuisine  | bridge_cross_theme | en_voyage_096    | -    |    6.52 |  0.693 |   1.0h | DIRECT  | cuisine,gastronomie,voyage,streetfood
+  #23  |   55%  | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.57 |  0.661 |   2.1h | DECOUV  | politique,economie,climat
+  #24  |   60%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.88 |  0.662 |   2.5h | DIRECT  | running,cuisine,recette,fitness
+  #25  |   62%  | 11072  | fr   | CACHE   | sport           | viral_recent       | fr_sport_045     | -    |    7.21 |  0.663 |   2.4h | PROCHE  | velo,marathon,running
+  #26  |   46%  | 21013  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_013   | -    |    5.89 |  0.693 |   1.4h | DIRECT  | recette,streetfood
+  #27  |   55%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.75 |  0.672 |   3.4h | PROCHE  | trail,fitness
+  #28  |   51%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.672 |   1.7h | PROCHE  | photographie,climat,voyage,societe
+  #29  |   62%  | 21007  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_007   | -    |    5.35 |  0.685 |   2.1h | DIRECT  | streetfood,cuisine,boulangerie
+  #30  |   50%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.685 |   2.4h | DIRECT  | cuisine,streetfood,recette
+  #31  |   45%  | 10004  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_004      | -    |    5.86 |  0.673 |   2.8h | DECOUV  | ia,backend
+  #32  |   53%  | 37635  | en   | CACHE   | cuisine+sport   | bridge_cross_theme | en_cuisine_033   | -    |    8.39 |  0.694 |   1.4h | DIRECT  | nutrition,recette,fitness
+  #33  |   51%  | 34134  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_117    | -    |    5.31 |  0.694 |   1.0h | DIRECT  | recette,gastronomie,cuisine
+  #34  |   58%  | 35721  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_089   | -    |    5.66 |  0.672 |   1.8h | DIRECT  | running,nutrition,cuisine
+  #35  |   39%  | 35768  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_012     | -    |    5.72 |  0.694 |   1.4h | DIRECT  | recette,cuisine,fitness
+  #36  |   50%  | 34335  | fr   | CACHE   | gaming+tech     | bridge_cross_theme | fr_gaming_035    | -    |    6.06 |  0.672 |   1.1h | DECOUV  | gaming,devops,ia
+  #37  |   50%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.86 |  0.693 |   1.5h | DIRECT  | recette,cuisine,running
+  #38  |   54%  | 13080  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_080   | -    |    5.13 |  0.673 |   3.3h | DIRECT  | cuisine,patisserie,recette
+  #39  |   48%  | 35915  | en   | CACHE   | cuisine+voyage  | bridge_cross_theme | en_cuisine_078   | -    |    6.47 |  0.650 |   3.6h | DIRECT  | recette,gastronomie,cuisine
+  #40  |   38%  | 21012  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_012   | -    |    5.49 |  0.683 |   2.3h | DIRECT  | boulangerie,patisserie,recette
+  #41  |   53%  | 12047  | fr   | CACHE   | voyage          | viral_recent       | fr_voyage_129    | -    |    6.23 |  0.685 |   2.5h | PROCHE  | thailande,alpes,randonnee
+  #42  |   47%  | 35475  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_030    | -    |    6.61 |  0.638 |   4.0h | PROCHE  | alpes,trail,velo
+  #43  |   53%  | 12001  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_001    | -    |    5.27 |  0.662 |   2.5h | PROCHE  | camping,thailande
+  #44  |   38%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.04 |  0.699 |   1.4h | DIRECT  | recette,patisserie
+  #45  |   44%  | 35521  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_117    | -    |    5.63 |  0.672 |   1.1h | PROCHE  | randonnee,alpes,velo
+  #46  |   72%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.85 |  0.649 |   2.9h | PROCHE  | running,velo,fitness
+  #47  |   97%* | 20160  | en   | CACHE   | voyage          | fresh_rising       | en_voyage_146    | -    |    4.85 |  0.674 |   0.3h | PROCHE  | camping,thailande
+  #48  |   51%  | 12007  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_007    | -    |    5.67 |  0.662 |   2.0h | PROCHE  | thailande,randonnee
+  #49  |   34%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.49 |  0.676 |   0.7h | DIRECT  | gastronomie,streetfood
+  #50  |   52%  | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.18 |  0.684 |   1.9h | PROCHE  | velo,fitness
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=20 (40.0%) | PROCHE/PONT=12 (24.0%) | DÉCOUVERTE=18 (36.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/4/3] | Pos11-30=[7/4/9] | Pos31-50=[10/4/6]
-  • Vecteur    : Cos Top10=0.6864 | Feed=0.6776 | Dataset=0.6021 (Gain=+0.0756)
+  • Total=50 | Doublons=0 | Auteurs uniques=46 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
+  • Pertinence : DIRECT=26 (52.0%) | PROCHE/PONT=15 (30.0%) | DÉCOUVERTE=9 (18.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/2/4] | Pos11-30=[12/5/3] | Pos31-50=[10/8/2]
+  • Vecteur    : Cos Top10=0.6902 | Feed=0.6800 | Dataset=0.6042 (Gain=+0.0758)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=1(2%) | cinema=4(8%) | cuisine=15(30%) | gaming=4(8%) | musique=4(8%) | sport=6(12%) | tech=5(10%) | voyage=11(22%)
+  • Thèmes     : actualite=2(4%) | cuisine=21(42%) | gaming=3(6%) | musique=2(4%) | sport=9(18%) | tech=2(4%) | voyage=11(22%)
   • Langues    : fr=40(80%) | en=10(20%) (cible: fr=85%/en=15%)
 --------------------------------------------------------------------------------
 
@@ -224,64 +224,64 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.686 |   1.4h | DECOUV  | societe,science,politique
-  #2   |  100%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.39 |  0.684 |   2.1h | DECOUV  | societe,climat,actualite
-  #3   |   92%* | 39725  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.00 |  0.664 |   0.4h | DIRECT  | film,critique
-  #4   |   91%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.27 |  0.676 |   0.6h | DECOUV  | cuisine,recette
-  #5   |   81%  | 25010  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_010 | -    |   25.15 |  0.681 |   1.6h | DECOUV  | actualite,politique,climat
-  #6   |   92%* | 24010  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_010    | -    |   19.02 |  0.689 |   2.5h | PROCHE  | animation,cinema,film
-  #7   |   84%  | 14009  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_009    | -    |   26.02 |  0.678 |   1.1h | DIRECT  | rpg,scifi
-  #8   |   79%  | 39717  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.00 |  0.664 |   0.4h | DIRECT  | rpg,indiegame
-  #9   |   75%  | 24005  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_005    | -    |   23.81 |  0.669 |   1.7h | PROCHE  | film,critique,animation
-  #10  |   74%  | 23014  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_014   | -    |   17.98 |  0.678 |   0.7h | PROCHE  | bande_son,vinyl
-  #11  |   83%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.52 |  0.662 |   0.7h | DECOUV  | gastronomie,streetfood
-  #12  |   68%  | 39726  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.00 |  0.676 |   2.6h | DIRECT  | film,critique
-  #13  |   70%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.66 |  0.686 |   1.4h | DECOUV  | alpes,voyage
-  #14  |   63%  | 23013  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_013   | -    |   23.21 |  0.672 |   1.4h | PROCHE  | musique,vinyl
-  #15  |   73%  | 25011  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_011 | -    |   13.82 |  0.687 |   2.1h | DECOUV  | politique,science,climat
-  #16  |   69%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.36 |  0.663 |   1.0h | PROCHE  | ia,devops
-  #17  |   59%  | 20015  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_015    | -    |   11.95 |  0.690 |   2.8h | DECOUV  | thailande,voyage
-  #18  |   62%  | 23007  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_007   | -    |   14.60 |  0.686 |   2.9h | PROCHE  | musique,concert,bande_son
-  #19  |   58%  | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.58 |  0.670 |   2.1h | DECOUV  | politique,economie,climat
-  #20  |   71%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.679 |   1.0h | PROCHE  | electro,guitare
-  #21  |   55%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.686 |   2.3h | DIRECT  | streaming,gaming
-  #22  |   56%  | 39718  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.00 |  0.676 |   2.6h | DIRECT  | rpg,indiegame
-  #23  |   55%  | 18015  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_015      | -    |   10.96 |  0.685 |   1.8h | PROCHE  | backend,devops
-  #24  |   60%  | 21002  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_002   | -    |   14.82 |  0.683 |   2.1h | DECOUV  | gastronomie,cuisine,recette
-  #25  |   62%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.40 |  0.685 |   2.1h | PROCHE  | backend,devops,rust
-  #26  |   46%  | 23004  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_004   | -    |   10.36 |  0.686 |   1.4h | PROCHE  | concert,electro,musique
-  #27  |   55%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.16 |  0.673 |   1.3h | PROCHE  | climat,backend,ia
-  #28  |   51%  | 19015  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_015     | -    |   13.20 |  0.662 |   1.1h | DECOUV  | marathon,trail
-  #29  |   62%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.98 |  0.677 |   2.9h | DIRECT  | rpg,indiegame
-  #30  |   50%  | 24009  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_009    | -    |    7.93 |  0.688 |   1.8h | PROCHE  | serie,cinema,critique
-  #31  |   45%  | 39727  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.00 |  0.664 |   4.8h | DIRECT  | film,critique
-  #32  |   53%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.688 |   1.4h | PROCHE  | climat,economie,backend
-  #33  |   51%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.677 |   1.0h | PROCHE  | economie,backend,ia
-  #34  |   58%  | 22010  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_010    | -    |   12.05 |  0.688 |   2.9h | DIRECT  | indiegame,gaming
-  #35  |   39%  | 36458  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_098      | -    |    8.85 |  0.679 |   1.2h | PROCHE  | economie,backend,ia,science
-  #36  |   50%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.06 |  0.684 |   1.5h | PROCHE  | backend,golang
-  #37  |   50%  | 36354  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_052      | -    |   10.00 |  0.679 |   1.1h | PROCHE  | economie,climat,actualite
-  #38  |   54%  | 19002  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_002     | -    |    9.73 |  0.677 |   3.0h | DECOUV  | trail,fitness
-  #39  |   48%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.09 |  0.686 |   1.9h | DECOUV  | running,nutrition,velo
-  #40  |   38%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.67 |  0.678 |   1.1h | DECOUV  | fitness,nutrition,cuisine
-  #41  |   53%  | 39719  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.00 |  0.664 |   4.8h | DIRECT  | rpg,indiegame
-  #42  |   47%  | 18006  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_006      | -    |    8.79 |  0.682 |   1.3h | PROCHE  | golang,devops,backend
-  #43  |   53%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.678 |   1.1h | PROCHE  | concert,musique,guitare
-  #44  |   38%  | 21015  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_015   | -    |    9.58 |  0.690 |   2.9h | DECOUV  | recette,gastronomie
-  #45  |   44%  | 17001  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_001 | -    |    9.27 |  0.662 |   1.2h | DECOUV  | climat,politique,actualite
-  #46  |   72%  | 18016  | en   | CACHE   | tech            | viral_recent       | en_tech_141      | -    |    7.69 |  0.663 |   1.2h | PROCHE  | golang,rust,backend
-  #47  |   97%* | 20011  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_011    | -    |   10.07 |  0.678 |   1.1h | DECOUV  | thailande,camping
-  #48  |   51%  | 18013  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_013      | -    |    8.99 |  0.662 |   0.8h | PROCHE  | golang,backend
-  #49  |   34%  | 19007  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_007     | -    |   11.19 |  0.675 |   2.8h | DECOUV  | velo,trail,nutrition
-  #50  |   52%  | 18005  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_005      | -    |    6.75 |  0.687 |   2.6h | PROCHE  | backend,devops,hardware
+  #1   |  100%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.33 |  0.684 |   2.1h | DECOUV  | societe,climat,actualite
+  #2   |  100%* | 39725  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    1.08 |  0.653 |   0.4h | DIRECT  | film,critique
+  #3   |   92%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.677 |   1.4h | DECOUV  | societe,science,politique
+  #4   |   91%* | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.665 |   0.7h | PROCHE  | devops,hardware,backend
+  #5   |   81%  | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.22 |  0.664 |   0.6h | DECOUV  | cuisine,recette
+  #6   |   92%* | 16013  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_013    | -    |   22.66 |  0.661 |   0.7h | PROCHE  | critique,cinema,serie
+  #7   |   84%  | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.53 |  0.664 |   1.2h | PROCHE  | film,cinema,serie
+  #8   |   79%  | 24005  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_005    | -    |   23.78 |  0.660 |   1.7h | PROCHE  | film,critique,animation
+  #9   |   75%  | 39717  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    1.08 |  0.653 |   0.4h | DIRECT  | rpg,indiegame
+  #10  |   74%  | 22007  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_007    | -    |   17.28 |  0.677 |   1.6h | DIRECT  | rpg,scifi,streaming
+  #11  |   83%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.25 |  0.677 |   1.7h | DECOUV  | velo,trail,fitness
+  #12  |   68%  | 39726  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.78 |  0.672 |   2.6h | DIRECT  | film,critique
+  #13  |   70%  | 21002  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_002   | -    |   14.80 |  0.683 |   2.1h | DECOUV  | gastronomie,cuisine,recette
+  #14  |   63%  | 23013  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_013   | -    |   23.18 |  0.663 |   1.4h | PROCHE  | musique,vinyl
+  #15  |   73%  | 18014  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_014      | -    |   15.47 |  0.661 |   1.5h | PROCHE  | devops,ia
+  #16  |   69%  | 37059  | en   | CACHE   | gaming+musique  | bridge_cross_theme | en_gaming_083    | -    |   15.98 |  0.663 |   1.6h | DIRECT  | bande_son,concert,gaming
+  #17  |   59%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.23 |  0.683 |   2.3h | DIRECT  | streaming,gaming
+  #18  |   62%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.51 |  0.663 |   0.9h | PROCHE  | bande_son,concert
+  #19  |   58%  | 16005  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_005    | -    |   15.74 |  0.659 |   1.5h | PROCHE  | animation,realisation,film
+  #20  |   71%  | 22009  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_009    | -    |   11.10 |  0.664 |   1.4h | DIRECT  | gaming,streaming,indiegame
+  #21  |   55%  | 39718  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.78 |  0.672 |   2.6h | DIRECT  | rpg,indiegame
+  #22  |   56%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.679 |   1.0h | PROCHE  | electro,guitare
+  #23  |   55%  | 19002  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_002     | -    |    9.72 |  0.677 |   3.0h | DECOUV  | trail,fitness
+  #24  |   60%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.49 |  0.650 |   0.7h | DECOUV  | gastronomie,streetfood
+  #25  |   62%  | 18006  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_006      | -    |    8.78 |  0.673 |   1.3h | PROCHE  | golang,devops,backend
+  #26  |   46%  | 36458  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_098      | -    |    8.83 |  0.679 |   1.2h | PROCHE  | economie,backend,ia,science
+  #27  |   55%  | 15002  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_002   | -    |    8.85 |  0.670 |   1.9h | PROCHE  | vinyl,concert
+  #28  |   51%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.685 |   2.1h | PROCHE  | backend,devops,rust
+  #29  |   62%  | 22013  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_013    | -    |   12.64 |  0.677 |   3.0h | DIRECT  | rpg,indiegame,esport
+  #30  |   50%  | 22014  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_014    | -    |    7.52 |  0.672 |   2.2h | DIRECT  | indiegame,streaming,gaming
+  #31  |   45%  | 14015  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_015    | -    |    7.91 |  0.685 |   2.4h | DIRECT  | indiegame,esport
+  #32  |   53%  | 39727  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.71 |  0.664 |   4.8h | DIRECT  | film,critique
+  #33  |   51%  | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.31 |  0.664 |   1.2h | DECOUV  | recette,gastronomie
+  #34  |   58%  | 22005  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_005    | -    |   14.08 |  0.661 |   1.6h | DIRECT  | gaming,indiegame,scifi
+  #35  |   39%  | 22012  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_012    | -    |    7.17 |  0.687 |   2.1h | DIRECT  | esport,scifi
+  #36  |   50%  | 22055  | en   | CACHE   | gaming          | viral_recent       | en_gaming_076    | -    |    6.40 |  0.691 |   3.0h | DIRECT  | streaming,gaming,scifi
+  #37  |   50%  | 24009  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_009    | -    |    7.92 |  0.679 |   1.8h | PROCHE  | serie,cinema,critique
+  #38  |   54%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.92 |  0.674 |   2.3h | PROCHE  | musique,electro,guitare
+  #39  |   48%  | 23004  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_004   | -    |   10.35 |  0.676 |   1.4h | PROCHE  | concert,electro,musique
+  #40  |   38%  | 22050  | en   | CACHE   | gaming          | viral_recent       | en_gaming_058    | -    |    5.92 |  0.687 |   2.1h | DIRECT  | scifi,streaming
+  #41  |   53%  | 39719  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.71 |  0.664 |   4.8h | DIRECT  | rpg,indiegame
+  #42  |   47%  | 39735  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |    7.69 |  0.674 |   4.0h | PROCHE  | ia,devops
+  #43  |   53%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.689 |   2.5h | PROCHE  | musique,electro,guitare
+  #44  |   38%  | 18002  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_002      | -    |    8.84 |  0.677 |   1.8h | PROCHE  | hardware,devops,ia
+  #45  |   44%  | 18005  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_005      | -    |    6.74 |  0.684 |   2.6h | PROCHE  | backend,devops,hardware
+  #46  |   72%  | 16003  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_003    | -    |    5.79 |  0.688 |   2.9h | PROCHE  | serie,film
+  #47  |   97%* | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.04 |  0.679 |   1.1h | PROCHE  | concert,musique,guitare
+  #48  |   51%  | 23006  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_006   | -    |    6.85 |  0.677 |   2.9h | PROCHE  | guitare,bande_son,musique
+  #49  |   34%  | 24071  | en   | CACHE   | cinema          | viral_recent       | en_cinema_090    | -    |   10.03 |  0.663 |   1.2h | PROCHE  | realisation,animation
+  #50  |   52%  | 36340  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_028      | -    |    5.68 |  0.688 |   2.0h | PROCHE  | economie,ia,science
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 04. David (Gaming -> Cinéma — 60%FR/40%EN)]
   • Total=50 | Doublons=0 | Auteurs uniques=45 (max/auteur=3, plafond=3) | Amis=6 | VIP=0
-  • Pertinence : DIRECT=10 (20.0%) | PROCHE/PONT=22 (44.0%) | DÉCOUVERTE=18 (36.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/3/4] | Pos11-30=[4/9/7] | Pos31-50=[3/10/7]
-  • Vecteur    : Cos Top10=0.6768 | Feed=0.6776 | Dataset=0.6106 (Gain=+0.0670)
+  • Pertinence : DIRECT=17 (34.0%) | PROCHE/PONT=25 (50.0%) | DÉCOUVERTE=8 (16.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/4/3] | Pos11-30=[7/9/4] | Pos31-50=[7/12/1]
+  • Vecteur    : Cos Top10=0.6658 | Feed=0.6727 | Dataset=0.6098 (Gain=+0.0629)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=9(18%) | cinema=6(12%) | cuisine=5(10%) | gaming=7(14%) | musique=6(12%) | sport=4(8%) | tech=10(20%) | voyage=3(6%)
+  • Thèmes     : actualite=2(4%) | cinema=10(20%) | cuisine=4(8%) | gaming=14(28%) | musique=9(18%) | sport=2(4%) | tech=9(18%)
   • Langues    : fr=24(48%) | en=26(52%) (cible: fr=60%/en=40%)
 --------------------------------------------------------------------------------
 
@@ -292,65 +292,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.82 |  0.690 |   0.8h | DECOUV  | electro,bande_son
-  #2   |  100%* | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.638 |   0.4h | DIRECT  | randonnee,alpes
-  #3   |   92%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.666 |   1.4h | PROCHE  | societe,science,politique
-  #4   |   91%* | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.86 |  0.691 |   1.1h | DIRECT  | photographie,thailande,alpes
-  #5   |   81%  | 33015  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_015 | -    |   34.22 |  0.646 |   1.0h | PROCHE  | societe,actualite
-  #6   |   92%* | 29003  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_003   | -    |   20.81 |  0.676 |   0.7h | PROCHE  | boulangerie,patisserie
-  #7   |   84%  | 39706  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.617 |   2.6h | DIRECT  | randonnee,alpes
-  #8   |   79%  | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.27 |  0.679 |   0.6h | PROCHE  | cuisine,recette
-  #9   |   75%  | 29006  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_006   | -    |   29.88 |  0.635 |   1.9h | PROCHE  | gastronomie,streetfood,cuisine
-  #10  |   74%  | 17008  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_008 | -    |   25.15 |  0.646 |   0.9h | PROCHE  | climat,economie
-  #11  |   83%  | 39707  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.596 |   4.8h | DIRECT  | randonnee,alpes
-  #12  |   68%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.10 |  0.677 |   0.7h | DECOUV  | golang,backend
-  #13  |   70%  | 29008  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_008   | -    |   17.60 |  0.667 |   2.0h | PROCHE  | recette,patisserie
-  #14  |   63%  | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.33 |  0.645 |   0.8h | DECOUV  | rust,hardware,ia
-  #15  |   73%  | 32006  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_006    | -    |   13.29 |  0.692 |   0.8h | DECOUV  | film,serie
-  #16  |   69%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.70 |  0.692 |   0.6h | DIRECT  | thailande,photographie,randonnee
-  #17  |   59%  | 21001  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_001   | -    |   13.57 |  0.676 |   0.9h | PROCHE  | boulangerie,recette,gastronomie
-  #18  |   62%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.38 |  0.666 |   1.3h | PROCHE  | streetfood,boulangerie,patisserie
-  #19  |   58%  | 10013  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_013      | -    |   15.99 |  0.666 |   1.3h | DECOUV  | hardware,golang,ia
-  #20  |   71%  | 27005  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_005     | -    |   12.81 |  0.667 |   2.0h | PROCHE  | velo,fitness,marathon
-  #21  |   55%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.36 |  0.646 |   1.0h | DECOUV  | ia,devops
-  #22  |   56%  | 12015  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_015    | -    |   13.42 |  0.655 |   2.4h | DIRECT  | photographie,randonnee
-  #23  |   55%  | 31006  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_006   | -    |   16.29 |  0.667 |   1.4h | DECOUV  | vinyl,musique
-  #24  |   60%  | 16006  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_006    | -    |   15.19 |  0.635 |   1.9h | DECOUV  | film,serie,critique
-  #25  |   62%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.09 |  0.681 |   1.9h | PROCHE  | running,nutrition,velo
-  #26  |   46%  | 21014  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_014   | -    |   11.39 |  0.669 |   2.6h | PROCHE  | recette,patisserie,boulangerie
-  #27  |   55%  | 28008  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_008    | -    |   15.65 |  0.644 |   0.6h | DIRECT  | photographie,voyage,randonnee
-  #28  |   51%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.14 |  0.677 |   1.0h | DECOUV  | guitare,musique,bande_son
-  #29  |   62%  | 15009  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_009   | -    |   12.26 |  0.644 |   1.1h | DECOUV  | electro,musique
-  #30  |   50%  | 33007  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_007 | -    |   11.75 |  0.667 |   1.9h | PROCHE  | science,societe,actualite
-  #31  |   45%  | 20015  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_015    | -    |   11.95 |  0.653 |   2.8h | DIRECT  | thailande,voyage
-  #32  |   53%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.54 |  0.644 |   0.9h | DECOUV  | bande_son,concert
-  #33  |   51%  | 39046  | es   | CACHE   | musique+gaming  | bridge_cross_theme | es_musique_144   | -    |   12.95 |  0.643 |   0.8h | DECOUV  | streaming,electro,concert
-  #34  |   58%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.92 |  0.644 |   1.2h | DIRECT  | trail,velo,voyage
-  #35  |   39%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.49 |  0.681 |   2.0h | DIRECT  | voyage,randonnee,photographie
-  #36  |   50%  | 19015  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_015     | -    |   13.20 |  0.646 |   1.1h | PROCHE  | marathon,trail
-  #37  |   50%  | 29001  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_001   | -    |   17.35 |  0.621 |   2.4h | PROCHE  | streetfood,recette
-  #38  |   54%  | 19007  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_007     | -    |   11.19 |  0.621 |   2.8h | PROCHE  | velo,trail,nutrition
-  #39  |   48%  | 22065  | en   | CACHE   | gaming          | viral_recent       | en_gaming_107    | -    |   10.57 |  0.669 |   2.1h | DECOUV  | gaming,scifi,indiegame
-  #40  |   38%  | 26002  | es   | CACHE   | tech            | mega_viral_fresh   | es_tech_002      | -    |    9.93 |  0.681 |   1.7h | DECOUV  | backend,rust
-  #41  |   53%  | 29067  | es   | CACHE   | cuisine         | viral_recent       | es_cuisine_006   | -    |   13.67 |  0.646 |   1.1h | PROCHE  | recette,cuisine,streetfood
-  #42  |   47%  | 20011  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_011    | -    |   10.07 |  0.677 |   1.1h | DIRECT  | thailande,camping
-  #43  |   53%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.667 |   1.4h | DECOUV  | musique,electro,streaming
-  #44  |   38%  | 31008  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_008   | -    |   10.58 |  0.682 |   1.5h | DECOUV  | bande_son,guitare,musique
-  #45  |   44%  | 21015  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_015   | -    |    9.58 |  0.669 |   2.9h | PROCHE  | recette,gastronomie
-  #46  |   72%  | 30007  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_007    | -    |   15.46 |  0.634 |   1.8h | DECOUV  | esport,indiegame
-  #47  |   97%* | 33071  | es   | CACHE   | actualite       | viral_recent       | es_actualite_124 | -    |   18.11 |  0.537 |   1.1h | PROCHE  | economie,climat,science
-  #48  |   51%  | 28003  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_003    | -    |    9.18 |  0.668 |   1.7h | DIRECT  | alpes,randonnee,voyage
-  #49  |   34%  | 23011  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_011   | -    |   16.49 |  0.691 |   0.7h | DECOUV  | concert,electro,guitare
-  #50  |   52%  | 25006  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_006 | -    |   37.41 |  0.681 |   1.5h | PROCHE  | science,climat,actualite
+  #1   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.73 |  0.691 |   0.8h | DECOUV  | electro,bande_son
+  #2   |  100%* | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    1.08 |  0.639 |   0.4h | DIRECT  | randonnee,alpes
+  #3   |   92%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.673 |   1.4h | PROCHE  | societe,science,politique
+  #4   |   91%* | 27002  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_002     | -    |   40.24 |  0.643 |   1.6h | PROCHE  | marathon,running,nutrition
+  #5   |   81%  | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.67 |  0.692 |   0.6h | PROCHE  | running,fitness
+  #6   |   92%* | 31011  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_011   | -    |   24.76 |  0.677 |   0.5h | DECOUV  | electro,bande_son,guitare
+  #7   |   84%  | 12013  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_013    | -    |   31.06 |  0.665 |   2.2h | DIRECT  | voyage,thailande,alpes
+  #8   |   79%  | 27013  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_013     | -    |   23.05 |  0.688 |   1.5h | PROCHE  | running,trail
+  #9   |   75%  | 39706  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.78 |  0.628 |   2.6h | DIRECT  | randonnee,alpes
+  #10  |   74%  | 32013  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_013    | -    |   23.29 |  0.673 |   1.5h | DECOUV  | cinema,animation,realisation
+  #11  |   83%  | 39707  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.71 |  0.597 |   4.8h | DIRECT  | randonnee,alpes
+  #12  |   68%  | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.28 |  0.642 |   0.8h | DECOUV  | rust,hardware,ia
+  #13  |   70%  | 17003  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_003 | -    |   22.42 |  0.663 |   2.1h | PROCHE  | climat,science,actualite
+  #14  |   63%  | 31013  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_013   | -    |   23.03 |  0.687 |   1.0h | DECOUV  | guitare,vinyl,concert
+  #15  |   73%  | 24005  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_005    | -    |   23.78 |  0.640 |   1.7h | DECOUV  | film,critique,animation
+  #16  |   69%  | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.12 |  0.679 |   2.1h | DECOUV  | gaming,scifi
+  #17  |   59%  | 27001  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_001     | -    |   14.49 |  0.689 |   0.8h | PROCHE  | running,trail
+  #18  |   62%  | 32011  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_011    | -    |   18.82 |  0.679 |   2.4h | DECOUV  | critique,animation,cinema
+  #19  |   58%  | 13005  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_005   | -    |   17.07 |  0.687 |   1.7h | PROCHE  | cuisine,streetfood
+  #20  |   71%  | 32006  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_006    | -    |   13.27 |  0.692 |   0.8h | DECOUV  | film,serie
+  #21  |   55%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.67 |  0.692 |   0.6h | DIRECT  | thailande,photographie,randonnee
+  #22  |   56%  | 12009  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_009    | -    |   14.63 |  0.676 |   1.4h | DIRECT  | alpes,voyage
+  #23  |   55%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.05 |  0.679 |   0.7h | DECOUV  | cinema,realisation,critique
+  #24  |   60%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.49 |  0.647 |   0.7h | PROCHE  | gastronomie,streetfood
+  #25  |   62%  | 33009  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_009 | -    |   15.29 |  0.665 |   1.8h | PROCHE  | economie,societe
+  #26  |   46%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.79 |  0.675 |   1.2h | DIRECT  | gastronomie,recette,voyage
+  #27  |   55%  | 12005  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_005    | -    |   14.32 |  0.679 |   2.0h | DIRECT  | alpes,camping,photographie
+  #28  |   51%  | 21002  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_002   | -    |   14.80 |  0.679 |   2.1h | PROCHE  | gastronomie,cuisine,recette
+  #29  |   62%  | 30007  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_007    | -    |   15.44 |  0.641 |   1.8h | DECOUV  | esport,indiegame
+  #30  |   50%  | 13008  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_008   | -    |   13.74 |  0.676 |   1.2h | PROCHE  | streetfood,recette,cuisine
+  #31  |   45%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.12 |  0.674 |   1.0h | DECOUV  | guitare,musique,bande_son
+  #32  |   53%  | 14005  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_005    | -    |   15.71 |  0.680 |   0.7h | DECOUV  | indiegame,scifi,rpg
+  #33  |   51%  | 25003  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_003 | -    |   17.06 |  0.632 |   2.3h | PROCHE  | societe,actualite,economie
+  #34  |   58%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.38 |  0.632 |   1.8h | DIRECT  | thailande,voyage
+  #35  |   39%  | 29009  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_009   | -    |   16.79 |  0.645 |   0.6h | PROCHE  | cuisine,boulangerie,streetfood
+  #36  |   50%  | 11003  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_003     | -    |   13.34 |  0.668 |   2.9h | PROCHE  | running,nutrition,trail
+  #37  |   50%  | 28013  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_013    | -    |   14.25 |  0.679 |   2.8h | DIRECT  | alpes,randonnee
+  #38  |   54%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.680 |   2.1h | DECOUV  | backend,devops,rust
+  #39  |   48%  | 28008  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_008    | -    |   15.62 |  0.644 |   0.6h | DIRECT  | photographie,voyage,randonnee
+  #40  |   38%  | 16005  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_005    | -    |   15.74 |  0.641 |   1.5h | DECOUV  | animation,realisation,film
+  #41  |   53%  | 23007  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_007   | -    |   14.59 |  0.667 |   2.9h | DECOUV  | musique,concert,bande_son
+  #42  |   47%  | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.57 |  0.632 |   2.1h | PROCHE  | politique,economie,climat
+  #43  |   53%  | 29010  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_010   | -    |   10.87 |  0.666 |   2.3h | PROCHE  | patisserie,gastronomie,streetfood
+  #44  |   38%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.30 |  0.689 |   1.1h | PROCHE  | gastronomie,patisserie,cuisine
+  #45  |   44%  | 30008  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_008    | -    |   15.46 |  0.631 |   2.3h | DECOUV  | esport,scifi
+  #46  |   72%  | 33002  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_002 | -    |   18.43 |  0.644 |   1.6h | PROCHE  | societe,science
+  #47  |   97%* | 20011  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_011    | -    |   10.05 |  0.674 |   1.1h | DIRECT  | thailande,camping
+  #48  |   51%  | 33007  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_007 | -    |   11.74 |  0.665 |   1.9h | PROCHE  | science,societe,actualite
+  #49  |   34%  | 29002  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_002   | -    |   19.77 |  0.692 |   0.6h | PROCHE  | gastronomie,patisserie
+  #50  |   52%  | 25006  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_006 | -    |   37.36 |  0.687 |   1.5h | PROCHE  | science,climat,actualite
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 05. Emma (Voyage — 50%FR/30%ES/20%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=12 (24.0%) | PROCHE/PONT=20 (40.0%) | DÉCOUVERTE=18 (36.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/6/1] | Pos11-30=[4/7/9] | Pos31-50=[5/7/8]
-  • Vecteur    : Cos Top10=0.6585 | Feed=0.6574 | Dataset=0.5698 (Gain=+0.0876)
+  • Total=50 | Doublons=0 | Auteurs uniques=48 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
+  • Pertinence : DIRECT=12 (24.0%) | PROCHE/PONT=21 (42.0%) | DÉCOUVERTE=17 (34.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/4/3] | Pos11-30=[5/7/8] | Pos31-50=[4/10/6]
+  • Vecteur    : Cos Top10=0.6668 | Feed=0.6651 | Dataset=0.5720 (Gain=+0.0931)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=6(12%) | cinema=2(4%) | cuisine=10(20%) | gaming=3(6%) | musique=8(16%) | sport=5(10%) | tech=5(10%) | voyage=11(22%)
-  • Langues    : fr=20(40%) | en=13(26%) | es=17(34%) (cible: fr=50%/en=20%/es=30%)
+  • Thèmes     : actualite=8(16%) | cinema=6(12%) | cuisine=9(18%) | gaming=4(8%) | musique=5(10%) | sport=5(10%) | tech=2(4%) | voyage=11(22%)
+  • Langues    : fr=23(46%) | en=9(18%) | es=18(36%) (cible: fr=50%/en=20%/es=30%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -360,65 +360,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.649 |   1.4h | DECOUV  | societe,science,politique
-  #2   |  100%* | 39721  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.00 |  0.622 |   0.4h | DIRECT  | electro,vinyl
-  #3   |   92%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.82 |  0.636 |   0.8h | DIRECT  | electro,bande_son
-  #4   |   91%* | 25007  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_007 | -    |   21.70 |  0.656 |   2.5h | DECOUV  | politique,economie
-  #5   |   81%  | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.33 |  0.621 |   0.8h | PROCHE  | rust,hardware,ia
-  #6   |   92%* | 23010  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_010   | -    |   18.80 |  0.636 |   1.6h | DIRECT  | musique,electro,guitare
-  #7   |   84%  | 23003  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_003   | -    |   25.38 |  0.636 |   1.8h | DIRECT  | vinyl,electro,musique
-  #8   |   79%  | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.14 |  0.646 |   2.1h | PROCHE  | gaming,scifi
-  #9   |   75%  | 39722  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.00 |  0.643 |   2.6h | DIRECT  | electro,vinyl
-  #10  |   74%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.52 |  0.622 |   0.7h | DECOUV  | gastronomie,streetfood
-  #11  |   83%  | 39723  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.00 |  0.643 |   4.8h | DIRECT  | electro,vinyl
-  #12  |   68%  | 16006  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_006    | -    |   15.19 |  0.636 |   1.9h | PROCHE  | film,serie,critique
-  #13  |   70%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.647 |   1.8h | PROCHE  | ia,rust
-  #14  |   63%  | 32015  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_015    | -    |   19.12 |  0.636 |   1.2h | PROCHE  | critique,serie
-  #15  |   73%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.636 |   1.0h | DIRECT  | electro,guitare
-  #16  |   69%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.32 |  0.633 |   1.1h | DECOUV  | gastronomie,patisserie,cuisine
-  #17  |   59%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.649 |   2.2h | DECOUV  | nutrition,fitness,cuisine
-  #18  |   62%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.81 |  0.636 |   1.2h | DECOUV  | gastronomie,recette,voyage
-  #19  |   58%  | 23062  | en   | CACHE   | musique         | viral_recent       | en_musique_076   | -    |   11.18 |  0.659 |   2.3h | DIRECT  | concert,vinyl
-  #20  |   71%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.39 |  0.635 |   1.5h | PROCHE  | serie,film
-  #21  |   55%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.636 |   1.1h | DIRECT  | concert,musique,guitare
-  #22  |   56%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.53 |  0.650 |   1.8h | PROCHE  | realisation,animation
-  #23  |   55%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.70 |  0.632 |   0.6h | DECOUV  | thailande,photographie,randonnee
-  #24  |   60%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.89 |  0.647 |   2.5h | DECOUV  | running,cuisine,recette,fitness
-  #25  |   62%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.93 |  0.637 |   2.3h | DIRECT  | musique,electro,guitare
-  #26  |   46%  | 11008  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_008     | -    |    6.74 |  0.649 |   2.0h | DECOUV  | nutrition,fitness,velo
-  #27  |   55%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.648 |   1.4h | DIRECT  | musique,electro,streaming
-  #28  |   51%  | 23045  | en   | CACHE   | musique         | viral_recent       | en_musique_071   | -    |    8.68 |  0.648 |   1.6h | DIRECT  | electro,musique
-  #29  |   62%  | 35880  | fr   | CACHE   | actualite+voyage | bridge_cross_theme | fr_actualite_045 | -    |    5.62 |  0.659 |   3.0h | DECOUV  | photographie,societe,actualite
-  #30  |   50%  | 23006  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_006   | -    |    6.86 |  0.646 |   2.9h | DIRECT  | guitare,bande_son,musique
-  #31  |   45%  | 35558  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_007     | -    |    5.97 |  0.659 |   2.6h | DECOUV  | randonnee,voyage,camping,trail
-  #32  |   53%  | 36458  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_098      | -    |    8.85 |  0.637 |   1.2h | PROCHE  | economie,backend,ia,science
-  #33  |   51%  | 35072  | fr   | CACHE   | cinema+gaming   | bridge_cross_theme | fr_cinema_101    | -    |    6.02 |  0.649 |   1.4h | PROCHE  | animation,cinema,rpg,serie
-  #34  |   58%  | 35758  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_051     | -    |    5.96 |  0.646 |   2.9h | DECOUV  | cuisine,nutrition,fitness,recette
-  #35  |   39%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.04 |  0.659 |   2.4h | DECOUV  | cuisine,streetfood,recette
-  #36  |   50%  | 32075  | es   | CACHE   | cinema          | viral_recent       | es_cinema_021    | -    |    6.22 |  0.650 |   1.9h | PROCHE  | animation,cinema,critique
-  #37  |   50%  | 39735  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |    7.70 |  0.651 |   4.0h | PROCHE  | ia,devops
-  #38  |   54%  | 35521  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_117    | -    |    5.64 |  0.622 |   1.1h | DECOUV  | randonnee,alpes,velo
-  #39  |   48%  | 15012  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_012   | -    |    6.51 |  0.635 |   1.7h | DIRECT  | guitare,concert
-  #40  |   38%  | 17007  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_007 | -    |    5.82 |  0.658 |   2.9h | DECOUV  | actualite,economie
-  #41  |   53%  | 15003  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_003   | -    |    6.80 |  0.646 |   2.4h | DIRECT  | concert,electro
-  #42  |   47%  | 23015  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_015   | -    |    6.26 |  0.636 |   1.0h | DIRECT  | musique,guitare
-  #43  |   53%  | 16065  | fr   | CACHE   | cinema          | viral_recent       | fr_cinema_053    | -    |    4.92 |  0.649 |   1.4h | PROCHE  | serie,critique
-  #44  |   38%  | 32009  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_009    | -    |    6.45 |  0.648 |   1.8h | PROCHE  | critique,animation,cinema
-  #45  |   44%  | 10042  | fr   | CACHE   | tech            | viral_recent       | fr_tech_031      | -    |    5.39 |  0.663 |   4.0h | PROCHE  | backend,golang
-  #46  |   72%  | 12002  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_002    | -    |    7.14 |  0.658 |   2.4h | DECOUV  | thailande,voyage
-  #47  |   97%* | 23059  | en   | CACHE   | musique         | viral_recent       | en_musique_024   | -    |    4.83 |  0.647 |   3.2h | DIRECT  | vinyl,musique
-  #48  |   51%  | 23067  | en   | CACHE   | musique         | viral_recent       | en_musique_004   | -    |    5.70 |  0.637 |   2.2h | DIRECT  | bande_son,guitare
-  #49  |   34%  | 24014  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_014    | -    |   15.67 |  0.634 |   1.2h | PROCHE  | serie,realisation,critique
-  #50  |   52%  | 11013  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_013     | -    |   36.07 |  0.632 |   1.3h | DECOUV  | fitness,running
+  #1   |  100%* | 23012  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_012   | -    |   51.73 |  0.625 |   0.8h | DIRECT  | electro,bande_son
+  #2   |  100%* | 39721  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    1.08 |  0.611 |   0.4h | DIRECT  | electro,vinyl
+  #3   |   92%* | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.18 |  0.649 |   1.9h | DECOUV  | velo,fitness
+  #4   |   91%* | 16010  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_010    | -    |   28.53 |  0.624 |   1.2h | PROCHE  | film,cinema,serie
+  #5   |   81%  | 17003  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_003 | -    |   22.42 |  0.649 |   2.1h | DECOUV  | climat,science,actualite
+  #6   |   92%* | 16013  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_013    | -    |   22.66 |  0.622 |   0.7h | PROCHE  | critique,cinema,serie
+  #7   |   84%  | 17009  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_009 | -    |   28.00 |  0.623 |   1.4h | DECOUV  | economie,actualite,climat
+  #8   |   79%  | 39722  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.78 |  0.634 |   2.6h | DIRECT  | electro,vinyl
+  #9   |   75%  | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.18 |  0.624 |   0.7h | DECOUV  | gastronomie,patisserie,boulangerie
+  #10  |   74%  | 19060  | en   | CACHE   | sport           | viral_recent       | en_sport_139     | -    |   17.39 |  0.649 |   2.1h | DECOUV  | fitness,nutrition
+  #11  |   83%  | 39723  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.71 |  0.643 |   4.8h | DIRECT  | electro,vinyl
+  #12  |   68%  | 23007  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_007   | -    |   14.59 |  0.655 |   2.9h | DIRECT  | musique,concert,bande_son
+  #13  |   70%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.07 |  0.625 |   0.7h | PROCHE  | golang,backend
+  #14  |   63%  | 13007  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_007   | -    |   23.38 |  0.624 |   1.3h | DECOUV  | patisserie,boulangerie
+  #15  |   73%  | 37059  | en   | CACHE   | gaming+musique  | bridge_cross_theme | en_gaming_083    | -    |   15.98 |  0.623 |   1.6h | DIRECT  | bande_son,concert,gaming
+  #16  |   69%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.51 |  0.623 |   0.9h | DIRECT  | bande_son,concert
+  #17  |   59%  | 21014  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_014   | -    |   11.38 |  0.646 |   2.6h | DECOUV  | recette,patisserie,boulangerie
+  #18  |   62%  | 31005  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_005   | -    |   14.50 |  0.647 |   2.2h | DIRECT  | musique,vinyl
+  #19  |   58%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.49 |  0.610 |   0.7h | DECOUV  | gastronomie,streetfood
+  #20  |   71%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.646 |   2.1h | PROCHE  | backend,devops,rust
+  #21  |   55%  | 11010  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_010     | -    |   12.33 |  0.623 |   0.9h | DECOUV  | running,trail
+  #22  |   56%  | 31008  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_008   | -    |   10.56 |  0.635 |   1.5h | DIRECT  | bande_son,guitare,musique
+  #23  |   55%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.25 |  0.636 |   1.7h | DECOUV  | velo,trail,fitness
+  #24  |   60%  | 32003  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_003    | -    |   10.33 |  0.624 |   0.9h | PROCHE  | film,realisation
+  #25  |   62%  | 19002  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_002     | -    |    9.72 |  0.647 |   3.0h | DECOUV  | trail,fitness
+  #26  |   46%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.47 |  0.637 |   1.0h | PROCHE  | economie,backend,ia
+  #27  |   55%  | 19012  | en   | CACHE   | sport           | mega_viral_fresh   | en_sport_012     | -    |   10.26 |  0.650 |   2.6h | DECOUV  | trail,nutrition
+  #28  |   51%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.637 |   1.0h | DIRECT  | electro,guitare
+  #29  |   62%  | 26003  | es   | CACHE   | tech            | mega_viral_fresh   | es_tech_003      | -    |    7.56 |  0.645 |   2.8h | PROCHE  | rust,ia,hardware
+  #30  |   50%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.04 |  0.637 |   1.1h | DIRECT  | concert,musique,guitare
+  #31  |   45%  | 39735  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |    7.69 |  0.651 |   4.0h | PROCHE  | ia,devops
+  #32  |   53%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.67 |  0.620 |   0.6h | DECOUV  | thailande,photographie,randonnee
+  #33  |   51%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.06 |  0.635 |   1.4h | DIRECT  | musique,electro,streaming
+  #34  |   58%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.72 |  0.609 |   0.7h | DIRECT  | bande_son,electro
+  #35  |   39%  | 23045  | en   | CACHE   | musique         | viral_recent       | en_musique_071   | -    |    8.67 |  0.635 |   1.6h | DIRECT  | electro,musique
+  #36  |   50%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.71 |  0.649 |   1.9h | DIRECT  | concert,critique,bande_son
+  #37  |   50%  | 37454  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_129     | -    |   11.90 |  0.623 |   1.2h | DECOUV  | trail,velo,voyage
+  #38  |   54%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.649 |   2.4h | DECOUV  | cuisine,streetfood,recette
+  #39  |   48%  | 13067  | fr   | CACHE   | cuisine         | viral_recent       | fr_cuisine_070   | -    |    7.50 |  0.650 |   2.2h | DECOUV  | patisserie,recette
+  #40  |   38%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.92 |  0.637 |   2.3h | DIRECT  | musique,electro,guitare
+  #41  |   53%  | 17005  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_005 | -    |   10.02 |  0.637 |   2.1h | DECOUV  | actualite,politique
+  #42  |   47%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.649 |   2.5h | DIRECT  | musique,electro,guitare
+  #43  |   53%  | 16003  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_003    | -    |    5.79 |  0.656 |   2.9h | PROCHE  | serie,film
+  #44  |   38%  | 17014  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_014 | -    |   10.42 |  0.635 |   2.7h | DECOUV  | societe,politique,science
+  #45  |   44%  | 22074  | en   | CACHE   | gaming          | viral_recent       | en_gaming_105    | -    |    6.84 |  0.647 |   3.2h | PROCHE  | gaming,rpg
+  #46  |   72%  | 18008  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_008      | -    |   10.54 |  0.635 |   2.8h | PROCHE  | ia,backend,devops
+  #47  |   97%* | 17040  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_064 | -    |    5.90 |  0.650 |   2.0h | DECOUV  | economie,politique
+  #48  |   51%  | 15003  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_003   | -    |    6.79 |  0.637 |   2.4h | DIRECT  | concert,electro
+  #49  |   34%  | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.79 |  0.623 |   1.4h | DECOUV  | trail,nutrition,marathon
+  #50  |   52%  | 15004  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_004   | -    |   32.48 |  0.647 |   1.9h | DIRECT  | electro,bande_son
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 06. Farid (Musique — 70%FR/20%EN/10%ES)]
   • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=18 (36.0%) | PROCHE/PONT=15 (30.0%) | DÉCOUVERTE=17 (34.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[5/2/3] | Pos11-30=[8/5/7] | Pos31-50=[5/8/7]
-  • Vecteur    : Cos Top10=0.6368 | Feed=0.6429 | Dataset=0.5811 (Gain=+0.0619)
+  • Pertinence : DIRECT=19 (38.0%) | PROCHE/PONT=11 (22.0%) | DÉCOUVERTE=20 (40.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/2/5] | Pos11-30=[8/5/7] | Pos31-50=[8/4/8]
+  • Vecteur    : Cos Top10=0.6310 | Feed=0.6360 | Dataset=0.5801 (Gain=+0.0559)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=4(8%) | cinema=9(18%) | cuisine=5(10%) | gaming=2(4%) | musique=17(34%) | sport=5(10%) | tech=5(10%) | voyage=3(6%)
-  • Langues    : fr=34(68%) | en=13(26%) | es=3(6%) (cible: fr=70%/en=20%/es=10%)
+  • Thèmes     : actualite=6(12%) | cinema=5(10%) | cuisine=6(12%) | gaming=3(6%) | musique=16(32%) | sport=8(16%) | tech=5(10%) | voyage=1(2%)
+  • Langues    : fr=35(70%) | en=11(22%) | es=4(8%) (cible: fr=70%/en=20%/es=10%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -428,65 +428,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.587 |   1.4h | DIRECT  | societe,science,politique
-  #2   |  100%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.39 |  0.582 |   2.1h | DIRECT  | societe,climat,actualite
-  #3   |   92%* | 39729  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.00 |  0.597 |   0.4h | DIRECT  | science,climat
-  #4   |   91%* | 14009  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_009    | -    |   26.02 |  0.588 |   1.1h | DECOUV  | rpg,scifi
-  #5   |   81%  | 14013  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_013    | -    |   25.62 |  0.588 |   1.0h | DECOUV  | streaming,scifi
-  #6   |   92%* | 15010  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_010   | -    |   21.48 |  0.566 |   2.4h | DECOUV  | vinyl,bande_son
-  #7   |   84%  | 39730  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.00 |  0.598 |   2.6h | DIRECT  | science,climat
-  #8   |   79%  | 23003  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_003   | -    |   25.38 |  0.591 |   1.8h | DECOUV  | vinyl,electro,musique
-  #9   |   75%  | 16013  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_013    | -    |   22.70 |  0.565 |   0.7h | DECOUV  | critique,cinema,serie
-  #10  |   74%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.36 |  0.588 |   1.0h | PROCHE  | ia,devops
-  #11  |   83%  | 17015  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_015 | -    |   15.58 |  0.582 |   2.1h | DIRECT  | politique,economie,climat
-  #12  |   68%  | 39731  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.00 |  0.597 |   4.8h | DIRECT  | science,climat
-  #13  |   70%  | 22005  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_005    | -    |   14.10 |  0.585 |   1.6h | DECOUV  | gaming,indiegame,scifi
-  #14  |   63%  | 16007  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_007    | -    |   19.09 |  0.583 |   0.7h | DECOUV  | cinema,realisation,critique
-  #15  |   73%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.05 |  0.569 |   0.9h | PROCHE  | camping,photographie,voyage
-  #16  |   69%  | 13008  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_008   | -    |   13.76 |  0.580 |   1.2h | DECOUV  | streetfood,recette,cuisine
-  #17  |   59%  | 14011  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_011    | -    |   12.24 |  0.567 |   2.3h | DECOUV  | streaming,gaming
-  #18  |   62%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.28 |  0.575 |   1.7h | DECOUV  | velo,trail,fitness
-  #19  |   58%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.581 |   1.8h | PROCHE  | ia,rust
-  #20  |   71%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.49 |  0.575 |   2.0h | PROCHE  | voyage,randonnee,photographie
-  #21  |   55%  | 17005  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_005 | -    |   10.03 |  0.592 |   2.1h | DIRECT  | actualite,politique
-  #22  |   56%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.40 |  0.571 |   2.1h | PROCHE  | backend,devops,rust
-  #23  |   55%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.81 |  0.584 |   1.2h | PROCHE  | gastronomie,recette,voyage
-  #24  |   60%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.590 |   2.2h | DECOUV  | nutrition,fitness,cuisine
-  #25  |   62%  | 18013  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_013      | -    |    8.99 |  0.587 |   0.8h | PROCHE  | golang,backend
-  #26  |   46%  | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.32 |  0.590 |   1.2h | DECOUV  | recette,gastronomie
-  #27  |   55%  | 23004  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_004   | -    |   10.36 |  0.582 |   1.4h | DECOUV  | concert,electro,musique
-  #28  |   51%  | 17014  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_014 | -    |   10.43 |  0.587 |   2.7h | DIRECT  | societe,politique,science
-  #29  |   62%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.12 |  0.589 |   2.5h | DECOUV  | musique,electro,guitare
-  #30  |   50%  | 20014  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_014    | -    |    8.50 |  0.588 |   2.8h | PROCHE  | alpes,camping,thailande
-  #31  |   45%  | 18006  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_006      | -    |    8.79 |  0.566 |   1.3h | PROCHE  | golang,devops,backend
-  #32  |   53%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.590 |   1.4h | DIRECT  | climat,economie,backend
-  #33  |   51%  | 21021  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_131   | -    |    7.09 |  0.593 |   2.7h | DECOUV  | cuisine,boulangerie
-  #34  |   58%  | 15003  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_003   | -    |    6.80 |  0.592 |   2.4h | DECOUV  | concert,electro
-  #35  |   39%  | 25004  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_004 | -    |    7.92 |  0.586 |   2.4h | DIRECT  | societe,climat,science
-  #36  |   50%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.67 |  0.586 |   1.1h | DECOUV  | fitness,nutrition,cuisine
-  #37  |   50%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.583 |   1.0h | DIRECT  | economie,backend,ia
-  #38  |   54%  | 25014  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_014 | -    |    6.58 |  0.584 |   0.5h | DIRECT  | science,actualite
-  #39  |   48%  | 20003  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_003    | -    |    7.49 |  0.583 |   2.3h | PROCHE  | photographie,thailande
-  #40  |   38%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.568 |   1.4h | DECOUV  | serie,film,cinema
-  #41  |   53%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.74 |  0.581 |   0.7h | DECOUV  | bande_son,electro
-  #42  |   47%  | 22012  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_012    | -    |    7.18 |  0.589 |   2.1h | DECOUV  | esport,scifi
-  #43  |   53%  | 21074  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_125   | -    |    6.48 |  0.584 |   1.3h | DECOUV  | streetfood,gastronomie
-  #44  |   38%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.72 |  0.591 |   1.9h | DECOUV  | concert,critique,bande_son
-  #45  |   44%  | 25156  | en   | CACHE   | actualite       | fresh_rising       | en_actualite_001 | -    |    6.96 |  0.588 |   0.5h | DIRECT  | actualite,science
-  #46  |   72%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.587 |   1.1h | DECOUV  | concert,musique,guitare
-  #47  |   97%* | 16012  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_012    | -    |    6.36 |  0.583 |   2.8h | DECOUV  | critique,cinema
-  #48  |   51%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.87 |  0.587 |   1.5h | DECOUV  | recette,cuisine,running
-  #49  |   34%  | 17006  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_006 | -    |   15.36 |  0.589 |   1.7h | DIRECT  | politique,actualite
-  #50  |   52%  | 25012  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_012 | -    |   34.89 |  0.590 |   2.2h | DIRECT  | actualite,economie
+  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.587 |   1.4h | DIRECT  | societe,science,politique
+  #2   |  100%* | 39729  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    1.08 |  0.599 |   0.4h | DIRECT  | science,climat
+  #3   |   92%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.33 |  0.581 |   2.1h | DIRECT  | societe,climat,actualite
+  #4   |   91%* | 17009  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_009 | -    |   28.00 |  0.588 |   1.4h | DIRECT  | economie,actualite,climat
+  #5   |   81%  | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.28 |  0.584 |   0.8h | PROCHE  | rust,hardware,ia
+  #6   |   92%* | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.34 |  0.590 |   1.0h | PROCHE  | ia,devops
+  #7   |   84%  | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.587 |   0.7h | PROCHE  | devops,hardware,backend
+  #8   |   79%  | 39730  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.78 |  0.597 |   2.6h | DIRECT  | science,climat
+  #9   |   75%  | 10001  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_001      | -    |   17.07 |  0.589 |   0.7h | PROCHE  | golang,backend
+  #10  |   74%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.38 |  0.588 |   1.8h | PROCHE  | thailande,voyage
+  #11  |   83%  | 39731  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.71 |  0.597 |   4.8h | DIRECT  | science,climat
+  #12  |   68%  | 17004  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_004 | -    |   13.26 |  0.591 |   2.0h | DIRECT  | societe,economie
+  #13  |   70%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.53 |  0.581 |   1.8h | PROCHE  | ia,rust
+  #14  |   63%  | 25003  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_003 | -    |   17.06 |  0.588 |   2.3h | DIRECT  | societe,actualite,economie
+  #15  |   73%  | 17005  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_005 | -    |   10.02 |  0.592 |   2.1h | DIRECT  | actualite,politique
+  #16  |   69%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.15 |  0.586 |   1.3h | DIRECT  | climat,backend,ia
+  #17  |   59%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.81 |  0.592 |   1.7h | DIRECT  | photographie,climat,voyage,societe
+  #18  |   62%  | 15009  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_009   | -    |   12.24 |  0.587 |   1.1h | DECOUV  | electro,musique
+  #19  |   58%  | 17014  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_014 | -    |   10.42 |  0.587 |   2.7h | DIRECT  | societe,politique,science
+  #20  |   71%  | 25004  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_004 | -    |    7.92 |  0.585 |   2.4h | DIRECT  | societe,climat,science
+  #21  |   55%  | 15002  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_002   | -    |    8.85 |  0.583 |   1.9h | DECOUV  | vinyl,concert
+  #22  |   56%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.06 |  0.580 |   1.4h | DECOUV  | musique,electro,streaming
+  #23  |   55%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.590 |   1.0h | DECOUV  | electro,guitare
+  #24  |   60%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.589 |   2.5h | DECOUV  | musique,electro,guitare
+  #25  |   62%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.75 |  0.582 |   3.4h | DECOUV  | trail,fitness
+  #26  |   46%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.05 |  0.571 |   1.5h | PROCHE  | backend,golang
+  #27  |   55%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.71 |  0.591 |   1.9h | DECOUV  | concert,critique,bande_son
+  #28  |   51%  | 36458  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_098      | -    |    8.83 |  0.590 |   1.2h | DIRECT  | economie,backend,ia,science
+  #29  |   62%  | 21013  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_013   | -    |    5.89 |  0.587 |   1.4h | DECOUV  | recette,streetfood
+  #30  |   50%  | 25156  | en   | CACHE   | actualite       | fresh_rising       | en_actualite_001 | -    |    6.95 |  0.591 |   0.5h | DIRECT  | actualite,science
+  #31  |   45%  | 25014  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_014 | -    |    6.57 |  0.586 |   0.5h | DIRECT  | science,actualite
+  #32  |   53%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.571 |   2.1h | PROCHE  | backend,devops,rust
+  #33  |   51%  | 12047  | fr   | CACHE   | voyage          | viral_recent       | fr_voyage_129    | -    |    6.23 |  0.587 |   2.5h | PROCHE  | thailande,alpes,randonnee
+  #34  |   58%  | 36340  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_028      | -    |    5.68 |  0.586 |   2.0h | DIRECT  | economie,ia,science
+  #35  |   39%  | 10010  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_010      | -    |    7.58 |  0.573 |   3.0h | PROCHE  | backend,hardware
+  #36  |   50%  | 34435  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_127 | -    |    6.77 |  0.582 |   1.0h | DIRECT  | climat,actualite,science,ia
+  #37  |   50%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.85 |  0.586 |   2.9h | DECOUV  | running,velo,fitness
+  #38  |   54%  | 34429  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_118 | -    |    4.96 |  0.585 |   2.2h | DIRECT  | economie,science,ia,actualite
+  #39  |   48%  | 34001  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_030   | -    |    5.98 |  0.592 |   3.1h | PROCHE  | cuisine,streetfood,gastronomie,thailande
+  #40  |   38%  | 39737  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |    5.78 |  0.589 |   7.0h | PROCHE  | ia,devops
+  #41  |   53%  | 22014  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_014    | -    |    7.52 |  0.585 |   2.2h | DECOUV  | indiegame,streaming,gaming
+  #42  |   47%  | 12007  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_007    | -    |    5.67 |  0.586 |   2.0h | PROCHE  | thailande,randonnee
+  #43  |   53%  | 10058  | fr   | CACHE   | tech            | viral_recent       | fr_tech_144      | -    |    4.89 |  0.583 |   4.3h | PROCHE  | backend,hardware
+  #44  |   38%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.52 |  0.590 |   1.8h | DECOUV  | realisation,animation
+  #45  |   44%  | 17048  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_074 | -    |    8.03 |  0.506 |   1.3h | DIRECT  | societe,climat,economie
+  #46  |   72%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.66 |  0.588 |   1.1h | DECOUV  | fitness,nutrition,cuisine
+  #47  |   97%* | 11178  | fr   | CACHE   | sport           | fresh_rising       | fr_sport_098     | -    |    4.58 |  0.594 |   0.7h | DECOUV  | fitness,trail
+  #48  |   51%  | 36407  | en   | CACHE   | actualite+tech  | bridge_cross_theme | en_actualite_112 | -    |    5.26 |  0.585 |   2.0h | DIRECT  | actualite,climat,science,ia
+  #49  |   34%  | 18014  | en   | CACHE   | tech            | mega_viral_fresh   | en_tech_014      | -    |   15.47 |  0.585 |   1.5h | PROCHE  | devops,ia
+  #50  |   52%  | 16001  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_001    | -    |   34.98 |  0.593 |   0.6h | DECOUV  | animation,film
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 07. Gabriel (Actu/Science — 80%FR/20%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=47 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
-  • Pertinence : DIRECT=15 (30.0%) | PROCHE/PONT=10 (20.0%) | DÉCOUVERTE=25 (50.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/1/5] | Pos11-30=[4/7/9] | Pos31-50=[7/2/11]
-  • Vecteur    : Cos Top10=0.5849 | Feed=0.5841 | Dataset=0.5817 (Gain=+0.0025)
-  • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=15(30%) | cinema=5(10%) | cuisine=7(14%) | gaming=5(10%) | musique=7(14%) | sport=2(4%) | tech=5(10%) | voyage=4(8%)
-  • Langues    : fr=33(66%) | en=17(34%) (cible: fr=80%/en=20%)
+  • Total=50 | Doublons=0 | Auteurs uniques=46 (max/auteur=3, plafond=3) | Amis=3 | VIP=0
+  • Pertinence : DIRECT=21 (42.0%) | PROCHE/PONT=15 (30.0%) | DÉCOUVERTE=14 (28.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[5/5/0] | Pos11-30=[10/2/8] | Pos31-50=[6/8/6]
+  • Vecteur    : Cos Top10=0.5891 | Feed=0.5852 | Dataset=0.5790 (Gain=+0.0062)
+  • Fraîcheur  : <6h=49 | 6-24h=1 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
+  • Thèmes     : actualite=18(36%) | cinema=3(6%) | cuisine=3(6%) | gaming=2(4%) | musique=4(8%) | sport=3(6%) | tech=13(26%) | voyage=4(8%)
+  • Langues    : fr=37(74%) | en=13(26%) (cible: fr=80%/en=20%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -496,64 +496,64 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.87 |  0.660 |   0.9h | PROCHE  | esport,scifi
-  #2   |  100%* | 39729  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | science,climat
-  #3   |   92%* | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.23 |  0.656 |   1.9h | DECOUV  | velo,fitness
-  #4   |   91%* | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.73 |  0.660 |   0.6h | DECOUV  | running,fitness
-  #5   |   81%  | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.86 |  0.659 |   1.1h | DECOUV  | photographie,thailande,alpes
-  #6   |   92%* | 13005  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_005   | -    |   17.09 |  0.648 |   1.7h | DECOUV  | cuisine,streetfood
-  #7   |   84%  | 17008  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_008 | -    |   25.15 |  0.662 |   0.9h | DECOUV  | climat,economie
-  #8   |   79%  | 39725  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | film,critique
-  #9   |   75%  | 14005  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_005    | -    |   15.74 |  0.668 |   0.7h | PROCHE  | indiegame,scifi,rpg
-  #10  |   74%  | 16005  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_005    | -    |   15.76 |  0.645 |   1.5h | DIRECT  | animation,realisation,film
-  #11  |   83%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.55 |  0.653 |   1.8h | PROCHE  | ia,rust
-  #12  |   68%  | 39721  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | electro,vinyl
-  #13  |   70%  | 12015  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_015    | -    |   13.42 |  0.645 |   2.4h | DECOUV  | photographie,randonnee
-  #14  |   63%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | -    |   16.36 |  0.662 |   1.0h | PROCHE  | ia,devops
-  #15  |   73%  | 39717  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | rpg,indiegame
-  #16  |   69%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.668 |   1.0h | PROCHE  | economie,backend,ia
-  #17  |   59%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.16 |  0.650 |   1.3h | PROCHE  | climat,backend,ia
-  #18  |   62%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.649 |   1.4h | DIRECT  | serie,film,cinema
-  #19  |   58%  | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | recette,streetfood
-  #20  |   71%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.671 |   1.0h | PROCHE  | electro,guitare
-  #21  |   55%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.660 |   1.4h | PROCHE  | climat,economie,backend
-  #22  |   56%  | 34435  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_127 | -    |    6.78 |  0.667 |   1.0h | PROCHE  | climat,actualite,science,ia
-  #23  |   55%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.39 |  0.647 |   1.5h | DIRECT  | serie,film
-  #24  |   60%  | 39709  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | running,trail
-  #25  |   62%  | 10010  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_010      | -    |    7.58 |  0.639 |   3.0h | PROCHE  | backend,hardware
-  #26  |   46%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.98 |  0.637 |   2.9h | PROCHE  | rpg,indiegame
-  #27  |   55%  | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | randonnee,alpes
-  #28  |   51%  | 34502  | fr   | CACHE   | tech+actualite  | bridge_cross_theme | fr_tech_073      | -    |    6.51 |  0.659 |   1.4h | PROCHE  | economie,backend,climat
-  #29  |   62%  | 11072  | fr   | CACHE   | sport           | viral_recent       | fr_sport_045     | -    |    7.21 |  0.638 |   2.4h | DECOUV  | velo,marathon,running
-  #30  |   50%  | 15011  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_011   | -    |    6.00 |  0.670 |   0.9h | PROCHE  | concert,vinyl,electro
-  #31  |   45%  | 39701  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    0.00 |  0.661 |   0.4h | DIRECT  | golang,backend
-  #32  |   53%  | 14012  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_012    | -    |    7.45 |  0.656 |   1.5h | PROCHE  | gaming,rpg,scifi
-  #33  |   51%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.654 |   1.4h | PROCHE  | musique,electro,streaming
-  #34  |   58%  | 10004  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_004      | -    |    5.86 |  0.645 |   2.8h | PROCHE  | ia,backend
-  #35  |   39%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.89 |  0.639 |   2.5h | DECOUV  | running,cuisine,recette,fitness
-  #36  |   50%  | 39730  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.00 |  0.638 |   2.6h | DIRECT  | science,climat
-  #37  |   50%  | 34178  | fr   | CACHE   | voyage+cuisine  | bridge_cross_theme | fr_voyage_047    | -    |    5.85 |  0.659 |   0.8h | DECOUV  | voyage,thailande,recette,gastronomie
-  #38  |   54%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.72 |  0.661 |   1.9h | DIRECT  | concert,critique,bande_son
-  #39  |   48%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.04 |  0.644 |   2.4h | DECOUV  | cuisine,streetfood,recette
-  #40  |   38%  | 39726  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.00 |  0.638 |   2.6h | DIRECT  | film,critique
-  #41  |   53%  | 10007  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_007      | -    |    5.66 |  0.651 |   1.4h | PROCHE  | rust,hardware,ia
-  #42  |   47%  | 35072  | fr   | CACHE   | cinema+gaming   | bridge_cross_theme | fr_cinema_101    | -    |    6.02 |  0.659 |   1.4h | DIRECT  | animation,cinema,rpg,serie
-  #43  |   53%  | 39722  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.00 |  0.638 |   2.6h | DIRECT  | electro,vinyl
-  #44  |   38%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.05 |  0.653 |   1.4h | DECOUV  | recette,patisserie
-  #45  |   44%  | 15058  | fr   | CACHE   | musique         | viral_recent       | fr_musique_020   | -    |    6.71 |  0.666 |   1.3h | PROCHE  | bande_son,concert
-  #46  |   72%  | 35300  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_022    | -    |    4.96 |  0.666 |   0.9h | DIRECT  | musique,critique,bande_son
-  #47  |   97%* | 35521  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_117    | -    |    5.64 |  0.662 |   1.1h | DECOUV  | randonnee,alpes,velo
-  #48  |   51%  | 39718  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.00 |  0.638 |   2.6h | DIRECT  | rpg,indiegame
-  #49  |   34%  | 35475  | fr   | CACHE   | voyage+sport    | bridge_cross_theme | fr_voyage_030    | -    |    6.62 |  0.625 |   4.0h | DECOUV  | alpes,trail,velo
-  #50  |   52%  | 34335  | fr   | CACHE   | gaming+tech     | bridge_cross_theme | fr_gaming_035    | -    |    6.07 |  0.663 |   1.1h | PROCHE  | gaming,devops,ia
+  #1   |  100%* | 11004  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_004     | -    |   41.18 |  0.654 |   1.9h | DECOUV  | velo,fitness
+  #2   |  100%* | 39729  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | science,climat
+  #3   |   92%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.79 |  0.657 |   0.9h | PROCHE  | esport,scifi
+  #4   |   91%* | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.28 |  0.655 |   0.8h | PROCHE  | rust,hardware,ia
+  #5   |   81%  | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.67 |  0.660 |   0.6h | DECOUV  | running,fitness
+  #6   |   92%* | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.12 |  0.647 |   2.1h | PROCHE  | gaming,scifi
+  #7   |   84%  | 17010  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_010 | -    |   26.43 |  0.658 |   0.7h | DECOUV  | actualite,economie
+  #8   |   79%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.49 |  0.662 |   0.7h | DECOUV  | gastronomie,streetfood
+  #9   |   75%  | 39725  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | film,critique
+  #10  |   74%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.79 |  0.666 |   1.2h | DECOUV  | gastronomie,recette,voyage
+  #11  |   83%  | 39721  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | electro,vinyl
+  #12  |   68%  | 17004  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_004 | -    |   13.26 |  0.649 |   2.0h | DECOUV  | societe,economie
+  #13  |   70%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.668 |   1.0h | PROCHE  | electro,guitare
+  #14  |   63%  | 10003  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_003      | -    |   16.46 |  0.665 |   1.5h | PROCHE  | hardware,backend,ia
+  #15  |   73%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.72 |  0.657 |   0.7h | PROCHE  | bande_son,electro
+  #16  |   69%  | 39717  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | rpg,indiegame
+  #17  |   59%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.648 |   2.1h | PROCHE  | backend,devops,rust
+  #18  |   62%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.52 |  0.657 |   1.8h | DIRECT  | realisation,animation
+  #19  |   58%  | 39713  | fr   | MAILBOX | cuisine         | friend_post        | amie_claire_chef | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | recette,streetfood
+  #20  |   71%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.97 |  0.635 |   2.9h | PROCHE  | rpg,indiegame
+  #21  |   55%  | 10015  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_015      | -    |    8.79 |  0.658 |   2.2h | PROCHE  | rust,golang
+  #22  |   56%  | 15012  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_012   | -    |    6.50 |  0.655 |   1.7h | PROCHE  | guitare,concert
+  #23  |   55%  | 34435  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_127 | -    |    6.77 |  0.663 |   1.0h | PROCHE  | climat,actualite,science,ia
+  #24  |   60%  | 39709  | fr   | MAILBOX | sport           | friend_post        | ami_hugo_trail   | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | running,trail
+  #25  |   62%  | 15011  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_011   | -    |    5.99 |  0.666 |   0.9h | PROCHE  | concert,vinyl,electro
+  #26  |   46%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.15 |  0.657 |   1.3h | PROCHE  | climat,backend,ia
+  #27  |   55%  | 16012  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_012    | -    |    6.36 |  0.631 |   2.8h | DIRECT  | critique,cinema
+  #28  |   51%  | 39705  | fr   | MAILBOX | voyage          | friend_post        | amie_chloe_alpes | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | randonnee,alpes
+  #29  |   62%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.656 |   2.4h | DECOUV  | cuisine,streetfood,recette
+  #30  |   50%  | 35721  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_089   | -    |    5.66 |  0.658 |   1.8h | DECOUV  | running,nutrition,cuisine
+  #31  |   45%  | 15058  | fr   | CACHE   | musique         | viral_recent       | fr_musique_020   | -    |    6.70 |  0.663 |   1.3h | PROCHE  | bande_son,concert
+  #32  |   53%  | 39701  | fr   | MAILBOX | tech            | friend_post        | ami_lucas_tech   | AMI  |    1.08 |  0.661 |   0.4h | DIRECT  | golang,backend
+  #33  |   51%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.658 |   2.5h | PROCHE  | musique,electro,guitare
+  #34  |   58%  | 14004  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_004    | -    |    4.93 |  0.655 |   1.8h | PROCHE  | esport,rpg
+  #35  |   39%  | 10007  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_007      | -    |    5.66 |  0.658 |   1.4h | PROCHE  | rust,hardware,ia
+  #36  |   50%  | 39730  | fr   | MAILBOX | actualite       | friend_post        | ami_marc_science | AMI  |    0.78 |  0.649 |   2.6h | DIRECT  | science,climat
+  #37  |   50%  | 35534  | fr   | CACHE   | sport+voyage    | bridge_cross_theme | fr_sport_076     | -    |    4.85 |  0.668 |   0.9h | DECOUV  | velo,randonnee,alpes,voyage
+  #38  |   54%  | 14015  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_015    | -    |    7.91 |  0.649 |   2.4h | PROCHE  | indiegame,esport
+  #39  |   48%  | 39726  | fr   | MAILBOX | cinema          | friend_post        | amie_lea_cine    | AMI  |    0.78 |  0.649 |   2.6h | DIRECT  | film,critique
+  #40  |   38%  | 16065  | fr   | CACHE   | cinema          | viral_recent       | fr_cinema_053    | -    |    4.92 |  0.663 |   1.4h | DIRECT  | serie,critique
+  #41  |   53%  | 11178  | fr   | CACHE   | sport           | fresh_rising       | fr_sport_098     | -    |    4.58 |  0.660 |   0.7h | DECOUV  | fitness,trail
+  #42  |   47%  | 16003  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_003    | -    |    5.79 |  0.637 |   2.9h | DIRECT  | serie,film
+  #43  |   53%  | 39722  | fr   | MAILBOX | musique         | friend_post        | amie_nina_vinyl  | AMI  |    0.78 |  0.649 |   2.6h | DIRECT  | electro,vinyl
+  #44  |   38%  | 16014  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_014    | -    |    5.40 |  0.649 |   2.3h | DIRECT  | serie,film
+  #45  |   44%  | 15003  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_003   | -    |    6.79 |  0.649 |   2.4h | PROCHE  | concert,electro
+  #46  |   72%  | 14010  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_010    | -    |    4.34 |  0.657 |   0.9h | PROCHE  | indiegame,scifi,esport
+  #47  |   97%* | 10042  | fr   | CACHE   | tech            | viral_recent       | fr_tech_031      | -    |    5.39 |  0.632 |   4.0h | PROCHE  | backend,golang
+  #48  |   51%  | 39718  | fr   | MAILBOX | gaming          | friend_post        | ami_theo_rpg     | AMI  |    0.78 |  0.649 |   2.6h | DIRECT  | rpg,indiegame
+  #49  |   34%  | 16027  | fr   | CACHE   | cinema          | viral_recent       | fr_cinema_024    | -    |    5.12 |  0.649 |   2.5h | DIRECT  | serie,realisation
+  #50  |   52%  | 15066  | fr   | CACHE   | musique         | viral_recent       | fr_musique_026   | -    |    5.93 |  0.647 |   2.7h | PROCHE  | bande_son,guitare
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 08. Hannah (Social Heavy — 100% FR strict)]
-  • Total=50 | Doublons=0 | Auteurs uniques=45 (max/auteur=2, plafond=3) | Amis=12 | VIP=0
-  • Pertinence : DIRECT=18 (36.0%) | PROCHE/PONT=19 (38.0%) | DÉCOUVERTE=13 (26.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[3/2/5] | Pos11-30=[7/11/2] | Pos31-50=[8/6/6]
-  • Vecteur    : Cos Top10=0.6579 | Feed=0.6542 | Dataset=0.5867 (Gain=+0.0675)
+  • Total=50 | Doublons=0 | Auteurs uniques=46 (max/auteur=2, plafond=3) | Amis=12 | VIP=0
+  • Pertinence : DIRECT=18 (36.0%) | PROCHE/PONT=22 (44.0%) | DÉCOUVERTE=10 (20.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[2/3/5] | Pos11-30=[7/10/3] | Pos31-50=[9/9/2]
+  • Vecteur    : Cos Top10=0.6580 | Feed=0.6552 | Dataset=0.5891 (Gain=+0.0661)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=7(14%) | cinema=8(16%) | cuisine=4(8%) | gaming=8(16%) | musique=5(10%) | sport=5(10%) | tech=7(14%) | voyage=6(12%)
+  • Thèmes     : actualite=6(12%) | cinema=8(16%) | cuisine=5(10%) | gaming=8(16%) | musique=10(20%) | sport=5(10%) | tech=7(14%) | voyage=1(2%)
   • Langues    : fr=50(100%) (cible: fr=100% (strict))
 --------------------------------------------------------------------------------
 
@@ -564,65 +564,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.37 |  0.425 |   1.4h | DECOUV  | societe,science,politique
-  #2   |  100%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.39 |  0.425 |   2.1h | DECOUV  | societe,climat,actualite
-  #3   |   92%* | 14013  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_013    | -    |   25.62 |  0.438 |   1.0h | DECOUV  | streaming,scifi
-  #4   |   91%* | 13004  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_004   | -    |   26.27 |  0.435 |   0.6h | DECOUV  | cuisine,recette
-  #5   |   81%  | 25008  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_008 | -    |   17.36 |  0.438 |   0.9h | DECOUV  | economie,climat
-  #6   |   92%* | 15004  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_004   | -    |   32.52 |  0.413 |   1.9h | DECOUV  | electro,bande_son
-  #7   |   84%  | 11007  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_007     | -    |   19.25 |  0.427 |   1.5h | DECOUV  | nutrition,running,velo
-  #8   |   79%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.38 |  0.425 |   1.3h | DECOUV  | streetfood,boulangerie,patisserie
-  #9   |   75%  | 20013  | en   | CACHE   | voyage          | mega_viral_fresh   | en_voyage_013    | -    |   15.40 |  0.428 |   1.8h | DECOUV  | thailande,voyage
-  #10  |   74%  | 22007  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_007    | -    |   17.30 |  0.414 |   1.6h | DECOUV  | rpg,scifi,streaming
-  #11  |   83%  | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.81 |  0.428 |   1.4h | DECOUV  | trail,nutrition,marathon
-  #12  |   68%  | 21002  | en   | CACHE   | cuisine         | mega_viral_fresh   | en_cuisine_002   | -    |   14.82 |  0.413 |   2.1h | DECOUV  | gastronomie,cuisine,recette
-  #13  |   70%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.28 |  0.414 |   1.7h | DECOUV  | velo,trail,fitness
-  #14  |   63%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.434 |   1.0h | DECOUV  | electro,guitare
-  #15  |   73%  | 13005  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_005   | -    |   17.09 |  0.413 |   1.7h | DECOUV  | cuisine,streetfood
-  #16  |   69%  | 11010  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_010     | -    |   12.36 |  0.438 |   0.9h | DECOUV  | running,trail
-  #17  |   59%  | 17067  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_073 | -    |   10.29 |  0.426 |   2.0h | DECOUV  | science,economie
-  #18  |   62%  | 22009  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_009    | -    |   11.12 |  0.428 |   1.4h | DECOUV  | gaming,streaming,indiegame
-  #19  |   58%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.425 |   1.4h | DECOUV  | climat,economie,backend
-  #20  |   71%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | -    |   13.81 |  0.435 |   1.2h | DECOUV  | gastronomie,recette,voyage
-  #21  |   55%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.434 |   1.1h | DECOUV  | concert,musique,guitare
-  #22  |   56%  | 25002  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_002 | -    |   11.02 |  0.413 |   1.9h | DECOUV  | politique,societe,climat
-  #23  |   55%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.40 |  0.413 |   2.1h | DECOUV  | backend,devops,rust
-  #24  |   60%  | 23001  | en   | CACHE   | musique         | mega_viral_fresh   | en_musique_001   | -    |    9.98 |  0.434 |   1.2h | DECOUV  | concert,musique,guitare
-  #25  |   62%  | 34527  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |   11.16 |  0.429 |   1.3h | DECOUV  | climat,backend,ia
-  #26  |   46%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.06 |  0.413 |   1.5h | DECOUV  | backend,golang
-  #27  |   55%  | 15002  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_002   | -    |    8.87 |  0.428 |   1.9h | DECOUV  | vinyl,concert
-  #28  |   51%  | 24002  | en   | CACHE   | cinema          | mega_viral_fresh   | en_cinema_002    | -    |    7.60 |  0.436 |   1.0h | DECOUV  | cinema,film,serie
-  #29  |   62%  | 11003  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_003     | -    |   13.35 |  0.403 |   2.9h | DECOUV  | running,nutrition,trail
-  #30  |   50%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.86 |  0.417 |   2.9h | DECOUV  | running,velo,fitness
-  #31  |   45%  | 34435  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_127 | -    |    6.78 |  0.435 |   1.0h | DECOUV  | climat,actualite,science,ia
-  #32  |   53%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.425 |   2.2h | DECOUV  | nutrition,fitness,cuisine
-  #33  |   51%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.07 |  0.425 |   1.4h | DECOUV  | musique,electro,streaming
-  #34  |   58%  | 17005  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_005 | -    |   10.03 |  0.428 |   2.1h | DECOUV  | actualite,politique
-  #35  |   39%  | 15012  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_012   | -    |    6.51 |  0.428 |   1.7h | DECOUV  | guitare,concert
-  #36  |   50%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.413 |   1.4h | DECOUV  | serie,film,cinema
-  #37  |   50%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.72 |  0.425 |   1.9h | DECOUV  | concert,critique,bande_son
-  #38  |   54%  | 35867  | fr   | CACHE   | voyage+actualite | bridge_cross_theme | fr_voyage_095    | -    |    8.82 |  0.427 |   1.7h | DECOUV  | photographie,climat,voyage,societe
-  #39  |   48%  | 14012  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_012    | -    |    7.45 |  0.425 |   1.5h | DECOUV  | gaming,rpg,scifi
-  #40  |   38%  | 34502  | fr   | CACHE   | tech+actualite  | bridge_cross_theme | fr_tech_073      | -    |    6.51 |  0.425 |   1.4h | DECOUV  | economie,backend,climat
-  #41  |   53%  | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.32 |  0.436 |   1.2h | DECOUV  | recette,gastronomie
-  #42  |   47%  | 11073  | fr   | CACHE   | sport           | viral_recent       | fr_sport_118     | -    |    7.76 |  0.402 |   3.4h | DECOUV  | trail,fitness
-  #43  |   53%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.435 |   1.0h | DECOUV  | economie,backend,ia
-  #44  |   38%  | 37334  | en   | CACHE   | sport+voyage    | bridge_cross_theme | en_sport_036     | -    |    6.07 |  0.429 |   1.4h | DECOUV  | camping,velo,alpes
-  #45  |   44%  | 35714  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_141     | -    |    6.87 |  0.425 |   1.5h | DECOUV  | recette,cuisine,running
-  #46  |   72%  | 16005  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_005    | -    |   15.76 |  0.427 |   1.5h | DECOUV  | animation,realisation,film
-  #47  |   97%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.87 |  0.422 |   0.9h | DECOUV  | esport,scifi
-  #48  |   51%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.67 |  0.434 |   1.1h | DECOUV  | fitness,nutrition,cuisine
-  #49  |   34%  | 17048  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_074 | -    |    8.04 |  0.369 |   1.3h | DECOUV  | societe,climat,economie
-  #50  |   52%  | 16015  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_015    | -    |    8.39 |  0.427 |   1.5h | DECOUV  | serie,film
+  #1   |  100%* | 25005  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_005 | -    |   52.29 |  0.430 |   1.4h | DECOUV  | societe,science,politique
+  #2   |  100%* | 25001  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_001 | -    |   50.33 |  0.421 |   2.1h | DECOUV  | societe,climat,actualite
+  #3   |   92%* | 10012  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_012      | -    |   28.09 |  0.433 |   0.7h | DECOUV  | devops,hardware,backend
+  #4   |   91%* | 11002  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_002     | -    |   31.65 |  0.418 |   1.3h | DECOUV  | marathon,fitness,running
+  #5   |   81%  | 12014  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_014    | -    |   23.82 |  0.418 |   1.1h | DECOUV  | photographie,thailande,alpes
+  #6   |   92%* | 10009  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_009      | -    |   27.28 |  0.433 |   0.8h | DECOUV  | rust,hardware,ia
+  #7   |   84%  | 25010  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_010 | -    |   25.12 |  0.417 |   1.6h | DECOUV  | actualite,politique,climat
+  #8   |   79%  | 11012  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_012     | -    |   18.79 |  0.434 |   1.4h | DECOUV  | trail,nutrition,marathon
+  #9   |   75%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.36 |  0.430 |   1.3h | DECOUV  | streetfood,boulangerie,patisserie
+  #10  |   74%  | 15007  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_007   | -    |   16.51 |  0.432 |   0.9h | DECOUV  | bande_son,concert
+  #11  |   83%  | 10011  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_011      | -    |   24.30 |  0.418 |   1.0h | DECOUV  | golang,ia,hardware
+  #12  |   68%  | 17006  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_006 | -    |   15.34 |  0.430 |   1.7h | DECOUV  | politique,actualite
+  #13  |   70%  | 10013  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_013      | -    |   15.97 |  0.429 |   1.3h | DECOUV  | hardware,golang,ia
+  #14  |   63%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.53 |  0.429 |   1.8h | DECOUV  | ia,rust
+  #15  |   73%  | 17002  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_002 | -    |   19.68 |  0.410 |   1.8h | DECOUV  | actualite,economie
+  #16  |   69%  | 14014  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_014    | -    |   18.12 |  0.410 |   2.1h | DECOUV  | gaming,scifi
+  #17  |   59%  | 12012  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_012    | -    |   13.67 |  0.420 |   0.6h | DECOUV  | thailande,photographie,randonnee
+  #18  |   62%  | 17004  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_004 | -    |   13.26 |  0.424 |   2.0h | DECOUV  | societe,economie
+  #19  |   58%  | 22015  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_015    | -    |   13.57 |  0.418 |   1.4h | DECOUV  | gaming,scifi,indiegame
+  #20  |   71%  | 14005  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_005    | -    |   15.71 |  0.434 |   0.7h | DECOUV  | indiegame,scifi,rpg
+  #21  |   55%  | 23062  | en   | CACHE   | musique         | viral_recent       | en_musique_076   | -    |   11.17 |  0.422 |   2.3h | DECOUV  | concert,vinyl
+  #22  |   56%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.430 |   1.0h | DECOUV  | electro,guitare
+  #23  |   55%  | 17014  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_014 | -    |   10.42 |  0.424 |   2.7h | DECOUV  | societe,politique,science
+  #24  |   60%  | 12003  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_003    | -    |   14.03 |  0.418 |   0.9h | DECOUV  | camping,photographie,voyage
+  #25  |   62%  | 25011  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_011 | -    |   13.80 |  0.422 |   2.1h | DECOUV  | politique,science,climat
+  #26  |   46%  | 35201  | fr   | CACHE   | gaming+musique  | bridge_cross_theme | fr_gaming_043    | -    |    8.06 |  0.430 |   1.4h | DECOUV  | musique,electro,streaming
+  #27  |   55%  | 36354  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_052      | -    |    9.98 |  0.430 |   1.1h | DECOUV  | economie,climat,actualite
+  #28  |   51%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.410 |   2.1h | DECOUV  | backend,devops,rust
+  #29  |   62%  | 11005  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_005     | -    |   15.25 |  0.418 |   1.7h | DECOUV  | velo,trail,fitness
+  #30  |   50%  | 36458  | en   | CACHE   | tech+actualite  | bridge_cross_theme | en_tech_098      | -    |    8.83 |  0.430 |   1.2h | DECOUV  | economie,backend,ia,science
+  #31  |   45%  | 22014  | en   | CACHE   | gaming          | mega_viral_fresh   | en_gaming_014    | -    |    7.52 |  0.425 |   2.2h | DECOUV  | indiegame,streaming,gaming
+  #32  |   53%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.08 |  0.411 |   1.9h | DECOUV  | running,nutrition,velo
+  #33  |   51%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.47 |  0.411 |   2.0h | DECOUV  | voyage,randonnee,photographie
+  #34  |   58%  | 15009  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_009   | -    |   12.24 |  0.432 |   1.1h | DECOUV  | electro,musique
+  #35  |   39%  | 12002  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_002    | -    |    7.13 |  0.422 |   2.4h | DECOUV  | thailande,voyage
+  #36  |   50%  | 21061  | en   | CACHE   | cuisine         | viral_recent       | en_cuisine_095   | -    |    8.31 |  0.432 |   1.2h | DECOUV  | recette,gastronomie
+  #37  |   50%  | 10015  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_015      | -    |    8.79 |  0.422 |   2.2h | DECOUV  | rust,golang
+  #38  |   54%  | 11003  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_003     | -    |   13.34 |  0.402 |   2.9h | DECOUV  | running,nutrition,trail
+  #39  |   48%  | 35693  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_096   | -    |    7.66 |  0.430 |   1.1h | DECOUV  | fitness,nutrition,cuisine
+  #40  |   38%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.88 |  0.425 |   2.5h | DECOUV  | running,cuisine,recette,fitness
+  #41  |   53%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.30 |  0.418 |   1.1h | DECOUV  | gastronomie,patisserie,cuisine
+  #42  |   47%  | 14012  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_012    | -    |    7.44 |  0.430 |   1.5h | DECOUV  | gaming,rpg,scifi
+  #43  |   53%  | 14002  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_002    | -    |   12.97 |  0.414 |   2.9h | DECOUV  | rpg,indiegame
+  #44  |   38%  | 15058  | fr   | CACHE   | musique         | viral_recent       | fr_musique_020   | -    |    6.70 |  0.430 |   1.3h | DECOUV  | bande_son,concert
+  #45  |   44%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.52 |  0.422 |   1.8h | DECOUV  | realisation,animation
+  #46  |   72%  | 25009  | en   | CACHE   | actualite       | mega_viral_fresh   | en_actualite_009 | -    |   18.94 |  0.423 |   2.6h | DECOUV  | climat,science
+  #47  |   97%* | 16001  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_001    | -    |   34.98 |  0.435 |   0.6h | DECOUV  | animation,film
+  #48  |   51%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.47 |  0.431 |   1.0h | DECOUV  | economie,backend,ia
+  #49  |   34%  | 34335  | fr   | CACHE   | gaming+tech     | bridge_cross_theme | fr_gaming_035    | -    |    6.06 |  0.434 |   1.1h | DECOUV  | gaming,devops,ia
+  #50  |   52%  | 17067  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_073 | -    |   10.28 |  0.422 |   2.0h | DECOUV  | science,economie
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 09. Inès (Cold Start — 90%FR/10%EN)]
-  • Total=50 | Doublons=0 | Auteurs uniques=48 (max/auteur=2, plafond=3) | Amis=0 | VIP=0
+  • Total=50 | Doublons=0 | Auteurs uniques=50 (max/auteur=1, plafond=3) | Amis=0 | VIP=0
   • Pertinence : DIRECT=0 (0.0%) | PROCHE/PONT=0 (0.0%) | DÉCOUVERTE=50 (100.0%)
   • Vague Dopamine (Direct/Proche/Découv) : Top10=[0/0/10] | Pos11-30=[0/0/20] | Pos31-50=[0/0/20]
-  • Vecteur    : Cos Top10=0.4267 | Feed=0.4241 | Dataset=0.3716 (Gain=+0.0525)
+  • Vecteur    : Cos Top10=0.4265 | Feed=0.4239 | Dataset=0.3730 (Gain=+0.0509)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=11(22%) | cinema=5(10%) | cuisine=8(16%) | gaming=6(12%) | musique=6(12%) | sport=9(18%) | tech=3(6%) | voyage=2(4%)
-  • Langues    : fr=38(76%) | en=12(24%) (cible: fr=90%/en=10%)
+  • Thèmes     : actualite=11(22%) | cinema=2(4%) | cuisine=4(8%) | gaming=8(16%) | musique=5(10%) | sport=6(12%) | tech=9(18%) | voyage=5(10%)
+  • Langues    : fr=39(78%) | en=11(22%) (cible: fr=90%/en=10%)
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
@@ -632,65 +632,65 @@
 --------------------------------------------------------------------------------
   Pos  | f(x)   | PostID | Lang | Origine | Thème(s)        | Archétype          | Auteur           | Rel  | S(p,t)  | Cos(u) | Âge    | Affin.  | Tags
   -----+--------+--------+------+---------+-----------------+--------------------+------------------+------+---------+--------+--------+---------+---------------------
-  #1   |  100%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.87 |  0.524 |   0.9h | PROCHE  | esport,scifi
-  #2   |  100%* | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.10 |  0.525 |   1.1h | PROCHE  | thailande,camping
-  #3   |   92%* | 11006  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_006     | -    |   24.73 |  0.525 |   0.6h | PROCHE  | running,fitness
-  #4   |   91%* | 31011  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_011   | -    |   24.81 |  0.523 |   0.5h | DIRECT  | electro,bande_son,guitare
-  #5   |   81%  | 29002  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_002   | -    |   19.82 |  0.525 |   0.6h | DIRECT  | gastronomie,patisserie
-  #6   |   92%* | 33003  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_003 | -    |   30.95 |  0.500 |   1.7h | DECOUV  | science,societe,economie
-  #7   |   84%  | 27006  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_006     | -    |   22.35 |  0.515 |   2.2h | PROCHE  | running,fitness,trail
-  #8   |   79%  | 32011  | es   | CACHE   | cinema          | mega_viral_fresh   | es_cinema_011    | -    |   18.84 |  0.507 |   2.4h | PROCHE  | critique,animation,cinema
-  #9   |   75%  | 13009  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_009   | -    |   17.52 |  0.510 |   0.7h | DIRECT  | gastronomie,streetfood
-  #10  |   74%  | 31006  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_006   | -    |   16.29 |  0.515 |   1.4h | DIRECT  | vinyl,musique
-  #11  |   83%  | 17003  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_003 | -    |   22.45 |  0.514 |   2.1h | DECOUV  | climat,science,actualite
-  #12  |   68%  | 39734  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | VIP  |   13.81 |  0.524 |   1.2h | DIRECT  | gastronomie,recette,voyage
-  #13  |   70%  | 31002  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_002   | -    |   18.38 |  0.489 |   2.7h | DIRECT  | bande_son,guitare,musique
-  #14  |   63%  | 15008  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_008   | -    |   13.14 |  0.523 |   1.0h | DIRECT  | guitare,musique,bande_son
-  #15  |   73%  | 29009  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_009   | -    |   16.82 |  0.509 |   0.6h | DIRECT  | cuisine,boulangerie,streetfood
-  #16  |   69%  | 31005  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_005   | -    |   14.52 |  0.517 |   2.2h | DIRECT  | musique,vinyl
-  #17  |   59%  | 26004  | es   | CACHE   | tech            | mega_viral_fresh   | es_tech_004      | -    |   11.51 |  0.524 |   1.1h | PROCHE  | rust,hardware,golang
-  #18  |   62%  | 30007  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_007    | -    |   15.46 |  0.500 |   1.8h | PROCHE  | esport,indiegame
-  #19  |   58%  | 39046  | es   | CACHE   | musique+gaming  | bridge_cross_theme | es_musique_144   | -    |   12.95 |  0.508 |   0.8h | DIRECT  | streaming,electro,concert
-  #20  |   71%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | VIP  |   16.36 |  0.510 |   1.0h | PROCHE  | ia,devops
-  #21  |   55%  | 31008  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_008   | -    |   10.58 |  0.517 |   1.5h | DIRECT  | bande_son,guitare,musique
-  #22  |   56%  | 11001  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_001     | -    |   11.09 |  0.517 |   1.9h | PROCHE  | running,nutrition,velo
-  #23  |   55%  | 12006  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_006    | -    |   10.49 |  0.517 |   2.0h | PROCHE  | voyage,randonnee,photographie
-  #24  |   60%  | 27005  | es   | CACHE   | sport           | mega_viral_fresh   | es_sport_005     | -    |   12.81 |  0.515 |   2.0h | PROCHE  | velo,fitness,marathon
-  #25  |   62%  | 28013  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_013    | -    |   14.26 |  0.507 |   2.8h | PROCHE  | alpes,randonnee
-  #26  |   46%  | 26012  | es   | CACHE   | tech            | mega_viral_fresh   | es_tech_012      | -    |    9.40 |  0.509 |   0.6h | PROCHE  | ia,devops
-  #27  |   55%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.40 |  0.517 |   2.1h | PROCHE  | backend,devops,rust
-  #28  |   51%  | 29015  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_015   | -    |   11.55 |  0.490 |   2.5h | DIRECT  | boulangerie,patisserie
-  #29  |   62%  | 16006  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_006    | -    |   15.19 |  0.500 |   1.9h | PROCHE  | film,serie,critique
-  #30  |   50%  | 28015  | es   | CACHE   | voyage          | mega_viral_fresh   | es_voyage_015    | -    |   10.35 |  0.501 |   2.0h | PROCHE  | voyage,photographie
-  #31  |   45%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.69 |  0.515 |   2.2h | DIRECT  | nutrition,fitness,cuisine
-  #32  |   53%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.12 |  0.515 |   1.4h | PROCHE  | climat,economie,backend
-  #33  |   51%  | 34473  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_087 | -    |    9.48 |  0.524 |   1.0h | PROCHE  | economie,backend,ia
-  #34  |   58%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.52 |  0.524 |   1.0h | DIRECT  | electro,guitare
-  #35  |   39%  | 29019  | es   | CACHE   | cuisine         | viral_recent       | es_cuisine_039   | -    |    8.15 |  0.504 |   3.0h | DIRECT  | cuisine,streetfood,patisserie
-  #36  |   50%  | 33014  | es   | CACHE   | actualite       | mega_viral_fresh   | es_actualite_014 | -    |    9.88 |  0.510 |   0.9h | DECOUV  | actualite,politique,climat
-  #37  |   50%  | 15080  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    9.06 |  0.524 |   1.1h | DIRECT  | concert,musique,guitare
-  #38  |   54%  | 17067  | fr   | CACHE   | actualite       | viral_recent       | fr_actualite_073 | -    |   10.29 |  0.516 |   2.0h | DECOUV  | science,economie
-  #39  |   48%  | 27051  | es   | CACHE   | sport           | viral_recent       | es_sport_028     | -    |    8.54 |  0.524 |   1.0h | PROCHE  | nutrition,velo
-  #40  |   38%  | 16002  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_002    | -    |    7.53 |  0.515 |   1.8h | PROCHE  | realisation,animation
-  #41  |   53%  | 29010  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_010   | -    |   10.88 |  0.504 |   2.3h | DIRECT  | patisserie,gastronomie,streetfood
-  #42  |   47%  | 16008  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_008    | -    |    8.41 |  0.517 |   1.4h | PROCHE  | serie,film,cinema
-  #43  |   53%  | 15009  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_009   | -    |   12.26 |  0.508 |   1.1h | DIRECT  | electro,musique
-  #44  |   38%  | 14012  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_012    | -    |    7.45 |  0.515 |   1.5h | PROCHE  | gaming,rpg,scifi
-  #45  |   44%  | 10008  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_008      | -    |    8.06 |  0.517 |   1.5h | PROCHE  | backend,golang
-  #46  |   72%  | 11007  | fr   | CACHE   | sport           | mega_viral_fresh   | fr_sport_007     | -    |   19.25 |  0.500 |   1.5h | PROCHE  | nutrition,running,velo
-  #47  |   97%* | 17013  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_013 | -    |   31.09 |  0.523 |   0.8h | DECOUV  | climat,science
-  #48  |   51%  | 27016  | es   | CACHE   | sport           | viral_recent       | es_sport_042     | -    |   10.73 |  0.501 |   2.2h | PROCHE  | velo,marathon
-  #49  |   34%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.86 |  0.490 |   2.9h | PROCHE  | running,velo,fitness
-  #50  |   52%  | 26002  | es   | CACHE   | tech            | mega_viral_fresh   | es_tech_002      | -    |    9.93 |  0.516 |   1.7h | PROCHE  | backend,rust
+  #1   |  100%* | 14003  | fr   | CACHE   | gaming          | mega_viral_fresh   | fr_gaming_003    | -    |   40.79 |  0.521 |   0.9h | PROCHE  | esport,scifi
+  #2   |  100%* | 12004  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_004    | -    |   39.04 |  0.522 |   1.1h | PROCHE  | thailande,camping
+  #3   |   92%* | 29006  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_006   | -    |   29.84 |  0.498 |   1.9h | DIRECT  | gastronomie,streetfood,cuisine
+  #4   |   91%* | 13001  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_001   | -    |   23.18 |  0.524 |   0.7h | DIRECT  | gastronomie,patisserie,boulangerie
+  #5   |   81%  | 13006  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_006   | -    |   17.36 |  0.519 |   1.3h | DIRECT  | streetfood,boulangerie,patisserie
+  #6   |   92%* | 17009  | fr   | CACHE   | actualite       | mega_viral_fresh   | fr_actualite_009 | -    |   28.00 |  0.507 |   1.4h | DECOUV  | economie,actualite,climat
+  #7   |   84%  | 13007  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_007   | -    |   23.38 |  0.506 |   1.3h | DIRECT  | patisserie,boulangerie
+  #8   |   79%  | 31002  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_002   | -    |   18.36 |  0.498 |   2.7h | DIRECT  | bande_son,guitare,musique
+  #9   |   75%  | 13011  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_011   | -    |   13.30 |  0.521 |   1.1h | DIRECT  | gastronomie,patisserie,cuisine
+  #10  |   74%  | 10006  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_006      | -    |   13.53 |  0.518 |   1.8h | PROCHE  | ia,rust
+  #11  |   83%  | 29002  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_002   | -    |   19.77 |  0.525 |   0.6h | DIRECT  | gastronomie,patisserie
+  #12  |   68%  | 34605  | fr   | CACHE   | actualite+tech  | bridge_cross_theme | fr_actualite_013 | -    |   10.10 |  0.520 |   1.4h | PROCHE  | climat,economie,backend
+  #13  |   70%  | 29010  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_010   | -    |   10.87 |  0.513 |   2.3h | DIRECT  | patisserie,gastronomie,streetfood
+  #14  |   63%  | 30006  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_006    | -    |    8.54 |  0.504 |   2.9h | PROCHE  | rpg,scifi,esport
+  #15  |   73%  | 16006  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_006    | -    |   15.17 |  0.497 |   1.9h | PROCHE  | film,serie,critique
+  #16  |   69%  | 10002  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_002      | -    |   10.39 |  0.514 |   2.1h | PROCHE  | backend,devops,rust
+  #17  |   59%  | 15031  | fr   | CACHE   | musique         | viral_recent       | fr_musique_031   | -    |    7.11 |  0.513 |   2.5h | DIRECT  | musique,electro,guitare
+  #18  |   62%  | 35360  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_032    | -    |    7.71 |  0.512 |   1.9h | PROCHE  | concert,critique,bande_son
+  #19  |   58%  | 11064  | fr   | CACHE   | sport           | viral_recent       | fr_sport_064     | -    |    7.85 |  0.488 |   2.9h | PROCHE  | running,velo,fitness
+  #20  |   71%  | 15042  | fr   | CACHE   | musique         | viral_recent       | fr_musique_131   | -    |   11.50 |  0.521 |   1.0h | DIRECT  | electro,guitare
+  #21  |   55%  | 29012  | es   | CACHE   | cuisine         | mega_viral_fresh   | es_cuisine_012   | -    |    6.14 |  0.521 |   1.2h | DIRECT  | recette,cuisine
+  #22  |   56%  | 11072  | fr   | CACHE   | sport           | viral_recent       | fr_sport_045     | -    |    7.21 |  0.498 |   2.4h | PROCHE  | velo,marathon,running
+  #23  |   55%  | 39735  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | VIP  |    7.69 |  0.477 |   4.0h | PROCHE  | ia,devops
+  #24  |   60%  | 31015  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_015   | -    |    6.96 |  0.521 |   1.5h | DIRECT  | bande_son,musique,vinyl
+  #25  |   62%  | 15014  | fr   | CACHE   | musique         | mega_viral_fresh   | fr_musique_014   | -    |    8.72 |  0.508 |   0.7h | DIRECT  | bande_son,electro
+  #26  |   46%  | 31103  | es   | CACHE   | musique         | fresh_rising       | es_musique_019   | -    |    5.62 |  0.507 |   0.3h | DIRECT  | vinyl,concert
+  #27  |   55%  | 13015  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_015   | -    |    6.04 |  0.522 |   1.4h | DIRECT  | recette,patisserie
+  #28  |   51%  | 39736  | fr   | CACHE   | cuisine+voyage  | vip_creator        | vip_chef_etoile  | VIP  |    6.45 |  0.492 |   4.4h | DIRECT  | gastronomie,recette,voyage
+  #29  |   62%  | 35705  | fr   | CACHE   | cuisine+sport   | bridge_cross_theme | fr_cuisine_005   | -    |    8.68 |  0.512 |   2.2h | DIRECT  | nutrition,fitness,cuisine
+  #30  |   50%  | 10007  | fr   | CACHE   | tech            | mega_viral_fresh   | fr_tech_007      | -    |    5.66 |  0.522 |   1.4h | PROCHE  | rust,hardware,ia
+  #31  |   45%  | 35758  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_051     | -    |    5.96 |  0.487 |   2.9h | PROCHE  | cuisine,nutrition,fitness,recette
+  #32  |   53%  | 35072  | fr   | CACHE   | cinema+gaming   | bridge_cross_theme | fr_cinema_101    | -    |    6.02 |  0.521 |   1.4h | PROCHE  | animation,cinema,rpg,serie
+  #33  |   51%  | 13003  | fr   | CACHE   | cuisine         | mega_viral_fresh   | fr_cuisine_003   | -    |    6.03 |  0.513 |   2.4h | DIRECT  | cuisine,streetfood,recette
+  #34  |   58%  | 15018  | fr   | CACHE   | musique         | viral_recent       | fr_musique_100   | -    |    7.92 |  0.499 |   2.3h | DIRECT  | musique,electro,guitare
+  #35  |   39%  | 32025  | es   | CACHE   | cinema          | viral_recent       | es_cinema_063    | -    |    7.38 |  0.425 |   1.1h | PROCHE  | serie,animation,film
+  #36  |   50%  | 33154  | es   | CACHE   | actualite       | fresh_rising       | es_actualite_150 | -    |    6.09 |  0.506 |   0.3h | DECOUV  | societe,climat
+  #37  |   50%  | 39187  | es   | CACHE   | musique+cinema  | bridge_cross_theme | es_musique_075   | -    |    5.62 |  0.513 |   1.9h | DIRECT  | critique,cinema,bande_son
+  #38  |   54%  | 30004  | es   | CACHE   | gaming          | mega_viral_fresh   | es_gaming_004    | -    |    6.65 |  0.505 |   2.9h | PROCHE  | gaming,indiegame
+  #39  |   48%  | 12007  | fr   | CACHE   | voyage          | mega_viral_fresh   | fr_voyage_007    | -    |    5.67 |  0.498 |   2.0h | PROCHE  | thailande,randonnee
+  #40  |   38%  | 34043  | fr   | CACHE   | cuisine+voyage  | bridge_cross_theme | fr_cuisine_059   | -    |    5.23 |  0.487 |   2.8h | DIRECT  | cuisine,gastronomie,voyage,thailande
+  #41  |   53%  | 34502  | fr   | CACHE   | tech+actualite  | bridge_cross_theme | fr_tech_073      | -    |    6.50 |  0.519 |   1.4h | PROCHE  | economie,backend,climat
+  #42  |   47%  | 35300  | fr   | CACHE   | cinema+musique  | bridge_cross_theme | fr_cinema_022    | -    |    4.95 |  0.520 |   0.9h | PROCHE  | musique,critique,bande_son
+  #43  |   53%  | 37969  | es   | CACHE   | cuisine+voyage  | bridge_cross_theme | es_cuisine_009   | -    |    6.48 |  0.520 |   1.1h | DIRECT  | cuisine,voyage,streetfood,thailande
+  #44  |   38%  | 38664  | es   | CACHE   | tech+musique    | bridge_cross_theme | es_tech_117      | -    |    4.39 |  0.521 |   1.5h | PROCHE  | hardware,streaming,electro
+  #45  |   44%  | 16101  | fr   | CACHE   | cinema          | fresh_rising       | fr_cinema_142    | -    |    5.22 |  0.507 |   0.3h | PROCHE  | realisation,serie
+  #46  |   72%  | 39733  | fr   | CACHE   | tech            | vip_creator        | vip_tech_guru    | VIP  |   16.34 |  0.507 |   1.0h | PROCHE  | ia,devops
+  #47  |   97%* | 16001  | fr   | CACHE   | cinema          | mega_viral_fresh   | fr_cinema_001    | -    |   34.98 |  0.508 |   0.6h | PROCHE  | animation,film
+  #48  |   51%  | 38870  | es   | CACHE   | cinema+gaming   | bridge_cross_theme | es_cinema_073    | -    |    6.38 |  0.502 |   3.3h | PROCHE  | gaming,cinema,rpg
+  #49  |   34%  | 31012  | es   | CACHE   | musique         | mega_viral_fresh   | es_musique_012   | -    |    4.35 |  0.520 |   1.5h | DIRECT  | electro,guitare,vinyl
+  #50  |   52%  | 35644  | fr   | CACHE   | sport+cuisine   | bridge_cross_theme | fr_sport_098     | -    |    6.88 |  0.498 |   2.5h | PROCHE  | running,cuisine,recette,fitness
   ------------------------------------------------------------------------------
   [MÉTRIQUES — 10. Julien (VIP & Niche — 70%FR/30%ES)]
-  • Total=50 | Doublons=0 | Auteurs uniques=49 (max/auteur=2, plafond=3) | Amis=0 | VIP=2
-  • Pertinence : DIRECT=18 (36.0%) | PROCHE/PONT=27 (54.0%) | DÉCOUVERTE=5 (10.0%)
-  • Vague Dopamine (Direct/Proche/Découv) : Top10=[4/5/1] | Pos11-30=[8/11/1] | Pos31-50=[6/11/3]
-  • Vecteur    : Cos Top10=0.5170 | Feed=0.5128 | Dataset=0.4466 (Gain=+0.0662)
+  • Total=50 | Doublons=0 | Auteurs uniques=49 (max/auteur=2, plafond=3) | Amis=0 | VIP=3
+  • Pertinence : DIRECT=23 (46.0%) | PROCHE/PONT=25 (50.0%) | DÉCOUVERTE=2 (4.0%)
+  • Vague Dopamine (Direct/Proche/Découv) : Top10=[6/3/1] | Pos11-30=[11/9/0] | Pos31-50=[6/13/1]
+  • Vecteur    : Cos Top10=0.5136 | Feed=0.5080 | Dataset=0.4479 (Gain=+0.0600)
   • Fraîcheur  : <6h=50 | 6-24h=0 | 24-72h=0 | >72h=0 | Garde-fous: Quarant=0, LangErr=0
-  • Thèmes     : actualite=7(14%) | cinema=4(8%) | cuisine=8(16%) | gaming=3(6%) | musique=10(20%) | sport=8(16%) | tech=6(12%) | voyage=4(8%)
-  • Langues    : fr=26(52%) | es=24(48%) (cible: fr=70%/es=30%)
+  • Thèmes     : actualite=3(6%) | cinema=8(16%) | cuisine=14(28%) | gaming=3(6%) | musique=9(18%) | sport=4(8%) | tech=7(14%) | voyage=2(4%)
+  • Langues    : fr=34(68%) | es=16(32%) (cible: fr=70%/es=30%)
 --------------------------------------------------------------------------------
 
 ================================================================================
@@ -698,14 +698,14 @@
 ================================================================================
   Persona                                      | Direct | Proche | Decouv | Ami  | VIP  | MaxAut | CosT10  | GainCos
   ---------------------------------------------+--------+--------+--------+------+------+--------+---------+--------
-  01. Alice (Tech & Outdoor — 90%FR/10%EN)     |  32.0% |  68.0% |   0.0% |    6 |    0 |   3/44 |  0.5322 | +0.0524
-  02. Bob (Sport & Trail — 100% FR strict)     |  20.0% |  24.0% |  56.0% |    3 |    0 |   3/48 |  0.5956 | +0.0384
-  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  40.0% |  24.0% |  36.0% |    3 |    0 |   3/47 |  0.6864 | +0.0756
-  04. David (Gaming -> Cinéma — 60%FR/40%EN)   |  20.0% |  44.0% |  36.0% |    6 |    0 |   3/45 |  0.6768 | +0.0670
-  05. Emma (Voyage — 50%FR/30%ES/20%EN)        |  24.0% |  40.0% |  36.0% |    3 |    0 |   3/47 |  0.6585 | +0.0876
-  06. Farid (Musique — 70%FR/20%EN/10%ES)      |  36.0% |  30.0% |  34.0% |    3 |    0 |   3/47 |  0.6368 | +0.0619
-  07. Gabriel (Actu/Science — 80%FR/20%EN)     |  30.0% |  20.0% |  50.0% |    3 |    0 |   3/47 |  0.5849 | +0.0025
-  08. Hannah (Social Heavy — 100% FR strict)   |  36.0% |  38.0% |  26.0% |   12 |    0 |   2/45 |  0.6579 | +0.0675
-  09. Inès (Cold Start — 90%FR/10%EN)          |   0.0% |   0.0% | 100.0% |    0 |    0 |   2/48 |  0.4267 | +0.0525
-  10. Julien (VIP & Niche — 70%FR/30%ES)       |  36.0% |  54.0% |  10.0% |    0 |    2 |   2/49 |  0.5170 | +0.0662
+  01. Alice (Tech & Outdoor — 90%FR/10%EN)     |  42.0% |  58.0% |   0.0% |    6 |    0 |   3/46 |  0.5321 | +0.0527
+  02. Bob (Sport & Trail — 100% FR strict)     |  32.0% |  26.0% |  42.0% |    3 |    0 |   3/47 |  0.5891 | +0.0350
+  03. Chloé (Cuisine -> Voyage — 85%FR/15%EN)  |  52.0% |  30.0% |  18.0% |    3 |    0 |   3/46 |  0.6902 | +0.0758
+  04. David (Gaming -> Cinéma — 60%FR/40%EN)   |  34.0% |  50.0% |  16.0% |    6 |    0 |   3/45 |  0.6658 | +0.0629
+  05. Emma (Voyage — 50%FR/30%ES/20%EN)        |  24.0% |  42.0% |  34.0% |    3 |    0 |   3/48 |  0.6668 | +0.0931
+  06. Farid (Musique — 70%FR/20%EN/10%ES)      |  38.0% |  22.0% |  40.0% |    3 |    0 |   3/47 |  0.6310 | +0.0559
+  07. Gabriel (Actu/Science — 80%FR/20%EN)     |  42.0% |  30.0% |  28.0% |    3 |    0 |   3/46 |  0.5891 | +0.0062
+  08. Hannah (Social Heavy — 100% FR strict)   |  36.0% |  44.0% |  20.0% |   12 |    0 |   2/46 |  0.6580 | +0.0661
+  09. Inès (Cold Start — 90%FR/10%EN)          |   0.0% |   0.0% | 100.0% |    0 |    0 |   1/50 |  0.4265 | +0.0509
+  10. Julien (VIP & Niche — 70%FR/30%ES)       |  46.0% |  50.0% |   4.0% |    0 |    3 |   2/49 |  0.5136 | +0.0600
 ================================================================================

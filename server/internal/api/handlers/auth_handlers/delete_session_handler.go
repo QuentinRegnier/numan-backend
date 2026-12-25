@@ -1,6 +1,7 @@
 package auth_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -92,7 +93,7 @@ func DeleteSessionHandler(c *gin.Context) {
 	}
 
 	var input auth_models.DeleteSessionInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou session_id manquant.", err))
 		return
 	}
@@ -102,5 +103,5 @@ func DeleteSessionHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Session révoquée avec succès"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Session révoquée avec succès"})
 }

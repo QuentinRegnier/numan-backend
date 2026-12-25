@@ -59,6 +59,56 @@ func (c *Collection) SAddCount(ctx context.Context, id any, members ...any) (int
 	return c.client.SAdd(ctx, c.Key(id), members...).Result()
 }
 
+// SAddCountAndRefreshTTL ajoute un membre int64 dans un SET et rafraîchit son DefaultTTL en 1 seul pipeline Redis.
+func (c *Collection) SAddCountAndRefreshTTL(ctx context.Context, id int64, member int64) (int64, error) {
+	if err := c.checkReady(); err != nil {
+		return 0, err
+	}
+	key := c.KeyInt64(id)
+	if c.DefaultTTL <= 0 {
+		return c.client.SAdd(ctx, key, member).Result()
+	}
+	pipe := c.client.Pipeline()
+	addCmd := pipe.SAdd(ctx, key, member)
+	pipe.Expire(ctx, key, c.DefaultTTL)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return addCmd.Val(), nil
+}
+
+const saddIfExistsWithTTLScript = `
+if redis.call('EXISTS', KEYS[1]) == 0 then
+	return {0, 0, 0}
+end
+local added = redis.call('SADD', KEYS[1], ARGV[1])
+local ttl = tonumber(ARGV[2])
+if ttl and ttl > 0 then
+	redis.call('EXPIRE', KEYS[1], ttl)
+end
+local card = redis.call('SCARD', KEYS[1])
+return {1, added, card}
+`
+
+var saddIfExistsWithTTLCompiled = goredis.NewScript(saddIfExistsWithTTLScript)
+
+// SAddIfExistsWithTTL ajoute un membre au SET uniquement si la clé existe déjà,
+// rafraîchit le DefaultTTL et retourne (exists, added, card) en 1 seul RTT via Lua (EVALSHA).
+func (c *Collection) SAddIfExistsWithTTL(ctx context.Context, id any, member any) (exists bool, added int64, card int64, err error) {
+	if err = c.checkReady(); err != nil {
+		return false, 0, 0, err
+	}
+	ttlSeconds := int64(c.DefaultTTL.Seconds())
+	res, err := saddIfExistsWithTTLCompiled.Run(ctx, c.client, []string{c.Key(id)}, member, ttlSeconds).Int64Slice()
+	if err != nil {
+		return false, 0, 0, err
+	}
+	if len(res) < 3 {
+		return false, 0, 0, nil
+	}
+	return res[0] == 1, res[1], res[2], nil
+}
+
 func (c *Collection) SRemCount(ctx context.Context, id any, members ...any) (int64, error) {
 	if err := c.checkReady(); err != nil {
 		return 0, err
@@ -67,6 +117,40 @@ func (c *Collection) SRemCount(ctx context.Context, id any, members ...any) (int
 		return 0, nil
 	}
 	return c.client.SRem(ctx, c.Key(id), members...).Result()
+}
+
+const sremWithTTLScript = `
+if redis.call('EXISTS', KEYS[1]) == 0 then
+	return {0, 0, 0}
+end
+local removed = redis.call('SREM', KEYS[1], ARGV[1])
+if removed > 0 then
+	local ttl = tonumber(ARGV[2])
+	if ttl and ttl > 0 then
+		redis.call('EXPIRE', KEYS[1], ttl)
+	end
+end
+local card = redis.call('SCARD', KEYS[1])
+return {1, removed, card}
+`
+
+var sremWithTTLCompiled = goredis.NewScript(sremWithTTLScript)
+
+// SRemWithTTL supprime un membre du SET si la clé existe, rafraîchit le DefaultTTL si supprimé,
+// et retourne (exists, removed, card) en 1 seul RTT via Lua (EVALSHA).
+func (c *Collection) SRemWithTTL(ctx context.Context, id any, member any) (exists bool, removed int64, card int64, err error) {
+	if err = c.checkReady(); err != nil {
+		return false, 0, 0, err
+	}
+	ttlSeconds := int64(c.DefaultTTL.Seconds())
+	res, err := sremWithTTLCompiled.Run(ctx, c.client, []string{c.Key(id)}, member, ttlSeconds).Int64Slice()
+	if err != nil {
+		return false, 0, 0, err
+	}
+	if len(res) < 3 {
+		return false, 0, 0, nil
+	}
+	return res[0] == 1, res[1], res[2], nil
 }
 
 // SInter effectue l'intersection Redis SINTER sur un ou plusieurs identifiants de la collection (Cluster-safe).
@@ -192,6 +276,51 @@ func (c *Collection) SAddBatch(ctx context.Context, entries map[int64][]int64) e
 
 // SMembersBatch lit en pipeline les membres de plusieurs SETs identifiés par int64 (Cluster-safe, chunké).
 // Déduplique les IDs d'entrée ; les clés absentes ne provoquent pas d'erreur.
+// ForEachSMembersBatch lit en pipeline les membres de plusieurs SETs identifiés par int64 (Cluster-safe, chunké)
+// et invoque `fn` directement par clé sans allouer de map intermédiaire.
+// Note : `ids` est supposé déjà dédupliqué si l'appelant ne souhaite pas traiter deux fois le même id.
+func (c *Collection) ForEachSMembersBatch(ctx context.Context, ids []int64, fn func(id int64, members []string)) error {
+	if err := c.checkReady(); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	for start := 0; start < len(ids); start += defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + defaultBatchChunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+
+		pipe := c.client.Pipeline()
+		cmds := make([]*goredis.StringSliceCmd, len(chunk))
+		for i, id := range chunk {
+			cmds[i] = pipe.SMembers(ctx, c.KeyInt64(id))
+		}
+		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
+			return err
+		}
+		for i, cmd := range cmds {
+			members, err := cmd.Result()
+			if err != nil {
+				if numan_error.Is(err, goredis.Nil) {
+					continue
+				}
+				return err
+			}
+			if len(members) > 0 {
+				fn(chunk[i], members)
+			}
+		}
+	}
+	return nil
+}
+
 func (c *Collection) SMembersBatch(ctx context.Context, ids []int64) (map[int64][]string, error) {
 	if err := c.checkReady(); err != nil {
 		return nil, err
@@ -253,6 +382,18 @@ func (c *Collection) SCardBatch(ctx context.Context, ids []int64) (map[int64]int
 		return res, nil
 	}
 
+	if len(ids) == 1 {
+		card, err := c.client.SCard(ctx, c.KeyInt64(ids[0])).Result()
+		if err != nil {
+			if numan_error.Is(err, goredis.Nil) {
+				return res, nil
+			}
+			return nil, err
+		}
+		res[ids[0]] = card
+		return res, nil
+	}
+
 	uniqueIDs := make([]int64, 0, len(ids))
 	seen := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {
@@ -276,7 +417,7 @@ func (c *Collection) SCardBatch(ctx context.Context, ids []int64) (map[int64]int
 		pipe := c.client.Pipeline()
 		cmds := make([]*goredis.IntCmd, len(chunk))
 		for i, id := range chunk {
-			cmds[i] = pipe.SCard(ctx, c.Key(id))
+			cmds[i] = pipe.SCard(ctx, c.KeyInt64(id))
 		}
 		if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, goredis.Nil) {
 			return nil, err

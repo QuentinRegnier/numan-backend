@@ -36,13 +36,15 @@ func (c *Collection) GeoAddBatch(ctx context.Context, id any, items []GeoLocatio
 	if len(items) == 0 {
 		return nil
 	}
-	locations := make([]*goredis.GeoLocation, 0, len(items))
-	for _, it := range items {
-		locations = append(locations, &goredis.GeoLocation{
+	rawLocs := make([]goredis.GeoLocation, len(items))
+	locations := make([]*goredis.GeoLocation, len(items))
+	for i, it := range items {
+		rawLocs[i] = goredis.GeoLocation{
 			Name:      strconv.FormatInt(it.MemberID, 10),
 			Longitude: it.Longitude,
 			Latitude:  it.Latitude,
-		})
+		}
+		locations[i] = &rawLocs[i]
 	}
 	return c.client.GeoAdd(ctx, c.Key(id), locations...).Err()
 }

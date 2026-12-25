@@ -2,7 +2,7 @@ package post_service
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -16,7 +16,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -47,7 +46,7 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 
 	// Préservation obligatoire de l'auto-tag auteur (user_{authorID}) lors de la mise à jour des hashtags
 	updatedHashtags := pkg.SliceUniqueStr(input.Hashtags)
-	authorHashtag := fmt.Sprintf("%s%d", variables.AuthorTagPrefix, postPayload.UserID)
+	authorHashtag := variables.AuthorTagPrefix + strconv.FormatInt(postPayload.UserID, 10)
 	hasAuthorTag := false
 	for _, h := range updatedHashtags {
 		if h == authorHashtag {
@@ -68,7 +67,7 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	// Gestion de la langue lors d'une mise à jour :
 	// - Si input.Lang ou input.LangISO est fourni, on valide et on applique la nouvelle langue.
 	// - Sinon, on préserve la langue existante du post (ne jamais écraser silencieusement).
-	if input.Lang != nil || strings.TrimSpace(input.LangISO) != "" {
+	if input.Lang != variables.LangLegacyUnknown || strings.TrimSpace(input.LangISO) != "" {
 		resolvedLang, errLang := variables.ResolveContentLanguage(input.Lang, input.LangISO, postPayload.Lang)
 		if errLang != nil {
 			return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La langue de publication spécifiée n'est pas supportée.", errLang)
@@ -109,13 +108,11 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	}
 
 	// 2. Envoi de l'objet COMPLET dans la file asynchrone pour que les workers BulkUpdate fonctionnent
-	errQueue := redis.EnqueueDB(ctx, postPayload.ID, 0, redis.EntityPost, redis.ActionUpdate, postPayload, redis.TargetAll)
-	if errQueue != nil {
+	if errQueue := enqueuePostWithLCEN(ctx, callerID, postPayload.ID, redis.ActionUpdate, compliance_models.LCENActionUpdate, postPayload); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionUpdate).Msg("post_update_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionUpdate, compliance_models.LCENEntityPost, postPayload.ID)
 
 	return nil
 }

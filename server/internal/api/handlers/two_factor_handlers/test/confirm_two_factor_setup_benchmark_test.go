@@ -19,23 +19,25 @@ import (
 
 func BenchmarkConfirmTwoFactorSetupHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", 0), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", 0)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-2fa-confirm")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.POST("/auth/2fa/confirm", two_factor_handlers.ConfirmTwoFactorSetupHandler)
 
-	ctx := context.Background()
 	sess := auth_models.PreAuthSession{
 		Token:     "bench-setup-confirm-1",
 		Flow:      "setup",
-		UserID:    42,
+		UserID:    userID,
 		Method:    variables.TwoFactorMethodEmail,
 		CodeHash:  security.HashEmailOTP("654321"),
 		CreatedAt: domain.NowMillis(),

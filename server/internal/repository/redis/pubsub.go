@@ -192,6 +192,18 @@ func (c *Collection) Publish(ctx context.Context, id any, message any) error {
 	return c.client.Publish(ctx, c.Key(id), message).Err()
 }
 
+// PublishInt64 publie un message sur un canal Pub/Sub identifié par un int64 sans boxing ni allocation de pipeline.
+func (c *Collection) PublishInt64(ctx context.Context, id int64, message any) error {
+	if err := c.checkReady(); err != nil {
+		return err
+	}
+	key := c.KeyInt64(id)
+	if redisgo.IsClusterClient(c.client) {
+		return c.client.SPublish(ctx, key, message).Err()
+	}
+	return c.client.Publish(ctx, key, message).Err()
+}
+
 // PublishMultiple publie un même message sur plusieurs canaux via un Pipeline borné (O(1) RTT).
 // Utilise SPUBLISH en mode Redis Cluster 7 pour éviter tout broadcast inter-nœuds.
 func (c *Collection) PublishMultiple(ctx context.Context, ids []int64, message any) error {
@@ -200,6 +212,9 @@ func (c *Collection) PublishMultiple(ctx context.Context, ids []int64, message a
 	}
 	if len(ids) == 0 {
 		return nil
+	}
+	if len(ids) == 1 {
+		return c.PublishInt64(ctx, ids[0], message)
 	}
 	isCluster := redisgo.IsClusterClient(c.client)
 

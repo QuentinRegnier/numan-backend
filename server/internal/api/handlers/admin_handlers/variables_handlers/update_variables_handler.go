@@ -2,7 +2,8 @@ package variables_handlers
 
 import (
 	"bytes"
-	"encoding/json"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
+	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 
@@ -143,5 +144,5 @@ func UpdateVariablesHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

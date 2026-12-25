@@ -27,8 +27,7 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 	}
 
 	sanitizedQuery := strings.ToLower(strings.TrimSpace(input.Query))
-	var finalTagResults []string
-	alreadySeenTagsMap := make(map[string]bool)
+	var alreadySeenTagsMap map[string]bool
 
 	// ── ÉTAPE 1 : RECHERCHE LEXICOGRAPHIQUE L1 (O(log N)) ───────────────────
 	// ATTENTION : Il faudra mettre à jour la signature dans cache_service pour passer input.Offset
@@ -46,9 +45,25 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 		}
 	}
 
+	// Fast path lossless : hors match exact page 0, les membres ZSET Redis sont déjà uniques et triés.
+	if !isExactTagMatch || input.Offset != 0 {
+		if int64(len(lexicographicTags)) > input.Limit {
+			lexicographicTags = lexicographicTags[:input.Limit]
+		}
+		if lexicographicTags == nil {
+			lexicographicTags = []string{}
+		}
+		return search_models.AutocompleteTagOutput{
+			Tags: lexicographicTags,
+		}, nil
+	}
+
+	finalTagResults := make([]string, 0, int(input.Limit))
+
 	// ── ÉTAPE 2 : MAGIE SÉMANTIQUE (GRAPHE DE MARKOV) ───────────────────────
 	// NOUVEAU : Exécuté UNIQUEMENT sur la première page (Offset == 0)
 	if isExactTagMatch && input.Offset == 0 {
+		alreadySeenTagsMap = make(map[string]bool, int(input.Limit))
 		finalTagResults = append(finalTagResults, sanitizedQuery)
 		alreadySeenTagsMap[sanitizedQuery] = true
 
@@ -59,7 +74,7 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 				Weight float64
 			}
 
-			var relatedTagsList []tagWeightDTO
+			relatedTagsList := make([]tagWeightDTO, 0, len(semanticallyRelatedTagsMap))
 			for tag, weight := range semanticallyRelatedTagsMap {
 				relatedTagsList = append(relatedTagsList, tagWeightDTO{Tag: tag, Weight: weight})
 			}
@@ -85,17 +100,15 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 		if int64(len(finalTagResults)) >= input.Limit {
 			break
 		}
-		if !alreadySeenTagsMap[tag] {
+		if alreadySeenTagsMap == nil {
+			finalTagResults = append(finalTagResults, tag)
+		} else if !alreadySeenTagsMap[tag] {
 			finalTagResults = append(finalTagResults, tag)
 			alreadySeenTagsMap[tag] = true
 		}
 	}
 
 	// ── ÉTAPE 4 : ASSEMBLAGE DU JSON FINAL ──────────────────────────────────
-	if finalTagResults == nil {
-		finalTagResults = make([]string, 0)
-	}
-
 	return search_models.AutocompleteTagOutput{
 		Tags: finalTagResults,
 	}, nil

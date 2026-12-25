@@ -1,0 +1,13 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — security_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T16:49:40+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressRefreshJWT_Redis              | POST /refresh/jwt            | redis    | 50 sessions  |     1801 |       633632 |     0.6336 |      19806 |        228
+BenchmarkStressRefreshJWT_Mongo              | POST /refresh/jwt            | mongo    | 50 sessions  |     1635 |       727455 |     0.7275 |      30979 |        420
+BenchmarkStressRefreshJWT_Postgres           | POST /refresh/jwt            | postgres | 50 sessions  |     1579 |       731949 |     0.7319 |      25114 |        294
+BenchmarkStressRefreshMaster_Redis           | POST /refresh/master         | redis    | 50 sessions  |     2556 |       466475 |     0.4665 |      32052 |        389
+BenchmarkStressRefreshMaster_Mongo           | POST /refresh/master         | mongo    | 50 sessions  |     2376 |       473815 |     0.4738 |      31969 |        389
+BenchmarkStressRefreshMaster_Postgres        | POST /refresh/master         | postgres | 50 sessions  |     1647 |       770520 |     0.7705 |      31416 |        335
+========================================================================================================================

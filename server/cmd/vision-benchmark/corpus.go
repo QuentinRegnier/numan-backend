@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"io/fs"
 	"os"
 	"path/filepath"

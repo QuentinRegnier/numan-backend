@@ -1,0 +1,16 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — two_factor_handlers
+  Date: 2026-12-24T16:51:26+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkConfirmTwoFactorSetupHandler      | POST /auth/2fa/confirm         |     1843 |       648216 |     0.6482 |      13328 |        116
+BenchmarkDeletePasskeyHandler              | DELETE /auth/passkeys          |     1188 |      1019992 |     1.0200 |      12488 |        159
+BenchmarkDisableTwoFactorHandler           | POST /auth/2fa/disable         |     3096 |       377195 |     0.3772 |       9836 |         85
+BenchmarkGetPasskeysHandler                | GET /auth/passkeys             |     9564 |       119747 |     0.1197 |       8001 |         48
+BenchmarkSendTwoFactorEmailCodeHandler     | POST /verify-2fa/email/send    |     2848 |       398447 |     0.3984 |      13271 |         98
+BenchmarkSetupTwoFactorHandler             | POST /auth/2fa/setup           |     4486 |       267205 |     0.2672 |      13393 |        105
+BenchmarkVerifyTwoFactorTOTPHandler        | POST /verify-2fa/totp          |      387 |      3047520 |     3.0475 |      55017 |        757
+BenchmarkVerifyTwoFactorEmailHandler       | POST /verify-2fa/email         |      856 |      1391429 |     1.3914 |      25424 |        282
+BenchmarkVerifyTwoFactorPasskeyHandler     | POST /verify-2fa/passkey       |      538 |      2025046 |     2.0250 |      28807 |        362
+====================================================================================================

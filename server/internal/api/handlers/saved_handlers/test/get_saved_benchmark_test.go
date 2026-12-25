@@ -68,9 +68,8 @@ func seedSavedBenchData(b *testing.B, userID, authorID, postID int64) {
 
 func BenchmarkGetSavedPostsHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, nil, nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(context.Background())
 
 	seedSavedBenchData(b, 1001, 2001, 3001)
 	if err := object_cache_service.AddSavedToZSET(context.Background(), 1001, 3001, float64(domain.TimeToMillis(time.Now().UTC()))); err != nil {

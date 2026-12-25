@@ -1,0 +1,13 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — health_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:58:32+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressLiveness_Redis                | GET /healthz                 | redis    | 1 probe      |   801922 |         1596 |     0.0016 |       6188 |         19
+BenchmarkStressLiveness_Mongo                | GET /healthz                 | mongo    | 1 probe      |   332160 |         3802 |     0.0038 |       6191 |         19
+BenchmarkStressLiveness_Postgres             | GET /healthz                 | postgres | 1 probe      |   325027 |         4201 |     0.0042 |       6191 |         19
+BenchmarkStressReadiness_Redis               | GET /readyz                  | redis    | 4 probes     |     5121 |       249685 |     0.2497 |      12190 |        100
+BenchmarkStressReadiness_Mongo               | GET /readyz                  | mongo    | 4 probes     |     4466 |       264905 |     0.2649 |      12230 |        100
+BenchmarkStressReadiness_Postgres            | GET /readyz                  | postgres | 4 probes     |     4936 |       270949 |     0.2709 |      12227 |        100
+========================================================================================================================

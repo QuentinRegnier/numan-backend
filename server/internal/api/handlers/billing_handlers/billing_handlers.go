@@ -4,7 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
+	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"strings"
@@ -91,13 +92,31 @@ func extractClientNetworkHashes(c *gin.Context) (ipHash string, uaHash string) {
 		clientIP = compliance_models.NormalizeClientIP(c.ClientIP())
 	}
 	ipSum := sha256.Sum256([]byte(clientIP))
-	ipHash = hex.EncodeToString(ipSum[:])
+	var hexBuf [64]byte
+	hex.Encode(hexBuf[:], ipSum[:])
+	ipHash = string(hexBuf[:])
 
 	uaHash = meta.UserAgentHash
 	if uaHash == "" {
 		uaHash = compliance_models.HashUserAgent(c.GetHeader("User-Agent"))
 	}
 	return ipHash, uaHash
+}
+
+// decodeJSONBody decodes a JSON request body directly via encoding/json without invoking
+// Gin's reflection-based struct validator (all billing models enforce strict rules in Validate()).
+func decodeJSONBody(c *gin.Context, dst any, allowEmpty bool) error {
+	if c.Request == nil || c.Request.Body == nil {
+		if allowEmpty {
+			return nil
+		}
+		return io.EOF
+	}
+	err := json.NewDecoder(c.Request.Body).Decode(dst)
+	if err != nil && allowEmpty && numan_error.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 func extractUserEmailFromContext(c *gin.Context) string {
@@ -109,12 +128,30 @@ func extractUserEmailFromContext(c *gin.Context) string {
 	return ""
 }
 
+func isSafeFilenameByte(ch byte) bool {
+	return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_'
+}
+
 func sanitizePDFFilename(invoiceNumber string) string {
 	trimmed := strings.TrimSpace(invoiceNumber)
+	if trimmed == "" {
+		return "invoice"
+	}
+	allSafe := true
+	for i := 0; i < len(trimmed); i++ {
+		if !isSafeFilenameByte(trimmed[i]) {
+			allSafe = false
+			break
+		}
+	}
+	if allSafe {
+		return trimmed
+	}
 	var b strings.Builder
+	b.Grow(len(trimmed))
 	for i := 0; i < len(trimmed); i++ {
 		ch := trimmed[i]
-		if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+		if isSafeFilenameByte(ch) {
 			b.WriteByte(ch)
 		}
 	}
@@ -156,7 +193,7 @@ func QuoteHandler(c *gin.Context) {
 	}
 
 	var req billing_models.QuoteRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for billing quote.", errBind))
 		return
 	}
@@ -171,7 +208,7 @@ func QuoteHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // CreateCheckoutHandler godoc
@@ -208,7 +245,7 @@ func CreateCheckoutHandler(c *gin.Context) {
 	}
 
 	var req billing_models.CreateCheckoutRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for checkout creation.", errBind))
 		return
 	}
@@ -235,7 +272,7 @@ func CreateCheckoutHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // GetEntitlementHandler godoc
@@ -269,7 +306,7 @@ func GetEntitlementHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // GetSubscriptionHandler godoc
@@ -305,7 +342,7 @@ func GetSubscriptionHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // CancelSubscriptionHandler godoc
@@ -340,7 +377,7 @@ func CancelSubscriptionHandler(c *gin.Context) {
 	}
 
 	var req billing_models.CancelSubscriptionRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for subscription cancellation.", errBind))
 		return
 	}
@@ -355,7 +392,7 @@ func CancelSubscriptionHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // ListInvoicesHandler godoc
@@ -387,11 +424,9 @@ func ListInvoicesHandler(c *gin.Context) {
 	}
 
 	var req billing_models.ListInvoicesRequest
-	if c.Request.Body != nil {
-		if errBind := c.ShouldBindJSON(&req); errBind != nil && !numan_error.Is(errBind, io.EOF) {
-			numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for invoice listing.", errBind))
-			return
-		}
+	if errBind := decodeJSONBody(c, &req, true); errBind != nil {
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for invoice listing.", errBind))
+		return
 	}
 	if errVal := req.Validate(); errVal != nil {
 		numan_error.RespondWithError(c, errVal)
@@ -407,7 +442,7 @@ func ListInvoicesHandler(c *gin.Context) {
 		invoices = []billing_models.InvoiceRecord{}
 	}
 
-	c.JSON(http.StatusOK, invoices)
+	jsoncodec.WriteJSON(c, http.StatusOK, invoices)
 }
 
 // DownloadInvoiceHandler godoc
@@ -441,7 +476,7 @@ func DownloadInvoiceHandler(c *gin.Context) {
 	}
 
 	var req billing_models.DownloadInvoiceRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for invoice download.", errBind))
 		return
 	}
@@ -459,11 +494,13 @@ func DownloadInvoiceHandler(c *gin.Context) {
 	docSHA256 := strings.TrimSpace(inv.PDFSHA256)
 	if docSHA256 == "" {
 		sum := sha256.Sum256(pdfBytes)
-		docSHA256 = hex.EncodeToString(sum[:])
+		var hexBuf [64]byte
+		hex.Encode(hexBuf[:], sum[:])
+		docSHA256 = string(hexBuf[:])
 	}
 
 	filename := sanitizePDFFilename(inv.InvoiceNumber)
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.pdf\"", filename))
+	c.Header("Content-Disposition", "attachment; filename=\""+filename+".pdf\"")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Document-SHA256", docSHA256)
@@ -499,7 +536,7 @@ func AdminOSSExportHandler(c *gin.Context) {
 	}
 
 	var req billing_models.AdminExportRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for OSS export.", errBind))
 		return
 	}
@@ -514,7 +551,7 @@ func AdminOSSExportHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // AdminEReportingExportHandler godoc
@@ -546,7 +583,7 @@ func AdminEReportingExportHandler(c *gin.Context) {
 	}
 
 	var req billing_models.AdminExportRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for e-reporting export.", errBind))
 		return
 	}
@@ -561,7 +598,7 @@ func AdminEReportingExportHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // AdminRefundHandler godoc
@@ -597,7 +634,7 @@ func AdminRefundHandler(c *gin.Context) {
 	}
 
 	var req billing_models.AdminRefundRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for admin refund.", errBind))
 		return
 	}
@@ -615,7 +652,7 @@ func AdminRefundHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }
 
 // AdminUpsertVATRateHandler godoc
@@ -647,7 +684,7 @@ func AdminUpsertVATRateHandler(c *gin.Context) {
 	}
 
 	var req billing_models.AdminUpsertVATRateRequest
-	if errBind := c.ShouldBindJSON(&req); errBind != nil {
+	if errBind := decodeJSONBody(c, &req, false); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Invalid JSON payload for VAT rate update.", errBind))
 		return
 	}
@@ -662,5 +699,5 @@ func AdminUpsertVATRateHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }

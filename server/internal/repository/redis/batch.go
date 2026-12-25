@@ -2,6 +2,8 @@ package redis
 
 import (
 	"context"
+	"time"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	redisgo "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/redis"
@@ -28,6 +30,13 @@ func mgetKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, ke
 	}
 
 	isCluster := redisgo.IsClusterClient(client)
+	if !isCluster && len(keys) <= defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return client.MGet(ctx, keys...).Result()
+	}
+
 	values := make([]interface{}, len(keys))
 
 	for start := 0; start < len(keys); start += defaultBatchChunkSize {
@@ -215,19 +224,42 @@ func (c *Collection) GetMany(ctx context.Context, ids []int64) (*GetManyResult, 
 		}, nil
 	}
 
-	uniqueIDs := make([]int64, 0, len(ids))
-	seen := make(map[int64]struct{}, len(ids))
-	for _, id := range ids {
-		if _, dup := seen[id]; dup {
-			continue
+	var uniqueIDs []int64
+	if len(ids) == 1 {
+		uniqueIDs = ids
+	} else if len(ids) <= 4 {
+		// Fast-path sans allocation de map pour les petits lots (ex: avatars de conversation).
+		var stackUnique [4]int64
+		n := 0
+		for _, id := range ids {
+			dup := false
+			for j := 0; j < n; j++ {
+				if stackUnique[j] == id {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				stackUnique[n] = id
+				n++
+			}
 		}
-		seen[id] = struct{}{}
-		uniqueIDs = append(uniqueIDs, id)
+		uniqueIDs = stackUnique[:n]
+	} else {
+		uniqueIDs = make([]int64, 0, len(ids))
+		seen := make(map[int64]struct{}, len(ids))
+		for _, id := range ids {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			uniqueIDs = append(uniqueIDs, id)
+		}
 	}
 
 	keys := make([]string, len(uniqueIDs))
 	for i, id := range uniqueIDs {
-		keys[i] = c.Key(id)
+		keys[i] = c.KeyInt64(id)
 	}
 
 	values, err := mgetKeysClusterSafe(ctx, c.client, keys)
@@ -248,7 +280,8 @@ func (c *Collection) GetMany(ctx context.Context, ids []int64) (*GetManyResult, 
 		}
 		switch v := val.(type) {
 		case string:
-			result.Found[originalID] = []byte(v)
+			// Vue lecture seule sans copie sur la string immuable (les appelants ne font que désérialiser).
+			result.Found[originalID] = unsafe.Slice(unsafe.StringData(v), len(v))
 		case []byte:
 			result.Found[originalID] = v
 		default:
@@ -258,9 +291,59 @@ func (c *Collection) GetMany(ctx context.Context, ids []int64) (*GetManyResult, 
 	return result, nil
 }
 
-// SetMany enregistre un lot d'objets en MsgPack dans Redis par lots bornés via Pipeline (Cluster-safe).
-// Sérialise tout avant d'écrire afin d'éviter une écriture partielle sur erreur de marshaling.
-func (c *Collection) SetMany(ctx context.Context, items map[int64]any) error {
+// GetManyCompositeInt64 récupère un lot d'objets MsgPack sous les clés "prefix:a:b" en un seul MGET (Cluster-safe).
+func (c *Collection) GetManyCompositeInt64(ctx context.Context, a int64, bs []int64) (*GetManyResult, error) {
+	if err := c.checkReady(); err != nil {
+		return nil, err
+	}
+	result := &GetManyResult{
+		Found:      make(map[int64][]byte, len(bs)),
+		MissingIDs: make([]int64, 0),
+	}
+	if len(bs) == 0 {
+		return result, nil
+	}
+
+	uniqueIDs := make([]int64, 0, len(bs))
+	seen := make(map[int64]struct{}, len(bs))
+	for _, b := range bs {
+		if _, dup := seen[b]; dup {
+			continue
+		}
+		seen[b] = struct{}{}
+		uniqueIDs = append(uniqueIDs, b)
+	}
+
+	keys := make([]string, len(uniqueIDs))
+	for i, b := range uniqueIDs {
+		keys[i] = c.KeyCompositeInt64(a, b)
+	}
+
+	values, err := mgetKeysClusterSafe(ctx, c.client, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, val := range values {
+		originalID := uniqueIDs[i]
+		if val == nil {
+			result.MissingIDs = append(result.MissingIDs, originalID)
+			continue
+		}
+		switch v := val.(type) {
+		case string:
+			result.Found[originalID] = unsafe.Slice(unsafe.StringData(v), len(v))
+		case []byte:
+			result.Found[originalID] = v
+		default:
+			result.MissingIDs = append(result.MissingIDs, originalID)
+		}
+	}
+	return result, nil
+}
+
+// SetManyCompositeInt64 enregistre un lot d'objets MsgPack sous les clés "prefix:a:b" en un seul pipeline (Cluster-safe).
+func (c *Collection) SetManyCompositeInt64(ctx context.Context, a int64, items map[int64]any) error {
 	if err := c.checkReady(); err != nil {
 		return err
 	}
@@ -273,13 +356,13 @@ func (c *Collection) SetMany(ctx context.Context, items map[int64]any) error {
 		data []byte
 	}
 	encoded := make([]encodedItem, 0, len(items))
-	for id, data := range items {
+	for b, data := range items {
 		msgpackBytes, err := msgpack.Marshal(data)
 		if err != nil {
 			return err
 		}
 		encoded = append(encoded, encodedItem{
-			key:  c.Key(id),
+			key:  c.KeyCompositeInt64(a, b),
 			data: msgpackBytes,
 		})
 	}
@@ -311,6 +394,143 @@ func (c *Collection) SetMany(ctx context.Context, items map[int64]any) error {
 	return nil
 }
 
+// SetMany enregistre un lot d'objets en MsgPack dans Redis par lots bornés via Pipeline (Cluster-safe).
+// Sérialise tout avant d'écrire afin d'éviter une écriture partielle sur erreur de marshaling.
+func (c *Collection) SetMany(ctx context.Context, items map[int64]any) error {
+	if err := c.checkReady(); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	type encodedItem struct {
+		key  string
+		data []byte
+	}
+	encoded := make([]encodedItem, 0, len(items))
+	for id, data := range items {
+		msgpackBytes, err := msgpack.Marshal(data)
+		if err != nil {
+			return err
+		}
+		encoded = append(encoded, encodedItem{
+			key:  c.KeyInt64(id),
+			data: msgpackBytes,
+		})
+	}
+
+	for start := 0; start < len(encoded); start += defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + defaultBatchChunkSize
+		if end > len(encoded) {
+			end = len(encoded)
+		}
+		chunk := encoded[start:end]
+
+		pipe := c.client.Pipeline()
+		cmds := make([]*goredis.StatusCmd, len(chunk))
+		for i, item := range chunk {
+			cmds[i] = pipe.Set(ctx, item.key, item.data, c.DefaultTTL)
+		}
+		if _, err := pipe.Exec(ctx); err != nil {
+			return err
+		}
+		for _, cmd := range cmds {
+			if err := cmd.Err(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// EncodedInt64Item représente une paire (ID int64, payload MsgPack déjà sérialisé) pour SetManyRaw.
+type EncodedInt64Item struct {
+	ID   int64
+	Data []byte
+}
+
+var setManyRawScript = goredis.NewScript(`
+local prefix = ARGV[1]
+local ttlMs = tonumber(ARGV[2])
+if ttlMs > 0 then
+	for i = 3, #ARGV, 2 do
+		redis.call('SET', prefix .. ':' .. ARGV[i], ARGV[i+1], 'PX', ttlMs)
+	end
+else
+	for i = 3, #ARGV, 2 do
+		redis.call('SET', prefix .. ':' .. ARGV[i], ARGV[i+1])
+	end
+end
+return 1
+`)
+
+// SetManyRaw enregistre un lot de payloads déjà sérialisés en MsgPack avec le TTL par défaut de la collection.
+// Utilise EVALSHA en 1 commande sur Standalone/Sentinel et un pipeline Cluster-safe sinon.
+func (c *Collection) SetManyRaw(ctx context.Context, items []EncodedInt64Item) error {
+	return c.SetManyRawWithTTL(ctx, items, c.DefaultTTL)
+}
+
+// SetManyRawWithTTL enregistre un lot de payloads bruts avec un TTL explicite.
+// Utilise EVALSHA en 1 commande sur Standalone/Sentinel et un pipeline Cluster-safe sinon.
+func (c *Collection) SetManyRawWithTTL(ctx context.Context, items []EncodedInt64Item, ttl time.Duration) error {
+	if err := c.checkReady(); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	isCluster := redisgo.IsClusterClient(c.client)
+	ttlMs := ttl.Milliseconds()
+
+	for start := 0; start < len(items); start += defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + defaultBatchChunkSize
+		if end > len(items) {
+			end = len(items)
+		}
+		chunk := items[start:end]
+
+		if !isCluster && len(chunk) > 1 {
+			args := make([]any, 2+len(chunk)*2)
+			args[0] = c.Prefix
+			args[1] = ttlMs
+			for i, item := range chunk {
+				args[2+i*2] = item.ID
+				args[3+i*2] = unsafe.String(unsafe.SliceData(item.Data), len(item.Data))
+			}
+			errLua := setManyRawScript.Run(ctx, c.client, nil, args...).Err()
+			if errLua == nil {
+				continue
+			}
+			if !numan_error.Is(errLua, goredis.Nil) {
+				return errLua
+			}
+		}
+
+		pipe := c.client.Pipeline()
+		cmds := make([]*goredis.StatusCmd, len(chunk))
+		for i, item := range chunk {
+			cmds[i] = pipe.Set(ctx, c.KeyInt64(item.ID), item.Data, ttl)
+		}
+		if _, err := pipe.Exec(ctx); err != nil {
+			return err
+		}
+		for _, cmd := range cmds {
+			if err := cmd.Err(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // DeleteMany supprime un lot d'identifiants int64 de la collection (Cluster-safe, chunké).
 func (c *Collection) DeleteMany(ctx context.Context, ids []int64) error {
 	if err := c.checkReady(); err != nil {
@@ -321,7 +541,7 @@ func (c *Collection) DeleteMany(ctx context.Context, ids []int64) error {
 	}
 	keys := make([]string, len(ids))
 	for i, id := range ids {
-		keys[i] = c.Key(id)
+		keys[i] = c.KeyInt64(id)
 	}
 	return delKeysClusterSafe(ctx, c.client, keys)
 }
@@ -369,4 +589,140 @@ func (c *Collection) UnlinkKeys(ctx context.Context, ids ...any) error {
 		keys[i] = c.Key(id)
 	}
 	return unlinkKeysClusterSafe(ctx, c.client, keys)
+}
+
+// SetMemberCheck représente une vérification d'appartenance (clé de SET + membre) pour SIsMemberBatch.
+type SetMemberCheck struct {
+	Key    any
+	Member any
+}
+
+// SIsMemberBatch vérifie en un seul pipeline synchrone l'appartenance de plusieurs couples (clé, membre).
+// Préserve l'ordre 1:1 avec checks et reste Cluster-safe (pipeline non-transactionnel).
+func (c *Collection) SIsMemberBatch(ctx context.Context, checks []SetMemberCheck) ([]bool, error) {
+	if err := c.checkReady(); err != nil {
+		return nil, err
+	}
+	if len(checks) == 0 {
+		return nil, nil
+	}
+
+	pipe := c.client.Pipeline()
+	cmds := make([]*goredis.BoolCmd, len(checks))
+	for i, chk := range checks {
+		cmds[i] = pipe.SIsMember(ctx, c.Key(chk.Key), chk.Member)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, err
+	}
+
+	results := make([]bool, len(checks))
+	for i, cmd := range cmds {
+		val, err := cmd.Result()
+		if err != nil {
+			return nil, err
+		}
+		results[i] = val
+	}
+	return results, nil
+}
+
+// CollectionKeyTarget associe une collection et un identifiant pour une suppression groupée en pipeline.
+type CollectionKeyTarget struct {
+	Collection *Collection
+	ID         any
+}
+
+// SetObjectAndPrimitive écrit en un seul pipeline synchrone un objet MsgPack et une primitive associée
+// (ex: objet Session + index inversé Firebase) lorsqu'ils partagent le même client Redis.
+func SetObjectAndPrimitive(ctx context.Context, objCol *Collection, objID any, objData any, primCol *Collection, primID any, primVal any) error {
+	if err := objCol.checkReady(); err != nil {
+		return err
+	}
+	msgpackBytes, err := msgpack.Marshal(objData)
+	if err != nil {
+		return err
+	}
+
+	if primCol == nil || primID == nil || primID == "" {
+		return objCol.client.Set(ctx, objCol.Key(objID), msgpackBytes, objCol.DefaultTTL).Err()
+	}
+	if err := primCol.checkReady(); err != nil {
+		return err
+	}
+
+	if objCol.client == primCol.client {
+		pipe := objCol.client.Pipeline()
+		pipe.Set(ctx, objCol.Key(objID), msgpackBytes, objCol.DefaultTTL)
+		pipe.Set(ctx, primCol.Key(primID), primVal, primCol.DefaultTTL)
+		_, err = pipe.Exec(ctx)
+		return err
+	}
+
+	if err := objCol.client.Set(ctx, objCol.Key(objID), msgpackBytes, objCol.DefaultTTL).Err(); err != nil {
+		return err
+	}
+	return primCol.client.Set(ctx, primCol.Key(primID), primVal, primCol.DefaultTTL).Err()
+}
+
+// SetPrimitiveAndDeleteKeys exécute en un seul pipeline synchrone un SET primitif optionnel (ex: Tombstone)
+// suivi de la suppression d'un lot de clés sur des collections partageant le même client Redis.
+func SetPrimitiveAndDeleteKeys(ctx context.Context, primCol *Collection, primID any, primVal any, targets ...CollectionKeyTarget) error {
+	var sharedClient goredis.UniversalClient
+	canPipeline := true
+
+	if primCol != nil && primID != nil && primID != "" {
+		if err := primCol.checkReady(); err != nil {
+			return err
+		}
+		sharedClient = primCol.client
+	}
+
+	for _, t := range targets {
+		if t.Collection == nil || t.ID == nil || t.ID == "" {
+			continue
+		}
+		if err := t.Collection.checkReady(); err != nil {
+			return err
+		}
+		if sharedClient == nil {
+			sharedClient = t.Collection.client
+		} else if sharedClient != t.Collection.client {
+			canPipeline = false
+		}
+	}
+
+	if sharedClient == nil {
+		return nil
+	}
+
+	if canPipeline {
+		pipe := sharedClient.Pipeline()
+		if primCol != nil && primID != nil && primID != "" {
+			pipe.Set(ctx, primCol.Key(primID), primVal, primCol.DefaultTTL)
+		}
+		for _, t := range targets {
+			if t.Collection == nil || t.ID == nil || t.ID == "" {
+				continue
+			}
+			pipe.Del(ctx, t.Collection.Key(t.ID))
+		}
+		_, err := pipe.Exec(ctx)
+		return err
+	}
+
+	if primCol != nil && primID != nil && primID != "" {
+		if err := primCol.SetPrimitive(ctx, primID, primVal); err != nil {
+			return err
+		}
+	}
+	for _, t := range targets {
+		if t.Collection == nil || t.ID == nil || t.ID == "" {
+			continue
+		}
+		if err := t.Collection.DeletePrimitive(ctx, t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

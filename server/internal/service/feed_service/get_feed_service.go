@@ -13,7 +13,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/post_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -29,11 +28,13 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	}
 	isManualRefresh := input.Force
 
-	// Enregistrement dans la file de Warm-up L1 (prochaine vérification dans 20 min)
+	// Enregistrement asynchrone dans la file de Warm-up L1 (prochaine vérification dans 20 min) hors chemin critique
 	nextWarmupMs := domain.TimeToMillis(domain.NowTime().Add(20 * time.Minute))
-	if errSched := redis.FeedSchedule.ZAdd(ctx, "global", float64(nextWarmupMs), callerID); errSched != nil {
-		numan_log.Warn(ctx).Err(errSched).Dep(numan_log.DepRedis).Msg("feed_warmup_schedule_failed")
-	}
+	go func(bgCtx context.Context, uid int64, score float64) {
+		if errSched := redis.FeedSchedule.ZAdd(bgCtx, "global", score, uid); errSched != nil {
+			numan_log.Warn(bgCtx).Err(errSched).Dep(numan_log.DepRedis).Msg("feed_warmup_schedule_failed")
+		}
+	}(numan_log.DetachContext(ctx), callerID, float64(nextWarmupMs))
 
 	// ── ÉTAPE 1 : Rapatriement du Graphe Social & Langue (O(1) L1) ────────
 	tm := algorithm_service.FeedTimingFromContext(ctx)
@@ -48,10 +49,8 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	}
 
 	userLang := variables.DefaultContentLanguage
-	if settings, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil {
-		if variables.IsSupportedLanguage(settings.DisplayAndContent.Language) {
-			userLang = settings.DisplayAndContent.Language
-		}
+	if input.Lang != variables.LangLegacyUnknown && variables.IsSupportedLanguage(input.Lang) {
+		userLang = input.Lang
 	}
 
 	// ── ÉTAPE 2 : Lecture de l'ADN Algorithmique (Télémétrie L1) ──────────
@@ -84,6 +83,7 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		PersonalOpts: algorithm_service.PersonalizedFeedOptions{
 			UserID:         callerID,
 			UserVec:        userVector,
+			UserTopTags:    profile.TopTags,
 			UserConfidence: confidenceScore,
 			FriendIDs:      friendIDsMap,
 			Date:           domain.NowTime(),
@@ -99,14 +99,18 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 	seenFeedPostIDs := make(map[int64]struct{}, variables.FeedPageSize)
 	missingPostsCount := variables.FeedPageSize
 	currentScrollIndex := input.LastSeenIndex
+	activeFeed := "A"
 
 	for missingPostsCount > 0 {
 		refreshOptions.LastSeenIndex = currentScrollIndex
 		refreshOptions.FetchCount = missingPostsCount
 
-		// Extraction via les Tampons Tournants A/B/C (avec contexte de republication)
+		// Extraction via les Tampons Tournants A/B/C (avec contexte de republication + lettre active)
 		tDist := time.Now()
-		fetchedCandidates, err := algorithm_service.HandlePullToRefreshWithContext(ctx, refreshOptions)
+		fetchedCandidates, returnedActiveFeed, err := algorithm_service.HandlePullToRefreshWithContextAndState(ctx, refreshOptions)
+		if returnedActiveFeed != "" {
+			activeFeed = returnedActiveFeed
+		}
 		if tm != nil {
 			elapsed := time.Since(tDist)
 			tm.Record(func(t *algorithm_service.FeedTimingBreakdown) { t.DistributorTotal += elapsed })
@@ -143,6 +147,28 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 			return nil, 0, "", err
 		}
 
+		// Pré-chargement batch des relations lecteur -> auteur original (évite un N+1 Redis)
+		otherAuthorIDs := make([]int64, 0, len(richPostsData))
+		seenAuthors := make(map[int64]struct{}, len(richPostsData))
+		for _, postView := range richPostsData {
+			if postView.Error != "" || postView.Data.ID == 0 || postView.Data.UserID == callerID {
+				continue
+			}
+			if _, dup := seenAuthors[postView.Data.UserID]; !dup {
+				seenAuthors[postView.Data.UserID] = struct{}{}
+				otherAuthorIDs = append(otherAuthorIDs, postView.Data.UserID)
+			}
+		}
+		blockedByCaller := make(map[int64]bool, len(otherAuthorIDs))
+		if len(otherAuthorIDs) > 0 {
+			relVals := cache_service.RelationValuesFromCallerBatch(ctx, callerID, otherAuthorIDs)
+			for i, aid := range otherAuthorIDs {
+				if relVals[i] == variables.RelationStateBlocked {
+					blockedByCaller[aid] = true
+				}
+			}
+		}
+
 		// Filtrage absolu des trous de visibilité (Soft Deletes, posts privés/bloqués sur repost) et déduplication
 		for _, postView := range richPostsData {
 			if postView.Error != "" || postView.Data.ID == 0 {
@@ -152,8 +178,7 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 				continue
 			}
 			// Blocage bidirectionnel lecteur -> auteur original
-			if postView.Data.UserID != callerID &&
-				cache_service.RelationValue(ctx, callerID, postView.Data.UserID) == variables.RelationStateBlocked {
+			if postView.Data.UserID != callerID && blockedByCaller[postView.Data.UserID] {
 				continue
 			}
 			rc := repostCtxByPostID[postView.PostID]
@@ -177,10 +202,5 @@ func GetFeed(ctx context.Context, callerID int64, input feed_models.GetFeedInput
 		return []feed_models.FeedItem{}, input.LastSeenIndex, "A", numan_error.NewNotFound(numan_error.CodeNotFound, "Aucun post disponible ou visible.", nil)
 	}
 
-	// Récupération de la lettre du tampon actif (A, B ou C) pour le debug client
-	feedState, errState := algorithm_service.GetUserFeedState(ctx, callerID)
-	if errState != nil {
-		numan_log.Warn(ctx).Err(errState).Dep(numan_log.DepRedis).Msg("feed_active_buffer_read_failed")
-	}
-	return hydratedFeed, currentScrollIndex, feedState.ActiveFeed, nil
+	return hydratedFeed, currentScrollIndex, activeFeed, nil
 }

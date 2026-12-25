@@ -1,6 +1,6 @@
 package websocket
 
-import "encoding/json"
+import "github.com/goccy/go-json"
 
 // wsRequest est l'enveloppe envoyée par la PWA vers le Serveur
 type wsRequest struct {

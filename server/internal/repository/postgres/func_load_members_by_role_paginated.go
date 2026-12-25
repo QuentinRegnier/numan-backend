@@ -38,7 +38,13 @@ func FuncLoadMembersByRolePaginated(ctx context.Context, convID int64, role int,
 		}
 	}()
 
-	members := make([]member_models.MemberPayload, 0)
+	initCap := int(limit)
+	if initCap < 0 {
+		initCap = 0
+	} else if initCap > 128 {
+		initCap = 128
+	}
+	members := make([]member_models.MemberPayload, 0, initCap)
 	for rows.Next() {
 		var mem member_models.MemberPayload
 		var frozenDB sql.NullInt64 // Gestion du potentiel NULL

@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,132 @@ func collectCandidates(ctx context.Context, userID int64, seeds [3]int64, quotas
 	return collectCandidatesMultiLang(ctx, userID, seeds, quotas, resolvedLang, nil)
 }
 
+type basketCollectCacheKey struct{}
+type preloadedTopTagsKey struct{}
+
+func withPreloadedTopTags(ctx context.Context, topTags []string) context.Context {
+	if len(topTags) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, preloadedTopTagsKey{}, topTags)
+}
+
+func preloadedTopTagsFromContext(ctx context.Context) ([]string, bool) {
+	v, ok := ctx.Value(preloadedTopTagsKey{}).([]string)
+	return v, ok && len(v) > 0
+}
+
+// basketCollectCache mutualise les appels ZCard et HasSeenBatch entre les 3 paniers parallèles (A/B/C).
+type basketCollectCache struct {
+	mu    sync.RWMutex
+	cards map[string]int64
+	seen  map[int64]bool
+}
+
+func withBasketCollectCache(ctx context.Context) context.Context {
+	if ctx.Value(basketCollectCacheKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, basketCollectCacheKey{}, &basketCollectCache{
+		cards: make(map[string]int64, 64),
+		seen:  make(map[int64]bool, 512),
+	})
+}
+
+func getBasketCollectCache(ctx context.Context) *basketCollectCache {
+	if v, ok := ctx.Value(basketCollectCacheKey{}).(*basketCollectCache); ok {
+		return v
+	}
+	return nil
+}
+
+func cachedZCard(ctx context.Context, key string) (int64, error) {
+	cc := getBasketCollectCache(ctx)
+	if cc == nil {
+		return redis.ZCard(ctx, key)
+	}
+	cc.mu.RLock()
+	val, ok := cc.cards[key]
+	cc.mu.RUnlock()
+	if ok {
+		return val, nil
+	}
+	val, err := redis.ZCard(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	cc.mu.Lock()
+	cc.cards[key] = val
+	cc.mu.Unlock()
+	return val, nil
+}
+
+func cachedZCardBatch(ctx context.Context, keys []string) (map[string]int64, error) {
+	cc := getBasketCollectCache(ctx)
+	if cc == nil {
+		return redis.ZCardBatch(ctx, keys)
+	}
+	out := make(map[string]int64, len(keys))
+	missing := make([]string, 0, len(keys))
+	cc.mu.RLock()
+	for _, k := range keys {
+		if v, ok := cc.cards[k]; ok {
+			out[k] = v
+		} else {
+			missing = append(missing, k)
+		}
+	}
+	cc.mu.RUnlock()
+	if len(missing) == 0 {
+		return out, nil
+	}
+	fetched, err := redis.ZCardBatch(ctx, missing)
+	if err != nil {
+		return nil, err
+	}
+	cc.mu.Lock()
+	for k, v := range fetched {
+		cc.cards[k] = v
+		out[k] = v
+	}
+	cc.mu.Unlock()
+	return out, nil
+}
+
+func cachedHasSeenBatch(ctx context.Context, userID int64, ids []int64) map[int64]bool {
+	cc := getBasketCollectCache(ctx)
+	if cc == nil || len(ids) == 0 {
+		return service.HasSeenBatch(ctx, userID, ids)
+	}
+	out := make(map[int64]bool, len(ids))
+	missing := make([]int64, 0, len(ids))
+	cc.mu.RLock()
+	for _, id := range ids {
+		if v, ok := cc.seen[id]; ok {
+			if v {
+				out[id] = true
+			}
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	cc.mu.RUnlock()
+	if len(missing) == 0 {
+		return out
+	}
+	fetched := service.HasSeenBatch(ctx, userID, missing)
+	cc.mu.Lock()
+	for _, id := range missing {
+		v := fetched != nil && fetched[id]
+		cc.seen[id] = v
+		if v {
+			out[id] = true
+		}
+	}
+	cc.mu.Unlock()
+	return out
+}
+
 // collectCandidatesMultiLang construit les 3 paniers (A, B, C) en ventilant les quotas
 // selon la jauge linguistique adaptative (ex: 50% FR / 30% ES / 20% EN).
 func collectCandidatesMultiLang(ctx context.Context, userID int64, seeds [3]int64, quotas Quotas, primaryLang int, langWeights map[int]float64) (*feedBaskets, error) {
@@ -38,6 +165,7 @@ func collectCandidatesMultiLang(ctx context.Context, userID int64, seeds [3]int6
 		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
+	ctx = withBasketCollectCache(ctx)
 
 	allocs := resolveLangAllocations(primaryLang, langWeights)
 	baskets := newFeedBaskets(quotas.MaxCandidates, seeds[0], seeds[1], seeds[2])
@@ -105,6 +233,7 @@ func collectSingleBasketMultiLang(ctx context.Context, userID int64, activeSeed 
 		// Error already wrapped by Quotas.validate; propagate it without wrapping again.
 		return nil, err
 	}
+	ctx = withBasketCollectCache(ctx)
 
 	allocs := resolveLangAllocations(primaryLang, langWeights)
 	singleBasket := newCandidateBasket(quotas.MaxCandidates, activeSeed)
@@ -170,9 +299,16 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 
 	userTelemetryMap := make(map[string]float64)
 
-	// 1. Lecture de la Télémétrie Personnelle (L1 Speed Cache)
-	profile, err := cache_service.GetTelemetryProfile(ctx, userID)
-	topPersonalTags := profile.TopTags
+	// 1. Lecture de la Télémétrie Personnelle (réutilise les TopTags déjà chargés si présents dans ctx)
+	var topPersonalTags []string
+	var err error
+	if preloaded, ok := preloadedTopTagsFromContext(ctx); ok {
+		topPersonalTags = preloaded
+	} else {
+		profile, errProf := cache_service.GetTelemetryProfile(ctx, userID)
+		err = errProf
+		topPersonalTags = profile.TopTags
+	}
 
 	if err == nil && len(topPersonalTags) > 0 {
 		var currentWeight = 1.0
@@ -232,8 +368,9 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 		}
 	}
 
-	// 3. Expansion Sémantique (Graphe 1-Hop par langue) et Assemblage du Super-Nuage
+	// 3. Expansion Sémantique (Graphe 1-Hop par langue en 1 RTT batch) et Assemblage du Super-Nuage
 	finalTagCloud := make(map[string]float64)
+	coreTagsToExpand := make([]string, 0, len(userTelemetryMap))
 
 	for coreTag, personalAffinity := range userTelemetryMap {
 		var tagBoost = 1.0
@@ -248,9 +385,13 @@ func buildTagCloud(ctx context.Context, userID int64, lang ...int) map[string]fl
 			(len(coreTag) > len(variables.VIPRepostTagPrefix) && coreTag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix) {
 			continue
 		}
+		coreTagsToExpand = append(coreTagsToExpand, coreTag)
+	}
 
-		// Recherche des "cousins sémantiques" (1-Hop) via le Graph Cache dans la langue cible
-		neighborTags := cache_service.GetRelatedTagsLazy(ctx, coreTag, resolvedLang)
+	relatedBatch := cache_service.GetRelatedTagsLazyBatch(ctx, coreTagsToExpand, resolvedLang)
+	for _, coreTag := range coreTagsToExpand {
+		personalAffinity := userTelemetryMap[coreTag]
+		neighborTags := relatedBatch[strings.ToLower(strings.TrimSpace(coreTag))]
 		for neighborTag, edgeWeight := range neighborTags {
 			var neighborBoost = 1.0
 			if val, exists := leaderboardBoostsMap[neighborTag]; exists {
@@ -391,14 +532,20 @@ func fillBasketForLang(ctx context.Context, userID int64, basket *candidateBaske
 			break
 		}
 
-		// EXPANSION DYNAMIQUE (1-Hop dans la langue cible)
+		// EXPANSION DYNAMIQUE (1-Hop dans la langue cible en 1 RTT batch)
 		newDiscoveredTags := make(map[string]float64)
-		for tag, weight := range workingTagCloud {
+		tagsToExpand := make([]string, 0, len(workingTagCloud))
+		for tag := range workingTagCloud {
 			if (len(tag) > 5 && tag[:5] == variables.AuthorTagPrefix) ||
 				(len(tag) > len(variables.VIPRepostTagPrefix) && tag[:len(variables.VIPRepostTagPrefix)] == variables.VIPRepostTagPrefix) {
 				continue
 			}
-			neighborTags := cache_service.GetRelatedTagsLazy(ctx, tag, resolvedLang)
+			tagsToExpand = append(tagsToExpand, tag)
+		}
+		relatedMap := cache_service.GetRelatedTagsLazyBatch(ctx, tagsToExpand, resolvedLang)
+		for _, tag := range tagsToExpand {
+			weight := workingTagCloud[tag]
+			neighborTags := relatedMap[strings.ToLower(strings.TrimSpace(tag))]
 			for neighborTag, edgeWeight := range neighborTags {
 				if _, alreadyExists := workingTagCloud[neighborTag]; !alreadyExists {
 					newDiscoveredTags[neighborTag] = weight * edgeWeight * 0.8
@@ -568,7 +715,7 @@ func fetchTagCloudPipelinedForLang(
 			}
 		}
 	}
-	cardMap, err := redis.ZCardBatch(ctx, allKeys)
+	cardMap, err := cachedZCardBatch(ctx, allKeys)
 	if err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("feed_zcard_batch_failed")
 		return 0
@@ -698,7 +845,7 @@ func fetchTagCloudPipelinedForLang(
 		return 0
 	}
 
-	seenMap := service.HasSeenBatch(ctx, userID, toCheck)
+	seenMap := cachedHasSeenBatch(ctx, userID, toCheck)
 
 	// 5. Remplissage du panier en respectant les quotas par tag et les contextes de republication VIP
 	totalAdded := 0

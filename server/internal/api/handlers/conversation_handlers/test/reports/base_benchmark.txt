@@ -1,0 +1,19 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — conversation_handlers
+  Date: 2026-12-24T15:48:25+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAddMemberHandler                  | POST /group/user/set           |      598 |      1915095 |     1.9151 |      38528 |        598
+BenchmarkCreateCommunityHandler            | POST /conversation/community/set |     1870 |       650482 |     0.6505 |      16947 |        225
+BenchmarkCreateConversationHandler         | POST /conversation/set         |      658 |      2018570 |     2.0186 |      42691 |        680
+BenchmarkGetConversationsHandler           | POST /conversation/get         |     2685 |       437301 |     0.4373 |      11089 |         87
+BenchmarkGetUserConversationsHandler       | POST /conversation/user/get    |      882 |      1148769 |     1.1488 |      25120 |        310
+BenchmarkGetWatermarksHandler              | POST /conversation/watermarks/get |     5551 |       264901 |     0.2649 |       8058 |         48
+BenchmarkJoinGroupHandler                  | POST /group/join               |      674 |      2019427 |     2.0194 |      25796 |        467
+BenchmarkLeaveConversationHandler          | DELETE /conversation/delete    |     1206 |       970571 |     0.9706 |      12511 |        170
+BenchmarkPinConversationHandler            | POST /conversation/pin         |     1249 |       913239 |     0.9132 |      19387 |        214
+BenchmarkSuggestContactsHandler            | POST /conversation/suggest     |     3534 |       320971 |     0.3210 |       8385 |         68
+BenchmarkUnpinConversationHandler          | DELETE /conversation/unpin     |     2556 |       459544 |     0.4595 |      10439 |        110
+BenchmarkUpdateConversationHandler         | PUT /conversation/update       |     1738 |       678867 |     0.6789 |      14571 |        175
+====================================================================================================

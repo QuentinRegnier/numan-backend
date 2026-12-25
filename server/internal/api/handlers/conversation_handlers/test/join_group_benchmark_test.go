@@ -18,25 +18,27 @@ import (
 
 func BenchmarkJoinGroupHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
-	seedConvBench(b, 6401, 301, 0)
 
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	r := gin.New()
 	var currentUID int64
 	r.POST("/group/join", func(c *gin.Context) {
 		c.Set("userID", currentUID)
 		conversation_handlers.JoinGroupHandler(c)
 	})
-	payload, _ := json.Marshal(conversation_models.JoinGroupInput{ConversationID: 6401, Internal: true})
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		b.StopTimer()
-		currentUID = int64(5000 + i)
+		convID := int64(640100 + i)
+		currentUID = int64(500000 + i)
+		seedConvBench(b, convID, 301, 0)
 		require.NoError(b, redis.UsersLite.SetObject(ctx, currentUID, lite_models.UserLiteRequest{ID: currentUID, Username: "joiner"}))
+		payload, _ := json.Marshal(conversation_models.JoinGroupInput{ConversationID: convID, Internal: true})
 		b.StartTimer()
 		doConvBenchReq(b, r, http.MethodPost, "/group/join", payload)
 	}

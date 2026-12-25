@@ -1,8 +1,9 @@
 package community_recommendation_service
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models"
@@ -280,6 +281,57 @@ func ComputeInitialCreationScore(
 	}, cfg)
 }
 
+// ApplyFriendBoostInPlace applique le boost logarithmique d'affinité amis directement en place
+// sur une tranche pré-remplie (ConversationID, GlobalScore), évitant toute allocation d'une tranche intermédiaire.
+func ApplyFriendBoostInPlace(
+	out []community_recommendation_models.PersonalizedCandidate,
+	friendCounts map[int64]int,
+	gamma float64,
+) {
+	if len(out) == 0 {
+		return
+	}
+	gamma = sanitizeNonNegative(gamma)
+	needsSort := false
+
+	for i := range out {
+		c := &out[i]
+		fc := 0
+		if friendCounts != nil {
+			if n := friendCounts[c.ConversationID]; n > 0 {
+				fc = n
+			}
+		}
+		gScore := sanitizeNonNegative(c.GlobalScore)
+		pScore := gScore
+		if fc > 0 && gamma > 0 {
+			pScore = sanitizeNonNegative(gScore * (1.0 + gamma*math.Log1p(float64(fc))))
+		}
+		c.GlobalScore = gScore
+		c.PersonalizedScore = pScore
+		c.FriendCount = fc
+
+		if i > 0 && !needsSort {
+			prev := out[i-1]
+			if pScore > prev.PersonalizedScore || (pScore == prev.PersonalizedScore && c.ConversationID < prev.ConversationID) {
+				needsSort = true
+			}
+		}
+	}
+
+	if needsSort {
+		slices.SortFunc(out, func(a, b community_recommendation_models.PersonalizedCandidate) int {
+			if a.PersonalizedScore != b.PersonalizedScore {
+				if a.PersonalizedScore > b.PersonalizedScore {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a.ConversationID, b.ConversationID)
+		})
+	}
+}
+
 // ApplyFriendBoost applique le boost logarithmique d'affinité amis de degré 1 :
 //
 //	S_perso = S_global * (1 + gamma * ln(1 + n_friends))
@@ -294,34 +346,14 @@ func ApplyFriendBoost(
 	if len(candidates) == 0 {
 		return []community_recommendation_models.PersonalizedCandidate{}
 	}
-	gamma = sanitizeNonNegative(gamma)
-
 	out := make([]community_recommendation_models.PersonalizedCandidate, len(candidates))
 	for i, c := range candidates {
-		fc := 0
-		if friendCounts != nil && friendCounts[c.ConversationID] > 0 {
-			fc = friendCounts[c.ConversationID]
-		}
-		gScore := sanitizeNonNegative(c.GlobalScore)
-		pScore := gScore
-		if fc > 0 && gamma > 0 {
-			pScore = gScore * (1.0 + gamma*math.Log1p(float64(fc)))
-		}
 		out[i] = community_recommendation_models.PersonalizedCandidate{
-			ConversationID:    c.ConversationID,
-			GlobalScore:       gScore,
-			PersonalizedScore: sanitizeNonNegative(pScore),
-			FriendCount:       fc,
+			ConversationID: c.ConversationID,
+			GlobalScore:    c.GlobalScore,
 		}
 	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].PersonalizedScore != out[j].PersonalizedScore {
-			return out[i].PersonalizedScore > out[j].PersonalizedScore
-		}
-		return out[i].ConversationID < out[j].ConversationID
-	})
-
+	ApplyFriendBoostInPlace(out, friendCounts, gamma)
 	return out
 }
 
@@ -343,19 +375,29 @@ func InjectPinnedSlots(
 		return result
 	}
 
-	organicByID := make(map[int64]community_recommendation_models.PersonalizedCandidate, len(organic))
-	for _, c := range organic {
-		organicByID[c.ConversationID] = c
-	}
-
 	// 1. Trier les slots par ordre croissant pour un traitement déterministe
 	slots := make([]int, 0, len(pins))
+	wantedIDs := make(map[int64]struct{}, len(pins))
 	for slot, convID := range pins {
 		if slot > 0 && convID > 0 {
 			slots = append(slots, slot)
+			wantedIDs[convID] = struct{}{}
 		}
 	}
-	sort.Ints(slots)
+	if len(slots) == 0 {
+		result := make([]community_recommendation_models.PersonalizedCandidate, len(organic))
+		copy(result, organic)
+		return result
+	}
+	slices.Sort(slots)
+
+	// Indexer uniquement les candidats organiques correspondant à un pin (O(len(pins)) mémoire au lieu de O(len(organic)))
+	organicPinned := make(map[int64]community_recommendation_models.PersonalizedCandidate, len(wantedIDs))
+	for _, c := range organic {
+		if _, wanted := wantedIDs[c.ConversationID]; wanted {
+			organicPinned[c.ConversationID] = c
+		}
+	}
 
 	type resolvedPin struct {
 		slot      int
@@ -372,7 +414,7 @@ func InjectPinnedSlots(
 			continue
 		}
 
-		cand, ok := organicByID[convID]
+		cand, ok := organicPinned[convID]
 		if !ok && extraPinned != nil {
 			cand, ok = extraPinned[convID]
 		}
@@ -396,29 +438,38 @@ func InjectPinnedSlots(
 		return result
 	}
 
-	// 2. Retirer les communautés épinglées du flux organique (zéro doublon)
-	remainingOrganic := make([]community_recommendation_models.PersonalizedCandidate, 0, len(organic))
-	for _, c := range organic {
-		if _, isPinned := pinnedIDs[c.ConversationID]; isPinned {
-			continue
+	// 2. Fusion directe à deux pointeurs sans slice intermédiaire remainingOrganic :
+	//    slots exacts 1-based, zéro doublon, zéro trou vide, compaction des slots épars.
+	organicSkipped := 0
+	for id := range pinnedIDs {
+		if _, inOrganic := organicPinned[id]; inOrganic {
+			organicSkipped++
 		}
-		remainingOrganic = append(remainingOrganic, c)
 	}
-
-	// 3. Fusion à deux pointeurs : slots exacts 1-based, zéro trou vide, compaction des slots épars
-	total := len(validPins) + len(remainingOrganic)
+	total := len(validPins) + len(organic) - organicSkipped
 	assembled := make([]community_recommendation_models.PersonalizedCandidate, 0, total)
 	pinIdx := 0
 	orgIdx := 0
 
+	advanceOrganic := func() {
+		for orgIdx < len(organic) {
+			if _, isPinned := pinnedIDs[organic[orgIdx].ConversationID]; !isPinned {
+				break
+			}
+			orgIdx++
+		}
+	}
+	advanceOrganic()
+
 	for len(assembled) < total {
 		currentSlot := len(assembled) + 1 // 1-based
-		if pinIdx < len(validPins) && (validPins[pinIdx].slot <= currentSlot || orgIdx >= len(remainingOrganic)) {
+		if pinIdx < len(validPins) && (validPins[pinIdx].slot <= currentSlot || orgIdx >= len(organic)) {
 			assembled = append(assembled, validPins[pinIdx].candidate)
 			pinIdx++
 		} else {
-			assembled = append(assembled, remainingOrganic[orgIdx])
+			assembled = append(assembled, organic[orgIdx])
 			orgIdx++
+			advanceOrganic()
 		}
 	}
 

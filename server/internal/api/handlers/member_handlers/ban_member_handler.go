@@ -1,7 +1,9 @@
 package member_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
+	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -88,7 +90,7 @@ func BanMemberHandler(c *gin.Context) {
 	}
 
 	var input member_models.BanMemberInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -99,5 +101,12 @@ func BanMemberHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	var stack [64]byte
+	buf := stack[:0]
+	buf = append(buf, `{"inbox_update_at":`...)
+	buf = strconv.AppendInt(buf, output.InboxUpdateAt, 10)
+	buf = append(buf, '}')
+	c.Writer.Header().Set("Content-Type", pkg.JSONContentType)
+	c.Writer.WriteHeader(http.StatusOK)
+	_, _ = c.Writer.Write(buf)
 }

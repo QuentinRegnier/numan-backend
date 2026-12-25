@@ -1,6 +1,7 @@
 package member_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
@@ -88,7 +89,7 @@ func UnbanMembersHandler(c *gin.Context) {
 
 	var input member_models.UnbanMembersInput
 	// Le binding récupère directement le conversation_id depuis le body JSON
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Corps de requête invalide.", err))
 		return
 	}
@@ -99,5 +100,5 @@ func UnbanMembersHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

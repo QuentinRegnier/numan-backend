@@ -3,6 +3,7 @@ package message_handlers
 import (
 	"net/http"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -97,7 +98,7 @@ func GetMessageReactionsHandler(c *gin.Context) {
 
 	// 2. Binding strict du payload JSON (Zéro paramètre d'URL)
 	var input message_models.GetMessageReactionsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le format de la requête est invalide.", err))
 		return
 	}
@@ -110,5 +111,5 @@ func GetMessageReactionsHandler(c *gin.Context) {
 	}
 
 	// 4. Retour HTTP structuré
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

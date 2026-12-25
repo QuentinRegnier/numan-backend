@@ -2258,6 +2258,10 @@ definitions:
         description: Détecté via le suffixe /force, query param ?force=true, ou champ
           JSON
         type: boolean
+      lang:
+        description: Code langue optionnel (0=fr, 1=en, ... ; -1 ou omis => défaut
+          plateforme)
+        type: integer
       last_seen_index:
         type: integer
     type: object
@@ -3152,23 +3156,6 @@ definitions:
         type: string
       url:
         type: string
-    type: object
-  github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadMediaOutput:
-    properties:
-      ia_score:
-        description: Score IA NSFWJS enregistré [0.0, 1.0]
-        type: number
-      media_id:
-        type: integer
-      message:
-        description: Message informatif pour l'utilisateur en quarantaine
-        type: string
-      requires_moderation:
-        description: true si le TrustScore de l'utilisateur est < 0.40
-        type: boolean
-      status:
-        description: 0 = pending standard, 2 = quarantaine (vérification requise)
-        type: integer
     type: object
   github_com_QuentinRegnier_numan-backend_server_internal_domain_models_member_models.AcceptCommunityRequestInput:
     properties:
@@ -4718,6 +4705,8 @@ definitions:
         - oldest
         - trend
         type: string
+      lang:
+        type: integer
       limit:
         maximum: 50
         minimum: 1
@@ -5419,6 +5408,11 @@ definitions:
         $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.NotificationSettings'
       privacy:
         $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_user_settings_models.PrivacySettings'
+      telemetry_lang_weights:
+        additionalProperties:
+          format: float64
+          type: number
+        type: object
       telemetry_tags:
         items:
           type: string
@@ -7229,8 +7223,8 @@ paths:
         **Identification et binding JSON (Handler) :**\n- Extraction de `adminID`
         via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`)
         si absent ou `<= 0`.\n- Désérialisation et vérification de présence de `conversation_id`
-        via `c.ShouldBindJSON(&input)`.\n2. **Contrôle Zero-Trust administrateur et
-        validation métier (`community_recommendation_service.SetCommunityPartner`)
+        via `jsoncodec.BindJSON(c, &input)`.\n2. **Contrôle Zero-Trust administrateur
+        et validation métier (`community_recommendation_service.SetCommunityPartner`)
         :**\n- Appel de `security_service.LeftAdmin(ctx, adminID)` (cascade L1 → L2
         → L3).\n- Appel de `input.Validate()` vérifiant `conversation_id > 0`.\n3.
         **Mutation atomique PostgreSQL L3 (`postgres.FuncSetCommunityPartner` → `messaging.func_set_community_partner`)
@@ -7391,8 +7385,8 @@ paths:
         `false`, renvoie `409 Conflict`.\n\n**Execution Workflow:**\n1. **Identification
         et binding JSON (Handler) :**\n- Extraction de `adminID` via `pkg.GetUserIDFromContext(c)`.
         Rejet `401` (`CodeUserIsNotIdentified`) si absent ou `<= 0`.\n- Validation
-        syntaxique et présence des champs requis (`conversation_id`, `slot`) via `c.ShouldBindJSON(&input)`.\n2.
-        **Contrôle Zero-Trust administrateur et validation métier (`community_recommendation_service.PinCommunity`)
+        syntaxique et présence des champs requis (`conversation_id`, `slot`) via `jsoncodec.BindJSON(c,
+        &input)`.\n2. **Contrôle Zero-Trust administrateur et validation métier (`community_recommendation_service.PinCommunity`)
         :**\n- Appel de `security_service.LeftAdmin(ctx, adminID)` (L1 `UsersLite`
         → L2 MongoDB → L3 PostgreSQL).\n- Appel de `input.Validate()` vérifiant `conversation_id
         > 0` et `1 <= slot <= 100`.\n3. **Mutation atomique PostgreSQL L3 (`postgres.FuncSetCommunityPin`
@@ -7576,8 +7570,8 @@ paths:
         **Identification et binding JSON (Handler) :**\n- Extraction de `adminID`
         via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`)
         si absent ou `<= 0`.\n- Désérialisation et vérification de présence de `conversation_id`
-        via `c.ShouldBindJSON(&input)`.\n2. **Contrôle Zero-Trust administrateur et
-        validation métier (`community_recommendation_service.UnpinCommunity`) :**\n-
+        via `jsoncodec.BindJSON(c, &input)`.\n2. **Contrôle Zero-Trust administrateur
+        et validation métier (`community_recommendation_service.UnpinCommunity`) :**\n-
         Appel de `security_service.LeftAdmin(ctx, adminID)` (cascade L1 → L2 → L3).\n-
         Appel de `input.Validate()` vérifiant `conversation_id > 0`.\n3. **Désépinglage
         atomique idempotent en PostgreSQL L3 (`postgres.FuncUnsetCommunityPin` → `messaging.func_unset_community_pin`)
@@ -7716,9 +7710,52 @@ paths:
     post:
       consumes:
       - application/json
-      description: Crée une demande d'effacement immédiate (`grace_until_ms = now`,
+      description: "Crée une demande d'effacement immédiate (`grace_until_ms = now`,
         `GDPR_ART17_IMMEDIATE`), révoque toutes les sessions, désactive le compte
-        et journalise obligatoirement l'opération dans `compliance.vault_access_audit`.
+        et journalise obligatoirement l'opération dans `compliance.vault_access_audit`.\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route d'administration
+        critique nécessitant un JWT valide, une signature HMAC (`X-Signature`, `X-Timestamp`)
+        et un accès réseau WireGuard.\n- Required permissions or roles: Administrateur
+        Grade 4 (DPO / conformité légale).\n\n**Execution Workflow:**\n1. **Validation
+        Synchrone :**\n- Extraction de l'identifiant administrateur depuis le contexte
+        JWT (`pkg.GetUserIDFromContext`).\n- Binding JSON vers `gdpr_models.AdminForceErasureInput`
+        et validation (`user_id > 0`, `legal_basis_ref` obligatoire).\n2. **Audit
+        CNIL Obligatoire (Fail-Closed) :**\n- Insertion synchrone dans `compliance.vault_access_audit`
+        (`compliance_service.RecordVaultAccessAudit` avec `AuditActionForceErasure`).
+        En cas d'échec, l'opération s'interrompt immédiatement.\n3. **Création de
+        la Demande d'Effacement Immédiat :**\n- Chargement de l'utilisateur cible
+        (`postgres.FuncLoadUser`), calcul de l'empreinte HMAC-SHA256 de l'email (`compliance_service.LoadVaultCryptoFromEnv`)
+        et instantané des sessions actives (`postgres.FuncLoadAllUserSessions`).\n-
+        Insertion de la demande (`postgres.FuncCreateErasureRequest`) en état `REQUESTED`
+        avec `grace_until_ms = now`.\n4. **Isolement Immédiat et Traçabilité LCEN
+        :**\n- Exécution concurrente de la désactivation L3 (`FuncSetUserDeactivated`),
+        de la révocation des sessions L3 (`FuncDeleteAllUserSessionsPG`) et de la
+        purge L1 en batch `UNLINK`/`Pipeline` + kick WebSocket (`PurgeAllUserDataFromL1`).\n-
+        Enregistrement asynchrone de l'événement technique LCEN (`LCENActionAccountClose`)
+        et renvoi HTTP 200 OK avec `gdpr_models.AdminForceErasureOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou référence légale
+        manquante:**\n- Trigger: JSON invalide, `user_id <= 0` ou `legal_basis_ref`
+        vide.\n- Execution stage: Binding GIN du handler ou `AdminForceErasureInput.Validate()`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT administrateur
+        est invalide/expiré.\n- Execution stage: Middleware d'authentification ou
+        `pkg.GetUserIDFromContext`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'appelant
+        ne dispose pas du Grade 4 ou n'accède pas via le tunnel WireGuard requis.\n-
+        Execution stage: Middleware de contrôle d'accès administrateur.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n\U0001F7E3
+        **409 Conflict:**\n\n- **[numan_error.CodeErasureAlreadyPending] Demande d'effacement
+        déjà active:**\n- Trigger: Une demande d'effacement active existe déjà pour
+        `input.UserID`.\n- Execution stage: `postgres.FuncCreateErasureRequest`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeErasureAlreadyPending`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeVaultCryptoError]
+        Erreur d'infrastructure critique:**\n- Trigger: Échec d'écriture de l'audit
+        CNIL (fail-closed), clé coffre indisponible ou panne PostgreSQL.\n- Execution
+        stage: `RecordVaultAccessAudit`, `LoadVaultCryptoFromEnv` ou `FuncCreateErasureRequest`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -7889,10 +7926,52 @@ paths:
     post:
       consumes:
       - application/json
-      description: Outil DPO de caviardage ciblé (`REDACT_CONTENT` → "[Message supprimé
-        — RGPD]") ou de suppression physique (`HARD_DELETE_MESSAGE` via `ActionHardDelete`
+      description: "Outil DPO de caviardage ciblé (`REDACT_CONTENT` → \"[Message supprimé
+        — RGPD]\") ou de suppression physique (`HARD_DELETE_MESSAGE` via `ActionHardDelete`
         L3/L2/L1), avec purge 2-phase S3 optionnelle des pièces jointes, diffusion
-        WebSocket temps réel et audit obligatoire dans `compliance.vault_access_audit`.
+        WebSocket temps réel et audit obligatoire dans `compliance.vault_access_audit`.\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route d'administration
+        DPO nécessitant un JWT valide, une signature HMAC (`X-Signature`, `X-Timestamp`)
+        et un accès réseau WireGuard.\n- Required permissions or roles: Administrateur
+        Grade 4 / Délégué à la Protection des Données (DPO).\n\n**Execution Workflow:**\n1.
+        **Validation Synchrone :**\n- Extraction de l'identifiant administrateur depuis
+        le contexte JWT (`pkg.GetUserIDFromContext`).\n- Binding JSON vers `gdpr_models.AdminRedactMessageInput`
+        et validation (`conversation_id > 0`, `message_id > 0`, `legal_basis_ref`
+        obligatoire, `redact_mode` dans `{REDACT_CONTENT, HARD_DELETE_MESSAGE}`).\n2.
+        **Audit CNIL Obligatoire (Fail-Closed) :**\n- Insertion synchrone dans `compliance.vault_access_audit`
+        (`AuditActionRedactMessage`) avant toute mutation du message.\n3. **Exécution
+        du Caviardage ou de la Suppression Physique :**\n- Mode `REDACT_CONTENT` :
+        caviardage L3 (`postgres.FuncRedactMessageContentPG`) + L2 (`mongo.FuncRedactMessageContentL2`),
+        éviction L1 en batch `UNLINK` (message + médias associés) et diffusion WebSocket
+        `message.updated`.\n- Mode `HARD_DELETE_MESSAGE` : marquage S3 des pièces
+        jointes (`FuncMarkMessageAttachmentsForPurgePG`), émission Write-Behind `ActionHardDelete`
+        (`redis.EnqueueDB`), éviction L1 en batch `Pipeline` (`UNLINK` message/médias
+        + `ZRem` `MessagesIndex`) et diffusion WebSocket `message.deleted`.\n4. **Réponse
+        :**\n- Renvoi HTTP 200 OK avec `gdpr_models.AdminRedactMessageOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou mode de caviardage
+        invalide:**\n- Trigger: JSON invalide, `conversation_id <= 0`, `message_id
+        <= 0`, `legal_basis_ref` vide ou `redact_mode` inconnu.\n- Execution stage:
+        Binding GIN du handler ou `AdminRedactMessageInput.Validate()`.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT administrateur
+        est invalide/expiré.\n- Execution stage: Middleware d'authentification ou
+        `pkg.GetUserIDFromContext`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'appelant
+        ne dispose pas du Grade 4 ou n'accède pas via le tunnel WireGuard requis.\n-
+        Execution stage: Middleware de contrôle d'accès administrateur.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n\U0001F7E4
+        **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Message introuvable:**\n-
+        Trigger: Le message ciblé n'existe pas dans la conversation spécifiée.\n-
+        Execution stage: `postgres.FuncRedactMessageContentPG` ou `postgres.FuncMarkMessageAttachmentsForPurgePG`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeNotFound`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] Erreur
+        d'infrastructure inattendue:**\n- Trigger: Échec d'écriture de l'audit CNIL
+        (fail-closed), panne PostgreSQL ou échec d'enfilement Redis `EnqueueDB`.\n-
+        Execution stage: Exécution profonde du service métier `AdminRedactMessageService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -7950,10 +8029,45 @@ paths:
     post:
       consumes:
       - application/json
-      description: Liste les effacements `COMPLETED` depuis `since_ms`, détecte tout
+      description: "Liste les effacements `COMPLETED` depuis `since_ms`, détecte tout
         compte éventuellement ressuscité après une restauration de sauvegarde PostgreSQL,
         et relance immédiatement sa purge définitive (avec support `dry_run` et audit
-        obligatoire).
+        obligatoire).\n\n**Authentication & Authorization:**\n- Authentication requirements:
+        Route d'administration critique (Disaster Recovery) nécessitant un JWT valide,
+        une signature HMAC (`X-Signature`, `X-Timestamp`) et un accès réseau WireGuard.\n-
+        Required permissions or roles: Administrateur Grade 4.\n\n**Execution Workflow:**\n1.
+        **Validation Synchrone :**\n- Extraction de l'identifiant administrateur depuis
+        le contexte JWT (`pkg.GetUserIDFromContext`).\n- Binding JSON vers `gdpr_models.AdminReplayErasuresInput`
+        et validation (`since_ms >= 0`, `legal_basis_ref` obligatoire).\n2. **Audit
+        CNIL Obligatoire (Fail-Closed) :**\n- Insertion synchrone dans `compliance.vault_access_audit`
+        (`AuditActionReplayErasures`) avant toute lecture ou rejeu.\n3. **Détection
+        Ensembliste Anti-Résurrection :**\n- Extraction des demandes `COMPLETED` depuis
+        `since_ms` (`postgres.FuncListCompletedErasuresSince`).\n- Vérification par
+        lot en une seule requête SQL (`postgres.FuncCheckUsersExistPG` via `WHERE
+        id = ANY($1)`) des utilisateurs encore présents dans `auth.users`.\n4. **Rejeu
+        de Purge ou Mode Dry-Run :**\n- Si `dry_run == false`, création d'une demande
+        `ErasureTypeAdminForced` (`FuncCreateErasureRequest`), désactivation L3, révocation
+        des sessions L3 et purge L1 en batch `UNLINK` exécutées en parallèle pour
+        chaque compte ressuscité.\n- Renvoi HTTP 200 OK avec `gdpr_models.AdminReplayErasuresOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou paramètres invalides:**\n-
+        Trigger: JSON invalide, `since_ms < 0` ou `legal_basis_ref` manquant.\n- Execution
+        stage: Binding GIN du handler ou `AdminReplayErasuresInput.Validate()`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT administrateur
+        est invalide/expiré.\n- Execution stage: Middleware d'authentification ou
+        `pkg.GetUserIDFromContext`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'appelant
+        ne dispose pas du Grade 4 ou n'accède pas via le tunnel WireGuard requis.\n-
+        Execution stage: Middleware de contrôle d'accès administrateur.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] Erreur
+        d'infrastructure inattendue:**\n- Trigger: Échec d'écriture de l'audit CNIL
+        (fail-closed) ou panne PostgreSQL lors du listing/rejeu des effacements.\n-
+        Execution stage: Exécution profonde du service métier `AdminReplayErasuresService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8007,10 +8121,47 @@ paths:
     post:
       consumes:
       - application/json
-      description: Déchiffre à la volée (AES-256-GCM) `compliance.lcen_identity_vault`,
+      description: "Déchiffre à la volée (AES-256-GCM) `compliance.lcen_identity_vault`,
         agrège `compliance.lcen_activity_logs` et `moderation.legal_holds` actifs,
         avec journalisation CNIL obligatoire dans `compliance.vault_access_audit`
-        (zéro PII dans les logs applicatifs).
+        (zéro PII dans les logs applicatifs).\n\n**Authentication & Authorization:**\n-
+        Authentication requirements: Route d'administration judiciaire nécessitant
+        un JWT valide, une signature HMAC (`X-Signature`, `X-Timestamp`) et un accès
+        réseau WireGuard.\n- Required permissions or roles: Administrateur Grade 4
+        habilité aux réquisitions judiciaires LCEN.\n\n**Execution Workflow:**\n1.
+        **Validation Synchrone :**\n- Extraction de l'identifiant administrateur depuis
+        le contexte JWT (`pkg.GetUserIDFromContext`).\n- Binding JSON vers `gdpr_models.AdminRequisitionExportInput`
+        et validation (`user_id > 0` ou `email` non vide, `legal_basis_ref` obligatoire).\n2.
+        **Audit CNIL Obligatoire (Fail-Closed) :**\n- Initialisation/récupération
+        du chiffreur coffre (`compliance_service.LoadVaultCryptoFromEnv`) et calcul
+        éventuel du HMAC-SHA256 de `input.Email`.\n- Insertion synchrone dans `compliance.vault_access_audit`
+        (`AuditActionExportRequisition`) **avant** toute lecture ou déchiffrement
+        du coffre.\n3. **Lecture et Déchiffrement AES-256-GCM du Coffre :**\n- Chargement
+        de l'enregistrement `compliance.lcen_identity_vault` (`postgres.FuncGetLCENIdentityVault`).\n-
+        Déchiffrement à la volée (`vc.DecryptJSON`) de `CivilIdentityEnc` et `AccountMetaEnc`
+        sans jamais journaliser de PII.\n4. **Agrégation Parallèle des Logs LCEN et
+        Legal Holds :**\n- Lecture concurrente de `postgres.FuncQueryLCENActivityLogs`
+        et `postgres.FuncListActiveLegalHoldsForUser` pour `targetUserID`.\n- Assemblage
+        et renvoi HTTP 200 OK de `gdpr_models.AdminRequisitionExportOutput`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou critères incomplets:**\n-
+        Trigger: JSON invalide, absence simultanée de `user_id` et `email`, ou `legal_basis_ref`
+        manquant.\n- Execution stage: Binding GIN du handler ou `AdminRequisitionExportInput.Validate()`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT administrateur
+        est invalide/expiré.\n- Execution stage: Middleware d'authentification ou
+        `pkg.GetUserIDFromContext`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'appelant
+        ne dispose pas du Grade 4 ou n'accède pas via le tunnel WireGuard requis.\n-
+        Execution stage: Middleware de contrôle d'accès administrateur.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeVaultCryptoError]
+        Erreur d'infrastructure ou de déchiffrement:**\n- Trigger: Clé coffre absente/invalide,
+        échec de l'audit CNIL (fail-closed), erreur de déchiffrement AES-256-GCM ou
+        panne PostgreSQL.\n- Execution stage: Exécution du service métier `AdminExportRequisitionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8064,21 +8215,39 @@ paths:
     delete:
       consumes:
       - application/json
-      description: |-
-        Permet exclusivement à un Administrateur de supprimer un ou plusieurs Points d'Intérêt (`[]POI_IDs`). Purge immédiatement les objets du cache Redis L1 (`POIs`) ainsi que leurs entrées dans l'index spatial Redis GEO (`POIsGeo` via `ZREM`), puis ordonnance la suppression asynchrone en PostgreSQL L3 (`TargetPostgres`).
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée Admin (JWT + HMAC + WireGuard).
-        - Required permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).
-        - Relevant middleware: JWTMiddleware, HMACMiddleware, AdminGuard.
-
-        **Request Contract:**
-        - Required fields: `poi_ids` (`[]int64`, min 1) dans `map_models.DeletePOIInput`.
-        - Validation rules: Tous les identifiants doivent être strictement positifs.
-
-        **Success Behavior:**
-        - HTTP status: 200 OK
-        - Response body: JSON `map_models.DeletePOIOutput`.
+      description: "Permet exclusivement à un Administrateur de supprimer logiquement
+        (Soft Delete) un ou plusieurs Points d'Intérêt (`[]POI_IDs`). Purge immédiatement
+        les objets du cache Redis L1 (`POIs`), leurs entrées dans l'index spatial
+        Redis GEO (`POIsGeo` via `ZREM`) et les avis associés, puis ordonnance la
+        suppression logique asynchrone en PostgreSQL L3 (`TargetPostgres`).\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route sécurisée Admin nécessitant
+        un JWT valide, une signature HMAC valide et l'accès réseau WireGuard.\n- Required
+        permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).\n\n**Execution
+        Workflow:**\n1. **Validation Synchrone & Contrôle d'Accès :**\n- Extraction
+        de l'ID administrateur (`pkg.GetUserIDFromContext`) et vérification du privilège
+        Admin (`ensureAdminPrivilege`).\n- Binding JSON GIN et validation de la liste
+        `poi_ids` (non vide, identifiants strictement positifs).\n2. **Purge Synchrone
+        L1 :**\n- Suppression dédupliquée des objets POIs dans Redis (`UNLINK`), retrait
+        de l'index GEO (`ZREM`) et purge des avis textuels associés (`PurgePOIReviewsFromL1`).\n3.
+        **Persistance Write-Behind & Réponse :**\n- Envoi groupé (`redis.EnqueueDBBatch`)
+        des événements Soft Delete (`visibility = -1`) et des logs de conformité LCEN
+        vers PostgreSQL L3.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
+        **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload] Requête mal formatée
+        ou identifiants invalides:**\n- Trigger: JSON invalide, liste `poi_ids` vide
+        ou contenant un identifiant `<= 0`.\n- Execution stage: Validation GIN / `DeletePOIInput.Validate`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT a
+        expiré.\n- Execution stage: Middleware global d'authentification.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0
+        **403 Forbidden:**\n\n- **[numan_error.CodeForbidden] Privilèges insuffisants:**\n-
+        Trigger: L'utilisateur authentifié ne possède pas le grade Administrateur.\n-
+        Execution stage: Contrôle d'accès Admin (`AdminGuard` / `ensureAdminPrivilege`).\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] Erreur
+        de service ou de cache inattendue:**\n- Trigger: Panne Redis L1 ou échec du
+        bus Write-Behind.\n- Execution stage: Exécution du service métier `map_service.DeletePOIsService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8117,7 +8286,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "403":
-          description: Forbidden (Admin only)
+          description: Forbidden
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -8132,21 +8301,41 @@ paths:
     post:
       consumes:
       - application/json
-      description: |-
-        Permet exclusivement à un Administrateur d'importer en masse des Points d'Intérêt (POIs). Valide l'intégralité du lot, génère les identifiants Snowflake manquants, met à jour de manière synchrone l'Object Cache Redis L1 (`POIs`, TTL 0) ainsi que l'index spatial Redis GEO (`POIsGeo`, TTL 0), puis ordonnance la persistance asynchrone Write-Behind vers PostgreSQL L3 (`TargetPostgres`).
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée Admin. Requiert un JWT valide, une signature HMAC valide et l'appartenance au sous-réseau WireGuard.
-        - Required permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).
-        - Relevant middleware: JWTMiddleware, HMACMiddleware, AdminGuard.
-
-        **Request Contract:**
-        - Required fields: `pois` (`[]map_models.CreatePOIItemInput`, min 1, max 1000).
-        - Validation rules: Chaque POI doit avoir un `title` non vide, une `description` <= 500 caractères et des coordonnées WGS84 valides.
-
-        **Success Behavior:**
-        - HTTP status: 200 OK
-        - Response body: JSON `map_models.ImportPOIsOutput`.
+      description: "Permet exclusivement à un Administrateur d'importer en masse des
+        Points d'Intérêt (POIs). Valide l'intégralité du lot, génère les identifiants
+        Snowflake manquants, met à jour de manière synchrone l'Object Cache Redis
+        L1 (`POIs`) ainsi que l'index spatial Redis GEO (`POIsGeo`), puis ordonnance
+        la persistance asynchrone Write-Behind vers PostgreSQL L3 (`TargetPostgres`).\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route sécurisée Admin nécessitant
+        un JWT valide, une signature HMAC valide et l'accès réseau WireGuard.\n- Required
+        permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).\n\n**Execution
+        Workflow:**\n1. **Validation Synchrone & Contrôle d'Accès :**\n- Extraction
+        de l'ID administrateur (`pkg.GetUserIDFromContext`) et vérification du privilège
+        Admin (`ensureAdminPrivilege`).\n- Binding JSON GIN et validation du lot (`pois`,
+        1 à 1000 éléments).\n2. **Préparation & Validation Métier :**\n- Génération
+        des identifiants Snowflake manquants, détection des doublons dans le lot et
+        validation complète de chaque `POIPayload`.\n3. **Écriture Synchrone L1 :**\n-
+        Enregistrement groupé dans l'Object Cache Redis (`SetManyRaw`) et indexation
+        spatiale atomique (`GEOADD`) dans `POIsGeo`.\n4. **Persistance Write-Behind
+        & Réponse :**\n- Envoi en un seul pipeline (`redis.EnqueueDBBatch`) vers PostgreSQL
+        L3 et construction des vues `POIView`.\n\n**Error Responses & Reproduction
+        Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload]
+        Requête mal formatée ou lot invalide:**\n- Trigger: JSON invalide, liste `pois`
+        vide/hors limite, doublon d'ID ou coordonnées WGS84 invalides.\n- Execution
+        stage: Validation GIN / `ImportPOIsInput.Validate` / `POIPayload.Validate`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT a
+        expiré.\n- Execution stage: Middleware global d'authentification.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0
+        **403 Forbidden:**\n\n- **[numan_error.CodeForbidden] Privilèges insuffisants:**\n-
+        Trigger: L'utilisateur authentifié ne possède pas le grade Administrateur.\n-
+        Execution stage: Contrôle d'accès Admin (`AdminGuard` / `ensureAdminPrivilege`).\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeForbidden`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] Erreur
+        de service ou de cache inattendue:**\n- Trigger: Panne Redis L1 ou échec du
+        bus Write-Behind.\n- Execution stage: Exécution du service métier `map_service.ImportPOIsService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8185,7 +8374,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "403":
-          description: Forbidden (Admin only)
+          description: Forbidden
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -8200,21 +8389,41 @@ paths:
     post:
       consumes:
       - application/json
-      description: |-
-        Permet exclusivement à un Administrateur d'ajouter un ou plusieurs Points d'Intérêt sur la carte de découverte. Met à jour de manière synchrone l'Object Cache Redis L1 (`POIs`, TTL 0) et l'index spatial Redis GEO (`POIsGeo`, TTL 0), puis ordonnance l'insertion asynchrone vers PostgreSQL L3 (`TargetPostgres`).
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée Admin (JWT + HMAC + WireGuard).
-        - Required permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).
-        - Relevant middleware: JWTMiddleware, HMACMiddleware, AdminGuard.
-
-        **Request Contract:**
-        - Accepts a single POI object at root or a batch under `pois` (`map_models.SetPOIInput`).
-        - Validation rules: `title` requis, `description` <= 500 caractères, coordonnées WGS84 valides.
-
-        **Success Behavior:**
-        - HTTP status: 200 OK
-        - Response body: JSON `map_models.SetPOIOutput`.
+      description: "Permet exclusivement à un Administrateur d'ajouter un ou plusieurs
+        Points d'Intérêt sur la carte de découverte. Met à jour de manière synchrone
+        l'Object Cache Redis L1 (`POIs`) et l'index spatial Redis GEO (`POIsGeo`),
+        puis ordonnance l'insertion asynchrone vers PostgreSQL L3 (`TargetPostgres`).\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route sécurisée Admin nécessitant
+        un JWT valide, une signature HMAC valide et l'accès réseau WireGuard.\n- Required
+        permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).\n\n**Execution
+        Workflow:**\n1. **Validation Synchrone & Contrôle d'Accès :**\n- Extraction
+        de l'ID administrateur (`pkg.GetUserIDFromContext`) et vérification du privilège
+        Admin (`ensureAdminPrivilege`).\n- Binding JSON GIN et validation du payload
+        unitaire ou batch (`SetPOIInput.Validate`).\n2. **Normalisation & Validation
+        Métier :**\n- Normalisation des entrées (`NormalizeItems`), génération des
+        IDs Snowflake manquants et validation de chaque `POIPayload`.\n3. **Écriture
+        Synchrone L1 :**\n- Enregistrement groupé dans l'Object Cache Redis (`SetManyRaw`)
+        et indexation spatiale atomique (`GEOADD`) dans `POIsGeo`.\n4. **Persistance
+        Write-Behind & Réponse :**\n- Envoi groupé (`redis.EnqueueDBBatch`) des créations
+        et logs de conformité LCEN vers PostgreSQL L3, et construction des vues `POIView`.\n\n**Error
+        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
+        **[numan_error.CodeInvalidPayload] Requête mal formatée ou paramètres invalides:**\n-
+        Trigger: JSON invalide, `title` manquant, `description` > 500 caractères ou
+        coordonnées WGS84 invalides.\n- Execution stage: Validation GIN / `SetPOIInput.Validate`
+        / `POIPayload.Validate`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token, ou le JWT a expiré.\n- Execution stage:
+        Middleware global d'authentification.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'utilisateur
+        authentifié ne possède pas le grade Administrateur.\n- Execution stage: Contrôle
+        d'accès Admin (`AdminGuard` / `ensureAdminPrivilege`).\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeForbidden`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service ou de cache inattendue:**\n-
+        Trigger: Panne Redis L1 ou échec du bus Write-Behind.\n- Execution stage:
+        Exécution du service métier `map_service.SetPOIsService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8253,7 +8462,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "403":
-          description: Forbidden (Admin only)
+          description: Forbidden
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -8268,21 +8477,45 @@ paths:
     put:
       consumes:
       - application/json
-      description: |-
-        Permet exclusivement à un Administrateur de modifier un ou plusieurs Points d'Intérêt existants. Met à jour de manière synchrone l'Object Cache Redis L1 (`POIs`) ainsi que la position dans l'index spatial Redis GEO (`POIsGeo`), puis ordonnance la mise à jour asynchrone vers PostgreSQL L3 (`TargetPostgres`).
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée Admin (JWT + HMAC + WireGuard).
-        - Required permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).
-        - Relevant middleware: JWTMiddleware, HMACMiddleware, AdminGuard.
-
-        **Request Contract:**
-        - Accepts a single POI update at root (`id` > 0) or a batch under `pois` (`map_models.UpdatePOIInput`).
-        - Validation rules: `id` strictement positif, `description` <= 500 caractères, coordonnées WGS84 valides.
-
-        **Success Behavior:**
-        - HTTP status: 200 OK
-        - Response body: JSON `map_models.UpdatePOIOutput`.
+      description: "Permet exclusivement à un Administrateur de modifier un ou plusieurs
+        Points d'Intérêt existants. Met à jour de manière synchrone l'Object Cache
+        Redis L1 (`POIs`) ainsi que la position dans l'index spatial Redis GEO (`POIsGeo`),
+        puis ordonnance la mise à jour asynchrone vers PostgreSQL L3 (`TargetPostgres`).\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route sécurisée Admin nécessitant
+        un JWT valide, une signature HMAC valide et l'accès réseau WireGuard.\n- Required
+        permissions or roles: Grade Administrateur (`UserGradeAdmin = 4`).\n\n**Execution
+        Workflow:**\n1. **Validation Synchrone & Contrôle d'Accès :**\n- Extraction
+        de l'ID administrateur (`pkg.GetUserIDFromContext`) et vérification du privilège
+        Admin (`ensureAdminPrivilege`).\n- Binding JSON GIN et validation du payload
+        de patch (`UpdatePOIInput.Validate`).\n2. **Chargement de l'État Actuel (L1
+        -> L3) :**\n- Récupération en lot depuis l'Object Cache L1 (`MGET`) et réhydratation
+        sélective depuis PostgreSQL L3 (`FuncGetPOIsByIDs`) pour les cache misses.\n3.
+        **Application des Modifications & Validation :**\n- Fusion des champs modifiés
+        sur chaque `POIPayload` existant et revalidation métier complète.\n4. **Écriture
+        Synchrone L1 & Write-Behind :**\n- Mise à jour groupée dans `POIs` (`SetManyRaw`)
+        et `POIsGeo` (`GEOADD`), puis envoi en un seul pipeline (`redis.EnqueueDBBatch`)
+        vers PostgreSQL L3.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
+        **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload] Requête mal formatée
+        ou paramètres invalides:**\n- Trigger: JSON invalide, `id <= 0`, `description`
+        > 500 caractères ou coordonnées WGS84 invalides.\n- Execution stage: Validation
+        GIN / `UpdatePOIInput.Validate` / `POIPayload.Validate`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token, ou le JWT a expiré.\n- Execution stage:
+        Middleware global d'authentification.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E0 **403 Forbidden:**\n\n-
+        **[numan_error.CodeForbidden] Privilèges insuffisants:**\n- Trigger: L'utilisateur
+        authentifié ne possède pas le grade Administrateur.\n- Execution stage: Contrôle
+        d'accès Admin (`AdminGuard` / `ensureAdminPrivilege`).\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeForbidden`\n\n\U0001F7E4 **404 Not Found:**\n\n-
+        **[numan_error.CodeNotFound] Ressource introuvable:**\n- Trigger: L'un des
+        POIs ciblés n'existe pas ou a été soft-deleted.\n- Execution stage: Vérification
+        d'existence dans `map_service.UpdatePOIsService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeNotFound`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service ou de cache inattendue:**\n-
+        Trigger: Panne Redis L1 ou échec du bus Write-Behind.\n- Execution stage:
+        Exécution du service métier `map_service.UpdatePOIsService`.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -8321,11 +8554,11 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "403":
-          description: Forbidden (Admin only)
+          description: Forbidden
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "404":
-          description: POI Not Found
+          description: Not Found
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -13532,20 +13765,19 @@ paths:
         : décalage 0-based dans le classement assemblé. Défaut `0`, bornes strictes
         `[0, 500]`.\n- `lang` (`string`, optionnel) : code langue ISO 639-1 supporté
         (`fr`, `en`, `es`, `it`, `pt`, `de`, `nl`, `ru`, `ar`, insensible à la casse/espaces).
-        Si omis ou vide, la langue est résolue automatiquement depuis `UserSettings.DisplayAndContent.Language`,
-        puis repli déterministe sur `\"fr\"`. Les locales composées (ex: `\"fr-FR\"`)
-        et `\"un\"` sont rejetées.\n\n**Execution Workflow:**\n1. **Extraction d'identité
-        et binding JSON (Handler) :**\n- Extraction de `callerID` via `pkg.GetUserIDFromContext(c)`.
+        Si omis ou vide, repli déterministe sur `\"fr\"`. Les locales composées (ex:
+        `\"fr-FR\"`) et `\"un\"` sont rejetées.\n\n**Execution Workflow:**\n1. **Extraction
+        d'identité et binding JSON (Handler) :**\n- Extraction de `callerID` via `pkg.GetUserIDFromContext(c)`.
         Rejet `401` (`CodeUserIsNotIdentified`) si absent ou `<= 0`.\n- Désérialisation
-        du JSON via `c.ShouldBindJSON(&input)` ; `io.EOF` est toléré pour permettre
+        du JSON via `jsoncodec.BindJSON(c, &input)` ; `io.EOF` est toléré pour permettre
         un appel sans body, tout autre JSON malformé est rejeté en `400` (`CodeInvalidPayload`).\n2.
         **Validation métier et résolution linguistique (`community_recommendation_service.GetCommunityRecommendations`)
         :**\n- Validation stricte via `input.Validate()` : bornes de `limit` (`0`
         = défaut `20`, sinon `1..50`), bornes de `offset` (`0..500`), et vérification
         de `lang` contre la whitelist centrale (`variables.NormalizeCommunityLang`).\n-
-        Résolution de `resolvedLang` : `input.Lang` explicite → `object_cache_service.GetUserSettingsCascade(callerID)`
-        → défaut `\"fr\"`.\n3. **Lecture du classement global précalculé (L1 Redis)
-        :**\n- Lecture complète du ZSET `community:reco:ranked:{lang}` (`cache_service.GetRankedCommunitiesByLang`,
+        Résolution de `resolvedLang` : `input.Lang` explicite → défaut `\"fr\"`.\n3.
+        **Lecture du classement global précalculé (L1 Redis) :**\n- Lecture complète
+        du ZSET `community:reco:ranked:{lang}` (`cache_service.GetRankedCommunitiesByLang`,
         ordre décroissant de `S_global`). En cas d'indisponibilité Redis, échec `500`
         (`CodeCacheError`).\n4. **Personnalisation par affinité amis de degré 1 (dégradation
         gracieuse) :**\n- Chargement des amis directs de l'utilisateur depuis `SpeedRelationsIndex`
@@ -13957,19 +14189,20 @@ paths:
         du propriétaire cible en cas de délégation par un Modérateur/Administrateur.\n\n**Execution
         Workflow:**\n1. **Extraction d'identité et binding JSON (Handler) :**\n- Extraction
         de `callerID` via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`)
-        si absent.\n- Binding GIN via `c.ShouldBindJSON(&input)` (`title` et `lang`
-        obligatoires).\n2. **Validation métier et normalisation linguistique (`conversation_service.CreateCommunity`)
-        :**\n- Contrôle via `input.Validate()` (longueur `title`, `lang` supporté
-        via `variables.NormalizeCommunityLang`, `owner_id >= 0`, `settings.Validate()`,
-        `external_link.Validate()`).\n3. **Contrôle du grade, du quota et de la délégation
-        :**\n- Chargement du profil appelant via `cache_service.GetUserLite(callerID)`.
-        Rejet `404` si introuvable.\n- Rejet `403` si `grade < CommunityMinCreationGrade`
-        ou si un Collaborateur a atteint `MaxPublicCommunitiesColl`.\n- Si `owner_id
-        != 0 && owner_id != callerID` : rejet `403` si `grade < UserGradeModerator`,
-        rejet `400` si l'utilisateur cible n'existe pas.\n4. **Initialisation des
-        payloads et validation domaine :**\n- Génération des IDs Snowflake (`ConversationPayload`
-        Type 3 avec `Lang` normalisé, `MemberPayload` Owner, et éventuellement `MemberPayload`
-        Normal pour l'admin délégateur) puis `Validate()` sur chaque entité.\n5. **Indexation
+        si absent.\n- Binding GIN via `jsoncodec.BindJSON(c, &input)` (`title` et
+        `lang` obligatoires).\n2. **Validation métier et normalisation linguistique
+        (`conversation_service.CreateCommunity`) :**\n- Contrôle via `input.Validate()`
+        (longueur `title`, `lang` supporté via `variables.NormalizeCommunityLang`,
+        `owner_id >= 0`, `settings.Validate()`, `external_link.Validate()`).\n3. **Contrôle
+        du grade, du quota et de la délégation :**\n- Chargement du profil appelant
+        via `cache_service.GetUserLite(callerID)`. Rejet `404` si introuvable.\n-
+        Rejet `403` si `grade < CommunityMinCreationGrade` ou si un Collaborateur
+        a atteint `MaxPublicCommunitiesColl`.\n- Si `owner_id != 0 && owner_id !=
+        callerID` : rejet `403` si `grade < UserGradeModerator`, rejet `400` si l'utilisateur
+        cible n'existe pas.\n4. **Initialisation des payloads et validation domaine
+        :**\n- Génération des IDs Snowflake (`ConversationPayload` Type 3 avec `Lang`
+        normalisé, `MemberPayload` Owner, et éventuellement `MemberPayload` Normal
+        pour l'admin délégateur) puis `Validate()` sur chaque entité.\n5. **Indexation
         L1, Speed Cache et Recommandation de Communautés :**\n- Écriture L1 Object
         Cache (`Conversation`, `Member`), réhydratation Speed Cache (`RehydrateConversationItemInSpeedCache`)
         et index de recherche (`StoreCommunityLiteInSpeedCache`).\n- Enregistrement
@@ -14798,7 +15031,7 @@ paths:
         `pin_slot` existants sont préservés intacts.\n\n**Execution Workflow:**\n1.
         **Extraction d'identité et binding JSON (Handler) :**\n- Extraction de `callerID`
         via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`)
-        si absent.\n- Binding GIN via `c.ShouldBindJSON(&input)`.\n2. **Validation
+        si absent.\n- Binding GIN via `jsoncodec.BindJSON(c, &input)`.\n2. **Validation
         métier et contrôle Zero-Trust (`conversation_service.UpdateConversation`)
         :**\n- Validation du DTO (`input.Validate()` : `conversation_id > 0`, `title
         <= 100`, `description <= 500`, `avatar_id >= 0`, `lang` supporté si non vide,
@@ -15290,31 +15523,32 @@ paths:
         de confiance suffisant.\n- Relevant middleware: HMAC Validator, RateLimiter,
         JWT Auth.\n\n**Request Contract:**\n- Required fields: `last_seen_index` (int,
         envoyé dans le corps JSON, 0 pour un premier appel).\n- Optional fields: Le
-        booléen `force` est déduit automatiquement si l'URL se termine par `/force`.\n-
-        Validation rules: Binding JSON classique.\n\n**Execution Workflow:**\n1. **Validation
-        & Extraction** : Vérification du payload JSON et identification de l'appelant.
-        Détection du mode `force` depuis le path de l'URL.\n2. **Profilage** : Chargement
-        du graphe social rapide et de l'ADN algorithmique (télémétrie L1). Refus 404
-        si le profil n'est pas synchronisé.\n3. **Distribution** : Lancement de l'algorithme
-        `HandlePullToRefresh` pour récupérer les IDs de publication depuis des tampons
-        tournants (A/B/C) selon des quotas.\n4. **Hydratation Sécurisée** : Chargement
-        riche des posts, avec filtrage des trous de visibilité et vérification absolue
-        des permissions métier et blocages (Relation L1/L2).\n5. **Pagination** :
-        Mise à jour incrémentale de l'index de pagination `LastSeenIndex`.\n6. **Réponse**
-        : Retourne les posts hydratés, le nouvel index et le tampon actif utilisé
-        (utile pour le debug client).\n\n**Success Behavior:**\n- HTTP status: 200
-        OK\n- Response body: `feed_models.GetFeedOutput`.\n- Persistence guarantees:
-        Lecture et hydratation principalement via ZSET Redis et Object Cache.\n\n**Error
-        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request — Payload
-        invalide**\n- **Trigger:** Le payload JSON de la requête est absent, mal formaté
-        ou ne respecte pas les contraintes de validation du modèle.\n- **Execution
-        stage:** Phase de binding GIN et validation initiale des entrées, avant l'exécution
-        de la logique métier.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n-
-        **Error code:** `numan_error.CodeInvalidPayload` (renvoyé dans le champ JSON
-        `code`).\n\n\U0001F7E0 **401 Unauthorized — Authentification échouée**\n-
-        **Trigger:** Le token JWT est absent, invalide ou le contexte utilisateur
-        est introuvable.\n- **Execution stage:** Middleware d'authentification ou
-        fonction `pkg.GetUserIDFromContext`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n-
+        booléen `force` est déduit automatiquement si l'URL se termine par `/force`.
+        Le champ `lang` (int, optionnel) permet de spécifier la langue du feed (0=fr,
+        1=en, ... ; défaut `fr` si omis).\n- Validation rules: Binding JSON classique.\n\n**Execution
+        Workflow:**\n1. **Validation & Extraction** : Vérification du payload JSON
+        et identification de l'appelant. Détection du mode `force` depuis le path
+        de l'URL.\n2. **Profilage** : Chargement du graphe social rapide et de l'ADN
+        algorithmique (télémétrie L1). Refus 404 si le profil n'est pas synchronisé.\n3.
+        **Distribution** : Lancement de l'algorithme `HandlePullToRefresh` pour récupérer
+        les IDs de publication depuis des tampons tournants (A/B/C) selon des quotas.\n4.
+        **Hydratation Sécurisée** : Chargement riche des posts, avec filtrage des
+        trous de visibilité et vérification absolue des permissions métier et blocages
+        (Relation L1/L2).\n5. **Pagination** : Mise à jour incrémentale de l'index
+        de pagination `LastSeenIndex`.\n6. **Réponse** : Retourne les posts hydratés,
+        le nouvel index et le tampon actif utilisé (utile pour le debug client).\n\n**Success
+        Behavior:**\n- HTTP status: 200 OK\n- Response body: `feed_models.GetFeedOutput`.\n-
+        Persistence guarantees: Lecture et hydratation principalement via ZSET Redis
+        et Object Cache.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
+        **400 Bad Request — Payload invalide**\n- **Trigger:** Le payload JSON de
+        la requête est absent, mal formaté ou ne respecte pas les contraintes de validation
+        du modèle.\n- **Execution stage:** Phase de binding GIN et validation initiale
+        des entrées, avant l'exécution de la logique métier.\n- **Response:** Structure
+        JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeInvalidPayload`
+        (renvoyé dans le champ JSON `code`).\n\n\U0001F7E0 **401 Unauthorized — Authentification
+        échouée**\n- **Trigger:** Le token JWT est absent, invalide ou le contexte
+        utilisateur est introuvable.\n- **Execution stage:** Middleware d'authentification
+        ou fonction `pkg.GetUserIDFromContext`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n-
         **Error code:** `numan_error.CodeUnauthorized` (renvoyé dans le champ JSON
         `code`).\n\n⚫ **404 Not Found — Aucun Post ou Télémétrie absente**\n- **Trigger:**
         Soit le profil de télémétrie de l'utilisateur n'est pas synchronisé (`ConfidenceScore
@@ -17090,31 +17324,34 @@ paths:
         BYBOX`), hydrate les entités depuis l'Object Cache Redis L1 (`MGET`), déclenche
         une auto-guérison sélective depuis PostgreSQL L3 en cas de cache miss et résout
         les URLs signées des médias en lot.\n\n**Authentication & Authorization:**\n-
-        Authentication requirements: Route sécurisée. Requiert un JWT valide et une
-        signature HMAC valide.\n- Required permissions or roles: Tout utilisateur
-        authentifié.\n- Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware,
-        JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.\n\n**Request
-        Contract:**\n- Required fields: `sw_lat` (float64), `sw_lng` (float64), `ne_lat`
-        (float64), `ne_lng` (float64) dans `map_models.GetPoisInBBoxInput`.\n- Validation
-        rules: `sw_lat <= ne_lat`, `sw_lng <= ne_lng`, latitudes dans `[-90, 90]`,
-        longitudes dans `[-180, 180]`.\n\n**Execution Workflow:**\n1. Extraction de
-        l'identifiant de l'appelant (`callerID`) depuis le contexte Gin.\n2. Parsing
-        et validation du corps JSON (`c.ShouldBindJSON`).\n3. Délégation à `map_service.GetPOIsInBBoxService`.\n4.
-        Recherche spatiale L1 dans Redis GEO (`POIsGeo`) et MGET sur `POIs`.\n5. Auto-guérison
-        L3 (`postgres.FuncGetPOIsByIDs` / `postgres.FuncGetPOIsInBBox`) si nécessaire.\n6.
-        Résolution groupée des médias (`media_service.FormatMediaViewsCascade`) et
-        construction des vues `POIView`.\n7. Renvoi du DTO `map_models.GetPoisInBBoxOutput`.\n\n**Success
-        Behavior:**\n- HTTP status: 200 OK\n- Response body: JSON `map_models.GetPoisInBBoxOutput`
-        contenant le tableau `pois` (`[]map_models.POIView`).\n\n**Error Responses
-        & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n- **[INVALID_PAYLOAD]
-        Malformed JSON or invalid bounding box coordinates:**\n- Trigger: JSON malformé,
-        coordonnées hors bornes WGS84 ou `sw_lat > ne_lat` / `sw_lng > ne_lng`.\n-
-        Response: `numan_error.PublicErrorResponse` (`numan_error.CodeInvalidPayload`).\n\n\U0001F510
-        **401 Unauthorized:**\n- **[UNAUTHORIZED] Missing or invalid JWT:**\n- Trigger:
-        Token JWT absent ou invalide dans le contexte.\n- Response: `numan_error.PublicErrorResponse`
-        (`numan_error.CodeUnauthorized`).\n\n⚫ **500 Internal Server Error:**\n- **[DATABASE_ERROR
-        / CACHE_ERROR] Storage failure:**\n- Trigger: Indisponibilité simultanée de
-        Redis L1 et PostgreSQL L3.\n- Response: `numan_error.PublicErrorResponse`."
+        Authentication requirements: Route sécurisée nécessitant un token JWT valide
+        et une signature HMAC valide.\n- Required permissions or roles: Tout utilisateur
+        authentifié.\n\n**Execution Workflow:**\n1. **Validation Synchrone :**\n-
+        Extraction de l'ID de l'utilisateur requérant depuis le contexte Gin (`pkg.GetUserIDFromContext`).\n-
+        Binding JSON GIN et validation géométrique stricte de la Bounding Box WGS84
+        (`sw_lat <= ne_lat`, `sw_lng <= ne_lng`).\n2. **Recherche Spatiale & Hydratation
+        L1 :**\n- Requête spatiale L1 dans Redis GEO (`POIsGeo` via `GEOSEARCH BYBOX`).\n-
+        Hydratation en lot depuis l'Object Cache Redis L1 (`POIs` via `MGET`).\n3.
+        **Auto-Guérison Sélective L3 -> L1 :**\n- En cas de cache miss partiel ou
+        de cold cache GEO, récupération depuis PostgreSQL L3 (`FuncGetPOIsByIDs` /
+        `FuncGetPOIsInBBox`) et réhydratation de L1.\n4. **Filtrage, Tri & Résolution
+        Groupée des Médias :**\n- Filtrage de visibilité, déduplication, bornage exact
+        WGS84 et tri déterministe (note décroissante, ID croissant).\n- Résolution
+        groupée des médias sans N+1 (`media_service.FormatMediaViewsCascade`) et assemblage
+        de `GetPoisInBBoxOutput`.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
+        **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload] Requête mal formatée
+        ou coordonnées invalides:**\n- Trigger: JSON malformé, coordonnées hors bornes
+        WGS84 ou `sw_lat > ne_lat` / `sw_lng > ne_lng`.\n- Execution stage: Validation
+        GIN / `GetPoisInBBoxInput.Validate`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token, ou le JWT a expiré.\n- Execution stage:
+        Middleware global d'authentification.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service ou de stockage inattendue:**\n-
+        Trigger: Indisponibilité simultanée de Redis L1 et PostgreSQL L3, ou timeout
+        critique.\n- Execution stage: Exécution du service métier `map_service.GetPOIsInBBoxService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -17145,7 +17382,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_map_models.GetPoisInBBoxOutput'
         "400":
-          description: Invalid Payload or Coordinates
+          description: Invalid Payload
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "401":
@@ -17163,13 +17400,41 @@ paths:
     delete:
       consumes:
       - application/json
-      description: |-
-        Supprime la note ou l'avis de l'utilisateur appelant sur le POI spécifié, purge le cache L1, recalcule la moyenne pondérée et le compteur en RAM, et programme la suppression asynchrone + décrémentation batchée vers PostgreSQL L3.
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée. Requiert un JWT valide et une signature HMAC valide.
-        - Required permissions or roles: Tout utilisateur authentifié (propriétaire de l'avis).
-        - Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware, JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.
+      description: "Supprime la note ou l'avis de l'utilisateur appelant sur le POI
+        spécifié, purge le cache L1, recalcule la moyenne pondérée et le compteur
+        en RAM, et programme la suppression asynchrone + décrémentation batchée vers
+        PostgreSQL L3.\n\n**Authentication & Authorization:**\n- Authentication requirements:
+        Route sécurisée nécessitant un token JWT valide et une signature HMAC valide.\n-
+        Required permissions or roles: Tout utilisateur authentifié (propriétaire
+        de l'avis).\n\n**Execution Workflow:**\n1. **Validation Synchrone :**\n- Extraction
+        de l'ID de l'utilisateur requérant depuis le contexte (`pkg.GetUserIDFromContext`).\n-
+        Binding JSON GIN et validation du payload (`poi_id > 0`).\n2. **Vérification
+        d'Existence :**\n- Résolution du POI parent (`L1 -> L3`) et de l'avis unique
+        de l'appelant (`findUserPOIReview`).\n3. **Purge L1 & Recalcul des Compteurs
+        :**\n- Suppression synchrone de l'objet avis (`POIReviews`), de l'index utilisateur
+        (`POIReviewUserIndex`) et du ZSET textuel (`POIReviewsByPOI`).\n- Recalcul
+        déterministe de la note moyenne et du compteur sur le `POIPayload` en Object
+        Cache L1 (sans `GEOADD`).\n4. **Persistance Asynchrone Write-Behind :**\n-
+        Envoi groupé (`redis.EnqueueDBBatch`) du Soft Delete (`visibility = -1`) et
+        du log de conformité LCEN vers PostgreSQL L3, et enregistrement du delta négatif
+        dans l'Interaction Worker.\n\n**Error Responses & Reproduction Conditions:**\n\n\U0001F534
+        **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload] Requête mal formatée
+        ou paramètres invalides:**\n- Trigger: JSON malformé ou `poi_id <= 0`.\n-
+        Execution stage: Validation GIN / `DeletePOIReviewInput.Validate`.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
+        **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Jeton invalide
+        ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token, ou le JWT a
+        expiré.\n- Execution stage: Middleware global d'authentification.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E4
+        **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Ressource introuvable:**\n-
+        Trigger: Le Point d'Intérêt ciblé ou l'avis de l'utilisateur sur ce POI n'existe
+        pas.\n- Execution stage: Résolution du POI parent ou de l'avis utilisateur
+        (`findUserPOIReview`).\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeNotFound`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service ou de cache inattendue:**\n-
+        Trigger: Panne Redis L1 ou échec du bus Write-Behind.\n- Execution stage:
+        Exécution du service métier `map_service.DeletePOIReviewService`.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -17208,7 +17473,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "404":
-          description: POI or Review Not Found
+          description: Not Found
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -17222,13 +17487,39 @@ paths:
     post:
       consumes:
       - application/json
-      description: |-
-        Retourne la liste paginée des avis contenant un commentaire textuel (`content != ""`) pour un POI donné. Les notes pures sans texte sont strictement ignorées.
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée. Requiert un JWT valide et une signature HMAC valide.
-        - Required permissions or roles: Tout utilisateur authentifié.
-        - Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware, JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.
+      description: "Retourne la liste paginée des avis contenant un commentaire textuel
+        (`content != \"\"`) pour un POI donné. Les notes pures sans texte sont strictement
+        ignorées à l'affichage.\n\n**Authentication & Authorization:**\n- Authentication
+        requirements: Route sécurisée nécessitant un token JWT valide et une signature
+        HMAC valide.\n- Required permissions or roles: Tout utilisateur authentifié.\n\n**Execution
+        Workflow:**\n1. **Validation Synchrone :**\n- Extraction de l'ID de l'utilisateur
+        requérant depuis le contexte (`pkg.GetUserIDFromContext`).\n- Binding JSON
+        GIN et validation des paramètres (`poi_id > 0`, `limit`, `offset`).\n2. **Contrôle
+        d'Existence du POI :**\n- Vérification de l'existence et de la visibilité
+        du POI parent (`L1 -> L3`).\n3. **Lecture Paginée L1 ZSET -> Fallback L3 :**\n-
+        Fast-path via le ZSET des avis textuels (`POIReviewsByPOI`) et hydratation
+        par lot (`MGET` sur `POIReviews`) avec auto-guérison sélective L3.\n- Fallback
+        paginé vers PostgreSQL L3 (`FuncGetPOIReviewsPaginated`) si le ZSET est vide
+        ou au-delà du plafond.\n4. **Hydratation Groupée & Réponse :**\n- Résolution
+        en lot des auteurs (`cache_service.GetUsersLiteBatch`) et de leurs avatars
+        (`media_service.FormatMediaViewsCascade`) sans requêtes N+1.\n\n**Error Responses
+        & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload]
+        Requête mal formatée ou paramètres invalides:**\n- Trigger: JSON malformé,
+        `poi_id <= 0` ou paramètres de pagination invalides.\n- Execution stage: Validation
+        GIN / `GetPOIReviewsInput.Validate`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token, ou le JWT a expiré.\n- Execution stage:
+        Middleware global d'authentification.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E4 **404 Not Found:**\n\n-
+        **[numan_error.CodeNotFound] Ressource introuvable:**\n- Trigger: Le Point
+        d'Intérêt ciblé (`poi_id`) n'existe pas ou a été supprimé.\n- Execution stage:
+        Résolution du POI parent (`getPOIWithFallback`).\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeNotFound`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service inattendue:**\n- Trigger:
+        Panne simultanée de Redis L1 et PostgreSQL L3, ou timeout critique.\n- Execution
+        stage: Exécution du service métier `map_service.GetPOIReviewsService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -17267,7 +17558,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "404":
-          description: POI Not Found
+          description: Not Found
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -17281,13 +17572,45 @@ paths:
     post:
       consumes:
       - application/json
-      description: |-
-        Enregistre de façon unifiée une note (1 à 5) avec ou sans commentaire textuel pour un POI. Une note sans texte est stockée avec `content = ""`. Chaque utilisateur ne peut déposer qu'un seul avis/note par POI (Upsert). Les compteurs agrégés (`rating`, `comment_count`) sont mis à jour instantanément en RAM L1 et envoyés par lots en arrière-plan vers PostgreSQL L3.
-
-        **Authentication & Authorization:**
-        - Authentication requirements: Route sécurisée. Requiert un JWT valide et une signature HMAC valide.
-        - Required permissions or roles: Tout utilisateur authentifié.
-        - Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware, JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.
+      description: "Enregistre de façon unifiée une note (1 à 5) avec ou sans commentaire
+        textuel pour un POI. Une note sans texte est stockée avec `content = \"\"`.
+        Chaque utilisateur ne peut déposer qu'un seul avis/note par POI (Upsert).
+        Les compteurs agrégés (`rating`, `comment_count`) sont mis à jour instantanément
+        en RAM L1 et envoyés par lots en arrière-plan vers PostgreSQL L3.\n\n**Authentication
+        & Authorization:**\n- Authentication requirements: Route sécurisée nécessitant
+        un token JWT valide et une signature HMAC valide.\n- Required permissions
+        or roles: Tout utilisateur authentifié.\n\n**Execution Workflow:**\n1. **Validation
+        Synchrone :**\n- Extraction de l'ID de l'utilisateur requérant depuis le contexte
+        (`pkg.GetUserIDFromContext`).\n- Binding JSON GIN et validation du payload
+        (`poi_id > 0`, `rating` entre 1 et 5, `content` <= 1000 caractères).\n2. **Vérification
+        d'Existence & Résolution d'Upsert :**\n- Récupération du POI parent (`L1 POIs
+        -> L3 Postgres`) ; retourne 404 s'il est absent ou soft-deleted.\n- Recherche
+        d'un avis existant pour le couple `(poi_id, user_id)` via l'index L1 (`POIReviewUserIndex`)
+        ou L3.\n3. **Mise à Jour L1 & Recalcul des Compteurs :**\n- Écriture de l'avis
+        dans l'Object Cache (`POIReviews`), mise à jour de l'index utilisateur et
+        du ZSET textuel (`POIReviewsByPOI`) si `content != \"\"`.\n- Recalcul déterministe
+        de la note moyenne et du compteur sur le `POIPayload` en Object Cache L1 (sans
+        `GEOADD`).\n4. **Persistance Asynchrone Write-Behind & Réponse :**\n- Envoi
+        groupé (`redis.EnqueueDBBatch`) de l'avis et du log de conformité LCEN vers
+        PostgreSQL L3, et enregistrement du delta dans l'Interaction Worker.\n- Hydratation
+        de la vue (`POIReviewView`) et renvoi en JSON.\n\n**Error Responses & Reproduction
+        Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload]
+        Requête mal formatée ou paramètres invalides:**\n- Trigger: JSON invalide,
+        `poi_id <= 0`, `rating` hors `[1, 5]` ou commentaire trop long.\n- Execution
+        stage: Validation GIN / `CreatePOIReviewInput.Validate`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token, ou le JWT a expiré.\n- Execution stage:
+        Middleware global d'authentification.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E4 **404 Not Found:**\n\n-
+        **[numan_error.CodeNotFound] Ressource introuvable:**\n- Trigger: Le Point
+        d'Intérêt ciblé (`poi_id`) n'existe pas ou a été supprimé.\n- Execution stage:
+        Résolution du POI parent (`getPOIWithFallback`).\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeNotFound`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur de service ou de cache inattendue:**\n-
+        Trigger: Panne Redis L1, erreur de sérialisation MsgPack ou échec du bus Write-Behind.\n-
+        Execution stage: Exécution du service métier `map_service.CreatePOIReviewService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -17326,7 +17649,7 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "404":
-          description: POI Not Found
+          description: Not Found
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
         "500":
@@ -17445,105 +17768,6 @@ paths:
           schema:
             $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
       summary: Générer une URL sécurisée (Capacité Watermark opaque)
-      tags:
-      - media
-  /media/upload:
-    post:
-      consumes:
-      - multipart/form-data
-      description: "Téléverse une image depuis un flux `multipart/form-data`, vérifie
-        sa conformité (pixels, taille max), la décode, la redimensionne homothétiquement,
-        l'encode en format AVIF optimisé, et l'uploade vers le stockage objet MinIO/S3.\n\n**Authentication
-        & Authorization:**\n- Authentication requirements: Route sécurisée (Token
-        JWT requis).\n\n**Request Contract:**\n- Required fields: Un fichier image
-        fourni via form-data sous le nom `file`.\n- Validation rules: Le fichier doit
-        être lisible, sa résolution totale (Largeur x Hauteur) ne doit pas dépasser
-        le `MediaMaxPixels` autorisé.\n\n**Execution Workflow:**\n1. **Extraction
-        de la Requête** : Récupération du `callerID` et extraction du fichier binaire
-        envoyé sous la clé form `file`.\n2. **Analyse Image & Dimensionnement** :
-        Ouverture en flux pour décoder la config (`image.DecodeConfig`) et vérifier
-        la limite de pixels (Rejet avec code `PAYLOAD_TOO_LARGE` si dépassée). Réinitialisation
-        de la tête de lecture.\n3. **Décodage & Conversion AVIF (CPU Heavy)** : Décodage
-        complet. Redimensionnement (via filtre de Lanczos) si la largeur excède `MediaMaxWidth`.
-        Encodage final de la matrice en format `.avif`.\n4. **Déduplication SHA-256
-        & Upload S3 / MinIO** : Calcul du SHA-256 sur le flux AVIF final, résolution/création
-        idempotente du blob physique (`content.media_blobs`) et transfert vers le
-        bucket configuré sous le chemin déterministe `blobs/v1/{aa}/{bb}/{sha256}.avif`
-        uniquement si le blob n'existe pas encore.\n5. **Mise en Base** : L'ID est
-        généré, le fichier en mémoire RAM L1 est provisionné en Out-Of-Band (`Visibility:
-        false`, c'est-à-dire attente d'association à un post/profil). Déclenchement
-        de la persistance asynchrone (Write-Behind) Redis. Un mécanisme de Rollback
-        supprime le fichier du S3 si l'enregistrement Redis échoue.\n6. **Réponse**
-        : Retour au client du MediaID généré.\n\n**Success Behavior:**\n- HTTP status:
-        202 Accepted\n- Response body: `media_models.UploadMediaOutput` contenant
-        le nouvel identifiant `MediaID`.\n- Side effects: Création de fichier sur
-        l'Object Storage, ajout du payload MediaPayload non visible au ZSET Redis/Cache.\n\n**Error
-        Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request — Erreurs
-        de Fichier ou Modèle**\n- **[MISSING_FILE] Fichier manquant:**\n- **Trigger:**
-        Aucune donnée multipart trouvée pour le champ nommé `file`.\n- **Execution
-        stage:** Extraction depuis le contexte GIN (`c.FormFile(\"file\")`).\n- **Response:**
-        Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodeMissingFile`
-        (Littéral exact renvoyé dans le champ JSON `code`).\n- **[FILE_READ_ERROR]
-        Impossible de lire le fichier:**\n- **Trigger:** Le fichier a bien été transmis
-        mais ne peut pas être ouvert.\n- **Execution stage:** Fonction `fileHeader.Open()`.\n-
-        **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error
-        code:** `numan_error.CodeFileReadError` (Littéral exact renvoyé dans le champ
-        JSON `code`).\n- **[INVALID_PAYLOAD] Fichier non image ou corrompu:**\n- **Trigger:**
-        La configuration de l'image n'a pas pu être décodée, format non pris en charge
-        ou corruption.\n- **Execution stage:** `image.DecodeConfig` dans le service
-        `UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n-
-        **Error code:** `numan_error.CodeInvalidPayload` (renvoyé dans le champ JSON
-        `code`).\n- **[PAYLOAD_TOO_LARGE] Résolution excessive:**\n- **Trigger:**
-        La taille en pixels excède la constante `variables.MediaMaxPixels`.\n- **Execution
-        stage:** Après décodage config dans le service `UploadMedia`.\n- **Response:**
-        Structure JSON `numan_error.PublicErrorResponse`.\n- **Error code:** `numan_error.CodePayloadTooLarge`
-        (renvoyé dans le champ JSON `code`).\n\n\U0001F7E0 **401 Unauthorized — Authentification
-        échouée**\n- **Trigger:** Le token JWT est absent, invalide ou expiré.\n-
-        **Execution stage:** Middleware d'authentification ou `pkg.GetUserIDFromContext`.\n-
-        **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n- **Error
-        code:** `numan_error.CodeUnauthorized` (renvoyé dans le champ JSON `code`).\n\n⚫
-        **500 Internal Server Error — Erreur inattendue (Décodage, S3, Base)**\n-
-        **Trigger:** Impossible d'encoder l'AVIF, échec d'upload vers MinIO, échec
-        de réinitialisation du flux, ou échec final d'EnqueueDB.\n- **Execution stage:**
-        Processus `media_service.UploadMedia`.\n- **Response:** Structure JSON `numan_error.PublicErrorResponse`.\n-
-        **Error code:** `numan_error.CodeInternalError` (renvoyé dans le champ JSON
-        `code`)."
-      parameters:
-      - description: Bearer <votre_jwt>
-        in: header
-        name: Authorization
-        required: true
-        type: string
-      - description: Signature HMAC de la requête
-        in: header
-        name: X-Signature
-        required: true
-        type: string
-      - description: Timestamp Unix de la requête
-        in: header
-        name: X-Timestamp
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "202":
-          description: Accepted
-          schema:
-            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_models_media_models.UploadMediaOutput'
-        "400":
-          description: Fichier manquant, Invalide ou Trop lourd
-          schema:
-            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
-        "500":
-          description: Erreur Interne (Encodage, Minio, Redis)
-          schema:
-            $ref: '#/definitions/github_com_QuentinRegnier_numan-backend_server_internal_domain_numan_error.PublicErrorResponse'
-      summary: Téléverser un média
       tags:
       - media
   /messages/get:
@@ -20775,16 +20999,16 @@ paths:
         (`postgres.FuncCreateErasureRequest`).\n4. **Isolement immédiat, journalisation
         LCEN et notification :**\n- Désactivation immédiate du compte (`postgres.FuncSetUserDeactivated`),
         révocation de toutes les sessions L3 (`postgres.FuncDeleteAllUserSessionsPG`)
-        et purge complète L1 + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`).\n-
-        Enregistrement asynchrone de l'événement technique LCEN (`LCENActionAccountClose`)
-        et envoi de l'e-mail de confirmation RGPD (`gdpr_deletion_requested`).\n-
-        Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
+        et purge complète L1 en batch `UNLINK`/`Pipeline` + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`)
+        exécutées en parallèle.\n- Enregistrement asynchrone de l'événement technique
+        LCEN (`LCENActionAccountClose`) et envoi de l'e-mail de confirmation RGPD
+        (`gdpr_deletion_requested`).\n- Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
         Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
         **[numan_error.CodeInvalidPayload] Requête mal formatée ou validation échouée:**\n-
         Trigger: JSON invalide, absence simultanée de `password_hash` et `two_factor_code`,
         `acknowledge_dm_retention` à `false`, ou `reason` dépassant 500 caractères.\n-
         Execution stage: Binding GIN du handler et `DeleteAccountRequestInput.Validate()`.\n-
-        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E0
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
         **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Authentification
         manquante ou ré-authentification refusée:**\n- Trigger: Contexte JWT absent/invalide,
         `password_hash` incorrect, ou `two_factor_code` fourni alors que la 2FA n'est
@@ -20795,7 +21019,7 @@ paths:
         Trigger: Code TOTP invalide/rejoué ou code OTP email L1 invalide/expiré. Aucune
         demande d'effacement n'est créée, le compte reste actif et les sessions ne
         sont pas révoquées.\n- Execution stage: `two_factor_service.VerifyUserTwoFactorCode`.\n-
-        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E1
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E4
         **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Utilisateur introuvable:**\n-
         Trigger: Aucun enregistrement correspondant à l'identifiant du JWT dans `auth.users`.\n-
         Execution stage: `postgres.FuncLoadUser` dans `RequestAccountDeletionService`.\n-
@@ -20805,12 +21029,12 @@ paths:
         pour cet utilisateur (contrainte unique sur `compliance.erasure_requests`).\n-
         Execution stage: `postgres.FuncCreateErasureRequest`.\n- Response: `numan_error.PublicErrorResponse`.\n-
         Error code: `numan_error.CodeErasureAlreadyPending`\n\n⚫ **500 Internal Server
-        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeCacheError]
+        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeVaultCryptoError]
         Erreur d'infrastructure inattendue:**\n- Trigger: Échec critique de chargement
-        de la clé cryptographique du coffre LCEN, indisponibilité PostgreSQL ou erreur
-        Redis L1 lors du contrôle anti-rejeu TOTP.\n- Execution stage: Exécution du
-        service métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
-        Error code: `numan_error.CodeInternalError` / `numan_error.CodeCacheError`"
+        de la clé cryptographique du coffre LCEN ou indisponibilité PostgreSQL lors
+        de la création de la demande.\n- Execution stage: Exécution profonde du service
+        métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -20867,9 +21091,42 @@ paths:
     post:
       consumes:
       - application/json
-      description: Annule la demande d'effacement tant que l'état est `GRACE_PERIOD`
+      description: "Annule la demande d'effacement tant que l'état est `GRACE_PERIOD`
         et `now < grace_until_ms`, réactive le compte et envoie l'e-mail de confirmation
-        d'annulation.
+        d'annulation.\n\n**Authentication & Authorization:**\n- Authentication requirements:
+        Route sécurisée nécessitant un token JWT valide, une signature HMAC (`X-Signature`,
+        `X-Timestamp`) et soumise au `RateLimiter` global.\n- Required permissions
+        or roles: Utilisateur authentifié agissant exclusivement sur son propre compte
+        (`pkg.GetUserIDFromContext`).\n\n**Execution Workflow:**\n1. **Validation
+        Synchrone :**\n- Extraction de l'ID utilisateur depuis le contexte JWT (`pkg.GetUserIDFromContext`).\n-
+        Binding JSON optionnel vers `gdpr_models.CancelDeletionInput` (sauté sans
+        allocation de décodeur si `ContentLength == 0`, sinon tolère `io.EOF`) et
+        validation (`input.Validate()`).\n2. **Annulation Atomique en Base L3 :**\n-
+        Transition atomique `GRACE_PERIOD -> CANCELED` via `postgres.FuncCancelErasureRequestInGrace`
+        si `now < grace_until_ms`.\n3. **Réactivation et Notification :**\n- Réactivation
+        du compte (`postgres.FuncSetUserDeactivated(..., false, ...)`).\n- Chargement
+        de l'email utilisateur (`postgres.FuncLoadUser`) et expédition de l'e-mail
+        de confirmation d'annulation (`gdpr_deletion_canceled`) via `email_service.DispatchSecurityEmail`.\n-
+        Renvoi HTTP 200 OK avec `gdpr_models.CancelDeletionOutput`.\n\n**Error Responses
+        & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n- **[numan_error.CodeInvalidPayload]
+        Requête mal formatée ou motif invalide:**\n- Trigger: Corps JSON syntaxiquement
+        invalide ou `reason` dépassant la longueur autorisée.\n- Execution stage:
+        Binding GIN du handler ou `CancelDeletionInput.Validate()`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1 **401 Unauthorized:**\n\n-
+        **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**\n- Trigger: Le
+        client HTTP n'envoie pas de token ou le JWT est invalide/expiré.\n- Execution
+        stage: Middleware d'authentification ou `pkg.GetUserIDFromContext`.\n- Response:
+        `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeUnauthorized`\n\n\U0001F7E3
+        **409 Conflict:**\n\n- **[numan_error.CodeErasureNotCancelable] Demande non
+        annulable:**\n- Trigger: Aucune demande en `GRACE_PERIOD` active (période
+        de grâce expirée, purge déjà engagée ou aucune demande existante).\n- Execution
+        stage: `postgres.FuncCancelErasureRequestInGrace` dans `CancelAccountDeletionService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeErasureNotCancelable`\n\n⚫
+        **500 Internal Server Error:**\n\n- **[numan_error.CodeInternalError] Erreur
+        d'infrastructure inattendue:**\n- Trigger: Panne PostgreSQL lors de la transition
+        d'état ou de la réactivation du compte.\n- Execution stage: Exécution profonde
+        du service métier `CancelAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -20946,16 +21203,16 @@ paths:
         (`postgres.FuncCreateErasureRequest`).\n4. **Isolement immédiat, journalisation
         LCEN et notification :**\n- Désactivation immédiate du compte (`postgres.FuncSetUserDeactivated`),
         révocation de toutes les sessions L3 (`postgres.FuncDeleteAllUserSessionsPG`)
-        et purge complète L1 + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`).\n-
-        Enregistrement asynchrone de l'événement technique LCEN (`LCENActionAccountClose`)
-        et envoi de l'e-mail de confirmation RGPD (`gdpr_deletion_requested`).\n-
-        Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
+        et purge complète L1 en batch `UNLINK`/`Pipeline` + kick WebSocket (`cache_service.PurgeAllUserDataFromL1`)
+        exécutées en parallèle.\n- Enregistrement asynchrone de l'événement technique
+        LCEN (`LCENActionAccountClose`) et envoi de l'e-mail de confirmation RGPD
+        (`gdpr_deletion_requested`).\n- Renvoi HTTP 200 OK avec `gdpr_models.DeleteAccountRequestOutput`.\n\n**Error
         Responses & Reproduction Conditions:**\n\n\U0001F534 **400 Bad Request:**\n\n-
         **[numan_error.CodeInvalidPayload] Requête mal formatée ou validation échouée:**\n-
         Trigger: JSON invalide, absence simultanée de `password_hash` et `two_factor_code`,
         `acknowledge_dm_retention` à `false`, ou `reason` dépassant 500 caractères.\n-
         Execution stage: Binding GIN du handler et `DeleteAccountRequestInput.Validate()`.\n-
-        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E0
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInvalidPayload`\n\n\U0001F7E1
         **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized] Authentification
         manquante ou ré-authentification refusée:**\n- Trigger: Contexte JWT absent/invalide,
         `password_hash` incorrect, ou `two_factor_code` fourni alors que la 2FA n'est
@@ -20966,7 +21223,7 @@ paths:
         Trigger: Code TOTP invalide/rejoué ou code OTP email L1 invalide/expiré. Aucune
         demande d'effacement n'est créée, le compte reste actif et les sessions ne
         sont pas révoquées.\n- Execution stage: `two_factor_service.VerifyUserTwoFactorCode`.\n-
-        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E1
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeTwoFactorInvalid`\n\n\U0001F7E4
         **404 Not Found:**\n\n- **[numan_error.CodeNotFound] Utilisateur introuvable:**\n-
         Trigger: Aucun enregistrement correspondant à l'identifiant du JWT dans `auth.users`.\n-
         Execution stage: `postgres.FuncLoadUser` dans `RequestAccountDeletionService`.\n-
@@ -20976,12 +21233,12 @@ paths:
         pour cet utilisateur (contrainte unique sur `compliance.erasure_requests`).\n-
         Execution stage: `postgres.FuncCreateErasureRequest`.\n- Response: `numan_error.PublicErrorResponse`.\n-
         Error code: `numan_error.CodeErasureAlreadyPending`\n\n⚫ **500 Internal Server
-        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeCacheError]
+        Error:**\n\n- **[numan_error.CodeInternalError] / [numan_error.CodeVaultCryptoError]
         Erreur d'infrastructure inattendue:**\n- Trigger: Échec critique de chargement
-        de la clé cryptographique du coffre LCEN, indisponibilité PostgreSQL ou erreur
-        Redis L1 lors du contrôle anti-rejeu TOTP.\n- Execution stage: Exécution du
-        service métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
-        Error code: `numan_error.CodeInternalError` / `numan_error.CodeCacheError`"
+        de la clé cryptographique du coffre LCEN ou indisponibilité PostgreSQL lors
+        de la création de la demande.\n- Execution stage: Exécution profonde du service
+        métier `RequestAccountDeletionService`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header
@@ -21036,8 +21293,30 @@ paths:
       - gdpr
   /users/me/deletion-status:
     get:
-      description: Retourne l'état courant de la dernière demande de suppression du
-        compte authentifié et la date prévue de purge définitive (zéro paramètre client).
+      description: "Retourne l'état courant de la dernière demande de suppression
+        du compte authentifié et la date prévue de purge définitive (zéro paramètre
+        client).\n\n**Authentication & Authorization:**\n- Authentication requirements:
+        Route sécurisée nécessitant un token JWT valide, une signature HMAC (`X-Signature`,
+        `X-Timestamp`) et soumise au `RateLimiter` global.\n- Required permissions
+        or roles: Utilisateur authentifié consultant uniquement son propre statut
+        (`pkg.GetUserIDFromContext`).\n\n**Execution Workflow:**\n1. **Validation
+        Synchrone :**\n- Extraction sécurisée de l'ID utilisateur depuis le contexte
+        JWT via `pkg.GetUserIDFromContext` (aucun paramètre URL ou body accepté).\n2.
+        **Lecture L3 du Statut d'Effacement :**\n- Interrogation de `postgres.FuncGetLatestErasureRequestByUser`
+        pour récupérer la dernière demande associée à l'utilisateur.\n- Si aucune
+        demande n'existe, renvoi immédiat de `{HasRequest: false}`.\n3. **Calcul de
+        l'Annulabilité et Réponse :**\n- Calcul de `CanCancel` (`State` dans `{GRACE_PERIOD,
+        REQUESTED}` et `nowMs < GraceUntilMs`).\n- Assemblage et renvoi HTTP 200 OK
+        de `gdpr_models.DeletionStatusOutput`.\n\n**Error Responses & Reproduction
+        Conditions:**\n\n\U0001F7E1 **401 Unauthorized:**\n\n- **[numan_error.CodeUnauthorized]
+        Jeton invalide ou absent:**\n- Trigger: Le client HTTP n'envoie pas de token,
+        ou le JWT est invalide/expiré.\n- Execution stage: Middleware d'authentification
+        ou `pkg.GetUserIDFromContext`.\n- Response: `numan_error.PublicErrorResponse`.\n-
+        Error code: `numan_error.CodeUnauthorized`\n\n⚫ **500 Internal Server Error:**\n\n-
+        **[numan_error.CodeInternalError] Erreur d'infrastructure inattendue:**\n-
+        Trigger: Panne ou indisponibilité de PostgreSQL lors de la lecture de `compliance.erasure_requests`.\n-
+        Execution stage: `postgres.FuncGetLatestErasureRequestByUser` dans `GetDeletionStatusService`.\n-
+        Response: `numan_error.PublicErrorResponse`.\n- Error code: `numan_error.CodeInternalError`"
       parameters:
       - description: Bearer <votre_jwt>
         in: header

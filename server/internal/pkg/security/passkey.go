@@ -9,7 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"net/url"
 	"os"
 
@@ -57,7 +57,7 @@ func EncodePublicKeyStorage(rawKey []byte) ([]byte, error) {
 }
 
 func VerifyPasskeyRegistration(expectedChallenge, clientDataB64, authDataB64, pubKeyB64 string) ([]byte, int64, error) {
-	authData, err := verifyCommonWebAuthn("webauthn.create", expectedChallenge, clientDataB64, authDataB64)
+	authData, _, err := verifyCommonWebAuthn("webauthn.create", expectedChallenge, clientDataB64, authDataB64)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -84,22 +84,27 @@ func VerifyPasskeyAssertion(
 	authDataB64 string,
 	signatureB64 string,
 ) (newSignCount int64, isCloned bool, err error) {
-	authData, err := verifyCommonWebAuthn("webauthn.get", expectedChallenge, clientDataB64, authDataB64)
+	authData, clientDataRaw, err := verifyCommonWebAuthn("webauthn.get", expectedChallenge, clientDataB64, authDataB64)
 	if err != nil {
 		return 0, false, err
 	}
 
-	clientDataRaw, err := base64.RawURLEncoding.DecodeString(clientDataB64)
-	if err != nil {
-		return 0, false, numan_error.New("signature Base64URL invalide")
-	}
 	sigBytes, err := base64.RawURLEncoding.DecodeString(signatureB64)
 	if err != nil {
 		return 0, false, numan_error.New("signature Base64URL invalide")
 	}
 
 	clientDataHash := sha256.Sum256(clientDataRaw)
-	signedPayload := append(append([]byte{}, authData...), clientDataHash[:]...)
+	var signedStack [256]byte
+	var signedPayload []byte
+	totalLen := len(authData) + len(clientDataHash)
+	if totalLen <= len(signedStack) {
+		signedPayload = signedStack[:totalLen]
+	} else {
+		signedPayload = make([]byte, totalLen)
+	}
+	copy(signedPayload, authData)
+	copy(signedPayload[len(authData):], clientDataHash[:])
 
 	if len(storedPublicKey) < 2 {
 		return 0, false, numan_error.New("clé publique stockée invalide")
@@ -111,10 +116,10 @@ func VerifyPasskeyAssertion(
 		if len(keyMat) != 64 {
 			return 0, false, numan_error.New("clé P-256 corrompue")
 		}
-		uncompressed := make([]byte, 1+len(keyMat))
+		var uncompressed [65]byte
 		uncompressed[0] = 0x04
 		copy(uncompressed[1:], keyMat)
-		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed)
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed[:])
 		if err != nil {
 			return 0, false, numan_error.New("clé P-256 corrompue")
 		}
@@ -142,47 +147,47 @@ func VerifyPasskeyAssertion(
 	return incomingCount, false, nil
 }
 
-func verifyCommonWebAuthn(expectedType, expectedChallenge, clientDataB64, authDataB64 string) ([]byte, error) {
+func verifyCommonWebAuthn(expectedType, expectedChallenge, clientDataB64, authDataB64 string) ([]byte, []byte, error) {
 	clientDataRaw, err := base64.RawURLEncoding.DecodeString(clientDataB64)
 	if err != nil {
-		return nil, numan_error.New("clientDataJSON Base64URL invalide")
+		return nil, nil, numan_error.New("clientDataJSON Base64URL invalide")
 	}
 
 	var cd webAuthnClientData
 	if err := json.Unmarshal(clientDataRaw, &cd); err != nil {
-		return nil, numan_error.New("clientDataJSON malformé")
+		return nil, nil, numan_error.New("clientDataJSON malformé")
 	}
 	if cd.Type != expectedType {
-		return nil, numan_error.New("type d'opération WebAuthn inattendu")
+		return nil, nil, numan_error.New("type d'opération WebAuthn inattendu")
 	}
 	if cd.Challenge != expectedChallenge {
-		return nil, numan_error.New("challenge WebAuthn invalide")
+		return nil, nil, numan_error.New("challenge WebAuthn invalide")
 	}
 
 	rpID := GetRPID()
 	if rpID != "localhost" {
 		parsedOrigin, errOrigin := url.Parse(cd.Origin)
 		if errOrigin != nil || parsedOrigin.Hostname() != rpID {
-			return nil, numan_error.New("origine WebAuthn non autorisée")
+			return nil, nil, numan_error.New("origine WebAuthn non autorisée")
 		}
 	}
 
 	authData, err := base64.RawURLEncoding.DecodeString(authDataB64)
 	if err != nil || len(authData) < 37 {
-		return nil, numan_error.New("authenticatorData invalide ou tronqué")
+		return nil, nil, numan_error.New("authenticatorData invalide ou tronqué")
 	}
 
 	if rpID != "localhost" {
 		expectedRPHash := sha256.Sum256([]byte(rpID))
 		if !bytes.Equal(authData[:32], expectedRPHash[:]) {
-			return nil, numan_error.New("RP ID Hash invalide")
+			return nil, nil, numan_error.New("RP ID Hash invalide")
 		}
 	}
 
 	flags := authData[32]
 	if (flags&flagUserPresent) == 0 || (flags&flagUserVerified) == 0 {
-		return nil, numan_error.New("vérification biométrique ou matérielle absente (flags UP/UV requis)")
+		return nil, nil, numan_error.New("vérification biométrique ou matérielle absente (flags UP/UV requis)")
 	}
 
-	return authData, nil
+	return authData, clientDataRaw, nil
 }

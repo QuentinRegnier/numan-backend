@@ -2,6 +2,7 @@ package post_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -66,34 +67,39 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 		return []post_models.GetPostOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
 	}
 
-	// PURGE AVANT BATCH : On rase le ZSET pour écraser proprement un éventuel "-1" ou une liste corrompue.
-	if errPurge := cache_service.PurgeUserTimeline(ctx, input.TargetUserID); errPurge != nil {
-		numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_purge_before_rebuild_failed")
-	}
-
-	var recoveredPostIDs []int64
-	for _, postPayload := range postsFromPostgres {
-		// A. On reconstruit le ZSET de la timeline utilisateur de façon rectiligne.
-		if errProfile := cache_service.AddPostToUserProfile(ctx, postPayload.UserID, postPayload.ID, float64(postPayload.CreatedAt)); errProfile != nil {
-			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).PostID(postPayload.ID).TargetUserID(postPayload.UserID).Msg("user_timeline_rebuild_add_post_failed")
+	// Réhydratation L1 (Timeline + Object Cache) en parallèle avec l'hydratation des DTOs préchargés
+	var (
+		outputs    []post_models.GetPostOutput
+		errHydrate error
+		wg         sync.WaitGroup
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		// PURGE AVANT BATCH : On rase le ZSET pour écraser proprement un éventuel "-1" ou une liste corrompue.
+		if errPurge := cache_service.PurgeUserTimeline(ctx, input.TargetUserID); errPurge != nil {
+			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_purge_before_rebuild_failed")
 		}
-
-		// B. On blinde la RAM L1 avec les payloads complets.
-		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("user_timeline_post_l1_rehydrate_failed")
+		if errProfile := cache_service.AddPostsToUserProfileBatch(ctx, input.TargetUserID, postsFromPostgres); errProfile != nil {
+			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_rebuild_add_posts_batch_failed")
 		}
+	}()
+	go func() {
+		defer wg.Done()
+		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, postsFromPostgres); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("user_timeline_posts_l1_rehydrate_batch_failed")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		// ── ÉTAPE 4 : HYDRATATION DIRECTE DES POSTS DÉJÀ CHARGÉS (ZÉRO RE-LECTURE L1) ──
+		outputs, errHydrate = GetPostsWithPreloaded(ctx, callerID, postsFromPostgres)
+	}()
+	wg.Wait()
 
-		recoveredPostIDs = append(recoveredPostIDs, postPayload.ID)
-	}
-
-	// ── ÉTAPE 4 : RECYCLAGE DU SERVICE PRINCIPAL (100% CACHE HIT GARANTI) ───
-	// Capture propre de l'erreur propagée par GetPosts au lieu de forcer "nil"
-	outputs, err := GetPosts(ctx, callerID, post_models.GetPostInput{
-		PostIDs: recoveredPostIDs,
-	})
-	if err != nil {
-		// Error already wrapped by GetPosts; propagate it without wrapping again.
-		return []post_models.GetPostOutput{}, err
+	if errHydrate != nil {
+		// Error already wrapped by GetPostsWithPreloaded; propagate it without wrapping again.
+		return []post_models.GetPostOutput{}, errHydrate
 	}
 	return outputs, nil
 }

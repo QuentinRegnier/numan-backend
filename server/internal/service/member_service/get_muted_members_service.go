@@ -53,13 +53,21 @@ func GetMutedMembers(ctx context.Context, callerID int64, input member_models.Ge
 		return member_models.GetMutedMembersOutput{}, errPg
 	}
 
-	// ── ÉTAPE 3 : HYDRATATION EN MASSE VIA SPEED CACHE (L1) ─────────────────
+	// ── ÉTAPE 3 : HYDRATATION EN MASSE VIA SPEED CACHE (BATCH L1) ───────────
+	mutedUserViews := make([]member_models.MutedUserView, 0, len(mutedRecords))
+	if len(mutedRecords) > 0 {
+		userIDs := make([]int64, len(mutedRecords))
+		for i, r := range mutedRecords {
+			userIDs[i] = r.UserID
+		}
+		usersLite, usersFound := cache_service.GetUsersLiteSlice(ctx, userIDs)
+		onlineFlags := cache_service.AreUsersOnlineSlice(ctx, userIDs)
 
-	var mutedUserViews []member_models.MutedUserView
-
-	for _, record := range mutedRecords {
-		if userLiteData, errLite := cache_service.GetUserLite(ctx, record.UserID); errLite == nil {
-
+		for i, record := range mutedRecords {
+			if !usersFound[i] {
+				continue
+			}
+			userLiteData := usersLite[i]
 			var userAvatarView media_models.MediaView
 			if userLiteData.ProfilePictureID > 0 {
 				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLiteData.ProfilePictureID, record.UserID, 0, callerID); errMedia == nil {
@@ -71,16 +79,11 @@ func GetMutedMembers(ctx context.Context, callerID int64, input member_models.Ge
 				UserLiteView: auth_models.UserLiteView{
 					User:     userLiteData,
 					Avatar:   userAvatarView,
-					IsOnline: cache_service.IsUserOnline(ctx, record.UserID),
+					IsOnline: onlineFlags[i],
 				},
 				RestrictedUntil: record.RestrictedUntil,
 			})
 		}
-	}
-
-	// Prévention stricte du `null` en JSON
-	if mutedUserViews == nil {
-		mutedUserViews = make([]member_models.MutedUserView, 0)
 	}
 
 	return member_models.GetMutedMembersOutput{

@@ -1,11 +1,7 @@
 package media_service_test
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/color"
-	"image/png"
 	"math"
 	"net/http"
 	"testing"
@@ -24,40 +20,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func dummyPNGReader(t *testing.T) *bytes.Reader {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	img.Set(0, 0, color.RGBA{R: 255, A: 255})
-	var buf bytes.Buffer
-	require.NoError(t, png.Encode(&buf, img))
-	return bytes.NewReader(buf.Bytes())
-}
-
 func TestMediaServices_ValidationAndIAScorePersistence(t *testing.T) {
 	_ = test.SetupTestRedis(t)
 	require.NoError(t, pkg.InitSnowflake(1))
-	fakeMinio, minioClient := test.SetupTestMinio(t)
-	infraMinio.MinioClient = minioClient
-	t.Setenv("MINIO_BUCKET_NAME", "test-bucket")
-	fakeMinio.SeedObject("test-bucket", "keep", []byte("ok"))
 
 	ctx := context.Background()
 
-	// Invalid UploadMedia inputs never touch Redis
-	err := media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 0, 100, variables.MediaVisibilityPending, 0.1)
+	// Invalid RegisterUploadedMediaInput never touches Redis
+	err := media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 0, MediaID: 100, InitialVisibility: variables.MediaVisibilityPending, IAScore: 0.1,
+	})
 	var appErr *numan_error.AppError
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, http.StatusUnauthorized, appErr.HTTPStatus)
 
-	err = media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 10, 0, variables.MediaVisibilityPending, 0.1)
+	err = media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 10, MediaID: 0, InitialVisibility: variables.MediaVisibilityPending, IAScore: 0.1,
+	})
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
 
-	err = media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 10, 100, 999, 0.1)
+	err = media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 10, MediaID: 100, InitialVisibility: 999, IAScore: 0.1,
+	})
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
 
-	err = media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 10, 100, variables.MediaVisibilityPending, math.NaN())
+	err = media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 10, MediaID: 100, InitialVisibility: variables.MediaVisibilityPending, IAScore: math.NaN(),
+	})
 	require.ErrorAs(t, err, &appErr)
 	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
 
@@ -80,8 +71,12 @@ func TestMediaServices_ValidationAndIAScorePersistence(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, appErr.HTTPStatus)
 	assert.Equal(t, numan_error.CodeInvalidPayload, appErr.Code)
 
-	// Valid upload persists IAScore into L1 MediaPayload
-	require.NoError(t, media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 55, 777, variables.MediaVisibilityPending, 0.42))
+	// Valid registration persists IAScore into L1 MediaPayload
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	require.NoError(t, media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 55, MediaID: 777, SHA256: sha, StoragePath: "blobs/v1/aa/aa/" + sha + ".avif",
+		SizeBytes: 128, Format: "avif", Width: 8, Height: 8, InitialVisibility: variables.MediaVisibilityPending, IAScore: 0.42,
+	}))
 	cached, errGet := object_cache_service.GetMediaFromObjectCache(ctx, 777)
 	require.NoError(t, errGet)
 	assert.InDelta(t, 0.42, cached.IAScore, 0.0001)
@@ -90,24 +85,22 @@ func TestMediaServices_ValidationAndIAScorePersistence(t *testing.T) {
 func TestMediaServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
 	fakeRedis := test.SetupTestRedis(t)
 	require.NoError(t, pkg.InitSnowflake(1))
-	fakeMinio, minioClient := test.SetupTestMinio(t)
-	origMinio := infraMinio.MinioClient
-	infraMinio.MinioClient = minioClient
-	t.Cleanup(func() { infraMinio.MinioClient = origMinio })
-	t.Setenv("MINIO_BUCKET_NAME", "test-bucket")
 
 	ctx := context.Background()
 
-	// 1. UploadMediaWithStatusAndIAScore: EnqueueDB failure rolls back S3 and propagates AppError without double-wrapping
+	// 1. RegisterUploadedMediaFromServerless: EnqueueDB failure propagates AppError without double-wrapping
+	sha := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	fakeRedis.SetFailCmd("RPUSH", numan_error.New("queue down"))
-	errUpload := media_service.UploadMediaWithStatusAndIAScore(dummyPNGReader(t), 55, 888, variables.MediaVisibilityPending, 0.2)
+	errUpload := media_service.RegisterUploadedMediaFromServerless(ctx, media_service.RegisterUploadedMediaInput{
+		OwnerID: 55, MediaID: 888, SHA256: sha, StoragePath: "blobs/v1/bb/bb/" + sha + ".avif",
+		SizeBytes: 128, Format: "avif", Width: 8, Height: 8, InitialVisibility: variables.MediaVisibilityPending, IAScore: 0.2,
+	})
 	fakeRedis.SetFailCmd("RPUSH", nil)
 	require.Error(t, errUpload)
 	uploadAppErr, ok := numan_error.AsAppError(errUpload)
 	require.True(t, ok)
 	_, nestedUpload := numan_error.AsAppError(uploadAppErr.Unwrap())
 	assert.False(t, nestedUpload, "EnqueueDB AppError must not be double-wrapped")
-	assert.Empty(t, fakeMinio.Buckets["test-bucket"], "S3 object must be rolled back on EnqueueDB failure")
 
 	// 2. ActivateMediaBatch: EnqueueDB failure propagates AppError without double-wrapping
 	now := domain.NowMillis()

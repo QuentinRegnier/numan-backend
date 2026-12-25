@@ -122,11 +122,10 @@ func RecordReporterAndComputePriority(
 	reporterTrustScore float64,
 	economicValue float64,
 ) (TargetReportAggregation, float64) {
-	aggKey := fmt.Sprintf("%d:%d", targetType, targetID)
 	var agg TargetReportAggregation
 	if redis.ReportAggregators != nil {
-		if errGet := redis.ReportAggregators.GetObject(ctx, aggKey, &agg); errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
-			numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).Str("agg_key", aggKey).Msg("report_aggregator_cache_read_failed")
+		if errGet := redis.ReportAggregators.GetObjectCompositeInt64(ctx, int64(targetType), targetID, &agg); errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
+			numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).Str("agg_key", fmt.Sprintf("%d:%d", targetType, targetID)).Msg("report_aggregator_cache_read_failed")
 		}
 	}
 
@@ -173,8 +172,8 @@ func RecordReporterAndComputePriority(
 	agg.ReportCount = len(agg.ReporterWeights)
 
 	if redis.ReportAggregators != nil {
-		if errSet := redis.ReportAggregators.SetObject(ctx, aggKey, agg); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Str("agg_key", aggKey).Msg("report_aggregator_cache_save_failed")
+		if errSet := redis.ReportAggregators.SetObjectCompositeInt64(ctx, int64(targetType), targetID, agg); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Str("agg_key", fmt.Sprintf("%d:%d", targetType, targetID)).Msg("report_aggregator_cache_save_failed")
 		}
 	}
 
@@ -193,6 +192,134 @@ func RecordReporterAndComputePriority(
 	})
 	priority := scoringRes.FinalQueueScore
 	return agg, priority
+}
+
+// ReporterBatchTarget décrit une cible individuelle pour l'agrégation batch en 2 RTT Redis (1 MGET + 1 pipeline SET).
+type ReporterBatchTarget struct {
+	TargetID         int64
+	TargetOwnerID    int64
+	AuthorTrustScore float64
+	IAScoreMax       float64
+}
+
+// ReporterBatchResult contient l'état agrégé et la priorité calculée pour une cible du lot.
+type ReporterBatchResult struct {
+	Agg      TargetReportAggregation
+	Priority float64
+}
+
+// RecordReporterAndComputePriorityBatch enregistre un signaleur humain sur un lot de cibles du même type
+// en seulement 2 allers-retours Redis (1 MGET pour lire tous les agrégateurs + 1 pipeline SET pour tous les écrire).
+func RecordReporterAndComputePriorityBatch(
+	ctx context.Context,
+	targetType int,
+	targets []ReporterBatchTarget,
+	reporterID int64,
+	reporterTrustScore float64,
+	economicValue float64,
+) []ReporterBatchResult {
+	n := len(targets)
+	results := make([]ReporterBatchResult, n)
+	if n == 0 {
+		return results
+	}
+	if n == 1 {
+		t := targets[0]
+		agg, prio := RecordReporterAndComputePriority(
+			ctx, targetType, t.TargetID, t.TargetOwnerID, t.AuthorTrustScore,
+			t.IAScoreMax, reporterID, reporterTrustScore, economicValue,
+		)
+		results[0] = ReporterBatchResult{Agg: agg, Priority: prio}
+		return results
+	}
+
+	targetIDs := make([]int64, n)
+	for i, t := range targets {
+		targetIDs[i] = t.TargetID
+	}
+
+	aggs := make(map[int64]TargetReportAggregation, n)
+	if redis.ReportAggregators != nil {
+		if res, errGet := redis.ReportAggregators.GetManyCompositeInt64(ctx, int64(targetType), targetIDs); errGet == nil && res != nil {
+			for id, raw := range res.Found {
+				var a TargetReportAggregation
+				if errDec := redis.UnmarshalMsgPackBytes(raw, &a); errDec == nil {
+					aggs[id] = a
+				}
+			}
+		} else if errGet != nil && !numan_error.Is(errGet, redis.ErrNotFound) {
+			numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepRedis).Msg("report_aggregator_batch_read_failed")
+		}
+	}
+
+	nowMs := domain.NowMillis()
+	omega := ComputeReporterExponentialImpulse(reporterTrustScore)
+	toSave := make(map[int64]any, n)
+
+	for i, t := range targets {
+		agg := aggs[t.TargetID]
+		if agg.ReportID == 0 {
+			agg = TargetReportAggregation{
+				ReportID:        pkg.GenerateID(),
+				TargetType:      targetType,
+				TargetID:        t.TargetID,
+				TargetOwnerID:   t.TargetOwnerID,
+				ReportOrigin:    variables.ReportOriginUser,
+				IAScoreMax:      t.IAScoreMax,
+				ReporterWeights: make(map[int64]float64, 1),
+				CreatedAt:       nowMs,
+			}
+		} else {
+			if agg.ReportOrigin == variables.ReportOriginAutoAI {
+				agg.ReportOrigin = variables.ReportOriginHybrid
+			}
+			if t.IAScoreMax > agg.IAScoreMax {
+				agg.IAScoreMax = t.IAScoreMax
+			}
+			if agg.ReporterWeights == nil {
+				agg.ReporterWeights = make(map[int64]float64, 1)
+			}
+		}
+
+		agg.ReporterWeights[reporterID] = omega
+		sumOmega := 0.0
+		maxOmega := 0.0
+		for _, w := range agg.ReporterWeights {
+			sumOmega += w
+			if w > maxOmega {
+				maxOmega = w
+			}
+		}
+		agg.SumOmega = sumOmega
+		agg.MaxOmega = maxOmega
+		agg.ReportCount = len(agg.ReporterWeights)
+
+		aggs[t.TargetID] = agg
+		toSave[t.TargetID] = agg
+
+		scoringRes := ComputeMasterModerationPriority(MasterScoringInput{
+			TargetType:       targetType,
+			Origin:           agg.ReportOrigin,
+			Category:         variables.ReportCatAIPornography,
+			MaxIAScore:       agg.IAScoreMax,
+			HasImageOrPost:   true,
+			IsPureText:       false,
+			AuthorTrustScore: t.AuthorTrustScore,
+			EconomicValue:    economicValue,
+			MaxReporterOmega: agg.MaxOmega,
+			SumReporterOmega: agg.SumOmega,
+			AgeHours:         0.0,
+		})
+		results[i] = ReporterBatchResult{Agg: agg, Priority: scoringRes.FinalQueueScore}
+	}
+
+	if redis.ReportAggregators != nil {
+		if errSet := redis.ReportAggregators.SetManyCompositeInt64(ctx, int64(targetType), toSave); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Msg("report_aggregator_batch_save_failed")
+		}
+	}
+
+	return results
 }
 
 // EvaluateAndTriggerAutoReport évalue la combinaison (P_ia, T_auteur) lors de la création d'un Post ou d'un Message avec image.

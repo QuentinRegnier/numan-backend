@@ -2,7 +2,7 @@ package billing_models
 
 import (
 	"bytes"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 )
 

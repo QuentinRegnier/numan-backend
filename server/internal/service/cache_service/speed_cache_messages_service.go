@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -39,7 +38,7 @@ func GetMessageIDsFromSpeedCache(ctx context.Context, conversationID int64, offs
 				maxScoreThreshold = strconv.FormatInt(frozenMessageID, 10)
 			} else {
 				// Parenthèse ouverte = borne exclusive dans la syntaxe Redis
-				maxScoreThreshold = fmt.Sprintf("(%d", offsetMessageID)
+				maxScoreThreshold = "(" + strconv.FormatInt(offsetMessageID, 10)
 			}
 		}
 
@@ -49,7 +48,7 @@ func GetMessageIDsFromSpeedCache(ctx context.Context, conversationID int64, offs
 		// Nouveaux messages (les plus récents)
 		minScoreThreshold := "-inf"
 		if offsetMessageID > 0 {
-			minScoreThreshold = fmt.Sprintf("(%d", offsetMessageID) // Exclusif
+			minScoreThreshold = "(" + strconv.FormatInt(offsetMessageID, 10) // Exclusif
 		}
 
 		maxScoreThreshold := "+inf"
@@ -75,14 +74,19 @@ func GetMessageIDsFromSpeedCache(ctx context.Context, conversationID int64, offs
 			return nil, errPg
 		}
 
-		// RÉHYDRATATION DE L'INDEX L1 (Auto-guérison massive et asynchrone)
+		// RÉHYDRATATION DE L'INDEX L1 (Auto-guérison massive et asynchrone en 1 pipeline)
 		if len(postgresIDsList) > 0 {
 			go func(repairedIDs []int64) {
 				backgroundCtx := numan_log.DetachContext(ctx)
-				for _, repairedID := range repairedIDs {
-					if err := redis.MessagesIndex.ZAdd(backgroundCtx, conversationID, float64(repairedID), strconv.FormatInt(repairedID, 10)); err != nil {
-						numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("messages_index_l1_rehydration_failed")
+				items := make([]redis.ZAddItem, len(repairedIDs))
+				for i, repairedID := range repairedIDs {
+					items[i] = redis.ZAddItem{
+						Score:  float64(repairedID),
+						Member: strconv.FormatInt(repairedID, 10),
 					}
+				}
+				if err := redis.MessagesIndex.ZAddBatchMembers(backgroundCtx, conversationID, items); err != nil {
+					numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionHydrate).Msg("messages_index_l1_rehydration_failed")
 				}
 				if err := redis.MessagesIndex.RefreshTTL(backgroundCtx, conversationID); err != nil {
 					numan_log.Warn(backgroundCtx).Err(err).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("messages_index_ttl_refresh_failed")

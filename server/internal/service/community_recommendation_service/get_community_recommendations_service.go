@@ -35,20 +35,24 @@ func GetCommunityRecommendations(
 	// 1. Résolution de la langue cible (paramètre explicite -> UserSettings -> défaut "fr")
 	resolvedLang := resolveTargetCommunityLang(ctx, callerID, input.Lang)
 
-	// 2. Lecture du ZSET global précalculé (L1 Redis)
-	rankedEntries, errRanked := cache_service.GetRankedCommunitiesByLang(ctx, resolvedLang)
-	if errRanked != nil {
-		// Error already wrapped by cache_service.GetRankedCommunitiesByLang; propagate it without wrapping again.
-		return community_recommendation_models.GetCommunityRecommendationsOutput{}, errRanked
+	// 2. Phase 1 L1 Redis en 1 seul Pipeline (1 RTT) : classement global + pins + amis directs
+	phase1, errPhase1 := cache_service.GetCommunityRecoPhase1(ctx, resolvedLang, callerID, variables.CommunityRecoFriendEvalCap)
+	if errPhase1 != nil {
+		// Error already wrapped by cache_service.GetCommunityRecoPhase1; propagate it without wrapping again.
+		return community_recommendation_models.GetCommunityRecommendationsOutput{}, errPhase1
 	}
 
-	// 3. Récupération des amis directs (degré 1) capés + leurs communautés publiques en 2 RTT max
+	if phase1.FriendsErr != nil {
+		numan_log.Warn(ctx).Err(phase1.FriendsErr).Dep(numan_log.DepRedis).Msg("community_reco_friends_read_failed")
+	}
+	if phase1.PinsErr != nil {
+		numan_log.Warn(ctx).Err(phase1.PinsErr).Dep(numan_log.DepRedis).Lang(resolvedLang).Msg("community_reco_pins_read_failed")
+	}
+
+	// 3. Agrégation des communautés publiques des amis directs (1 RTT Pipeline uniquement si amis > 0)
 	var friendCounts map[int64]int
-	friendIDs, errFriends := cache_service.GetDirectFriendIDsCapped(ctx, callerID, variables.CommunityRecoFriendEvalCap)
-	if errFriends != nil {
-		numan_log.Warn(ctx).Err(errFriends).Dep(numan_log.DepRedis).Msg("community_reco_friends_read_failed")
-	} else if len(friendIDs) > 0 {
-		fc, errComms := cache_service.GetFriendsPublicCommunities(ctx, friendIDs)
+	if phase1.FriendsErr == nil && len(phase1.FriendIDs) > 0 {
+		fc, errComms := cache_service.GetFriendsPublicCommunities(ctx, phase1.FriendIDs)
 		if errComms != nil {
 			numan_log.Warn(ctx).Err(errComms).Dep(numan_log.DepRedis).Msg("community_reco_friends_comms_read_failed")
 		} else {
@@ -56,36 +60,44 @@ func GetCommunityRecommendations(
 		}
 	}
 
-	// 4. Transformation vers les candidats du moteur pur & boost amis
-	rankedCandidates := make([]community_recommendation_models.RankedCandidate, 0, len(rankedEntries))
-	rankedSet := make(map[int64]struct{}, len(rankedEntries))
-	for _, entry := range rankedEntries {
-		rankedCandidates = append(rankedCandidates, community_recommendation_models.RankedCandidate{
-			ConversationID: entry.ConversationID,
-			GlobalScore:    entry.Score,
-		})
-		rankedSet[entry.ConversationID] = struct{}{}
-	}
-
-	personalized := ApplyFriendBoost(rankedCandidates, friendCounts, variables.CommunityRecoFriendBoostGamma)
-
-	// 5. Lecture des épinglages administratifs de la langue et injection aux slots exacts
-	pins, errPins := cache_service.GetCommunityPinsByLang(ctx, resolvedLang)
-	if errPins != nil {
-		numan_log.Warn(ctx).Err(errPins).Dep(numan_log.DepRedis).Lang(resolvedLang).Msg("community_reco_pins_read_failed")
-		pins = nil
-	}
-
-	// Support des communautés fraîchement épinglées pas encore présentes dans le ZSET
-	var extraPinned map[int64]community_recommendation_models.PersonalizedCandidate
+	// 4. Transformation directe en PersonalizedCandidate (1 seule tranche) & boost amis en place
+	rankedEntries := phase1.Ranked
+	pins := phase1.Pins
+	personalized := make([]community_recommendation_models.PersonalizedCandidate, len(rankedEntries))
+	// Détection O(len(pins)) mémoire des pins absents du ZSET (évite une map de taille len(rankedEntries))
+	var pendingPins map[int64]struct{}
 	if len(pins) > 0 {
-		var missingPinnedIDs []int64
+		pendingPins = make(map[int64]struct{}, len(pins))
 		for _, convID := range pins {
-			if _, ok := rankedSet[convID]; !ok {
-				missingPinnedIDs = append(missingPinnedIDs, convID)
+			if convID > 0 {
+				pendingPins[convID] = struct{}{}
 			}
 		}
-		if len(missingPinnedIDs) > 0 {
+	}
+	for i, entry := range rankedEntries {
+		personalized[i] = community_recommendation_models.PersonalizedCandidate{
+			ConversationID: entry.ConversationID,
+			GlobalScore:    entry.Score,
+		}
+		if len(pendingPins) > 0 {
+			delete(pendingPins, entry.ConversationID)
+		}
+	}
+
+	ApplyFriendBoostInPlace(personalized, friendCounts, variables.CommunityRecoFriendBoostGamma)
+
+	// 5. Injection des épinglages administratifs aux slots exacts (court-circuit zéro-copie si aucun pin)
+	var assembled []community_recommendation_models.PersonalizedCandidate
+	if len(pins) == 0 {
+		assembled = personalized
+	} else {
+		// Support des communautés fraîchement épinglées pas encore présentes dans le ZSET
+		var extraPinned map[int64]community_recommendation_models.PersonalizedCandidate
+		if len(pendingPins) > 0 {
+			missingPinnedIDs := make([]int64, 0, len(pendingPins))
+			for convID := range pendingPins {
+				missingPinnedIDs = append(missingPinnedIDs, convID)
+			}
 			extraMetas := loadConvMetasWithFallback(ctx, missingPinnedIDs)
 			for _, convID := range missingPinnedIDs {
 				meta, ok := extraMetas[convID]
@@ -108,34 +120,54 @@ func GetCommunityRecommendations(
 				}
 			}
 		}
+		assembled = InjectPinnedSlots(personalized, pins, extraPinned)
 	}
-
-	assembled := InjectPinnedSlots(personalized, pins, extraPinned)
 	total := len(assembled)
 
-	// 6. Pagination APRÈS assemblage complet (aucun doublon aux frontières de page)
-	page, hasMore := PaginateCandidates(assembled, input.EffectiveOffset(), input.EffectiveLimit())
-	if len(page) == 0 {
+	// 6. Pagination APRÈS assemblage complet (sous-slice lecture seule sans copie)
+	offset := input.EffectiveOffset()
+	limit := input.EffectiveLimit()
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || offset >= total {
 		return community_recommendation_models.GetCommunityRecommendationsOutput{
 			Lang:        resolvedLang,
 			Total:       total,
-			HasMore:     hasMore,
+			HasMore:     limit <= 0 && offset < total,
 			Communities: []community_recommendation_models.CommunityRecommendationItem{},
 		}, nil
 	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	hasMore := end < total
+	page := assembled[offset:end]
 
-	// 7. Hydratation batch L1 uniquement sur la page courante (<= 50 items)
+	// 7. Hydratation batch L1 en 1 seul Pipeline Redis Core (ConvMeta + SpeedCommunity + SCARD ConvParticipants)
 	pageIDs := make([]int64, len(page))
 	for i, c := range page {
 		pageIDs[i] = c.ConversationID
 	}
 
-	metas := loadConvMetasWithFallback(ctx, pageIDs)
-	memberCounts, errCounts := cache_service.GetCommunityMemberCountsBatch(ctx, pageIDs)
-	if errCounts != nil {
-		numan_log.Warn(ctx).Err(errCounts).Dep(numan_log.DepRedis).Msg("community_reco_member_counts_read_failed")
-		memberCounts = make(map[int64]int)
+	hydration, errHyd := cache_service.GetCommunityRecoPageHydration(ctx, pageIDs)
+	if errHyd != nil {
+		numan_log.Warn(ctx).Err(errHyd).Dep(numan_log.DepRedis).Msg("community_conv_meta_mget_failed")
+	} else {
+		if hydration.MetaErr != nil {
+			numan_log.Warn(ctx).Err(hydration.MetaErr).Dep(numan_log.DepRedis).Msg("community_conv_meta_mget_failed")
+		}
+		if hydration.MemberCountsErr != nil {
+			numan_log.Warn(ctx).Err(hydration.MemberCountsErr).Dep(numan_log.DepRedis).Msg("community_reco_member_counts_read_failed")
+		}
 	}
+
+	metas := hydration.Metas
+	if len(hydration.MissingMetaIDs) > 0 {
+		healMissingConvMetas(ctx, metas, hydration.MissingMetaIDs)
+	}
+	memberCounts := hydration.MemberCounts
 
 	items := make([]community_recommendation_models.CommunityRecommendationItem, 0, len(page))
 	for _, cand := range page {

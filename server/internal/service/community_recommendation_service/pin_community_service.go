@@ -9,6 +9,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 )
@@ -72,33 +73,48 @@ func PinCommunity(
 		return community_recommendation_models.PinCommunityOutput{}, numan_error.NewInternal()
 	}
 
-	// Synchronisation immédiate du HASH Redis pins
-	if res.OldPinSlot > 0 && res.OldPinSlot != input.Slot {
-		if errDel := cache_service.DeleteCommunityPinInCache(ctx, res.ConvLang, res.OldPinSlot); errDel != nil {
-			numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("old_slot", res.OldPinSlot).Msg("community_pin_old_slot_delete_failed")
-		}
+	// Synchronisation L1 Object Cache + batch Pipeline Redis Core (pins HASH + ConvMeta + EnqueueDB TargetMongo) en parallèle
+	cache_service.InvalidateCommunityRecoLocalCache(res.ConvLang)
+	coreOps := redis.AdminCommunityCoreSyncOps{
+		PinLang:      res.ConvLang,
+		SetPinSlot:   input.Slot,
+		SetPinConvID: input.ConversationID,
 	}
-	if errSet := cache_service.SetCommunityPinInCache(ctx, res.ConvLang, input.Slot, input.ConversationID); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("slot", input.Slot).Msg("community_pin_slot_cache_set_failed")
+	if res.OldPinSlot > 0 && res.OldPinSlot != input.Slot {
+		coreOps.DeletePinSlot = res.OldPinSlot
 	}
 
-	// Synchronisation L1 Object Cache, ConvMeta & L2 MongoDB (cible + éventuellement déplacée)
-	syncCommunityCachesAfterAdminMutation(ctx, input.ConversationID, func(c conversation_models.ConversationPayload) conversation_models.ConversationPayload {
+	var objUpdates []conversation_models.ConversationPayload
+	prepareCommunityAdminSync(ctx, input.ConversationID, func(c conversation_models.ConversationPayload) conversation_models.ConversationPayload {
 		c.PinSlot = input.Slot
 		return c
 	}, func(m lite_models.ConvLiteRequest) lite_models.ConvLiteRequest {
 		m.PinSlot = input.Slot
 		return m
-	})
+	}, &coreOps, &objUpdates)
 
 	if res.DisplacedConversationID > 0 {
-		syncCommunityCachesAfterAdminMutation(ctx, res.DisplacedConversationID, func(c conversation_models.ConversationPayload) conversation_models.ConversationPayload {
+		prepareCommunityAdminSync(ctx, res.DisplacedConversationID, func(c conversation_models.ConversationPayload) conversation_models.ConversationPayload {
 			c.PinSlot = 0
 			return c
 		}, func(m lite_models.ConvLiteRequest) lite_models.ConvLiteRequest {
 			m.PinSlot = 0
 			return m
-		})
+		}, &coreOps, &objUpdates)
+	}
+
+	syncRes := execCommunityAdminSyncParallel(ctx, objUpdates, coreOps)
+	if syncRes.DeletePinErr != nil {
+		numan_log.Warn(ctx).Err(syncRes.DeletePinErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("old_slot", res.OldPinSlot).Msg("community_pin_old_slot_delete_failed")
+	}
+	if syncRes.SetPinErr != nil {
+		numan_log.Warn(ctx).Err(syncRes.SetPinErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Int("slot", input.Slot).Msg("community_pin_slot_cache_set_failed")
+	}
+	if syncRes.ConvMetaErr != nil {
+		numan_log.Warn(ctx).Err(syncRes.ConvMetaErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("community_admin_conv_meta_update_failed")
+	}
+	if syncRes.EnqueueErr != nil {
+		numan_log.Error(ctx).Err(syncRes.EnqueueErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Action(numan_log.ActionUpdate).Msg("community_admin_mongo_enqueue_failed")
 	}
 
 	logEvt := numan_log.Info(ctx).

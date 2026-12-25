@@ -3,7 +3,6 @@ package security_handlers_benchmark_test
 import (
 	"bytes"
 	"context"
-	"database/sql/driver"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,32 +16,35 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkRefreshMaster(b *testing.B) {
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-security-handlers")
 	gin.SetMode(gin.TestMode)
 	_ = pkg.InitSnowflake(1)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
+	userID := ds.PrimaryUserID
 	const (
-		userID        = int64(7002)
 		deviceID      = "fid-bench-master-1"
 		masterToken   = "master-bench-token-1"
 		currentSecret = "secret-bench-master-1"
 	)
 
 	now := domain.NowTime().UTC()
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows(
-			[]string{"id", "user_id", "master_token", "firebase_installation_id", "device_info", "ip_history", "created_at", "expires_at"},
-			[][]driver.Value{{
-				int64(9102), userID, masterToken, deviceID, []byte(`{}`), `{}`,
-				domain.TimeToMillis(now), domain.TimeToMillis(now.Add(24 * time.Hour)),
-			}},
-		), nil
-	}, nil)
-	b.Cleanup(dbCleanup)
+	expMs := domain.TimeToMillis(now.Add(24 * time.Hour))
+	nowMs := domain.TimeToMillis(now)
+
+	_, err := env.Postgres.ExecContext(ctx, `
+		INSERT INTO auth.sessions (id, user_id, master_token, firebase_installation_id, device_info, ip_history, current_secret, last_secret, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, '{}'::jsonb, '{}'::inet[], $5, $6, $7, $8)
+		ON CONFLICT (id) DO NOTHING
+	`, int64(9102), userID, masterToken, deviceID, currentSecret, "prev-secret-0", nowMs, expMs)
+	require.NoError(b, err)
 
 	sess := auth_models.SessionsPayload{
 		ID:                     9102,
@@ -51,8 +53,8 @@ func BenchmarkRefreshMaster(b *testing.B) {
 		MasterToken:            masterToken,
 		CurrentSecret:          currentSecret,
 		LastSecret:             "prev-secret-0",
-		ExpiresAt:              domain.TimeToMillis(now.Add(24 * time.Hour)),
-		CreatedAt:              domain.TimeToMillis(now),
+		ExpiresAt:              expMs,
+		CreatedAt:              nowMs,
 	}
 
 	r := gin.New()
@@ -62,11 +64,10 @@ func BenchmarkRefreshMaster(b *testing.B) {
 	})
 	r.POST("/refresh/master", security_handlers.RefreshMaster)
 
-	body := []byte(`{"id_user":7002,"master_token":"master-bench-token-1","username":"alice"}`)
+	body := []byte(fmt.Sprintf(`{"id_user":%d,"master_token":"%s","username":"%s"}`, userID, masterToken, ds.Users[0].Lite.Username))
 	ts := fmt.Sprintf("%d", domain.TimeToSeconds(now))
 	dummyReq := httptest.NewRequest(http.MethodPost, "/refresh/master", bytes.NewReader(body))
 	sig := signBenchReq(dummyReq, body, ts, masterToken)
-	ctx := context.Background()
 
 	b.ReportAllocs()
 	b.ResetTimer()

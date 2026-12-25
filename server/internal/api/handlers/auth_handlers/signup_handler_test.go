@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
@@ -52,6 +53,70 @@ func TestSignUpHandler(t *testing.T) {
 		assert.Greater(t, out.UserID, int64(0))
 		assert.NotEmpty(t, out.JWT)
 		assert.NotEmpty(t, out.MasterToken)
+	})
+
+	t.Run("409 Conflict when username already exists", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			q := strings.ToLower(query)
+			if strings.Contains(q, "unique") {
+				return test.NewMockRows([]string{"exists"}, [][]driver.Value{{true}}), nil
+			}
+			return test.NewMockRows([]string{"exists"}, [][]driver.Value{{false}}), nil
+		}, nil)
+
+		r := setupAuthTestRouter(nil, "")
+		body, _ := json.Marshal(auth_models.SignUpInput{
+			Username:               "TakenUser2026",
+			Email:                  "taken.user2026@numan.app",
+			Phone:                  "+33611223355",
+			PasswordHash:           "SuperSecretPass123",
+			FirstName:              "Taken",
+			LastName:               "User",
+			Birthdate:              "15051995",
+			Gender:                 1,
+			FirebaseInstallationID: "fb-signup-conflict-1",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/signup", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusConflict, w.Code)
+		var errResp numan_error.PublicErrorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
+		assert.Equal(t, numan_error.CodeConflict, errResp.Code)
+	})
+
+	t.Run("403 Forbidden on hard-banned email", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			q := strings.ToLower(query)
+			if strings.Contains(q, "banned") {
+				return test.NewMockRows([]string{"exists"}, [][]driver.Value{{true}}), nil
+			}
+			return test.NewMockRows([]string{"exists"}, [][]driver.Value{{false}}), nil
+		}, nil)
+
+		r := setupAuthTestRouter(nil, "")
+		body, _ := json.Marshal(auth_models.SignUpInput{
+			Username:               "BannedUser2026",
+			Email:                  "banned.user2026@numan.app",
+			Phone:                  "+33611223366",
+			PasswordHash:           "SuperSecretPass123",
+			FirstName:              "Banned",
+			LastName:               "User",
+			Birthdate:              "15051995",
+			Gender:                 1,
+			FirebaseInstallationID: "fb-signup-banned-1",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/signup", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		var errResp numan_error.PublicErrorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
+		assert.Equal(t, numan_error.CodeUserBanned, errResp.Code)
 	})
 
 	t.Run("400 Bad Request on invalid JSON or underage", func(t *testing.T) {

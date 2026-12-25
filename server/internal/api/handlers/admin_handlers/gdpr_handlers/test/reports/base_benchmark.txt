@@ -1,0 +1,11 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — admin_handlers/gdpr_handlers
+  Date: 2026-12-24T15:31:29+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkAdminForceErasureHandler          | POST /admin/gdpr/erasure       |      610 |      1685022 |     1.6850 |      27116 |        395
+BenchmarkAdminExportRequisitionHandler     | POST /admin/gdpr/requisition/export |     1200 |       954188 |     0.9542 |      14349 |        147
+BenchmarkAdminReplayErasuresHandler        | POST /admin/gdpr/replay-erasures |     2272 |       614956 |     0.6150 |       9266 |         73
+BenchmarkAdminRedactMessageHandler         | POST /admin/gdpr/redact-message |     1006 |      1279606 |     1.2796 |      18964 |        229
+====================================================================================================

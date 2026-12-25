@@ -262,10 +262,10 @@ func TestRedisOrphanCleanupWorker_DryRunAndLiveModes(t *testing.T) {
 		assert.False(t, existsOrphan)
 	})
 
-	t.Run("DefaultRedisOrphanTargets covers 31 collections with TTL=0 priority wave and Posts tombstone protection", func(t *testing.T) {
+	t.Run("DefaultRedisOrphanTargets covers 32 collections with TTL=0 priority wave and Posts tombstone protection", func(t *testing.T) {
 		_ = test.SetupTestRedis(t)
 		targets := DefaultRedisOrphanTargets()
-		assert.Len(t, targets, 31)
+		assert.Len(t, targets, 32)
 
 		var postsTarget *RedisOrphanTarget
 		for i := range targets {

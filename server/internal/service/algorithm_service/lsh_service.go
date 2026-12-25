@@ -137,14 +137,12 @@ func removeLSHBucket(ctx context.Context, postID int64, hashValue uint32) error 
 
 // PurgePostVectors supprime le vecteur d'engagement du post et le retire de son bucket LSH.
 func PurgePostVectors(ctx context.Context, postID int64) error {
-	var payload contentVectorPayload
-
-	if err := redis.ContentVectors.GetObject(ctx, postID, &payload); err == nil {
-		err = removeLSHBucket(ctx, postID, payload.LSHHash)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postID).Msg("lsh_bucket_remove_failed")
-			return err
+	if payload, err := loadContentVectorPayload(ctx, postID); err == nil {
+		if errPurge := redis.SRemAndDeleteObject(ctx, redis.LSHBuckets, payload.LSHHash, strconv.FormatInt(postID, 10), redis.ContentVectors, postID); errPurge != nil {
+			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).PostID(postID).Msg("lsh_bucket_remove_failed")
+			return errPurge
 		}
+		return nil
 	}
 
 	return redis.ContentVectors.DeleteObject(ctx, postID)

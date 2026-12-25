@@ -1,7 +1,9 @@
 package pkg
 
 import (
-	"fmt"
+	"bytes"
+	"errors"
+	json "github.com/goccy/go-json"
 	"html"
 	"net/http"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -46,19 +50,63 @@ func CleanStr(input string) string {
 	return html.EscapeString(cleaned)
 }
 
+type cachedJWTSecret struct {
+	raw   string
+	bytes []byte
+}
+
+var jwtSecretCache atomic.Pointer[cachedJWTSecret]
+
+func getJWTSecretBytes() []byte {
+	raw := os.Getenv("JWT_SECRET")
+	if raw == "" {
+		return nil
+	}
+	if cached := jwtSecretCache.Load(); cached != nil && cached.raw == raw {
+		return cached.bytes
+	}
+	b := []byte(raw)
+	jwtSecretCache.Store(&cachedJWTSecret{raw: raw, bytes: b})
+	return b
+}
+
+// authTokenClaims implémente jwt.Claims sans map ni pointeurs pour éviter les allocations sur GenerateToken.
+// Les noms et types JSON sont strictement identiques à ceux produits par jwt.MapClaims.
+type authTokenClaims struct {
+	Sub string `json:"sub"`
+	Dev string `json:"dev"`
+	Exp int64  `json:"exp"`
+	Iat int64  `json:"iat"`
+}
+
+func (c authTokenClaims) GetExpirationTime() (*jwt.NumericDate, error) {
+	return jwt.NewNumericDate(time.Unix(c.Exp, 0)), nil
+}
+
+func (c authTokenClaims) GetIssuedAt() (*jwt.NumericDate, error) {
+	return jwt.NewNumericDate(time.Unix(c.Iat, 0)), nil
+}
+
+func (c authTokenClaims) GetNotBefore() (*jwt.NumericDate, error) {
+	return nil, nil
+}
+
+func (c authTokenClaims) GetIssuer() (string, error) {
+	return "", nil
+}
+
+func (c authTokenClaims) GetSubject() (string, error) {
+	return c.Sub, nil
+}
+
+func (c authTokenClaims) GetAudience() (jwt.ClaimStrings, error) {
+	return nil, nil
+}
+
 // GenerateToken : Création JWT
 func GenerateToken(userID int64, firebaseInstallationID string, expirationSeconds int) (string, error) {
-	claims := jwt.MapClaims{
-		"sub": fmt.Sprintf("%d", userID),
-		"dev": firebaseInstallationID, // Ajout du claim personnalisé
-		"exp": domain.TimeToSeconds(domain.NowTime().Add(time.Second * time.Duration(expirationSeconds))),
-		"iat": domain.TimeToSeconds(domain.NowTime()),
-	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
-	secret := os.Getenv("JWT_SECRET")
-	if secret == "" {
+	secretBytes := getJWTSecretBytes()
+	if len(secretBytes) == 0 {
 		return "", numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeInternalError,
@@ -66,7 +114,18 @@ func GenerateToken(userID int64, firebaseInstallationID string, expirationSecond
 			numan_error.New("variable d'environnement JWT_SECRET manquante lors de la génération"),
 		)
 	}
-	return token.SignedString([]byte(secret))
+
+	now := domain.NowTime()
+	iat := domain.TimeToSeconds(now)
+	claims := authTokenClaims{
+		Sub: strconv.FormatInt(userID, 10),
+		Dev: firebaseInstallationID, // Ajout du claim personnalisé
+		Exp: iat + int64(expirationSeconds),
+		Iat: iat,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(secretBytes)
 }
 
 // ToMap convertit une structure en map[string]any en préservant les types Go exacts (int, time.Time, etc.)
@@ -134,11 +193,27 @@ func Exists[T comparable](slice []T, value T) bool {
 }
 
 func SliceUniqueInt64(slice []int64) []int64 {
-	keys := make(map[int64]bool)
-	var list []int64
+	n := len(slice)
+	if n == 0 {
+		return nil
+	}
+	if n == 1 {
+		return []int64{slice[0]}
+	}
+	if n <= 8 {
+		list := make([]int64, 0, n)
+		for _, entry := range slice {
+			if !slices.Contains(list, entry) {
+				list = append(list, entry)
+			}
+		}
+		return list
+	}
+	keys := make(map[int64]struct{}, n)
+	list := make([]int64, 0, n)
 	for _, entry := range slice {
-		if _, value := keys[entry]; !value {
-			keys[entry] = true
+		if _, exists := keys[entry]; !exists {
+			keys[entry] = struct{}{}
 			list = append(list, entry)
 		}
 	}
@@ -146,11 +221,27 @@ func SliceUniqueInt64(slice []int64) []int64 {
 }
 
 func SliceUniqueStr(slice []string) []string {
-	keys := make(map[string]bool)
-	var list []string
+	n := len(slice)
+	if n == 0 {
+		return nil
+	}
+	if n == 1 {
+		return []string{slice[0]}
+	}
+	if n <= 8 {
+		list := make([]string, 0, n)
+		for _, entry := range slice {
+			if !slices.Contains(list, entry) {
+				list = append(list, entry)
+			}
+		}
+		return list
+	}
+	keys := make(map[string]struct{}, n)
+	list := make([]string, 0, n)
 	for _, entry := range slice {
-		if _, value := keys[entry]; !value {
-			keys[entry] = true
+		if _, exists := keys[entry]; !exists {
+			keys[entry] = struct{}{}
 			list = append(list, entry)
 		}
 	}
@@ -207,6 +298,9 @@ var mentionRegex = regexp.MustCompile(`@{([0-9]+)}`)
 // ExtractMentions parse une chaîne de caractères et retourne une liste
 // dédupliquée des IDs d'utilisateurs mentionnés.
 func ExtractMentions(content string) []int64 {
+	if !strings.Contains(content, "@{") {
+		return nil
+	}
 	matches := mentionRegex.FindAllStringSubmatch(content, -1)
 	if len(matches) == 0 {
 		return nil
@@ -251,6 +345,36 @@ func ParseInt64(str string) int64 {
 		return 0
 	}
 	return parsed
+}
+
+const maxPooledJSONBufCap = 64 * 1024
+
+var jsonReadBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 512))
+	},
+}
+
+// BindJSONPooled lit le corps JSON de la requête dans un buffer poolé et le désérialise dans dest
+// sans allouer un json.Decoder ni déclencher la validation par réflexion validator/v10
+// (la validation métier est assurée par input.Validate()).
+func BindJSONPooled(c *gin.Context, dest any) error {
+	if c == nil || c.Request == nil || c.Request.Body == nil {
+		return errors.New("request body is nil")
+	}
+	buf := jsonReadBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	if cl := c.Request.ContentLength; cl > 0 && cl <= maxPooledJSONBufCap {
+		buf.Grow(int(cl))
+	}
+	_, err := buf.ReadFrom(c.Request.Body)
+	if err == nil {
+		err = json.Unmarshal(buf.Bytes(), dest)
+	}
+	if buf.Cap() <= maxPooledJSONBufCap {
+		jsonReadBufPool.Put(buf)
+	}
+	return err
 }
 
 // ParseInt64Strict converts a string to int64 and returns the error for strict validation.

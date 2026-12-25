@@ -23,9 +23,10 @@ import (
 func seedRelBench(b *testing.B) *gin.Engine {
 	b.Helper()
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	now := domain.NowMillis()
 	for _, uid := range []int64{1001, 2002} {
 		require.NoError(b, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{ID: uid, Username: "user", Grade: variables.UserGradeUser, TrustScore: 0.90}))
@@ -43,6 +44,31 @@ func seedRelBench(b *testing.B) *gin.Engine {
 	r.POST("/follow/get", relation_handlers.GetFollowersHandler)
 	r.POST("/friend/get", relation_handlers.GetFriendsHandler)
 	return r
+}
+
+func seedPopulatedRelations(b *testing.B, ownerID int64, state int, count int) {
+	b.Helper()
+	ctx := context.Background()
+	now := domain.NowMillis()
+	for i := 0; i < count; i++ {
+		uid := int64(3000 + i)
+		require.NoError(b, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{
+			ID:         uid,
+			Username:   "user",
+			Grade:      variables.UserGradeUser,
+			TrustScore: 0.90,
+		}))
+		ts := now - int64(i)
+		if state == variables.RelationStateBlocked {
+			// Outgoing blocked: ownerID blocked uid
+			require.NoError(b, cache_service.UpdateRelationState(ctx, uid, ownerID, state, ts))
+		} else {
+			// Incoming follow/friend: uid -> ownerID
+			require.NoError(b, cache_service.UpdateRelationState(ctx, ownerID, uid, state, ts))
+			// Also populate caller(1001) -> uid so ViewerRelationState hits L1
+			require.NoError(b, cache_service.UpdateRelationState(ctx, uid, 1001, variables.RelationStateFollow, ts))
+		}
+	}
 }
 
 func doRelBenchReq(b *testing.B, r *gin.Engine, method, path string, payload []byte) {

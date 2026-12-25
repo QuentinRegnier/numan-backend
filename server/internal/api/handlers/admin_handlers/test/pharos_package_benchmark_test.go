@@ -1,7 +1,7 @@
 package admin_handlers_benchmark_test
 
 import (
-	"database/sql/driver"
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -16,12 +16,10 @@ import (
 
 func BenchmarkGeneratePHAROSPackageHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
-	setupMockDBForBench(b, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"id"}, nil), nil
-	}, func(query string, args []driver.NamedValue) (driver.Result, error) {
-		return driver.RowsAffected(1), nil
-	})
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
 	r := gin.New()
 	r.POST("/admin/moderation/pharos-package", func(c *gin.Context) {

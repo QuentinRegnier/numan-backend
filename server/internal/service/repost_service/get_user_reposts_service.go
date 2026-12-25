@@ -17,6 +17,15 @@ func GetUserReposts(ctx context.Context, callerID int64, input repost_models.Get
 	if err := input.Validate(); err != nil {
 		return repost_models.GetUserRepostsOutput{}, err
 	}
+	return getUserRepostsValidated(ctx, callerID, input)
+}
+
+// GetUserRepostsValidated exécute GetUserReposts en supposant input déjà validé par l'appelant.
+func GetUserRepostsValidated(ctx context.Context, callerID int64, input repost_models.GetUserRepostsInput) (repost_models.GetUserRepostsOutput, error) {
+	return getUserRepostsValidated(ctx, callerID, input)
+}
+
+func getUserRepostsValidated(ctx context.Context, callerID int64, input repost_models.GetUserRepostsInput) (repost_models.GetUserRepostsOutput, error) {
 	if callerID <= 0 {
 		return repost_models.GetUserRepostsOutput{}, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
@@ -25,10 +34,10 @@ func GetUserReposts(ctx context.Context, callerID int64, input repost_models.Get
 		)
 	}
 
-	// Vérification de blocage bidirectionnel sur le profil cible
+	// Vérification de blocage bidirectionnel sur le profil cible (1 seul RTT L1 pipeline)
 	if input.TargetUserID != callerID {
-		if cache_service.RelationValue(ctx, input.TargetUserID, callerID) == variables.RelationStateBlocked ||
-			cache_service.RelationValue(ctx, callerID, input.TargetUserID) == variables.RelationStateBlocked {
+		targetToCaller, callerToTarget := cache_service.BilateralRelationValues(ctx, input.TargetUserID, callerID)
+		if targetToCaller == variables.RelationStateBlocked || callerToTarget == variables.RelationStateBlocked {
 			return repost_models.GetUserRepostsOutput{Items: []repost_models.ProfileRepostItem{}}, nil
 		}
 	}
@@ -70,6 +79,37 @@ func GetUserReposts(ctx context.Context, callerID int64, input repost_models.Get
 
 	// 3. Read-time filtering : ignorer silencieusement tout post supprimé, privé, modéré ou bloqué
 	items := make([]repost_models.ProfileRepostItem, 0, len(entries))
+	// Mémoïsation + batch HMGET pour vérifier tous les auteurs uniques en 1 seul RTT L1
+	blockedAuthorCache := make(map[int64]bool, len(entries))
+	if input.TargetUserID != callerID {
+		// Déjà vérifié comme non bloqué lors du contrôle profil cible ci-dessus
+		blockedAuthorCache[input.TargetUserID] = false
+	}
+
+	var uncachedAuthors []int64
+	for _, e := range entries {
+		postView, exists := byPostID[e.OriginalPostID]
+		if !exists || postView.Error != "" || postView.Data.ID <= 0 || postView.Data.Visibility != variables.PostVisibilityAll {
+			continue
+		}
+		authorID := postView.Data.UserID
+		if authorID == callerID {
+			continue
+		}
+		if _, already := blockedAuthorCache[authorID]; !already {
+			blockedAuthorCache[authorID] = false
+			uncachedAuthors = append(uncachedAuthors, authorID)
+		}
+	}
+	if len(uncachedAuthors) > 0 {
+		states := cache_service.RelationValuesFromCallerBatch(ctx, callerID, uncachedAuthors)
+		for i, authorID := range uncachedAuthors {
+			if states[i] == variables.RelationStateBlocked {
+				blockedAuthorCache[authorID] = true
+			}
+		}
+	}
+
 	for _, e := range entries {
 		postView, exists := byPostID[e.OriginalPostID]
 		if !exists || postView.Error != "" || postView.Data.ID <= 0 {
@@ -80,8 +120,7 @@ func GetUserReposts(ctx context.Context, callerID int64, input repost_models.Get
 			continue
 		}
 		// Double contrôle blocage lecteur -> auteur original (post_service vérifie auteur -> lecteur)
-		if postView.Data.UserID != callerID &&
-			cache_service.RelationValue(ctx, callerID, postView.Data.UserID) == variables.RelationStateBlocked {
+		if authorID := postView.Data.UserID; authorID != callerID && blockedAuthorCache[authorID] {
 			continue
 		}
 		items = append(items, repost_models.ProfileRepostItem{

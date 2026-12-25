@@ -1,6 +1,7 @@
 package auth_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -63,5 +64,5 @@ func LogoutHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Déconnexion réussie"})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Déconnexion réussie"})
 }

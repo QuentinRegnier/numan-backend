@@ -65,7 +65,8 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 		LastReadMessageID: memberPayload.LastReadMessageID,
 		JoinedAt:          memberPayload.JoinedAt,
 	}
-	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+	latestActivityTimestampMs, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, memberLiteRequest, 0, false)
+	if errSpeed != nil {
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("conversation_unpin_member_speed_cache_update_failed")
 	}
 
@@ -79,7 +80,10 @@ func UnpinConversation(ctx context.Context, callerID int64, input conversation_m
 	}
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
+	// UpdateMemberSpeedCacheWithTimestamp a déjà mis à jour InboxActivity en pipeline si errSpeed == nil.
+	if errSpeed != nil || latestActivityTimestampMs <= 0 {
+		latestActivityTimestampMs = cache_service.TouchInboxActivity(ctx, callerID)
+	}
 
 	return conversation_models.UnpinConversationOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

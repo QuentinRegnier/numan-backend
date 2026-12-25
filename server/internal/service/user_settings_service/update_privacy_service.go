@@ -79,7 +79,7 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 	}
 
 	// ── ÉTAPE 5 : NOTIFICATION TEMPS RÉEL (WEBSOCKET) ───────────────────────
-	errBroadcast := realtime_service.DistributeToUsers(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, []int64{userID})
+	errBroadcast := realtime_service.DistributeToUser(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, userID)
 	if errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("user_privacy_settings_ws_broadcast_failed")
 	}

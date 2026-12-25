@@ -1218,6 +1218,22 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION content.func_load_top_comments_by_posts_batch(p_post_ids bigint[], p_limit integer DEFAULT 50)
+RETURNS TABLE(id bigint, post_id bigint, user_id bigint, content text, visibility integer, like_count integer,
+              score integer, created_at timestamptz, updated_at timestamptz)
+LANGUAGE sql STABLE AS $$
+    WITH ranked AS (
+        SELECT c.id, c.post_id, c.user_id, c.content, c.visibility, c.like_count, c.score, c.created_at, c.updated_at,
+               ROW_NUMBER() OVER (PARTITION BY c.post_id ORDER BY c.score DESC, c.created_at ASC, c.id ASC) AS rn
+        FROM content.comments c
+        WHERE c.post_id = ANY(p_post_ids) AND c.visibility <> -1
+    )
+    SELECT r.id, r.post_id, r.user_id, r.content, r.visibility, r.like_count, r.score, r.created_at, r.updated_at
+    FROM ranked r
+    WHERE r.rn <= LEAST(GREATEST(p_limit, 1), 100)
+    ORDER BY r.post_id ASC, r.rn ASC
+$$;
+
 CREATE FUNCTION content.func_increment_comment_metrics(p_comment_id bigint, p_delta integer) RETURNS void
 LANGUAGE sql AS $$
     UPDATE content.comments SET like_count = GREATEST(0, like_count + p_delta), score = score + p_delta WHERE id = p_comment_id
@@ -1261,6 +1277,15 @@ LANGUAGE sql STABLE AS $$
     SELECT m.id, m.owner_id, COALESCE(m.blob_id, 0)::bigint, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
     FROM content.media m
     WHERE m.id = p_media_id
+$$;
+
+CREATE FUNCTION content.func_load_media_batch(p_media_ids bigint[])
+RETURNS TABLE(id bigint, owner_id bigint, blob_id bigint, storage_path text, visibility smallint, ia_score double precision,
+              created_at bigint, updated_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT m.id, m.owner_id, COALESCE(m.blob_id, 0)::bigint, COALESCE(m.storage_path, ''), m.visibility, COALESCE(m.ia_score, 0.0), m.created_at, m.updated_at
+    FROM content.media m
+    WHERE m.id = ANY(p_media_ids)
 $$;
 
 CREATE FUNCTION content.func_get_media_blob_by_id(p_blob_id bigint)
@@ -2541,6 +2566,24 @@ BEGIN
     RETURN QUERY SELECT v_mem.id, v_mem.conversation_id, v_mem.user_id, v_mem.role, v_mem.settings, v_mem.joined_at,
                         v_mem.unread_count, v_mem.frozen_message_id, v_mem.last_read_message_id, v_mem.created_at, v_mem.updated_at;
 END;
+$$;
+
+CREATE FUNCTION messaging.func_load_members_by_ids_batch(p_conv_id bigint, p_user_ids bigint[])
+RETURNS TABLE(id bigint, conversation_id bigint, user_id bigint, role smallint, settings jsonb, joined_at bigint,
+              unread_count integer, frozen_message_id bigint, last_read_message_id bigint, created_at bigint, updated_at bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT m.id, m.conversation_id, m.user_id, m.role, m.settings, m.joined_at,
+           CASE
+               WHEN m.unread_count = 0 OR m.updated_at < util.now_ms() - 5000 THEN
+                   m.unread_count + COALESCE((
+                       SELECT count(*)::integer FROM messaging.messages msg
+                       WHERE msg.conversation_id = p_conv_id AND msg.created_at > m.updated_at AND msg.sender_id <> m.user_id
+                   ), 0)
+               ELSE m.unread_count
+           END AS unread_count,
+           m.frozen_message_id, m.last_read_message_id, m.created_at, m.updated_at
+    FROM messaging.members m
+    WHERE m.conversation_id = p_conv_id AND m.user_id = ANY(p_user_ids)
 $$;
 
 CREATE FUNCTION messaging.func_get_conversation_participant_ids(p_conv_id bigint) RETURNS TABLE(user_id bigint)

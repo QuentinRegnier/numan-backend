@@ -11,7 +11,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -37,6 +36,7 @@ func DeletePost(ctx context.Context, callerID int64, input post_models.DeletePos
 
 	// A. Tombstone Pattern : On garde le post en RAM mais on le marque supprimé
 	// Cela protège Mongo/Postgres des requêtes fantômes (Cache Hit positif sur un objet mort).
+	wasPublic := postPayload.Visibility == variables.PostVisibilityAll
 	postPayload.Visibility = variables.PostVisibilityDeleted // (ex: -1)
 	postPayload.UpdatedAt = domain.NowMillis()
 	if errCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errCache != nil {
@@ -55,8 +55,10 @@ func DeletePost(ctx context.Context, callerID int64, input post_models.DeletePos
 	if errVec := algorithm_service.PurgePostVectors(ctx, input.PostID); errVec != nil {
 		numan_log.Warn(ctx).Err(errVec).Dep(numan_log.DepRedis).PostID(input.PostID).Msg("post_delete_lsh_vectors_purge_failed")
 	}
-	cache_service.EvictPostFromPublicTrends(ctx, postPayload)
-	cache_service.PurgeVIPRepostTagsForPost(ctx, postPayload)
+	if wasPublic {
+		cache_service.EvictPostFromPublicTrends(ctx, postPayload)
+		cache_service.PurgeVIPRepostTagsForPost(ctx, postPayload)
+	}
 
 	// E. Purge absolue des Médias associés en RAM (Eux ne sont pas requis en Tombstone)
 	for _, mediaID := range postPayload.MediaIDs {
@@ -66,13 +68,11 @@ func DeletePost(ctx context.Context, callerID int64, input post_models.DeletePos
 	}
 
 	// ── ÉTAPE 3 : DÉLÉGATION DE LA PERSISTANCE (CASCADE BDD WRITE-BEHIND) ───
-	errQueue := redis.EnqueueDB(ctx, postPayload.ID, 0, redis.EntityPost, redis.ActionDelete, postPayload, redis.TargetAll)
-	if errQueue != nil {
+	if errQueue := enqueuePostWithLCEN(ctx, callerID, postPayload.ID, redis.ActionDelete, compliance_models.LCENActionDelete, postPayload); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(input.PostID).Action(numan_log.ActionDelete).Msg("post_delete_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPost, postPayload.ID)
 
 	return nil
 }

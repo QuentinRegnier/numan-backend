@@ -3,12 +3,14 @@ package post_service
 import (
 	"context"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 )
 
 // ############################################################################
@@ -16,18 +18,40 @@ import (
 // ############################################################################
 
 // fetchPostsCascade gère la récupération L1 -> L2 -> L3 pour un batch d'IDs,
-// tout en assurant l'auto-guérison des couches supérieures si un cache miss survient.
+// tout en assurant l'auto-guérison batchée des couches supérieures si un cache miss survient.
 func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]post_models.PostPayload {
+	resolvedPostsMap := make(map[int64]post_models.PostPayload, len(requestedPostIDs))
+	if len(requestedPostIDs) == 0 {
+		return resolvedPostsMap
+	}
 
-	resolvedPostsMap := make(map[int64]post_models.PostPayload)
 	var postIDsMissingFromL1 []int64
 
-	// ── ÉTAPE 1 : TENTATIVE L1 (RAM OBJECT CACHE) ───────────────────────────
-	for _, postID := range requestedPostIDs {
-		if postPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, postID); errCache == nil {
-			resolvedPostsMap[postID] = postPayload
+	// ── ÉTAPE 1 : TENTATIVE L1 BATCH (MGET RAM OBJECT CACHE SANS MAP INTERMÉDIAIRE) ─
+	if len(requestedPostIDs) == 1 {
+		if postPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, requestedPostIDs[0]); errCache == nil {
+			resolvedPostsMap[requestedPostIDs[0]] = postPayload
 		} else {
-			postIDsMissingFromL1 = append(postIDsMissingFromL1, postID)
+			postIDsMissingFromL1 = append(postIDsMissingFromL1, requestedPostIDs[0])
+		}
+	} else if raws, found, errMGet := redis.Posts.MGetInt64Strings(ctx, requestedPostIDs); errMGet == nil {
+		for i, pid := range requestedPostIDs {
+			if found[i] {
+				var postPayload post_models.PostPayload
+				if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &postPayload); errUnmarshal == nil {
+					resolvedPostsMap[pid] = postPayload
+					continue
+				}
+			}
+			postIDsMissingFromL1 = append(postIDsMissingFromL1, pid)
+		}
+	} else {
+		for _, postID := range requestedPostIDs {
+			if postPayload, errCache := object_cache_service.GetPostFromObjectCache(ctx, postID); errCache == nil {
+				resolvedPostsMap[postID] = postPayload
+			} else {
+				postIDsMissingFromL1 = append(postIDsMissingFromL1, postID)
+			}
 		}
 	}
 
@@ -42,11 +66,10 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 	if errMongo == nil && len(postsFromMongo) > 0 {
 		for _, postPayload := range postsFromMongo {
 			resolvedPostsMap[postPayload.ID] = postPayload
-
-			// AUTO-GUÉRISON L1 (RAM)
-			if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("post_l1_heal_from_l2_failed")
-			}
+		}
+		// AUTO-GUÉRISON L1 EN 1 SEUL PIPELINE (RAM)
+		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, postsFromMongo); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Count(len(postsFromMongo)).Action(numan_log.ActionHydrate).Msg("posts_l1_heal_from_l2_failed")
 		}
 	}
 
@@ -69,22 +92,57 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 		return resolvedPostsMap // Retourne la map partielle pour limiter les dégâts
 	}
 
-	for _, postPayload := range postsFromPostgres {
-		resolvedPostsMap[postPayload.ID] = postPayload
-
-		// AUTO-GUÉRISON L1 (Synchrone en RAM)
-		if errSet := object_cache_service.SetPostInObjectCache(ctx, postPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionHydrate).Msg("post_l1_heal_from_l3_failed")
+	if len(postsFromPostgres) > 0 {
+		l2Items := make([]redis.EnqueueItem, len(postsFromPostgres))
+		for i, postPayload := range postsFromPostgres {
+			resolvedPostsMap[postPayload.ID] = postPayload
+			l2Items[i] = redis.EnqueueItem{
+				ID:           postPayload.ID,
+				PartitionKey: postPayload.UserID,
+				Entity:       redis.EntityPost,
+				Action:       redis.ActionUpdate,
+				Data:         postPayload,
+				Target:       redis.TargetMongo,
+			}
 		}
 
-		// AUTO-GUÉRISON L2 (Asynchrone vers Mongo)
-		go func(p post_models.PostPayload) {
+		// AUTO-GUÉRISON L1 EN 1 SEUL PIPELINE (Synchrone en RAM)
+		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, postsFromPostgres); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Count(len(postsFromPostgres)).Action(numan_log.ActionHydrate).Msg("posts_l1_heal_from_l3_failed")
+		}
+
+		// AUTO-GUÉRISON L2 GROUPÉE (1 goroutine + 1 pipeline EnqueueDBBatch)
+		go func(items []redis.EnqueueItem) {
 			bgCtx := numan_log.DetachContext(ctx)
-			if errQueue := redis.EnqueueDB(bgCtx, p.ID, p.UserID, redis.EntityPost, redis.ActionUpdate, p, redis.TargetMongo); errQueue != nil {
-				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).PostID(p.ID).Action(numan_log.ActionHydrate).Msg("post_l2_heal_enqueue_failed")
+			if errQueue := redis.EnqueueDBBatch(bgCtx, items); errQueue != nil {
+				numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).Count(len(items)).Action(numan_log.ActionHydrate).Msg("posts_l2_heal_batch_enqueue_failed")
 			}
-		}(postPayload)
+		}(l2Items)
 	}
 
 	return resolvedPostsMap
+}
+
+// enqueuePostWithLCEN regroupe l'événement métier du post et le log technique LCEN
+// dans un seul EnqueueDBBatch afin d'éviter un deuxième aller-retour Redis.
+func enqueuePostWithLCEN(ctx context.Context, callerID int64, postID int64, action redis.ActionType, lcenAction int16, payload post_models.PostPayload) error {
+	batchItems := make([]redis.EnqueueItem, 1, 2)
+	batchItems[0] = redis.EnqueueItem{
+		ID:     postID,
+		Entity: redis.EntityPost,
+		Action: action,
+		Data:   payload,
+		Target: redis.TargetAll,
+	}
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, callerID, 0, lcenAction, compliance_models.LCENEntityPost, postID)
+	if lcenOK {
+		batchItems = append(batchItems, lcenItem)
+	}
+	if err := redis.EnqueueDBBatch(ctx, batchItems); err != nil {
+		return err
+	}
+	if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
+	return nil
 }

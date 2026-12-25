@@ -2,7 +2,7 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
 	"time"
 
@@ -228,9 +228,9 @@ func loadUserBatchForRecoCron(ctx context.Context, limit int, offset int) ([]int
 // isUserActiveAndEligibleForRecoCron vérifie qu'un utilisateur est éligible (non banni, non désactivé)
 // et a eu une activité récente (>= cutoffTimeMs ou en ligne).
 func isUserActiveAndEligibleForRecoCron(ctx context.Context, userID int64, cutoffTimeMs int64) bool {
-	if redis.Users != nil {
+	if redis.UsersAuth != nil {
 		var u auth_models.UserPayload
-		if err := redis.Users.GetObject(ctx, userID, &u); err == nil && u.ID != 0 {
+		if err := redis.UsersAuth.GetObjectInt64(ctx, userID, &u); err == nil && u.ID != 0 {
 			if u.Banned || u.Desactivated {
 				return false
 			}

@@ -24,9 +24,10 @@ import (
 
 func BenchmarkCreatePostHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	now := domain.NowMillis()
 	require.NoError(b, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{
 		ID: 1001, Username: "post_author", Grade: variables.UserGradeUser, TrustScore: 0.90,

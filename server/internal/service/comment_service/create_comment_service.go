@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -42,8 +43,10 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	// ── ÉTAPE 2 : ÉVALUATION DE L'AUTORITÉ (SPEED CACHE L1) ─────────────────
 
 	priorityLevel := 0
+	var callerLitePtr *lite_models.UserLiteRequest
 
 	if userLite, errCache := cache_service.GetUserLite(ctx, callerID); errCache == nil {
+		callerLitePtr = &userLite
 		if userLite.Grade >= 0 && userLite.Grade <= 4 {
 			priorityLevel = userLite.Grade
 		}
@@ -75,7 +78,7 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	// ── ÉTAPE 4 : CACHE HYBRIDE (ZSET + RAM L1) ET MISE À JOUR DU PARENT ────
 
 	var postAuthorID int64
-	if object_cache_service.IsPostInObjectCache(ctx, commentPayload.PostID) {
+	if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil {
 
 		// Indexation et Sauvegarde du commentaire
 		if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
@@ -86,26 +89,44 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 		}
 
 		// Mise à jour en Temps Réel du Post Parent
-		if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil {
-			postAuthorID = postPayload.UserID
-			postPayload.CommentCount += 1
+		postAuthorID = postPayload.UserID
+		postPayload.CommentCount += 1
 
-			if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
-				numan_log.Warn(ctx).Err(errPostCache).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("comment_parent_post_counter_update_failed")
-			}
-			cache_service.UpdatePostRecommendationScore(ctx, postPayload)
+		if errPostCache := object_cache_service.SetPostInObjectCache(ctx, postPayload); errPostCache != nil {
+			numan_log.Warn(ctx).Err(errPostCache).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("comment_parent_post_counter_update_failed")
 		}
+		var postAuthorLite *lite_models.UserLiteRequest
+		if postAuthorID == callerID {
+			postAuthorLite = callerLitePtr
+		}
+		cache_service.UpdatePostRecommendationScoreWithAuthorLite(ctx, postPayload, postAuthorLite)
 	}
 
-	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
+	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND + LCEN EN 1 PIPELINE) ─
 
-	errQueue := redis.EnqueueDB(ctx, commentPayload.ID, 0, redis.EntityComment, redis.ActionCreate, commentPayload, redis.TargetAll)
+	batchItems := make([]redis.EnqueueItem, 0, 2)
+	batchItems = append(batchItems, redis.EnqueueItem{
+		ID:           commentPayload.ID,
+		PartitionKey: 0,
+		Entity:       redis.EntityComment,
+		Action:       redis.ActionCreate,
+		Data:         commentPayload,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, hasLCEN := compliance_service.BuildLCENEnqueueItem(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityComment, commentPayload.ID)
+	if hasLCEN {
+		batchItems = append(batchItems, lcenItem)
+	}
+
+	errQueue := redis.EnqueueDBBatch(ctx, batchItems)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionCreate).Msg("comment_create_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
 	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityComment, commentPayload.ID)
+	if hasLCEN {
+		compliance_service.RecordLCENMetric(lcenLabel)
+	}
 
 	// ── ÉTAPE 6 : NOTIFICATION DE L'AUTEUR DU POST (ASYNCHRONE) ─────────────
 

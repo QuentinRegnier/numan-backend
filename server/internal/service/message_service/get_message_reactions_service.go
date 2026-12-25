@@ -2,8 +2,10 @@ package message_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -61,49 +63,94 @@ func GetMessageReactions(ctx context.Context, callerID int64, input message_mode
 
 		messageReactions = reactionsFromPostgres
 
-		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
-		for _, reactionPayload := range messageReactions {
-			go func(react message_models.MessageReactionPayload) {
-				bgCtx := numan_log.DetachContext(ctx)
-				// EntityMessageReaction va déclencher l'UPSERT côté Worker Mongo (SetUpsert: true)
-				if errSync := redis.EnqueueDB(bgCtx, react.ID, react.MessageID, redis.EntityMessageReaction, redis.ActionUpdate, react, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).MessageID(react.MessageID).TargetUserID(react.UserID).Action(numan_log.ActionSync).Msg("message_reaction_mongo_rehydrate_enqueue_failed")
+		// AUTO-GUÉRISON L3 -> L2 groupée (1 goroutine + 1 pipeline EnqueueDBBatch)
+		if len(messageReactions) > 0 {
+			l2Items := make([]redis.EnqueueItem, len(messageReactions))
+			for i, react := range messageReactions {
+				l2Items[i] = redis.EnqueueItem{
+					ID:           react.ID,
+					PartitionKey: react.MessageID,
+					Entity:       redis.EntityMessageReaction,
+					Action:       redis.ActionUpdate,
+					Data:         react,
+					Target:       redis.TargetMongo,
 				}
-			}(reactionPayload)
+			}
+			go func(items []redis.EnqueueItem) {
+				bgCtx := numan_log.DetachContext(ctx)
+				if errSync := redis.EnqueueDBBatch(bgCtx, items); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).MessageID(input.MessageID).Count(len(items)).Action(numan_log.ActionSync).Msg("message_reactions_mongo_rehydrate_batch_enqueue_failed")
+				}
+			}(l2Items)
 		}
 	}
 
 	// ── ÉTAPE 3 : HYDRATATION EN CASCADE (SPEED CACHE & DOMAINE MÉDIA) ──────
 
-	var userReactionViews []message_models.UserReactionView
+	userReactionViews := make([]message_models.UserReactionView, 0, len(messageReactions))
+	if len(messageReactions) > 0 {
+		userIDs := make([]int64, len(messageReactions))
+		for i, reactionPayload := range messageReactions {
+			userIDs[i] = reactionPayload.UserID
+		}
 
-	for _, reactionPayload := range messageReactions {
-		// Extraction en O(1) de l'empreinte utilisateur depuis le cache L1
-		if userLiteData, errLite := cache_service.GetUserLite(ctx, reactionPayload.UserID); errLite == nil {
+		// Batch parallèle : profils utilisateurs (L1 -> L2 -> L3) + présence en ligne (L1)
+		var (
+			usersLite   []lite_models.UserLiteRequest
+			usersOK     []bool
+			onlineFlags []bool
+			wgHydrate   sync.WaitGroup
+		)
+		wgHydrate.Add(2)
+		go func() {
+			defer wgHydrate.Done()
+			usersLite, usersOK = cache_service.GetUsersLiteSlice(ctx, userIDs)
+		}()
+		go func() {
+			defer wgHydrate.Done()
+			onlineFlags = cache_service.AreUsersOnlineSlice(ctx, userIDs)
+		}()
+		wgHydrate.Wait()
+
+		// Batch avatars (1 MGET L1 -> 1 Mongo $in -> 1 PG ANY)
+		avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(messageReactions))
+		avatarSlotByIdx := make([]int, len(messageReactions))
+		for i, reactionPayload := range messageReactions {
+			avatarSlotByIdx[i] = -1
+			if usersOK[i] && usersLite[i].ProfilePictureID > 0 {
+				avatarSlotByIdx[i] = len(avatarReqs)
+				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+					MediaID:  usersLite[i].ProfilePictureID,
+					AuthorID: reactionPayload.UserID,
+				})
+			}
+		}
+
+		var avatarViews []media_models.MediaView
+		var avatarErrs []error
+		if len(avatarReqs) > 0 {
+			avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		}
+
+		for i, reactionPayload := range messageReactions {
+			if !usersOK[i] {
+				continue
+			}
 
 			var userAvatarView media_models.MediaView
-
-			if userLiteData.ProfilePictureID > 0 {
-				// Signature HMAC sécurisée de l'avatar via le Domaine Média
-				if generatedView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLiteData.ProfilePictureID, reactionPayload.UserID, 0, callerID); errMedia == nil {
-					userAvatarView = generatedView
-				}
+			if slot := avatarSlotByIdx[i]; slot >= 0 && slot < len(avatarErrs) && avatarErrs[slot] == nil {
+				userAvatarView = avatarViews[slot]
 			}
 
 			userReactionViews = append(userReactionViews, message_models.UserReactionView{
 				User: auth_models.UserLiteView{
-					User:     userLiteData,
+					User:     usersLite[i],
 					Avatar:   userAvatarView,
-					IsOnline: cache_service.IsUserOnline(ctx, reactionPayload.UserID),
+					IsOnline: onlineFlags[i],
 				},
 				Reaction: reactionPayload.Reaction,
 			})
 		}
-	}
-
-	// Prévention du retour JSON `null` sur la propriété `reactions`
-	if userReactionViews == nil {
-		userReactionViews = make([]message_models.UserReactionView, 0)
 	}
 
 	return message_models.GetMessageReactionsOutput{

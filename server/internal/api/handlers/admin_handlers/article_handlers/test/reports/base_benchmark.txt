@@ -1,0 +1,13 @@
+====================================================================================================
+  BASE BENCHMARK REPORT — admin_handlers/article_handlers
+  Date: 2026-12-24T15:30:21+01:00
+====================================================================================================
+Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
+------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkCreateArticleHandler              | POST /admin/articles/create    |     2204 |       506886 |     0.5069 |      14628 |        164
+BenchmarkCreateArticleHandler_Alias        | POST /admin/articles/set       |     2310 |       508806 |     0.5088 |      14622 |        164
+BenchmarkUpdateArticleHandler              | PUT /admin/articles/update     |     2371 |       512977 |     0.5130 |      14267 |        150
+BenchmarkDeleteArticleHandler              | DELETE /admin/articles/delete  |      762 |      1612744 |     1.6127 |      21711 |        283
+BenchmarkUploadArticleAssetHandler         | POST /admin/articles/media/upload |     3358 |       342660 |     0.3427 |     113961 |        432
+BenchmarkUploadArticleAssetHandler_Alias   | POST /admin/articles/upload    |     3468 |       346396 |     0.3464 |     113715 |        432
+====================================================================================================

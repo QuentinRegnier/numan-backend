@@ -1,8 +1,8 @@
 package message_models
 
 import (
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"slices"
 	"strings"
 	"unicode/utf8"

@@ -71,6 +71,7 @@ func TestCreatePostInput_Validate(t *testing.T) {
 		{"ia score NaN", func(p *post_models.CreatePostInput) { p.IAScores = []float64{math.NaN()} }},
 		{"visibility quarantined rejected on create", func(p *post_models.CreatePostInput) { p.Visibility = variables.PostVisibilityQuarantine }},
 		{"visibility negative rejected", func(p *post_models.CreatePostInput) { p.Visibility = -1 }},
+		{"invalid lang rejected", func(p *post_models.CreatePostInput) { p.Lang = -2 }},
 	}
 
 	for _, tc := range cases {

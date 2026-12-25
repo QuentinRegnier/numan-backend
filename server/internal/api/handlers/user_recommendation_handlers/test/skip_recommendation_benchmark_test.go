@@ -2,6 +2,8 @@ package user_recommendation_handlers_benchmark_test
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,17 +17,20 @@ import (
 func BenchmarkSkipUserRecommendationHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
 	_ = pkg.InitSnowflake(1)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-user-reco-skip")
-		c.Set("userID", int64(900))
+		c.Set("userID", ds.PrimaryUserID)
 		c.Next()
 	})
 	r.POST("/users/recommendations/skips", user_recommendation_handlers.SkipUserRecommendationHandler)
 
-	body := []byte(`{"skipped_user_id":901}`)
+	body := []byte(fmt.Sprintf(`{"skipped_user_id":%d}`, ds.Users[1].Lite.ID))
 
 	b.ReportAllocs()
 	b.ResetTimer()

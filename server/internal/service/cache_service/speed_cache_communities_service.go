@@ -12,7 +12,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ############################################################################
@@ -92,19 +91,22 @@ func SearchCommunitiesByPrefix(ctx context.Context, searchPrefix string, resultO
 	}
 
 	// 2. Extraction des IDs
-	var extractedCommunityIDs []int64
+	extractedCommunityIDs := make([]int64, 0, len(lexicographicResultsList))
 	for _, lexResultString := range lexicographicResultsList {
 		// Le format stocké est "nom:id"
-		lexParts := strings.Split(lexResultString, ":")
-		if len(lexParts) == 2 {
-			if parsedID := pkg.ParseInt64(lexParts[1]); parsedID != 0 {
+		if _, idPart, ok := strings.Cut(lexResultString, ":"); ok && strings.IndexByte(idPart, ':') < 0 {
+			if parsedID := pkg.ParseInt64(idPart); parsedID != 0 {
 				extractedCommunityIDs = append(extractedCommunityIDs, parsedID)
 			}
 		}
 	}
 
-	// 3. Hydratation via MGET sur la collection SpeedCommunity
-	multiGetResult, errMGet := redis.SpeedCommunity.GetMany(ctx, extractedCommunityIDs)
+	if len(extractedCommunityIDs) == 0 {
+		return []lite_models.CommunityLiteRequest{}, nil
+	}
+
+	// 3. Hydratation via MGET sans allocation de map sur la collection SpeedCommunity
+	raws, found, errMGet := redis.SpeedCommunity.MGetInt64Strings(ctx, extractedCommunityIDs)
 	if errMGet != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -114,13 +116,13 @@ func SearchCommunitiesByPrefix(ctx context.Context, searchPrefix string, resultO
 		)
 	}
 
-	var hydratedCommunitiesList []lite_models.CommunityLiteRequest
+	hydratedCommunitiesList := make([]lite_models.CommunityLiteRequest, 0, len(extractedCommunityIDs))
 
 	// 4. On boucle sur l'array originel pour conserver l'ordre alphabétique exact renvoyé par l'index
-	for _, requestedID := range extractedCommunityIDs {
-		if binaryData, isFound := multiGetResult.Found[requestedID]; isFound {
+	for i, requestedID := range extractedCommunityIDs {
+		if found[i] {
 			var communityLitePayload lite_models.CommunityLiteRequest
-			if errUnmarshal := msgpack.Unmarshal(binaryData, &communityLitePayload); errUnmarshal == nil {
+			if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &communityLitePayload); errUnmarshal == nil {
 				hydratedCommunitiesList = append(hydratedCommunitiesList, communityLitePayload)
 			} else {
 				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).ConversationID(requestedID).Msg("speed_community_unmarshal_failed")

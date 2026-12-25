@@ -1,6 +1,7 @@
 package repost_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
@@ -41,7 +42,7 @@ func CreateRepostHandler(c *gin.Context) {
 	}
 
 	var input repost_models.CreateRepostInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -50,11 +51,11 @@ func CreateRepostHandler(c *gin.Context) {
 		return
 	}
 
-	output, err := repost_service.CreateRepost(c.Request.Context(), callerID, input)
+	output, err := repost_service.CreateRepostValidated(c.Request.Context(), callerID, input)
 	if err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusCreated, output)
+	jsoncodec.WriteJSON(c, http.StatusCreated, output)
 }

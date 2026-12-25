@@ -9,10 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -33,8 +34,17 @@ const (
 type VaultCrypto struct {
 	key        []byte
 	pepper     []byte
+	gcm        cipher.AEAD
 	keyVersion int16
 }
+
+var (
+	envVaultMu        sync.RWMutex
+	envVaultRawKey    string
+	envVaultPepper    string
+	envVaultIsRelease bool
+	envVaultCached    *VaultCrypto
+)
 
 // NewVaultCrypto constructs a VaultCrypto from a raw 32-byte key (64-char hex or base64) and HMAC pepper.
 func NewVaultCrypto(rawKey, pepper string, keyVersion int16) (*VaultCrypto, error) {
@@ -46,12 +56,21 @@ func NewVaultCrypto(rawKey, pepper string, keyVersion int16) (*VaultCrypto, erro
 	if trimmedPepper == "" {
 		return nil, numan_error.NewInternal(numan_error.New("COMPLIANCE_HASH_PEPPER est manquant"))
 	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation AES-256", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation GCM", err)
+	}
 	if keyVersion <= 0 {
 		keyVersion = DefaultVaultKeyVersion
 	}
 	return &VaultCrypto{
 		key:        key,
 		pepper:     []byte(trimmedPepper),
+		gcm:        gcm,
 		keyVersion: keyVersion,
 	}, nil
 }
@@ -59,12 +78,24 @@ func NewVaultCrypto(rawKey, pepper string, keyVersion int16) (*VaultCrypto, erro
 // LoadVaultCryptoFromEnv initializes VaultCrypto from COMPLIANCE_VAULT_ENCRYPTION_KEY and COMPLIANCE_HASH_PEPPER.
 // In production (`GIN_MODE=release`), missing keys fail closed with an error.
 // In non-release environments, a deterministic dev fallback is used with a warning log (never logging key material).
+// The resulting VaultCrypto (including its pre-expanded AES-256-GCM AEAD) is cached in memory and invalidated
+// automatically if environment variables change (e.g., via t.Setenv in tests).
 func LoadVaultCryptoFromEnv(ctx context.Context) (*VaultCrypto, error) {
 	rawKey := strings.TrimSpace(os.Getenv("COMPLIANCE_VAULT_ENCRYPTION_KEY"))
 	pepper := strings.TrimSpace(os.Getenv("COMPLIANCE_HASH_PEPPER"))
 	isRelease := strings.EqualFold(strings.TrimSpace(os.Getenv("GIN_MODE")), "release")
 
-	if rawKey == "" || pepper == "" {
+	envVaultMu.RLock()
+	if envVaultCached != nil && envVaultRawKey == rawKey && envVaultPepper == pepper && envVaultIsRelease == isRelease {
+		cached := envVaultCached
+		envVaultMu.RUnlock()
+		return cached, nil
+	}
+	envVaultMu.RUnlock()
+
+	resolvedKey := rawKey
+	resolvedPepper := pepper
+	if resolvedKey == "" || resolvedPepper == "" {
 		if isRelease {
 			return nil, numan_error.NewAppError(
 				500,
@@ -74,15 +105,27 @@ func LoadVaultCryptoFromEnv(ctx context.Context) (*VaultCrypto, error) {
 			)
 		}
 		numan_log.Warn(ctx).Msg("vault_crypto_dev_fallback_active")
-		if rawKey == "" {
-			rawKey = devFallbackVaultKeyHex
+		if resolvedKey == "" {
+			resolvedKey = devFallbackVaultKeyHex
 		}
-		if pepper == "" {
-			pepper = devFallbackHashPepper
+		if resolvedPepper == "" {
+			resolvedPepper = devFallbackHashPepper
 		}
 	}
 
-	return NewVaultCrypto(rawKey, pepper, DefaultVaultKeyVersion)
+	vc, err := NewVaultCrypto(resolvedKey, resolvedPepper, DefaultVaultKeyVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	envVaultMu.Lock()
+	envVaultRawKey = rawKey
+	envVaultPepper = pepper
+	envVaultIsRelease = isRelease
+	envVaultCached = vc
+	envVaultMu.Unlock()
+
+	return vc, nil
 }
 
 func decodeAES256Key(raw string) ([]byte, error) {
@@ -114,44 +157,29 @@ func (v *VaultCrypto) KeyVersion() int16 {
 // EncryptBytes encrypts plaintext using AES-256-GCM with a cryptographically random 12-byte nonce.
 // Output layout: nonce (12 bytes) || ciphertext+tag.
 func (v *VaultCrypto) EncryptBytes(plaintext []byte) ([]byte, int16, error) {
-	if v == nil || len(v.key) != 32 {
+	if v == nil || v.gcm == nil {
 		return nil, 0, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Chiffrement coffre indisponible", nil)
 	}
-	block, err := aes.NewCipher(v.key)
-	if err != nil {
-		return nil, 0, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation AES-256", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, 0, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation GCM", err)
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+	nonceSize := v.gcm.NonceSize()
+	out := make([]byte, nonceSize, nonceSize+len(plaintext)+v.gcm.Overhead())
+	if _, err := io.ReadFull(rand.Reader, out); err != nil {
 		return nil, 0, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec génération nonce AES-GCM", err)
 	}
-	sealed := gcm.Seal(nonce, nonce, plaintext, nil)
+	sealed := v.gcm.Seal(out, out, plaintext, nil)
 	return sealed, v.keyVersion, nil
 }
 
 // DecryptBytes authenticates and decrypts an AES-256-GCM payload produced by EncryptBytes.
 func (v *VaultCrypto) DecryptBytes(sealed []byte) ([]byte, error) {
-	if v == nil || len(v.key) != 32 {
+	if v == nil || v.gcm == nil {
 		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Déchiffrement coffre indisponible", nil)
 	}
-	block, err := aes.NewCipher(v.key)
-	if err != nil {
-		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation AES-256", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec initialisation GCM", err)
-	}
-	nonceSize := gcm.NonceSize()
+	nonceSize := v.gcm.NonceSize()
 	if len(sealed) < nonceSize {
 		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Charge chiffrée invalide ou tronquée", nil)
 	}
 	nonce, ciphertext := sealed[:nonceSize], sealed[nonceSize:]
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := v.gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
 		return nil, numan_error.NewAppError(500, numan_error.CodeVaultCryptoError, "Échec d'authentification/déchiffrement AES-256-GCM", err)
 	}
@@ -179,6 +207,21 @@ func (v *VaultCrypto) DecryptJSON(sealed []byte, out any) error {
 	return nil
 }
 
+var (
+	emailHashPrefix = []byte("email:")
+	phoneHashPrefix = []byte("phone:")
+)
+
+func (v *VaultCrypto) hashWithPrefix(prefix []byte, normalized string) string {
+	mac := hmac.New(sha256.New, v.pepper)
+	_, _ = mac.Write(prefix)
+	_, _ = mac.Write([]byte(normalized))
+	var sumBuf [sha256.Size]byte
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], mac.Sum(sumBuf[:0]))
+	return string(hexBuf[:])
+}
+
 // HashEmailDeterministic returns a deterministic HMAC-SHA256 hex digest of the normalized email address
 // using COMPLIANCE_HASH_PEPPER, allowing lookup in compliance tables without storing plaintext PII.
 func (v *VaultCrypto) HashEmailDeterministic(email string) string {
@@ -186,10 +229,7 @@ func (v *VaultCrypto) HashEmailDeterministic(email string) string {
 	if normalized == "" || v == nil {
 		return ""
 	}
-	mac := hmac.New(sha256.New, v.pepper)
-	_, _ = mac.Write([]byte("email:"))
-	_, _ = mac.Write([]byte(normalized))
-	return hex.EncodeToString(mac.Sum(nil))
+	return v.hashWithPrefix(emailHashPrefix, normalized)
 }
 
 // HashPhoneDeterministic returns a deterministic HMAC-SHA256 hex digest of a normalized phone number.
@@ -198,8 +238,5 @@ func (v *VaultCrypto) HashPhoneDeterministic(phone string) string {
 	if normalized == "" || v == nil {
 		return ""
 	}
-	mac := hmac.New(sha256.New, v.pepper)
-	_, _ = mac.Write([]byte("phone:"))
-	_, _ = mac.Write([]byte(normalized))
-	return hex.EncodeToString(mac.Sum(nil))
+	return v.hashWithPrefix(phoneHashPrefix, normalized)
 }

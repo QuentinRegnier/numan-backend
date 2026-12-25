@@ -1,14 +1,18 @@
 package saved_handlers
 
 import (
-	"net/http"
-
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/saved_service"
 	"github.com/gin-gonic/gin"
+	"net/http"
 )
+
+func bindJSONPooled(c *gin.Context, dst any) error {
+	return pkg.BindJSON(c, dst)
+}
 
 // SavePostHandler godoc
 // @Summary      Sauvegarder un post
@@ -142,6 +146,11 @@ func UnsavePostHandler(c *gin.Context) {
 	handleSavedAction(c, "unsave")
 }
 
+var (
+	saveActionSuccessJSON   = []byte(`{"message":"Action 'save' exécutée avec succès"}`)
+	unsaveActionSuccessJSON = []byte(`{"message":"Action 'unsave' exécutée avec succès"}`)
+)
+
 func handleSavedAction(c *gin.Context, action string) {
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
@@ -150,7 +159,11 @@ func handleSavedAction(c *gin.Context, action string) {
 	}
 
 	var input saved_models.SaveActionInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := bindJSONPooled(c, &input); err != nil {
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
+		return
+	}
+	if err := input.Validate(); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -160,5 +173,13 @@ func handleSavedAction(c *gin.Context, action string) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Action '" + action + "' exécutée avec succès"})
+	if action == "save" {
+		c.Data(http.StatusOK, "application/json; charset=utf-8", saveActionSuccessJSON)
+		return
+	}
+	if action == "unsave" {
+		c.Data(http.StatusOK, "application/json; charset=utf-8", unsaveActionSuccessJSON)
+		return
+	}
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Action '" + action + "' exécutée avec succès"})
 }

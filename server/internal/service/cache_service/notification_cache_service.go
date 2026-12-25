@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -16,7 +17,7 @@ import (
 // # SERVICE : CACHE DES NOTIFICATIONS (ZSET)
 // ############################################################################
 
-// AddNotificationToZSET plafonne le ZSET à 100 éléments via script Lua et rafraîchit le TTL.
+// AddNotificationToZSET plafonne le ZSET à 100 éléments via script Lua (qui applique aussi le TTL).
 func AddNotificationToZSET(ctx context.Context, userID int64, notificationID int64, timestampMs int64) error {
 	notificationIDStr := strconv.FormatInt(notificationID, 10)
 	errRedis := redis.NotificationsZSet.ZAddWithCap(ctx, userID, float64(timestampMs), notificationIDStr, 100)
@@ -29,22 +30,65 @@ func AddNotificationToZSET(ctx context.Context, userID int64, notificationID int
 			errRedis,
 		)
 	}
+	return nil
+}
 
-	err := redis.NotificationsZSet.RefreshTTL(ctx, userID)
-	if err != nil {
+// AddNotificationsToZSETBatch insère un lot de notifications dans le ZSET (plafonné à 100) en 1 RTT via Pipeline.
+func AddNotificationsToZSETBatch(ctx context.Context, notifications []notification_models.NotificationPayload) error {
+	if len(notifications) == 0 {
+		return nil
+	}
+	items := make([]redis.ZAddWithCapBatchItem, len(notifications))
+	for i, n := range notifications {
+		items[i] = redis.ZAddWithCapBatchItem{
+			Collection: redis.NotificationsZSet,
+			ID:         n.UserID,
+			Score:      float64(n.CreatedAt),
+			Member:     strconv.FormatInt(n.ID, 10),
+			MaxSize:    100,
+		}
+	}
+	if err := redis.ZAddWithCapBatch(ctx, items); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
-			"Impossible de prolonger le TTL du ZSET des notifications.",
+			"Impossible d'ajouter le lot de notifications au ZSET dans le cache.",
 			err,
 		)
 	}
 	return nil
 }
 
-// GetNotificationIDsFromZSET récupère un batch d'IDs paginés depuis le ZSET de l'utilisateur.
+// GetLatestNotificationCursorFromZSET lit en O(1) le curseur (id, createdAtMs) de la notification
+// la plus récente stockée dans le ZSET utilisateur, sans hydrater les objets ni les profils acteurs.
+func GetLatestNotificationCursorFromZSET(ctx context.Context, userID int64) (int64, int64, bool, error) {
+	member, score, found, errRedis := redis.NotificationsZSet.ZRevRangeTopWithScoreInt64(ctx, userID)
+	if errRedis != nil {
+		return 0, 0, false, errRedis
+	}
+	if !found {
+		return 0, 0, false, nil
+	}
+	var id int64
+	switch v := member.(type) {
+	case string:
+		parsed, errParse := strconv.ParseInt(v, 10, 64)
+		if errParse != nil || parsed <= 0 {
+			return 0, 0, false, nil
+		}
+		id = parsed
+	case int64:
+		id = v
+	default:
+		return 0, 0, false, nil
+	}
+	return id, int64(score), id > 0, nil
+}
+
+// GetNotificationIDsFromZSET récupère un batch d'IDs paginés depuis le ZSET de l'utilisateur
+// et rafraîchit le TTL en un seul aller-retour (Pipeline).
 func GetNotificationIDsFromZSET(ctx context.Context, userID int64, offset int64, limit int64) ([]int64, error) {
-	idStringsList, errRedis := redis.NotificationsZSet.ZRevRange(ctx, userID, offset, offset+limit-1)
+	idStringsList, errTTL, errRedis := redis.NotificationsZSet.ZRevRangeInt64WithRefreshTTL(ctx, userID, offset, offset+limit-1)
 	if errRedis != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -56,12 +100,8 @@ func GetNotificationIDsFromZSET(ctx context.Context, userID int64, offset int64,
 
 	parsedNotificationIDs := pkg.ParseInt64List(idStringsList)
 
-	// Prolongation de la vie du cache puisqu'il vient d'être accédé
-	if len(parsedNotificationIDs) > 0 {
-		err := redis.NotificationsZSet.RefreshTTL(ctx, userID)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("notifications_zset_ttl_refresh_failed")
-		}
+	if len(parsedNotificationIDs) > 0 && errTTL != nil {
+		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Msg("notifications_zset_ttl_refresh_failed")
 	}
 
 	return parsedNotificationIDs, nil

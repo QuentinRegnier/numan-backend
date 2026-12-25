@@ -19,9 +19,10 @@ import (
 
 func BenchmarkCreateCommunityHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	require.NoError(b, redis.UsersLite.SetObject(ctx, int64(101), lite_models.UserLiteRequest{ID: 101, Username: "mod", Grade: variables.UserGradeModerator, TrustScore: 0.90}))
 	require.NoError(b, redis.UsersLite.SetObject(ctx, int64(102), lite_models.UserLiteRequest{ID: 102, Username: "owner", Grade: variables.UserGradeUser, TrustScore: 0.90}))
 

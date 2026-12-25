@@ -2,7 +2,6 @@ package admin_handlers_benchmark_test
 
 import (
 	"context"
-	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -20,11 +19,11 @@ import (
 
 func BenchmarkResolveAdminAuditHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 	require.NoError(b, pkg.InitSnowflake(1))
-	setupMockDBForBench(b, func(query string, args []driver.NamedValue) (driver.Rows, error) {
-		return test.NewMockRows([]string{"archived"}, [][]driver.Value{{true}}), nil
-	}, nil)
 
 	r := gin.New()
 	r.POST("/admin/moderation/audit/resolve", func(c *gin.Context) {
@@ -33,7 +32,6 @@ func BenchmarkResolveAdminAuditHandler(b *testing.B) {
 		admin_handlers.ResolveAdminAuditHandler(c)
 	})
 
-	ctx := context.Background()
 	superReportID := int64(909)
 	superReport := &moderation_models.ModerationTicketRecord{
 		ReportID:       superReportID,

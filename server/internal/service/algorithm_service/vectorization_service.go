@@ -2,6 +2,7 @@ package algorithm_service
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -10,6 +11,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ############################################################################
@@ -34,6 +36,85 @@ type ContentVectorOptions struct {
 // # ENTRÉE PUBLIQUE : GÉNÉRATION ET SAUVEGARDE
 // ############################################################################
 
+const (
+	contentVectorBinMagic   = "CVB1"
+	contentVectorBinHeader  = 20 // 4 (magic) + 8 (authorID) + 4 (priorityLevel) + 4 (lshHash)
+	contentVectorBinPayload = contentVectorBinHeader + variables.VectorDimTotal*4
+)
+
+// encodeContentVectorBinary sérialise un contentVectorPayload sans réflexion ni MsgPack.
+func encodeContentVectorBinary(p contentVectorPayload) []byte {
+	buf := make([]byte, contentVectorBinPayload)
+	copy(buf[0:4], contentVectorBinMagic)
+	binary.LittleEndian.PutUint64(buf[4:12], uint64(p.AuthorID))
+	binary.LittleEndian.PutUint32(buf[12:16], uint32(int32(p.PriorityLevel)))
+	binary.LittleEndian.PutUint32(buf[16:20], p.LSHHash)
+	off := contentVectorBinHeader
+	for _, f := range p.Vector {
+		binary.LittleEndian.PutUint32(buf[off:off+4], math.Float32bits(f))
+		off += 4
+	}
+	return buf
+}
+
+// decodeContentVectorBinary décode un payload binaire CVB1 directement dans vecDst (longueur VectorDimTotal).
+func decodeContentVectorBinary(raw []byte, vecDst []float32) (authorID int64, priorityLevel int, lshHash uint32, ok bool) {
+	if len(raw) != contentVectorBinPayload || string(raw[:4]) != contentVectorBinMagic || len(vecDst) < variables.VectorDimTotal {
+		return 0, 0, 0, false
+	}
+	authorID = int64(binary.LittleEndian.Uint64(raw[4:12]))
+	priorityLevel = int(int32(binary.LittleEndian.Uint32(raw[12:16])))
+	lshHash = binary.LittleEndian.Uint32(raw[16:20])
+	off := contentVectorBinHeader
+	for i := 0; i < variables.VectorDimTotal; i++ {
+		vecDst[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[off : off+4]))
+		off += 4
+	}
+	return authorID, priorityLevel, lshHash, true
+}
+
+// decodeContentVectorInto décode un payload CVB1 (sans réflexion) ou MsgPack legacy dans vecDst.
+func decodeContentVectorInto(raw []byte, vecDst []float32) (authorID int64, priorityLevel int, lshHash uint32, ok bool) {
+	if authorID, priorityLevel, lshHash, ok = decodeContentVectorBinary(raw, vecDst); ok {
+		return authorID, priorityLevel, lshHash, true
+	}
+	var payload contentVectorPayload
+	if err := msgpack.Unmarshal(raw, &payload); err != nil || len(payload.Vector) != variables.VectorDimTotal {
+		return 0, 0, 0, false
+	}
+	copy(vecDst, payload.Vector)
+	return payload.AuthorID, payload.PriorityLevel, payload.LSHHash, true
+}
+
+// loadContentVectorPayload charge un contentVectorPayload (CVB1 ou MsgPack legacy) depuis L1.
+func loadContentVectorPayload(ctx context.Context, postID int64) (contentVectorPayload, error) {
+	raw, err := redis.ContentVectors.GetBytes(ctx, postID)
+	if err != nil {
+		return contentVectorPayload{}, err
+	}
+	vec := make([]float32, variables.VectorDimTotal)
+	authorID, prio, lsh, ok := decodeContentVectorInto(raw, vec)
+	if !ok {
+		return contentVectorPayload{}, msgpack.Unmarshal(raw, &contentVectorPayload{})
+	}
+	return contentVectorPayload{
+		Vector:        vec,
+		LSHHash:       lsh,
+		AuthorID:      authorID,
+		PriorityLevel: prio,
+	}, nil
+}
+
+// EncodeContentVectorBinaryRaw sérialise un vecteur 224D au format binaire compact CVB1 (utilisé en prod et dans les benchmarks).
+func EncodeContentVectorBinaryRaw(authorID int64, priorityLevel int, lshHash uint32, vec []float32) []byte {
+	return encodeContentVectorBinary(contentVectorPayload{
+		Vector:        vec,
+		LSHHash:       lshHash,
+		AuthorID:      authorID,
+		PriorityLevel: priorityLevel,
+	})
+}
+
 // StoreContentVector calcule et stocke de manière asynchrone le vecteur ĉ_p du post.
 func StoreContentVector(ctx context.Context, post post_models.PostPayload) {
 	fullVector := ComputeContentVectorFull(ctx, post, nil)
@@ -45,7 +126,7 @@ func StoreContentVector(ctx context.Context, post post_models.PostPayload) {
 		PriorityLevel: post.PriorityLevel,
 	}
 
-	if err := redis.ContentVectors.SetObject(ctx, post.ID, payload); err != nil {
+	if err := redis.ContentVectors.SetPrimitive(ctx, post.ID, encodeContentVectorBinary(payload)); err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Msg("content_vector_cache_set_failed")
 		return
 	}
@@ -57,10 +138,9 @@ func StoreContentVector(ctx context.Context, post post_models.PostPayload) {
 
 // UpdatePostEngagementVector met à jour de manière asynchrone le bloc engagement.
 func UpdatePostEngagementVector(ctx context.Context, post post_models.PostPayload) {
-	var payload contentVectorPayload
-
 	// 1. TENTATIVE L1 : Récupération du vecteur actuel
-	if err := redis.ContentVectors.GetObject(ctx, post.ID, &payload); err != nil || len(payload.Vector) != variables.VectorDimTotal {
+	payload, err := loadContentVectorPayload(ctx, post.ID)
+	if err != nil || len(payload.Vector) != variables.VectorDimTotal {
 		numan_log.Debug(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Msg("content_vector_cache_miss_recomputing")
 		// FALLBACK : Recalcul complet si le payload est absent (Auto-guérison par calcul)
 		StoreContentVector(ctx, post)
@@ -81,7 +161,7 @@ func UpdatePostEngagementVector(ctx context.Context, post post_models.PostPayloa
 	payload.LSHHash = defaultLSHEngine.computeHash(payload.Vector)
 
 	// 5. Sauvegarde atomique L1
-	if err := redis.ContentVectors.SetObject(ctx, post.ID, payload); err != nil {
+	if err := redis.ContentVectors.SetPrimitive(ctx, post.ID, encodeContentVectorBinary(payload)); err != nil {
 		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Msg("content_vector_engagement_update_failed")
 	}
 }

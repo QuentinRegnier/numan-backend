@@ -3,7 +3,7 @@ package worker
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"html/template"
 	"os"
 	"strconv"

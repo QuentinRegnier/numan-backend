@@ -24,9 +24,12 @@ func BenchmarkVerifyTwoFactorPasskeyHandler(b *testing.B) {
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-2fa-passkey")
 	gin.SetMode(gin.TestMode)
 	_ = pkg.InitSnowflake(1)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", variables.TwoFactorBitPasskey), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", variables.TwoFactorBitPasskey)
 
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -57,11 +60,10 @@ func BenchmarkVerifyTwoFactorPasskeyHandler(b *testing.B) {
 	})
 	r.POST("/verify-2fa/passkey", two_factor_handlers.VerifyTwoFactorPasskeyHandler)
 
-	ctx := context.Background()
 	sess := auth_models.PreAuthSession{
 		Token:             "bench-pk-1",
 		Flow:              "login",
-		UserID:            42,
+		UserID:            userID,
 		Method:            variables.TwoFactorMethodPasskey,
 		AvailableMethods:  []int{variables.TwoFactorMethodPasskey},
 		WebAuthnChallenge: challenge,
@@ -74,7 +76,7 @@ func BenchmarkVerifyTwoFactorPasskeyHandler(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		b.StopTimer()
-		seedBenchPasskey(b, 5010, 42, "cred-bench-login", pub, 1)
+		seedBenchPasskey(b, 5010, userID, "cred-bench-login", pub, 1)
 		if err := cache_service.SavePreAuthSession(ctx, sess); err != nil {
 			b.Fatalf("re-seed preauth: %v", err)
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -43,14 +44,34 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 
 	currentTimeMs := domain.NowMillis()
 
-	// ── ÉTAPE 2 : TRAITEMENT EN LOTS (BATCH UNBAN) ──────────────────────────
+	// ── ÉTAPE 2 : TRAITEMENT EN LOTS (BATCH UNBAN L1) ──────────────────────
+	var cachedTargets []member_models.MemberPayload
+	var targetsFound []bool
+	if len(input.TargetUserIDs) > 1 {
+		cachedTargets, targetsFound, _ = object_cache_service.GetMembersFromObjectCacheBatch(ctx, input.ConversationID, input.TargetUserIDs)
+	}
 
-	for _, targetUserID := range input.TargetUserIDs {
-
-		// Extraction du membre banni (Cascade L1 -> L2 -> L3 traitée par LeftMember)
-		targetMemberPayload, errFetchTarget := security_service.LeftMember(ctx, input.ConversationID, targetUserID)
-		if errFetchTarget != nil {
-			continue // S'il n'existe pas, on ignore silencieusement
+	for i, targetUserID := range input.TargetUserIDs {
+		var targetMemberPayload member_models.MemberPayload
+		if len(input.TargetUserIDs) == 1 {
+			if m, errObj := object_cache_service.GetMemberFromObjectCache(ctx, input.ConversationID, targetUserID); errObj == nil && m.ID != 0 {
+				targetMemberPayload = m
+			} else {
+				var errFetchTarget error
+				targetMemberPayload, errFetchTarget = security_service.LeftMember(ctx, input.ConversationID, targetUserID)
+				if errFetchTarget != nil {
+					continue // S'il n'existe pas, on ignore silencieusement
+				}
+			}
+		} else if i < len(targetsFound) && targetsFound[i] && cachedTargets[i].ID != 0 {
+			targetMemberPayload = cachedTargets[i]
+		} else {
+			// Extraction du membre banni (Cascade L1 -> L2 -> L3 traitée par LeftMember)
+			var errFetchTarget error
+			targetMemberPayload, errFetchTarget = security_service.LeftMember(ctx, input.ConversationID, targetUserID)
+			if errFetchTarget != nil {
+				continue // S'il n'existe pas, on ignore silencieusement
+			}
 		}
 
 		if targetMemberPayload.Role == variables.MemberRoleBanned {
@@ -75,7 +96,7 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 				LastReadMessageID: targetMemberPayload.LastReadMessageID,
 				JoinedAt:          targetMemberPayload.JoinedAt,
 			}
-			if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+			if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false); errSpeed != nil {
 				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Action(numan_log.ActionUpdate).Msg("member_unban_speed_cache_update_failed")
 			}
 

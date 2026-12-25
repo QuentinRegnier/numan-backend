@@ -6,8 +6,10 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 func MongoLoadSavedPosts(ctx context.Context, userID int64, limit int64, offset int64) ([]saved_models.SavedPayload, error) {
@@ -21,7 +23,37 @@ func MongoLoadSavedPosts(ctx context.Context, userID int64, limit int64, offset 
 	}
 
 	filter := bson.M{"user_id": userID}
-	sort := map[string]any{"created_at": -1}
+	sort := bson.D{{Key: "created_at", Value: -1}}
+
+	// Fast-path : décodage BSON direct sans map[string]any ni pkg.ToStruct.
+	if Saved.DB != nil {
+		opts := options.Find().SetSort(sort).SetSkip(offset).SetLimit(limit)
+		cursor, err := Saved.DB.Collection(Saved.Name).Find(ctx, filter, opts)
+		if err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de charger les posts sauvegardés.",
+				err,
+			)
+		}
+		defer func() {
+			if closeErr := cursor.Close(ctx); closeErr != nil {
+				numan_log.Warn(ctx).Dep(numan_log.DepMongo).Collection(Saved.Name).Operation("load_saved_posts").Err(closeErr).Msg("mongo_cursor_close_failed")
+			}
+		}()
+
+		saveds := make([]saved_models.SavedPayload, 0, limit)
+		if err := cursor.All(ctx, &saveds); err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de traiter les posts sauvegardés.",
+				err,
+			)
+		}
+		return saveds, nil
+	}
 
 	docs, err := Saved.GetPaginatedContext(ctx, filter, sort, offset, limit)
 	if err != nil {

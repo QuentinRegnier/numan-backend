@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -56,6 +58,7 @@ func ComputeBoundedPriorityMultiplier(priorityLevel int) float64 {
 
 // TrackAndCountAuthorPostsInWindow enregistre la publication dans la fenêtre glissante 24h de l'auteur
 // et retourne le nombre de publications de cet auteur sur les dernières 24 heures (anti-flood).
+// Exécuté en 1 seul RTT atomique via script Lua (ZREMRANGEBYSCORE + ZADD + EXPIRE + ZCARD).
 func TrackAndCountAuthorPostsInWindow(ctx context.Context, authorID int64, postID int64, createdAt time.Time) int {
 	if authorID <= 0 || !redis.AuthorPostWindows.IsReady() {
 		return 1
@@ -65,21 +68,10 @@ func TrackAndCountAuthorPostsInWindow(ctx context.Context, authorID int64, postI
 	createdMs := domain.TimeToMillis(createdAt)
 	postIDStr := strconv.FormatInt(postID, 10)
 
-	if err := redis.AuthorPostWindows.ZRemRangeByScore(ctx, authorID, "-inf", strconv.FormatInt(cutoffMs, 10)); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("author_id", authorID).Msg("author_post_window_prune_failed")
-	}
-	if createdMs >= cutoffMs {
-		if err := redis.AuthorPostWindows.ZAdd(ctx, authorID, float64(createdMs), postIDStr); err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("author_id", authorID).PostID(postID).Msg("author_post_window_add_failed")
-		}
-		if err := redis.AuthorPostWindows.Expire(ctx, authorID, variables.AuthorPostWindowTTL); err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("author_id", authorID).Msg("author_post_window_expire_failed")
-		}
-	}
-	count, err := redis.AuthorPostWindows.ZCard(ctx, authorID)
+	count, err := redis.AuthorPostWindows.ZWindowTrackAndCount(ctx, authorID, cutoffMs, createdMs, postIDStr, variables.AuthorPostWindowTTL)
 	if err != nil || count < 1 {
 		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("author_id", authorID).Msg("author_post_window_card_failed")
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("author_id", authorID).PostID(postID).Msg("author_post_window_track_failed")
 		}
 		return 1
 	}
@@ -88,12 +80,18 @@ func TrackAndCountAuthorPostsInWindow(ctx context.Context, authorID int64, postI
 
 // UpdatePostRecommendationScore recalcule le score à partir de l'entité déjà chargée en RAM.
 func UpdatePostRecommendationScore(ctx context.Context, postPayload post_models.PostPayload) {
+	UpdatePostRecommendationScoreWithAuthorLite(ctx, postPayload, nil)
+}
+
+// UpdatePostRecommendationScoreWithAuthorLite recalcule le score en réutilisant l'empreinte auteur
+// déjà chargée en mémoire lorsque disponible (évite un RTT GetUserLite redondant).
+func UpdatePostRecommendationScoreWithAuthorLite(ctx context.Context, postPayload post_models.PostPayload, authorLite *lite_models.UserLiteRequest) {
 	if postPayload.Visibility != variables.PostVisibilityAll {
 		EvictPostFromPublicTrends(ctx, postPayload)
 		return
 	}
 
-	UpdateScoreWithMetrics(
+	updateScoreWithMetricsInternal(
 		ctx,
 		postPayload.ID,
 		postPayload.LikeCount,
@@ -106,12 +104,14 @@ func UpdatePostRecommendationScore(ctx context.Context, postPayload post_models.
 		postPayload.Visibility,
 		postPayload.ReportCount,
 		postPayload.PriorityLevel,
-		postPayload.Lang,
-		int(postPayload.UserID),
+		variables.NormalizeLangForCache(postPayload.Lang),
+		postPayload.UserID,
+		authorLite,
 	)
 }
 
-// EvaluatePostAfterLike force l'insertion du post avec sa valeur absolue dans les classements stricts.
+// EvaluatePostAfterLike force l'insertion du post avec sa valeur absolue dans les classements stricts
+// et regroupe toutes les écritures ZSET (strict:likes + tendances) en 1 seul pipeline Redis.
 func EvaluatePostAfterLike(ctx context.Context, postPayload post_models.PostPayload) {
 	if postPayload.Visibility != variables.PostVisibilityAll {
 		EvictPostFromPublicTrends(ctx, postPayload)
@@ -120,18 +120,39 @@ func EvaluatePostAfterLike(ctx context.Context, postPayload post_models.PostPayl
 
 	normLang := variables.NormalizeLangForCache(postPayload.Lang)
 	postIDStr := strconv.FormatInt(postPayload.ID, 10)
+	ops := make([]redis.ZAddWithCapBatchItem, 0, 8+(len(postPayload.Hashtags)+len(postPayload.IndirectHashtags))*6)
 	if redis.RankedPosts.IsReady() {
-		errRedis := redis.RankedPosts.ZAddWithCap(ctx, variables.StrictRankSubKey(variables.StrictTypeLikes, normLang), float64(postPayload.LikeCount), postIDStr, variables.MaxStrictElements)
-		if errRedis != nil {
-			numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("strict_likes_ranking_update_failed")
-		}
+		ops = append(ops, redis.ZAddWithCapBatchItem{
+			Collection: redis.RankedPosts,
+			ID:         variables.StrictRankSubKey(variables.StrictTypeLikes, normLang),
+			Score:      float64(postPayload.LikeCount),
+			Member:     postIDStr,
+			MaxSize:    variables.MaxStrictElements,
+		})
 		if normLang == variables.DefaultContentLanguage {
-			if errLegacy := redis.RankedPosts.ZAddWithCap(ctx, "strict:likes", float64(postPayload.LikeCount), postIDStr, variables.MaxStrictElements); errLegacy != nil {
-				numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("strict_likes_legacy_ranking_update_failed")
-			}
+			ops = append(ops, redis.ZAddWithCapBatchItem{
+				Collection: redis.RankedPosts,
+				ID:         "strict:likes",
+				Score:      float64(postPayload.LikeCount),
+				Member:     postIDStr,
+				MaxSize:    variables.MaxStrictElements,
+			})
 		}
 	}
-	UpdatePostRecommendationScore(ctx, postPayload)
+	ops = appendScoreOpsWithMetrics(
+		ctx, ops, domain.NowTime(),
+		postPayload.ID, postPayload.LikeCount, postPayload.CommentCount, postPayload.ViewCount,
+		computeMediaCount(postPayload), domain.MillisToTime(postPayload.CreatedAt),
+		postPayload.Hashtags, postPayload.IndirectHashtags,
+		postPayload.Visibility, postPayload.ReportCount, postPayload.PriorityLevel,
+		normLang, postPayload.UserID, nil, false, 0,
+	)
+	if len(ops) == 0 {
+		return
+	}
+	if err := redis.ZAddWithCapBatch(ctx, ops); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postPayload.ID).Msg("strict_likes_ranking_update_failed")
+	}
 }
 
 // EvaluatePostAfterView force l'insertion du post avec sa valeur absolue dans les classements stricts.
@@ -218,21 +239,44 @@ func GetRankedPosts(ctx context.Context, rankType string, offset int64, limit in
 	}
 
 	// TENTATIVE L1 (RAM) : Lecture du ZSET partitionné par langue, avec fallback legacy si non spécifié
+	langSubKey := variables.StrictRankSubKey(cleanType, resolvedLang)
+	var langPosts []post_models.PostPayload
+	var langErr error
 	if hasLang {
-		posts, err := fetchAndHydrateFromCollection(ctx, redis.RankedPosts, variables.StrictRankSubKey(cleanType, resolvedLang), offset, limit)
-		if err == nil && len(posts) > 0 {
-			return posts, nil
+		langPosts, langErr = fetchAndHydrateFromCollection(ctx, redis.RankedPosts, langSubKey, offset, limit)
+		if langErr == nil && len(langPosts) > 0 {
+			return langPosts, nil
 		}
 	}
 
 	// Lecture sur la partition par défaut ou la sous-clé legacy ("strict:likes", "strict:views", "strict:recent")
 	legacySubKey := strings.TrimPrefix(rankType, "most_cache:")
-	posts, err := fetchAndHydrateFromCollection(ctx, redis.RankedPosts, legacySubKey, offset, limit)
-	if err == nil && len(posts) > 0 {
-		return posts, nil
+	if legacySubKey != langSubKey || !hasLang {
+		posts, err := fetchAndHydrateFromCollection(ctx, redis.RankedPosts, legacySubKey, offset, limit)
+		if err == nil && len(posts) > 0 {
+			return posts, nil
+		}
+		if hasLang {
+			if langErr != nil {
+				// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
+				return nil, langErr
+			}
+			return langPosts, nil
+		}
+		if err != nil {
+			// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
+			return nil, err
+		}
+	}
+	if hasLang {
+		if langErr != nil {
+			// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
+			return nil, langErr
+		}
+		return langPosts, nil
 	}
 	// Error already wrapped by fetchAndHydrateFromCollection; propagate it without wrapping again.
-	return fetchAndHydrateFromCollection(ctx, redis.RankedPosts, variables.StrictRankSubKey(cleanType, resolvedLang), offset, limit)
+	return fetchAndHydrateFromCollection(ctx, redis.RankedPosts, langSubKey, offset, limit)
 }
 
 // GetTagPosts récupère la timeline d'un hashtag précis (uniquement publications publiques visibility == 0).
@@ -299,6 +343,149 @@ func GetTagPosts(ctx context.Context, slug string, offset int64, limit int64, la
 // - Les membres des ZSETs sont systématiquement des postID en ASCII décimal (compatibles ParseInt64List / ZREM / ZSCORE / ZUNIONSTORE).
 // - Le poids des tags indirects (0.65) est directement appliqué au score lors de l'insertion dans TrendTagDaily/Weekly.
 // - HashtagLeaderboard n'est PLUS écrasé ici : il est géré exclusivement par algo_trend_worker.go.
+// appendTrendZSETOps prépare toutes les opérations ZAddWithCap des tendances globales et par tags
+// pour une exécution groupée en 1 seul pipeline Redis.
+func appendTrendZSETOps(
+	ctx context.Context,
+	ops []redis.ZAddWithCapBatchItem,
+	postIDStr string,
+	score float64,
+	createdAt time.Time,
+	directTags []string,
+	indirectTags []string,
+	bucketDate string,
+	bucketHour string,
+	bucketWeek string,
+	normLang int,
+	includeHourly bool,
+	includeDaily bool,
+	includeWeekly bool,
+) []redis.ZAddWithCapBatchItem {
+	createdAtMs := float64(domain.TimeToMillis(createdAt))
+	isDefaultLang := normLang == variables.DefaultContentLanguage
+
+	// 1. Buckets Globaux par langue (+ sous-clé legacy pour compatibilité ascendante)
+	if includeHourly {
+		ops = append(ops, redis.ZAddWithCapBatchItem{
+			Collection: redis.TrendGlobalHourly,
+			ID:         variables.TrendGlobalHourlySubKey(normLang, bucketHour),
+			Score:      score,
+			Member:     postIDStr,
+			MaxSize:    variables.TDDMaxZSET,
+		})
+		if isDefaultLang {
+			ops = append(ops, redis.ZAddWithCapBatchItem{
+				Collection: redis.TrendGlobalHourly,
+				ID:         bucketHour,
+				Score:      score,
+				Member:     postIDStr,
+				MaxSize:    variables.TDDMaxZSET,
+			})
+		}
+	}
+
+	if includeDaily {
+		ops = append(ops, redis.ZAddWithCapBatchItem{
+			Collection: redis.TrendGlobalDaily,
+			ID:         variables.TrendGlobalDailySubKey(normLang, bucketDate),
+			Score:      score,
+			Member:     postIDStr,
+			MaxSize:    variables.TDDMaxZSET,
+		})
+		if isDefaultLang {
+			ops = append(ops, redis.ZAddWithCapBatchItem{
+				Collection: redis.TrendGlobalDaily,
+				ID:         bucketDate,
+				Score:      score,
+				Member:     postIDStr,
+				MaxSize:    variables.TDDMaxZSET,
+			})
+		}
+	}
+
+	// 2. Buckets par Tags (Directs = 100% du score, Indirects = 65% du score)
+	appendTagOps := func(tagsList []string, isIndirect bool) {
+		if len(tagsList) == 0 {
+			return
+		}
+		tagScore := score
+		if isIndirect {
+			tagScore = score * variables.IndirectTagScoreWeight
+		}
+		tagPostsReady := redis.TagPosts.IsReady()
+
+		for _, hashtag := range tagsList {
+			cleanSlug, isFound := service.GetTagFromKeywordWithLang(ctx, hashtag, normLang, 0)
+			if !isFound || cleanSlug == "" {
+				continue
+			}
+
+			// Indexation dans redis.TagPosts pour l'UI et la recherche par tag
+			if tagPostsReady {
+				ops = append(ops, redis.ZAddWithCapBatchItem{
+					Collection: redis.TagPosts,
+					ID:         variables.TagIndexSubKey(normLang, cleanSlug),
+					Score:      createdAtMs,
+					Member:     postIDStr,
+					MaxSize:    variables.MaxPostsPerTagInRAM,
+				})
+				if isDefaultLang {
+					ops = append(ops, redis.ZAddWithCapBatchItem{
+						Collection: redis.TagPosts,
+						ID:         cleanSlug,
+						Score:      createdAtMs,
+						Member:     postIDStr,
+						MaxSize:    variables.MaxPostsPerTagInRAM,
+					})
+				}
+			}
+
+			if includeDaily {
+				ops = append(ops, redis.ZAddWithCapBatchItem{
+					Collection: redis.TrendTagDaily,
+					ID:         variables.TrendTagDailySubKey(normLang, cleanSlug, bucketDate),
+					Score:      tagScore,
+					Member:     postIDStr,
+					MaxSize:    variables.TDDMaxZSET,
+				})
+				if isDefaultLang {
+					ops = append(ops, redis.ZAddWithCapBatchItem{
+						Collection: redis.TrendTagDaily,
+						ID:         cleanSlug + ":" + bucketDate,
+						Score:      tagScore,
+						Member:     postIDStr,
+						MaxSize:    variables.TDDMaxZSET,
+					})
+				}
+			}
+
+			if includeWeekly {
+				ops = append(ops, redis.ZAddWithCapBatchItem{
+					Collection: redis.TrendTagWeekly,
+					ID:         variables.TrendTagWeeklySubKey(normLang, cleanSlug, bucketWeek),
+					Score:      tagScore,
+					Member:     postIDStr,
+					MaxSize:    variables.TDDMaxZSET,
+				})
+				if isDefaultLang {
+					ops = append(ops, redis.ZAddWithCapBatchItem{
+						Collection: redis.TrendTagWeekly,
+						ID:         cleanSlug + ":" + bucketWeek,
+						Score:      tagScore,
+						Member:     postIDStr,
+						MaxSize:    variables.TDDMaxZSET,
+					})
+				}
+			}
+		}
+	}
+
+	appendTagOps(directTags, false)
+	appendTagOps(indirectTags, true)
+
+	return ops
+}
+
 func updateTrendZSETs(
 	ctx context.Context,
 	postID int64,
@@ -316,114 +503,16 @@ func updateTrendZSETs(
 ) error {
 	normLang := variables.NormalizeLangForCache(lang)
 	postIDStr := strconv.FormatInt(postID, 10)
-	createdAtMs := float64(domain.TimeToMillis(createdAt))
-
-	// 1. Buckets Globaux par langue (+ sous-clé legacy pour compatibilité ascendante)
-	if includeHourly {
-		hourlySubKey := variables.TrendGlobalHourlySubKey(normLang, bucketHour)
-		if err := redis.TrendGlobalHourly.ZAddWithCap(ctx, hourlySubKey, score, postIDStr, variables.TDDMaxZSET); err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour la tendance horaire dans le cache.",
-				err,
-			)
-		}
-		if normLang == variables.DefaultContentLanguage {
-			if errLegacy := redis.TrendGlobalHourly.ZAddWithCap(ctx, bucketHour, score, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
-				numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postID).Str("bucket_hour", bucketHour).Msg("trend_global_hourly_legacy_update_failed")
-			}
-		}
+	ops := make([]redis.ZAddWithCapBatchItem, 0, 4+(len(directTags)+len(indirectTags))*6)
+	ops = appendTrendZSETOps(ctx, ops, postIDStr, score, createdAt, directTags, indirectTags, bucketDate, bucketHour, bucketWeek, normLang, includeHourly, includeDaily, includeWeekly)
+	if err := redis.ZAddWithCapBatch(ctx, ops); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de mettre à jour les tendances dans le cache.",
+			err,
+		)
 	}
-
-	if includeDaily {
-		dailySubKey := variables.TrendGlobalDailySubKey(normLang, bucketDate)
-		if err := redis.TrendGlobalDaily.ZAddWithCap(ctx, dailySubKey, score, postIDStr, variables.TDDMaxZSET); err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour la tendance journalière dans le cache.",
-				err,
-			)
-		}
-		if normLang == variables.DefaultContentLanguage {
-			if errLegacy := redis.TrendGlobalDaily.ZAddWithCap(ctx, bucketDate, score, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
-				numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postID).Str("bucket_date", bucketDate).Msg("trend_global_daily_legacy_update_failed")
-			}
-		}
-	}
-
-	// 2. Buckets par Tags (Directs = 100% du score, Indirects = 65% du score)
-	processTags := func(tagsList []string, isIndirect bool) error {
-		tagScore := score
-		if isIndirect {
-			tagScore = score * variables.IndirectTagScoreWeight
-		}
-
-		for _, hashtag := range tagsList {
-			cleanSlug, isFound := service.GetTagFromKeywordWithLang(ctx, hashtag, normLang, 0)
-			if !isFound || cleanSlug == "" {
-				continue
-			}
-
-			// Indexation dans redis.TagPosts pour l'UI et la recherche par tag
-			if redis.TagPosts.IsReady() {
-				if errTag := redis.TagPosts.ZAddWithCap(ctx, variables.TagIndexSubKey(normLang, cleanSlug), createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM); errTag != nil {
-					numan_log.Warn(ctx).Err(errTag).Dep(numan_log.DepRedis).PostID(postID).Str("tag", cleanSlug).Msg("tag_posts_index_update_failed")
-				}
-				if normLang == variables.DefaultContentLanguage {
-					if errTagLegacy := redis.TagPosts.ZAddWithCap(ctx, cleanSlug, createdAtMs, postIDStr, variables.MaxPostsPerTagInRAM); errTagLegacy != nil {
-						numan_log.Warn(ctx).Err(errTagLegacy).Dep(numan_log.DepRedis).PostID(postID).Str("tag", cleanSlug).Msg("tag_posts_legacy_index_update_failed")
-					}
-				}
-			}
-
-			if includeDaily {
-				tagDailyKey := variables.TrendTagDailySubKey(normLang, cleanSlug, bucketDate)
-				if err := redis.TrendTagDaily.ZAddWithCap(ctx, tagDailyKey, tagScore, postIDStr, variables.TDDMaxZSET); err != nil {
-					return numan_error.NewAppError(
-						http.StatusInternalServerError,
-						numan_error.CodeCacheError,
-						"Impossible de mettre à jour la tendance quotidienne du tag dans le cache.",
-						err,
-					)
-				}
-				if normLang == variables.DefaultContentLanguage {
-					if errLegacy := redis.TrendTagDaily.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketDate), tagScore, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
-						numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postID).Str("tag", cleanSlug).Msg("trend_tag_daily_legacy_update_failed")
-					}
-				}
-			}
-
-			if includeWeekly {
-				tagWeeklyKey := variables.TrendTagWeeklySubKey(normLang, cleanSlug, bucketWeek)
-				if err := redis.TrendTagWeekly.ZAddWithCap(ctx, tagWeeklyKey, tagScore, postIDStr, variables.TDDMaxZSET); err != nil {
-					return numan_error.NewAppError(
-						http.StatusInternalServerError,
-						numan_error.CodeCacheError,
-						"Impossible de mettre à jour la tendance hebdomadaire du tag dans le cache.",
-						err,
-					)
-				}
-				if normLang == variables.DefaultContentLanguage {
-					if errLegacy := redis.TrendTagWeekly.ZAddWithCap(ctx, fmt.Sprintf("%s:%s", cleanSlug, bucketWeek), tagScore, postIDStr, variables.TDDMaxZSET); errLegacy != nil {
-						numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postID).Str("tag", cleanSlug).Msg("trend_tag_weekly_legacy_update_failed")
-					}
-				}
-			}
-		}
-		return nil
-	}
-
-	if err := processTags(directTags, false); err != nil {
-		// Error already wrapped by processTags; propagate it without wrapping again.
-		return err
-	}
-	if err := processTags(indirectTags, true); err != nil {
-		// Error already wrapped by processTags; propagate it without wrapping again.
-		return err
-	}
-
 	return nil
 }
 
@@ -446,13 +535,6 @@ func UpdateScoreWithMetrics(
 	priorityLevel int,
 	extraParams ...int,
 ) {
-	// P0 ISOLATION DE VISIBILITÉ STRICTE :
-	// Seules les publications strictement publiques (visibility == 0 / PostVisibilityAll)
-	// peuvent intégrer les classements et tendances publics du Magasin.
-	if visibility != variables.PostVisibilityAll {
-		return
-	}
-
 	lang := variables.DefaultContentLanguage
 	if len(extraParams) > 0 {
 		lang = variables.NormalizeLangForCache(extraParams[0])
@@ -462,21 +544,208 @@ func UpdateScoreWithMetrics(
 		authorID = int64(extraParams[1])
 	}
 
-	// Chargement des métriques de confiance auteur (AuthorGrade, AuthorTrustScore, AuthorPostsInWindow)
+	updateScoreWithMetricsInternal(
+		ctx, postID, likesCount, commentsCount, viewsCount, mediaCount,
+		createdAt, directTags, indirectTags, visibility, reportCount, priorityLevel,
+		lang, authorID, nil,
+	)
+}
+
+// EvaluatePostsAfterViewBatch réévalue en lot les posts après une ou plusieurs vues cognitives :
+// - charge les auteurs uniques en une seule passe via GetUsersLiteBatch
+// - regroupe toutes les mises à jour strict:views et tendances en un seul pipeline ZAddWithCapBatch.
+func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPayload) {
+	if len(posts) == 0 {
+		return
+	}
+	if len(posts) == 1 {
+		EvaluatePostAfterView(ctx, posts[0])
+		return
+	}
+
+	publicPosts := make([]post_models.PostPayload, 0, len(posts))
+	authorSeen := make(map[int64]struct{}, len(posts))
+	authorIDs := make([]int64, 0, len(posts))
+	for _, p := range posts {
+		if p.Visibility != variables.PostVisibilityAll {
+			EvictPostFromPublicTrends(ctx, p)
+			continue
+		}
+		publicPosts = append(publicPosts, p)
+		if p.UserID > 0 {
+			if _, ok := authorSeen[p.UserID]; !ok {
+				authorSeen[p.UserID] = struct{}{}
+				authorIDs = append(authorIDs, p.UserID)
+			}
+		}
+	}
+	if len(publicPosts) == 0 {
+		return
+	}
+
+	var authorsByID map[int64]lite_models.UserLiteRequest
+	authorsLoaded := false
+	if len(authorIDs) > 0 {
+		if loaded, err := GetUsersLiteBatch(ctx, authorIDs); err == nil {
+			authorsByID = loaded
+			authorsLoaded = true
+		}
+	}
+
+	now := domain.NowTime()
+
+	// Pré-calcul en 1 seul pipeline de la fenêtre glissante auteur pour tous les posts publics
+	var windowCounts []int64
+	if redis.AuthorPostWindows.IsReady() {
+		cutoffMs := domain.TimeToMillis(now.Add(-variables.AuthorPostWindowTTL))
+		winItems := make([]redis.ZWindowTrackAndCountItem, len(publicPosts))
+		for i, p := range publicPosts {
+			winItems[i] = redis.ZWindowTrackAndCountItem{
+				ID:        p.UserID,
+				CutoffMs:  cutoffMs,
+				CreatedMs: p.CreatedAt,
+				Member:    strconv.FormatInt(p.ID, 10),
+				TTL:       variables.AuthorPostWindowTTL,
+			}
+		}
+		if counts, err := redis.AuthorPostWindows.ZWindowTrackAndCountBatch(ctx, winItems); err == nil && len(counts) == len(publicPosts) {
+			windowCounts = counts
+		}
+	}
+
+	rankedReady := redis.RankedPosts.IsReady()
+	ops := make([]redis.ZAddWithCapBatchItem, 0, len(publicPosts)*8)
+
+	for i, p := range publicPosts {
+		normLang := variables.NormalizeLangForCache(p.Lang)
+		postIDStr := strconv.FormatInt(p.ID, 10)
+		if rankedReady {
+			ops = append(ops, redis.ZAddWithCapBatchItem{
+				Collection: redis.RankedPosts,
+				ID:         variables.StrictRankSubKey(variables.StrictTypeViews, normLang),
+				Score:      float64(p.ViewCount),
+				Member:     postIDStr,
+				MaxSize:    variables.MaxStrictElements,
+			})
+			if normLang == variables.DefaultContentLanguage {
+				ops = append(ops, redis.ZAddWithCapBatchItem{
+					Collection: redis.RankedPosts,
+					ID:         "strict:views",
+					Score:      float64(p.ViewCount),
+					Member:     postIDStr,
+					MaxSize:    variables.MaxStrictElements,
+				})
+			}
+		}
+
+		var authorPtr *lite_models.UserLiteRequest
+		if authorsByID != nil {
+			if a, ok := authorsByID[p.UserID]; ok {
+				aCopy := a
+				authorPtr = &aCopy
+			}
+		}
+		preloadedWin := 0
+		if windowCounts != nil {
+			preloadedWin = int(windowCounts[i])
+			if preloadedWin < 1 {
+				preloadedWin = 1
+			}
+		}
+		ops = appendScoreOpsWithMetrics(
+			ctx, ops, now,
+			p.ID, p.LikeCount, p.CommentCount, p.ViewCount, len(p.MediaIDs),
+			domain.MillisToTime(p.CreatedAt), p.Hashtags, p.IndirectHashtags,
+			p.Visibility, p.ReportCount, p.PriorityLevel, normLang, p.UserID, authorPtr,
+			authorsLoaded, preloadedWin,
+		)
+	}
+
+	if len(ops) > 0 {
+		if err := redis.ZAddWithCapBatch(ctx, ops); err != nil {
+			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("batch_post_views_ranking_update_failed")
+		}
+	}
+}
+
+func appendScoreOpsWithMetrics(
+	ctx context.Context,
+	ops []redis.ZAddWithCapBatchItem,
+	now time.Time,
+	postID int64,
+	likesCount int,
+	commentsCount int,
+	viewsCount int,
+	mediaCount int,
+	createdAt time.Time,
+	directTags []string,
+	indirectTags []string,
+	visibility int,
+	reportCount int,
+	priorityLevel int,
+	lang int,
+	authorID int64,
+	preloadedAuthorLite *lite_models.UserLiteRequest,
+	skipAuthorFallback bool,
+	preloadedAuthorWindow int,
+) []redis.ZAddWithCapBatchItem {
+	// P0 ISOLATION DE VISIBILITÉ STRICTE :
+	// Seules les publications strictement publiques (visibility == 0 / PostVisibilityAll)
+	// peuvent intégrer les classements et tendances publics du Magasin.
+	if visibility != variables.PostVisibilityAll {
+		return ops
+	}
+
 	authorGrade := variables.UserGradeUser
 	authorTrustScore := 50.0
 	authorPostsInWindow := 1
 	if authorID > 0 {
-		if userLite, errLite := GetUserLite(ctx, authorID); errLite == nil {
-			authorGrade = userLite.Grade
-			if userLite.TrustScore > 0 {
-				authorTrustScore = float64(userLite.TrustScore)
+		needAuthor := (preloadedAuthorLite == nil || preloadedAuthorLite.ID != authorID) && !skipAuthorFallback
+		needWindow := preloadedAuthorWindow <= 0
+		if needAuthor && needWindow {
+			var (
+				userLite lite_models.UserLiteRequest
+				errLite  error
+				wgMeta   sync.WaitGroup
+			)
+			wgMeta.Add(2)
+			go func() {
+				defer wgMeta.Done()
+				userLite, errLite = GetUserLite(ctx, authorID)
+			}()
+			go func() {
+				defer wgMeta.Done()
+				authorPostsInWindow = TrackAndCountAuthorPostsInWindow(ctx, authorID, postID, createdAt)
+			}()
+			wgMeta.Wait()
+			if errLite == nil {
+				authorGrade = userLite.Grade
+				if userLite.TrustScore > 0 {
+					authorTrustScore = float64(userLite.TrustScore)
+				}
+			}
+		} else {
+			if preloadedAuthorLite != nil && preloadedAuthorLite.ID == authorID {
+				authorGrade = preloadedAuthorLite.Grade
+				if preloadedAuthorLite.TrustScore > 0 {
+					authorTrustScore = float64(preloadedAuthorLite.TrustScore)
+				}
+			} else if needAuthor {
+				if userLite, errLite := GetUserLite(ctx, authorID); errLite == nil {
+					authorGrade = userLite.Grade
+					if userLite.TrustScore > 0 {
+						authorTrustScore = float64(userLite.TrustScore)
+					}
+				}
+			}
+			if preloadedAuthorWindow > 0 {
+				authorPostsInWindow = preloadedAuthorWindow
+			} else {
+				authorPostsInWindow = TrackAndCountAuthorPostsInWindow(ctx, authorID, postID, createdAt)
 			}
 		}
-		authorPostsInWindow = TrackAndCountAuthorPostsInWindow(ctx, authorID, postID, createdAt)
 	}
 
-	now := domain.NowTime()
 	ageDuration := now.Sub(createdAt)
 	if ageDuration < 0 {
 		ageDuration = 0
@@ -499,7 +768,7 @@ func UpdateScoreWithMetrics(
 	globalScore := service.CalculateRecommendationScore(baseOptions)
 	// Coupe-circuit Quarantaine / Shadowban / Score nul : ne jamais indexer dans les rayons publics du Magasin.
 	if globalScore <= 0.0 {
-		return
+		return ops
 	}
 	globalScore *= ComputeBoundedPriorityMultiplier(priorityLevel)
 
@@ -507,14 +776,21 @@ func UpdateScoreWithMetrics(
 	scoreStrictRecent := float64(domain.TimeToMillis(createdAt))
 
 	if redis.RankedPosts.IsReady() {
-		if err := redis.RankedPosts.ZAddWithCap(ctx, variables.StrictRankSubKey(variables.StrictTypeRecent, lang), scoreStrictRecent, postIDStr, variables.MaxStrictElements); err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postID).Msg("strict_recent_ranking_update_failed")
-			return
-		}
+		ops = append(ops, redis.ZAddWithCapBatchItem{
+			Collection: redis.RankedPosts,
+			ID:         variables.StrictRankSubKey(variables.StrictTypeRecent, lang),
+			Score:      scoreStrictRecent,
+			Member:     postIDStr,
+			MaxSize:    variables.MaxStrictElements,
+		})
 		if lang == variables.DefaultContentLanguage {
-			if errLegacy := redis.RankedPosts.ZAddWithCap(ctx, "strict:recent", scoreStrictRecent, postIDStr, variables.MaxStrictElements); errLegacy != nil {
-				numan_log.Warn(ctx).Err(errLegacy).Dep(numan_log.DepRedis).PostID(postID).Msg("strict_recent_legacy_ranking_update_failed")
-			}
+			ops = append(ops, redis.ZAddWithCapBatchItem{
+				Collection: redis.RankedPosts,
+				ID:         "strict:recent",
+				Score:      scoreStrictRecent,
+				Member:     postIDStr,
+				MaxSize:    variables.MaxStrictElements,
+			})
 		}
 	}
 
@@ -524,37 +800,56 @@ func UpdateScoreWithMetrics(
 	if createdAt.IsZero() {
 		bucketTime = now.UTC()
 	}
-	year, isoWeek := bucketTime.ISOWeek()
-	weekString := fmt.Sprintf("%d-W%02d", year, isoWeek)
-	dateString := bucketTime.Format("20060102")
-	hourString := bucketTime.Format("2006010215")
 
 	includeHourly := ageDuration <= variables.TrendGlobalHourlyTTL
 	includeDaily := ageDuration <= variables.TrendGlobalDailyTTL
 	includeWeekly := ageDuration <= variables.TrendTagWeeklyTTL
 
-	if !includeHourly && !includeDaily && !includeWeekly {
-		return
+	if includeHourly || includeDaily || includeWeekly {
+		year, isoWeek := bucketTime.ISOWeek()
+		weekString := fmt.Sprintf("%d-W%02d", year, isoWeek)
+		dateString := bucketTime.Format("20060102")
+		hourString := bucketTime.Format("2006010215")
+		ops = appendTrendZSETOps(
+			ctx, ops, postIDStr, globalScore, createdAt,
+			directTags, indirectTags, dateString, hourString, weekString,
+			lang, includeHourly, includeDaily, includeWeekly,
+		)
 	}
 
-	err := updateTrendZSETs(
-		ctx,
-		postID,
-		globalScore,
-		createdAt,
-		directTags,
-		indirectTags,
-		dateString,
-		hourString,
-		weekString,
-		lang,
-		includeHourly,
-		includeDaily,
-		includeWeekly,
+	return ops
+}
+
+func updateScoreWithMetricsInternal(
+	ctx context.Context,
+	postID int64,
+	likesCount int,
+	commentsCount int,
+	viewsCount int,
+	mediaCount int,
+	createdAt time.Time,
+	directTags []string,
+	indirectTags []string,
+	visibility int,
+	reportCount int,
+	priorityLevel int,
+	lang int,
+	authorID int64,
+	preloadedAuthorLite *lite_models.UserLiteRequest,
+) {
+	ops := make([]redis.ZAddWithCapBatchItem, 0, 6+(len(directTags)+len(indirectTags))*6)
+	ops = appendScoreOpsWithMetrics(
+		ctx, ops, domain.NowTime(),
+		postID, likesCount, commentsCount, viewsCount, mediaCount,
+		createdAt, directTags, indirectTags,
+		visibility, reportCount, priorityLevel, lang, authorID, preloadedAuthorLite,
+		false, 0,
 	)
-	if err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postID).Msg("post_trends_update_failed")
+	if len(ops) == 0 {
 		return
+	}
+	if err := redis.ZAddWithCapBatch(ctx, ops); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(postID).Msg("post_trends_update_failed")
 	}
 }
 
@@ -572,94 +867,108 @@ func EvictPostFromPublicTrends(ctx context.Context, post post_models.PostPayload
 	}
 
 	// Collecte de toutes les variantes des tags directs et indirects (bruts, normalisés, canoniques)
-	tagSet := make(map[string]struct{})
-	addTagVariants := func(raw string) {
-		rawTrim := strings.TrimSpace(raw)
-		if rawTrim == "" {
-			return
+	var tagSet map[string]struct{}
+	if len(post.Hashtags) > 0 || len(post.IndirectHashtags) > 0 {
+		tagSet = make(map[string]struct{}, (len(post.Hashtags)+len(post.IndirectHashtags))*3)
+		addTagVariants := func(raw string) {
+			rawTrim := strings.TrimSpace(raw)
+			if rawTrim == "" {
+				return
+			}
+			tagSet[rawTrim] = struct{}{}
+			norm := service.NormalizeHashtag(ctx, rawTrim)
+			if norm != "" {
+				tagSet[norm] = struct{}{}
+			}
+			canon := service.ResolveCanonicalTag(ctx, rawTrim, normLang)
+			if canon != "" {
+				tagSet[canon] = struct{}{}
+			}
 		}
-		tagSet[rawTrim] = struct{}{}
-		norm := service.NormalizeHashtag(ctx, rawTrim)
-		if norm != "" {
-			tagSet[norm] = struct{}{}
+		for _, t := range post.Hashtags {
+			addTagVariants(t)
 		}
-		canon := service.ResolveCanonicalTag(ctx, rawTrim, normLang)
-		if canon != "" {
-			tagSet[canon] = struct{}{}
+		for _, t := range post.IndirectHashtags {
+			addTagVariants(t)
 		}
 	}
-	for _, t := range post.Hashtags {
-		addTagVariants(t)
-	}
-	for _, t := range post.IndirectHashtags {
-		addTagVariants(t)
-	}
+
+	items := make([]redis.ZRemBatchItem, 0, 14+len(tagSet)*10)
 
 	// 1. Purge des classements stricts (par langue + legacy)
 	if redis.RankedPosts.IsReady() {
 		for _, strictType := range []string{variables.StrictTypeLikes, variables.StrictTypeViews, variables.StrictTypeRecent} {
-			if err := redis.RankedPosts.ZRem(ctx, variables.StrictRankSubKey(strictType, normLang), postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("strict_type", strictType).Msg("strict_ranking_evict_failed")
-			}
-			if err := redis.RankedPosts.ZRem(ctx, "strict:"+strictType, postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("strict_type", strictType).Msg("strict_ranking_legacy_evict_failed")
-			}
+			items = append(items,
+				redis.ZRemBatchItem{Collection: redis.RankedPosts, ID: variables.StrictRankSubKey(strictType, normLang), Member: postIDStr},
+				redis.ZRemBatchItem{Collection: redis.RankedPosts, ID: "strict:" + strictType, Member: postIDStr},
+			)
 		}
 	}
 
 	// 2. Purge des index de tags (TagPosts)
-	if redis.TagPosts.IsReady() {
+	if len(tagSet) > 0 && redis.TagPosts.IsReady() {
 		for tag := range tagSet {
-			if err := redis.TagPosts.ZRem(ctx, variables.TagIndexSubKey(normLang, tag), postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Msg("tag_posts_evict_failed")
-			}
-			if err := redis.TagPosts.ZRem(ctx, tag, postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Msg("tag_posts_legacy_evict_failed")
-			}
+			items = append(items,
+				redis.ZRemBatchItem{Collection: redis.TagPosts, ID: variables.TagIndexSubKey(normLang, tag), Member: postIDStr},
+				redis.ZRemBatchItem{Collection: redis.TagPosts, ID: tag, Member: postIDStr},
+			)
 		}
 	}
 
-	// 3. Purge des buckets temporels globaux et par tag
-	for _, ts := range timestamps {
+	// 3. Purge des buckets temporels globaux et par tag (avec déduplication date/heure/semaine)
+	hourlyReady := redis.TrendGlobalHourly.IsReady()
+	dailyReady := redis.TrendGlobalDaily.IsReady()
+	tagDailyReady := len(tagSet) > 0 && redis.TrendTagDaily.IsReady()
+	tagWeeklyReady := len(tagSet) > 0 && redis.TrendTagWeekly.IsReady()
+
+	var prevHourStr, prevDateStr, prevWeekStr string
+	for i, ts := range timestamps {
 		dateStr := ts.Format("20060102")
 		hourStr := ts.Format("2006010215")
 		year, isoWeek := ts.ISOWeek()
 		weekStr := fmt.Sprintf("%d-W%02d", year, isoWeek)
 
-		if redis.TrendGlobalHourly.IsReady() {
-			if err := redis.TrendGlobalHourly.ZRem(ctx, variables.TrendGlobalHourlySubKey(normLang, hourStr), postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("bucket_hour", hourStr).Msg("trend_global_hourly_evict_failed")
-			}
-			if err := redis.TrendGlobalHourly.ZRem(ctx, hourStr, postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("bucket_hour", hourStr).Msg("trend_global_hourly_legacy_evict_failed")
-			}
+		if hourlyReady && (i == 0 || hourStr != prevHourStr) {
+			items = append(items,
+				redis.ZRemBatchItem{Collection: redis.TrendGlobalHourly, ID: variables.TrendGlobalHourlySubKey(normLang, hourStr), Member: postIDStr},
+				redis.ZRemBatchItem{Collection: redis.TrendGlobalHourly, ID: hourStr, Member: postIDStr},
+			)
+			prevHourStr = hourStr
 		}
-		if redis.TrendGlobalDaily.IsReady() {
-			if err := redis.TrendGlobalDaily.ZRem(ctx, variables.TrendGlobalDailySubKey(normLang, dateStr), postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("bucket_date", dateStr).Msg("trend_global_daily_evict_failed")
-			}
-			if err := redis.TrendGlobalDaily.ZRem(ctx, dateStr, postIDStr); err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("bucket_date", dateStr).Msg("trend_global_daily_legacy_evict_failed")
-			}
+		if dailyReady && (i == 0 || dateStr != prevDateStr) {
+			items = append(items,
+				redis.ZRemBatchItem{Collection: redis.TrendGlobalDaily, ID: variables.TrendGlobalDailySubKey(normLang, dateStr), Member: postIDStr},
+				redis.ZRemBatchItem{Collection: redis.TrendGlobalDaily, ID: dateStr, Member: postIDStr},
+			)
 		}
 
-		for tag := range tagSet {
-			if redis.TrendTagDaily.IsReady() {
-				if err := redis.TrendTagDaily.ZRem(ctx, variables.TrendTagDailySubKey(normLang, tag, dateStr), postIDStr); err != nil {
-					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Str("bucket_date", dateStr).Msg("trend_tag_daily_evict_failed")
-				}
-				if err := redis.TrendTagDaily.ZRem(ctx, fmt.Sprintf("%s:%s", tag, dateStr), postIDStr); err != nil {
-					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Str("bucket_date", dateStr).Msg("trend_tag_daily_legacy_evict_failed")
-				}
-			}
-			if redis.TrendTagWeekly.IsReady() {
-				if err := redis.TrendTagWeekly.ZRem(ctx, variables.TrendTagWeeklySubKey(normLang, tag, weekStr), postIDStr); err != nil {
-					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Str("bucket_week", weekStr).Msg("trend_tag_weekly_evict_failed")
-				}
-				if err := redis.TrendTagWeekly.ZRem(ctx, fmt.Sprintf("%s:%s", tag, weekStr), postIDStr); err != nil {
-					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Str("tag", tag).Str("bucket_week", weekStr).Msg("trend_tag_weekly_legacy_evict_failed")
+		if len(tagSet) > 0 {
+			emitDaily := tagDailyReady && (i == 0 || dateStr != prevDateStr)
+			emitWeekly := tagWeeklyReady && (i == 0 || weekStr != prevWeekStr)
+			if emitDaily || emitWeekly {
+				for tag := range tagSet {
+					if emitDaily {
+						items = append(items,
+							redis.ZRemBatchItem{Collection: redis.TrendTagDaily, ID: variables.TrendTagDailySubKey(normLang, tag, dateStr), Member: postIDStr},
+							redis.ZRemBatchItem{Collection: redis.TrendTagDaily, ID: tag + ":" + dateStr, Member: postIDStr},
+						)
+					}
+					if emitWeekly {
+						items = append(items,
+							redis.ZRemBatchItem{Collection: redis.TrendTagWeekly, ID: variables.TrendTagWeeklySubKey(normLang, tag, weekStr), Member: postIDStr},
+							redis.ZRemBatchItem{Collection: redis.TrendTagWeekly, ID: tag + ":" + weekStr, Member: postIDStr},
+						)
+					}
 				}
 			}
 		}
+		if i == 0 {
+			prevDateStr = dateStr
+			prevWeekStr = weekStr
+		}
+	}
+
+	if err := redis.ZRemMultiBatch(ctx, items); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).PostID(post.ID).Msg("public_trends_evict_batch_failed")
 	}
 }

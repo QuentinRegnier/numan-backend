@@ -2,6 +2,7 @@ package two_factor_handlers_benchmark_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,14 +15,17 @@ import (
 func BenchmarkSetupTwoFactorHandler(b *testing.B) {
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-2fa-setup")
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", 0), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", 0)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-2fa-setup")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.POST("/auth/2fa/setup", two_factor_handlers.SetupTwoFactorHandler)

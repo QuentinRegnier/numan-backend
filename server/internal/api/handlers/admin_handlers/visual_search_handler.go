@@ -1,6 +1,7 @@
 package admin_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func StartVisualSearchHandler(c *gin.Context) {
 	}
 
 	var input vision_models.StartVisualSearchInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide pour la recherche visuelle.", errBind))
 		return
 	}
@@ -47,7 +48,7 @@ func StartVisualSearchHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }
 
 // ExpandVisualSearchHandler godoc
@@ -82,7 +83,7 @@ func ExpandVisualSearchHandler(c *gin.Context) {
 	}
 
 	var input vision_models.ExpandVisualSearchInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide pour l'élargissement de recherche.", errBind))
 		return
 	}
@@ -92,7 +93,7 @@ func ExpandVisualSearchHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }
 
 // BulkModerateVisualMatchesHandler godoc
@@ -127,7 +128,7 @@ func BulkModerateVisualMatchesHandler(c *gin.Context) {
 	}
 
 	var input vision_models.BulkModerateVisualMatchesInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide pour la modération groupée.", errBind))
 		return
 	}
@@ -137,7 +138,7 @@ func BulkModerateVisualMatchesHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }
 
 // PreserveVisualMatchesHandler godoc
@@ -172,7 +173,7 @@ func PreserveVisualMatchesHandler(c *gin.Context) {
 	}
 
 	var input vision_models.PreserveVisualMatchesInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide pour la conservation judiciaire.", errBind))
 		return
 	}
@@ -182,5 +183,5 @@ func PreserveVisualMatchesHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, errSvc)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

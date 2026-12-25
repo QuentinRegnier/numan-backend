@@ -121,17 +121,6 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 		return conversation_models.CreateConversationOutput{}, err
 	}
 
-	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conversation_create_object_cache_set_failed")
-	}
-
-	errEnqueueConv := redis.EnqueueDB(ctx, conversationID, conversationID, redis.EntityConversation, redis.ActionCreate, conversationPayload, redis.TargetAll)
-	if errEnqueueConv != nil {
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-		return conversation_models.CreateConversationOutput{}, errEnqueueConv
-	}
-	compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityConversation, conversationID)
-
 	output := conversation_models.CreateConversationOutput{
 		ConversationID: conversationID,
 	}
@@ -139,7 +128,18 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 	// ── ÉTAPE 4 : PEUPLEMENT ET EXPÉDITION DES PARTICIPANTS ─────────────────
 	if input.Type == variables.ConversationTypeDirect {
 		directMembers := []int64{callerID, input.ParticipantIDs[0]}
-		for _, memberID := range directMembers {
+		memberPayloads := make([]member_models.MemberPayload, len(directMembers))
+		enqueueItems := make([]redis.EnqueueItem, 0, 1+len(directMembers))
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           conversationID,
+			PartitionKey: conversationID,
+			Entity:       redis.EntityConversation,
+			Action:       redis.ActionCreate,
+			Data:         conversationPayload,
+			Target:       redis.TargetAll,
+		})
+
+		for i, memberID := range directMembers {
 			memberPayload := member_models.MemberPayload{
 				ID:                pkg.GenerateID(),
 				ConversationID:    conversationID,
@@ -158,11 +158,23 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 				// Error already wrapped by memberPayload.Validate; propagate it without wrapping again.
 				return conversation_models.CreateConversationOutput{}, err
 			}
+			memberPayloads[i] = memberPayload
+			enqueueItems = append(enqueueItems, redis.EnqueueItem{
+				ID:           memberPayload.ID,
+				PartitionKey: conversationID,
+				Entity:       redis.EntityMembers,
+				Action:       redis.ActionCreate,
+				Data:         memberPayload,
+				Target:       redis.TargetAll,
+			})
+		}
 
-			if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-				numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_object_cache_set_failed")
-			}
-			if errSpeed := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
+		if errSetObj := object_cache_service.SetConversationAndMembersInObjectCache(ctx, conversationPayload, memberPayloads...); errSetObj != nil {
+			numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("conversation_create_object_cache_set_failed")
+		}
+		speedMembers := make([]lite_models.MemberLiteRequest, len(memberPayloads))
+		for i, memberPayload := range memberPayloads {
+			speedMembers[i] = lite_models.MemberLiteRequest{
 				ConversationID:    memberPayload.ConversationID,
 				UserID:            memberPayload.UserID,
 				Role:              memberPayload.Role,
@@ -171,14 +183,17 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 				LastReadMessageID: memberPayload.LastReadMessageID,
 				UnreadCount:       memberPayload.UnreadCount,
 				JoinedAt:          memberPayload.JoinedAt,
-			}); errSpeed != nil {
-				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_speed_cache_add_failed")
-			}
-
-			if errQueueMem := redis.EnqueueDB(ctx, memberPayload.ID, conversationID, redis.EntityMembers, redis.ActionCreate, memberPayload, redis.TargetAll); errQueueMem != nil {
-				numan_log.Error(ctx).Err(errQueueMem).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), memberPayload.ID).Action(numan_log.ActionCreate).ConversationID(conversationID).TargetUserID(memberID).Msg("direct_conversation_member_enqueue_failed")
 			}
 		}
+		if errSpeed := cache_service.AddMembersToSpeedCacheForType(ctx, conversationID, conversationPayload.Type, speedMembers...); errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("direct_conversation_members_speed_cache_add_failed")
+		}
+
+		if errEnqueue := redis.EnqueueDBBatch(ctx, enqueueItems); errEnqueue != nil {
+			// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+			return conversation_models.CreateConversationOutput{}, errEnqueue
+		}
+		compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityConversation, conversationID)
 
 		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationConversationCreated, conversationPayload, directMembers); errDist != nil {
 			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).Msg("direct_conversation_created_ws_distribute_failed")
@@ -204,10 +219,10 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 			return conversation_models.CreateConversationOutput{}, err
 		}
 
-		if errSetOwner := object_cache_service.SetMemberInObjectCache(ctx, ownerPayload); errSetOwner != nil {
-			numan_log.Warn(ctx).Err(errSetOwner).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("group_owner_object_cache_set_failed")
+		if errSetObj := object_cache_service.SetConversationAndMembersInObjectCache(ctx, conversationPayload, ownerPayload); errSetObj != nil {
+			numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("group_create_object_cache_set_failed")
 		}
-		if errSpeedOwner := cache_service.AddMemberToSpeedCache(ctx, lite_models.MemberLiteRequest{
+		if errSpeedOwner := cache_service.AddMemberToSpeedCacheForType(ctx, lite_models.MemberLiteRequest{
 			ConversationID:    ownerPayload.ConversationID,
 			UserID:            ownerPayload.UserID,
 			Role:              ownerPayload.Role,
@@ -216,22 +231,42 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 			LastReadMessageID: ownerPayload.LastReadMessageID,
 			UnreadCount:       ownerPayload.UnreadCount,
 			JoinedAt:          ownerPayload.JoinedAt,
-		}); errSpeedOwner != nil {
+		}, conversationPayload.Type); errSpeedOwner != nil {
 			numan_log.Warn(ctx).Err(errSpeedOwner).Dep(numan_log.DepRedis).ConversationID(conversationID).Msg("group_owner_speed_cache_add_failed")
 		}
 
-		if errQueueOwner := redis.EnqueueDB(ctx, ownerPayload.ID, conversationID, redis.EntityMembers, redis.ActionCreate, ownerPayload, redis.TargetAll); errQueueOwner != nil {
-			numan_log.Error(ctx).Err(errQueueOwner).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), ownerPayload.ID).Action(numan_log.ActionCreate).ConversationID(conversationID).Msg("group_owner_enqueue_failed")
+		enqueueItems := []redis.EnqueueItem{
+			{
+				ID:           conversationID,
+				PartitionKey: conversationID,
+				Entity:       redis.EntityConversation,
+				Action:       redis.ActionCreate,
+				Data:         conversationPayload,
+				Target:       redis.TargetAll,
+			},
+			{
+				ID:           ownerPayload.ID,
+				PartitionKey: conversationID,
+				Entity:       redis.EntityMembers,
+				Action:       redis.ActionCreate,
+				Data:         ownerPayload,
+				Target:       redis.TargetAll,
+			},
 		}
+		if errEnqueue := redis.EnqueueDBBatch(ctx, enqueueItems); errEnqueue != nil {
+			// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+			return conversation_models.CreateConversationOutput{}, errEnqueue
+		}
+		compliance_service.RecordLCENEvent(ctx, callerID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityConversation, conversationID)
 
 		if len(input.ParticipantIDs) > 0 {
 			addMembersInput := conversation_models.AddMemberInput{
 				ConversationID: conversationID,
 				ParticipantIDs: input.ParticipantIDs,
 			}
-			addMembersOutput, err := AddMembersToConversation(ctx, callerID, addMembersInput)
+			addMembersOutput, err := addMembersToConversationLoaded(ctx, callerID, ownerPayload, conversationPayload, addMembersInput)
 			if err != nil {
-				// Error already wrapped by AddMembersToConversation; propagate it without wrapping again.
+				// Error already wrapped by addMembersToConversationLoaded; propagate it without wrapping again.
 				return output, err
 			}
 
@@ -240,6 +275,7 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 			output.RejectedUserIDs = addMembersOutput.RejectedUserIDs
 			output.MessageIDs = addMembersOutput.MessageIDs
 			output.ConversationIDs = addMembersOutput.ConversationIDs
+			output.InboxUpdateAt = addMembersOutput.InboxUpdateAt
 		}
 
 		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationConversationCreated, conversationPayload, []int64{callerID}); errDist != nil {
@@ -248,8 +284,9 @@ func CreateConversation(ctx context.Context, callerID int64, input conversation_
 	}
 
 	// ── ÉTAPE 5 : TOUCH ACTIVITÉ FINALE ─────────────────────────────────────
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
-	output.InboxUpdateAt = latestActivityTimestampMs
+	if output.InboxUpdateAt == 0 {
+		output.InboxUpdateAt = cache_service.TouchInboxActivity(ctx, callerID)
+	}
 
 	return output, nil
 }

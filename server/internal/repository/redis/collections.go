@@ -43,6 +43,7 @@ var (
 	POIs                  *Collection // OBJECT (MsgPack) des Points d'Intérêt (TTL 0, borné admin)
 
 	// --- FAMILLE 2 : AUTHENTIFICATION, SESSIONS & SÉCURITÉ 2FA (Tier 1 Core) ---
+	UsersAuth        *Collection // Profil complet UserPayload en Tier 1 Core HA (NoTTL, strictement séparé de UsersLite)
 	Sessions         *Collection
 	Passkeys         *Collection // Object Cache L1 pour les Passkeys FIDO2
 	SessionIndexes   *Collection
@@ -195,6 +196,7 @@ func InitCacheDatabase() {
 	POIs = newObjectCollection("object_cache:poi", variables.NoTTL)
 
 	// --- FAMILLE 2 : AUTHENTIFICATION, SESSIONS & SÉCURITÉ 2FA (Tier 1 Core) ---
+	UsersAuth = newCoreCollection("user_cache:auth", variables.NoTTL)
 	Sessions = newCoreCollection("object_cache:session", variables.StandardTTL)
 	Passkeys = newCoreCollection("object_cache:passkey", variables.StandardTTL)
 	SessionIndexes = newCoreCollection("session_cache", variables.StandardTTL)

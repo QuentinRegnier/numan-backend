@@ -3,6 +3,7 @@ package admin_service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -19,6 +20,10 @@ import (
 
 // ExecuteAdminHardBanService exécute le bannissement définitif d'un compte (Hard Ban immédiat).
 func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_models.AdminHardBanInput) (admin_models.AdminHardBanOutput, error) {
+	return executeAdminHardBan(ctx, adminID, input, false)
+}
+
+func executeAdminHardBan(ctx context.Context, adminID int64, input admin_models.AdminHardBanInput, skipTicketClosure bool) (admin_models.AdminHardBanOutput, error) {
 	if adminID <= 0 {
 		return admin_models.AdminHardBanOutput{}, numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Authentification requise.", nil)
 	}
@@ -42,13 +47,11 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 	if errSess != nil {
 		numan_log.Warn(ctx).Err(errSess).Dep(numan_log.DepPostgres).TargetUserID(input.TargetUserID).Msg("hard_ban_sessions_load_failed")
 	} else {
+		targetIDStr := strconv.FormatInt(input.TargetUserID, 10)
 		for _, sess := range sessions {
-			idxKey := fmt.Sprintf("%d:%s", input.TargetUserID, sess.FirebaseInstallationID)
-			if errRev := redis.SessionBlacklist.SetPrimitive(ctx, idxKey, "revoked"); errRev != nil {
+			idxKey := targetIDStr + ":" + sess.FirebaseInstallationID
+			if errRev := redis.SessionBlacklist.SetRawWithTTL(ctx, idxKey, "revoked", 24*time.Hour); errRev != nil {
 				numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_blacklist_set_failed")
-			}
-			if errExp := redis.Expire(ctx, idxKey, 24*time.Hour); errExp != nil {
-				numan_log.Warn(ctx).Err(errExp).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_blacklist_ttl_failed")
 			}
 			if errQ := redis.EnqueueDB(ctx, sess.ID, input.TargetUserID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll); errQ != nil {
 				numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity(string(redis.EntitySession), sess.ID).Action(numan_log.ActionDelete).TargetUserID(input.TargetUserID).SessionID(sess.ID).Msg("hard_ban_session_revoke_enqueue_failed")
@@ -57,7 +60,7 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 	}
 
 	// 3. Enregistrement complet anti-réinscription (SteganoBan + email_hash/phone_hash + appareils + certifications + DeviceCheck)
-	steganoMember := fmt.Sprintf("%d", input.TargetUserID)
+	steganoMember := strconv.FormatInt(input.TargetUserID, 10)
 	anti_ban_service.EnforceAntiEvasionOnHardBan(ctx, input.TargetUserID, steganoMember, input.Reason, input.ReportID, sessions)
 
 	// 4. Publication de l'événement majeur dans le Worker de réputation
@@ -65,8 +68,8 @@ func ExecuteAdminHardBanService(ctx context.Context, adminID int64, input admin_
 		numan_log.Warn(ctx).Err(errTrust).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("hard_ban_trust_event_publish_failed")
 	}
 
-	// 5. Clôture éventuelle du ticket associé avec feedback CGU
-	if input.ReportID > 0 {
+	// 5. Clôture éventuelle du ticket associé avec feedback CGU (ignorée si l'appelant gère déjà la clôture/archivage)
+	if !skipTicketClosure && input.ReportID > 0 {
 		if ticket, errTicket := cache_service.GetModerationTicket(ctx, input.ReportID); errTicket == nil {
 			ticket.State = variables.ReportStateClosed
 			ticket.CGUFeedbackNote = pkg.CleanStr(input.CGUFeedbackNote)

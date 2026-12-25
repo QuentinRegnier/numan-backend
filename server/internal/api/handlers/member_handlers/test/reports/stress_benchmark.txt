@@ -1,0 +1,43 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — member_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-25T05:08:49+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressAcceptCommunityReq_Redis      | POST /conversation/community/members/requests/accept | redis    | 60 reqs      |      100 |      5386851 |     5.3869 |     857698 |      13918
+BenchmarkStressAcceptCommunityReq_Mongo      | POST /conversation/community/members/requests/accept | mongo    | 60 reqs      |      100 |      7155692 |     7.1557 |     855424 |      15554
+BenchmarkStressAcceptCommunityReq_Postgres   | POST /conversation/community/members/requests/accept | postgres | 60 reqs      |       54 |      7692601 |     7.6926 |     918069 |      16275
+BenchmarkStressBanMember_Redis               | DELETE /group/user/ban/set   | redis    | 500 members  |      100 |      3510755 |     3.5108 |     726146 |      12059
+BenchmarkStressBanMember_Mongo               | DELETE /group/user/ban/set   | mongo    | 500 members  |      100 |      9537251 |     9.5373 |    1236463 |      21674
+BenchmarkStressBanMember_Postgres            | DELETE /group/user/ban/set   | postgres | 500 members  |      100 |      8608365 |     8.6084 |    1350367 |      23247
+BenchmarkStressDemoteMember_Redis            | DELETE /group/promote/delete | redis    | 500 members  |      100 |      4862045 |     4.8620 |     670630 |      11686
+BenchmarkStressDemoteMember_Mongo            | DELETE /group/promote/delete | mongo    | 500 members  |      100 |      6471153 |     6.4712 |    1024946 |      18428
+BenchmarkStressDemoteMember_Postgres         | DELETE /group/promote/delete | postgres | 500 members  |      100 |      8305225 |     8.3052 |    1171266 |      20752
+BenchmarkStressGetBannedMembers_Redis        | POST /group/user/ban/get     | redis    | 100 banned   |      260 |      1142024 |     1.1420 |     250532 |       1902
+BenchmarkStressGetBannedMembers_Mongo        | POST /group/user/ban/get     | mongo    | 100 banned   |       25 |     13776369 |    13.7764 |    1021013 |      10236
+BenchmarkStressGetBannedMembers_Postgres     | POST /group/user/ban/get     | postgres | 100 banned   |       24 |     11315626 |    11.3156 |    1016176 |       9981
+BenchmarkStressGetCommunityReqs_Redis        | POST /conversation/community/members/requests/get | redis    | 60 reqs      |      222 |      1340200 |     1.3402 |     166447 |       1527
+BenchmarkStressGetCommunityReqs_Mongo        | POST /conversation/community/members/requests/get | mongo    | 60 reqs      |       42 |      7372356 |     7.3724 |     536532 |       5900
+BenchmarkStressGetCommunityReqs_Postgres     | POST /conversation/community/members/requests/get | postgres | 60 reqs      |       37 |      7381227 |     7.3812 |     538747 |       5762
+BenchmarkStressGetConvMembers_Redis          | POST /conversation/members/get | redis    | 500 members  |      268 |      1163482 |     1.1635 |     151940 |       1291
+BenchmarkStressGetConvMembers_Mongo          | POST /conversation/members/get | mongo    | 500 members  |        3 |     93520569 |    93.5206 |    1649368 |      21657
+BenchmarkStressGetConvMembers_Postgres       | POST /conversation/members/get | postgres | 500 members  |        2 |    137428792 |   137.4288 |    1994068 |      26998
+BenchmarkStressGetMutedMembers_Redis         | POST /conversations/members/muted | redis    | 60 muted     |      652 |       463168 |     0.4632 |       8700 |         60
+BenchmarkStressGetMutedMembers_Mongo         | POST /conversations/members/muted | mongo    | 60 muted     |      360 |       815285 |     0.8153 |      17232 |        186
+BenchmarkStressGetMutedMembers_Postgres      | POST /conversations/members/muted | postgres | 60 muted     |      279 |      1352542 |     1.3525 |      20237 |        247
+BenchmarkStressMuteMember_Redis              | POST /conversations/members/mute | redis    | 500 members  |      100 |      5932420 |     5.9324 |    1250510 |      22375
+BenchmarkStressMuteMember_Mongo              | POST /conversations/members/mute | mongo    | 500 members  |      100 |      8337351 |     8.3374 |    1387317 |      24308
+BenchmarkStressMuteMember_Postgres           | POST /conversations/members/mute | postgres | 500 members  |      100 |      8629207 |     8.6292 |    1396175 |      24264
+BenchmarkStressPromoteMember_Redis           | POST /group/promote/set      | redis    | 500 members  |      100 |      4542432 |     4.5424 |     609756 |      10733
+BenchmarkStressPromoteMember_Mongo           | POST /group/promote/set      | mongo    | 500 members  |      100 |      8275917 |     8.2759 |    1340550 |      23630
+BenchmarkStressPromoteMember_Postgres        | POST /group/promote/set      | postgres | 500 members  |      100 |      9626489 |     9.6265 |    1278541 |      22228
+BenchmarkStressRefuseCommunityReq_Redis      | POST /conversation/community/members/requests/refusal | redis    | 60 reqs      |      333 |       980972 |     0.9810 |      13341 |        180
+BenchmarkStressRefuseCommunityReq_Mongo      | POST /conversation/community/members/requests/refusal | mongo    | 60 reqs      |      141 |      2156033 |     2.1560 |      37622 |        525
+BenchmarkStressRefuseCommunityReq_Postgres   | POST /conversation/community/members/requests/refusal | postgres | 60 reqs      |      129 |      2308721 |     2.3087 |      36455 |        560
+BenchmarkStressUnbanMembers_Redis            | POST /group/user/ban/delete  | redis    | 100 banned   |      452 |       610515 |     0.6105 |      10722 |        114
+BenchmarkStressUnbanMembers_Mongo            | POST /group/user/ban/delete  | mongo    | 100 banned   |      200 |      1611127 |     1.6111 |      33751 |        431
+BenchmarkStressUnbanMembers_Postgres         | POST /group/user/ban/delete  | postgres | 100 banned   |      154 |      2125079 |     2.1251 |      32582 |        464
+BenchmarkStressUpdateMemberSettings_Redis    | PATCH /conversation/settings | redis    | 500 members  |      642 |       669430 |     0.6694 |      11305 |        137
+BenchmarkStressUpdateMemberSettings_Mongo    | PATCH /conversation/settings | mongo    | 500 members  |      259 |      1290384 |     1.2904 |      26403 |        331
+BenchmarkStressUpdateMemberSettings_Postgres | PATCH /conversation/settings | postgres | 500 members  |      252 |      1244550 |     1.2446 |      22144 |        301
+========================================================================================================================

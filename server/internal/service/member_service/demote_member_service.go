@@ -16,7 +16,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/message_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -34,8 +33,8 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		return member_models.DemoteMemberOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ET HIERARCHIE ────────────────────────────
-	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
+	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ET HIERARCHIE (BATCH L1) ─────────────────
+	callerMemberPayload, errSecurity, targetMemberPayload, errTargetSecurity := resolveActiveCallerAndTargetMembers(ctx, input.ConversationID, callerID, input.TargetUserID)
 	if errSecurity != nil {
 		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.DemoteMemberOutput{}, errSecurity
@@ -44,7 +43,6 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		return member_models.DemoteMemberOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Seul le propriétaire peut destituer un administrateur.", nil)
 	}
 
-	targetMemberPayload, errTargetSecurity := security_service.LeftMember(ctx, input.ConversationID, input.TargetUserID)
 	if errTargetSecurity != nil {
 		if appErr, ok := numan_error.AsAppError(errTargetSecurity); ok && appErr.HTTPStatus >= http.StatusInternalServerError {
 			// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
@@ -61,39 +59,7 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		return member_models.DemoteMemberOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Impossible de destituer le propriétaire. Transférez d'abord la propriété.", nil)
 	}
 
-	// ── ÉTAPE 3 : MESSAGE SYSTÈME DE NOTIFICATION ───────────────────────────
-	callerUserLite, errCaller := cache_service.GetUserLite(ctx, callerID)
-	targetUserLite, errTarget := cache_service.GetUserLite(ctx, input.TargetUserID)
-
-	callerUsername := "Unknown User"
-	if errCaller == nil {
-		callerUsername = callerUserLite.Username
-	}
-	targetUsername := "Unknown User"
-	if errTarget == nil {
-		targetUsername = targetUserLite.Username
-	}
-
-	systemMessageInput := message_models.CreateMessageInput{
-		MessageType: variables.MessageTypeSystem,
-		Content:     "",
-		Attachments: map[string]any{
-			"sys_action": variables.SysActionMemberDemoted,
-			"actor": map[string]any{
-				"id":       callerID,
-				"username": callerUsername,
-			},
-			"target": map[string]any{
-				"id":       input.TargetUserID,
-				"username": targetUsername,
-			},
-		},
-	}
-	if _, errSysMsg := message_service.CreateMessage(ctx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-		numan_log.Warn(ctx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_demoted_system_message_failed")
-	}
-
-	// ── ÉTAPE 4 : APPLICATION DE LA DESTITUTION ─────────────────────────────
+	// ── ÉTAPE 3 : APPLICATION DE LA DESTITUTION ─────────────────────────────
 	targetMemberPayload.Role = variables.MemberRoleNormal
 	targetMemberPayload.UpdatedAt = domain.NowMillis()
 
@@ -102,7 +68,7 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		return member_models.DemoteMemberOutput{}, err
 	}
 
-	// ── ÉTAPE 5 : MISE À JOUR SYNCHRONE RAM L1 ──────────────────────────────
+	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE RAM L1 ──────────────────────────────
 	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
 		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_demote_object_cache_update_failed")
 	}
@@ -117,20 +83,41 @@ func DemoteMember(ctx context.Context, callerID int64, input member_models.Demot
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, liteMemberRequest); errSpeed != nil {
+	if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false); errSpeed != nil {
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_demote_speed_cache_update_failed")
 	}
 
-	// ── ÉTAPE 6 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
+	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 	if errQueue != nil {
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return member_models.DemoteMemberOutput{}, errQueue
 	}
 
-	// ── ÉTAPE 7 : DIFFUSION WEBSOCKET (ASYNCHRONE) ──────────────────────────
+	// ── ÉTAPE 6 : MESSAGE SYSTÈME ET DIFFUSION WEBSOCKET (ASYNCHRONE) ────────
 	go func() {
 		bgCtx := numan_log.DetachContext(ctx)
+
+		callerUsername, targetUsername := resolveActorAndTargetUsernames(bgCtx, callerID, input.TargetUserID)
+		systemMessageInput := message_models.CreateMessageInput{
+			MessageType: variables.MessageTypeSystem,
+			Content:     "",
+			Attachments: map[string]any{
+				"sys_action": variables.SysActionMemberDemoted,
+				"actor": map[string]any{
+					"id":       callerID,
+					"username": callerUsername,
+				},
+				"target": map[string]any{
+					"id":       input.TargetUserID,
+					"username": targetUsername,
+				},
+			},
+		}
+		if _, errSysMsg := message_service.CreateMessage(bgCtx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
+			numan_log.Warn(bgCtx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_demoted_system_message_failed")
+		}
+
 		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.demoted", targetMemberPayload)
 		if errBroadcast != nil {
 			numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_demoted_ws_broadcast_failed")

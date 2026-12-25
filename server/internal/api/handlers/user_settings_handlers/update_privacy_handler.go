@@ -1,6 +1,7 @@
 package user_settings_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
@@ -71,7 +72,7 @@ func UpdatePrivacyHandler(c *gin.Context) {
 
 	// 2. Parsage du JSON plat
 	var input user_settings_models.UpdatePrivacyInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -84,5 +85,5 @@ func UpdatePrivacyHandler(c *gin.Context) {
 	}
 
 	// 4. Succès
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

@@ -1,0 +1,19 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — admin_handlers/gdpr_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T15:31:41+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressAdminForceErasure_Redis       | POST /admin/gdpr/erasure     | redis    | 500 users    |      668 |      1678175 |     1.6782 |      27565 |        407
+BenchmarkStressAdminForceErasure_Mongo       | POST /admin/gdpr/erasure     | mongo    | 500 users    |      685 |      1793398 |     1.7934 |      27475 |        406
+BenchmarkStressAdminForceErasure_Postgres    | POST /admin/gdpr/erasure     | postgres | 500 users    |      684 |      1710801 |     1.7108 |      27522 |        407
+BenchmarkStressAdminExportRequisition_Redis  | POST /admin/gdpr/requisition/export | redis    | 500 users    |     1200 |      1011913 |     1.0119 |      14374 |        151
+BenchmarkStressAdminExportRequisition_Mongo  | POST /admin/gdpr/requisition/export | mongo    | 500 users    |     1192 |      1045606 |     1.0456 |      14388 |        151
+BenchmarkStressAdminExportRequisition_Postgres | POST /admin/gdpr/requisition/export | postgres | 500 users    |     1087 |      1017601 |     1.0176 |      14400 |        151
+BenchmarkStressAdminReplayErasures_Redis     | POST /admin/gdpr/replay-erasures | redis    | 500 users    |     2044 |       600462 |     0.6005 |       9297 |         73
+BenchmarkStressAdminReplayErasures_Mongo     | POST /admin/gdpr/replay-erasures | mongo    | 500 users    |     1953 |       597501 |     0.5975 |       9302 |         73
+BenchmarkStressAdminReplayErasures_Postgres  | POST /admin/gdpr/replay-erasures | postgres | 500 users    |     2065 |       599655 |     0.5997 |       9301 |         73
+BenchmarkStressAdminRedactMessage_Redis      | POST /admin/gdpr/redact-message | redis    | 500 users    |      853 |      1438424 |     1.4384 |      19911 |        231
+BenchmarkStressAdminRedactMessage_Mongo      | POST /admin/gdpr/redact-message | mongo    | 500 users    |      928 |      1296716 |     1.2967 |      19082 |        237
+BenchmarkStressAdminRedactMessage_Postgres   | POST /admin/gdpr/redact-message | postgres | 500 users    |      938 |      1279031 |     1.2790 |      19056 |        237
+========================================================================================================================

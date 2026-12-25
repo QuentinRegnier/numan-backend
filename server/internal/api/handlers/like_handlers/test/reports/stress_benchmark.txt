@@ -1,0 +1,16 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — like_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-25T22:42:26+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetPostLikes_Redis            | POST /like/post/get          | redis    | 50/200 likes |      325 |       901145 |     0.9011 |     145847 |        792
+BenchmarkStressGetPostLikes_Mongo            | POST /like/post/get          | mongo    | 50/200 likes |      126 |      2487133 |     2.4871 |     192140 |       1050
+BenchmarkStressGetPostLikes_Postgres         | POST /like/post/get          | postgres | 50/200 likes |       80 |      3338266 |     3.3383 |     251591 |       1754
+BenchmarkStressLikeComment_Redis             | POST /like/comment/set       | redis    | 200 likes    |      253 |      1169266 |     1.1693 |      19892 |        245
+BenchmarkStressLikeComment_Mongo             | POST /like/comment/set       | mongo    | 200 likes    |      153 |      1984631 |     1.9846 |      69072 |        923
+BenchmarkStressLikeComment_Postgres          | POST /like/comment/set       | postgres | 200 likes    |      120 |      2530830 |     2.5308 |      74979 |       1057
+BenchmarkStressLikePost_Redis                | POST /like/post/set          | redis    | 200 likes    |      193 |      1523926 |     1.5239 |      58137 |        629
+BenchmarkStressLikePost_Mongo                | POST /like/post/set          | mongo    | 200 likes    |      223 |      1339473 |     1.3395 |      37845 |        471
+BenchmarkStressLikePost_Postgres             | POST /like/post/set          | postgres | 200 likes    |      195 |      1403676 |     1.4037 |      36004 |        863
+========================================================================================================================

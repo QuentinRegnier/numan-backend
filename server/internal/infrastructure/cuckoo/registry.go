@@ -1,8 +1,6 @@
 package cuckoo
 
 import (
-	"fmt"
-
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	cuckoo "github.com/seiflotfy/cuckoofilter"
 )
@@ -12,12 +10,17 @@ var filters = make(map[string]*cuckoo.Filter)
 
 // buildKey crée la clé du registre (ex: "Users:username")
 func buildKey(entity redis.EntityType, field string) string {
-	return fmt.Sprintf("%s:%s", entity, field)
+	return string(entity) + ":" + field
 }
 
 // RegisterFilter ajoute un nouveau filtre pour une combinaison Entité/Champ
 func RegisterFilter(entity redis.EntityType, field string, capacity uint) {
 	filters[buildKey(entity, field)] = cuckoo.NewFilter(capacity)
+}
+
+// UnregisterFilter retire un filtre du registre (utile pour les tests et benchmarks isolés).
+func UnregisterFilter(entity redis.EntityType, field string) {
+	delete(filters, buildKey(entity, field))
 }
 
 // MightExist exécute l'étape 1 et 2 de ton algorithme.

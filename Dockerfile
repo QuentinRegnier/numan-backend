@@ -28,14 +28,15 @@ FROM base AS builder-prod
 
 COPY server/ .
 
-RUN CGO_ENABLED=1 GOOS=linux go build -ldflags="-w -s" -o numan ./cmd/api \
-    && CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o numan-admin ./cmd/admin
+RUN CGO_ENABLED=1 GOOS=linux go build -tags go_json -ldflags="-w -s" -o numan ./cmd/api \
+    && CGO_ENABLED=0 GOOS=linux go build -tags go_json -ldflags="-w -s" -o numan-admin ./cmd/admin
 
 # 4. PROD (Minimal non-root UID 10001 runtime image — API, WebSocket, Worker, Scheduler)
 # Build: docker build --target prod -t <registry>/numan-api:<tag> .
 FROM alpine:3.21 AS prod
 
-RUN apk add --no-cache libwebp ca-certificates tzdata \
+RUN apk add --no-cache libwebp libavif ca-certificates tzdata \
+    && ln -sf "$(ls /usr/lib/libavif.so.* | head -n1)" /usr/lib/libavif.so \
     && addgroup -g 10001 -S numan \
     && adduser -u 10001 -S -G numan -H -s /sbin/nologin numan
 

@@ -219,11 +219,11 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 	}
 
 	if isAnUpdateOfExistingMember {
-		if errSpeed := cache_service.UpdateMemberSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+		if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, memberLiteRequest, conversationPayload.Type, true); errSpeed != nil {
 			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_update_failed")
 		}
 	} else {
-		if errSpeed := cache_service.AddMemberToSpeedCache(ctx, memberLiteRequest); errSpeed != nil {
+		if errSpeed := cache_service.AddMemberToSpeedCacheForType(ctx, memberLiteRequest, conversationPayload.Type); errSpeed != nil {
 			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_add_failed")
 		}
 	}

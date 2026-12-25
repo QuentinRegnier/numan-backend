@@ -19,3 +19,11 @@ func CheckLiveness(_ context.Context) health_models.LivenessOutput {
 	}
 	return out
 }
+
+// CheckLivenessJSON retourne la représentation JSON pré-sérialisée de la sonde /healthz (zéro allocation).
+func CheckLivenessJSON() []byte {
+	if snap := identitySnap.Load(); snap != nil && len(snap.livenessJSON) > 0 {
+		return snap.livenessJSON
+	}
+	return []byte(`{"status":"alive"}`)
+}

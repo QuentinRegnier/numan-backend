@@ -20,9 +20,10 @@ import (
 
 func BenchmarkModBatchLikeHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
 	now := domain.NowMillis()
 	require.NoError(b, redis.UsersLite.SetObject(ctx, int64(3001), lite_models.UserLiteRequest{ID: 3001, Username: "mod_1", Grade: variables.UserGradeModerator, TrustScore: 0.90}))
 	require.NoError(b, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{

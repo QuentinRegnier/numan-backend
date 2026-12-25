@@ -2,12 +2,10 @@ package object_cache_service
 
 import (
 	"context"
-	"net/http"
-	"strconv"
-
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"net/http"
 )
 
 // ############################################################################
@@ -16,9 +14,7 @@ import (
 
 // AddSavedToZSET ajoute un post dans le ZSET des favoris de l'utilisateur en L1.
 func AddSavedToZSET(ctx context.Context, userID int64, postID int64, zsetScore float64) error {
-	postIDString := strconv.FormatInt(postID, 10)
-
-	errRedis := redis.Saved.ZAdd(ctx, userID, zsetScore, postIDString)
+	errRedis := redis.Saved.ZAdd(ctx, userID, zsetScore, postID)
 	if errRedis != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -31,11 +27,25 @@ func AddSavedToZSET(ctx context.Context, userID int64, postID int64, zsetScore f
 	return nil
 }
 
+// AddSavedToZSETBatch ajoute un lot de posts dans le ZSET des favoris de l'utilisateur en 1 seul RTT L1.
+func AddSavedToZSETBatch(ctx context.Context, userID int64, items []redis.ZAddItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if errRedis := redis.Saved.ZAddBatchMembers(ctx, userID, items); errRedis != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible d'ajouter les favoris dans le cache.",
+			errRedis,
+		)
+	}
+	return nil
+}
+
 // RemoveSavedFromZSET retire un post des favoris de l'utilisateur en L1.
 func RemoveSavedFromZSET(ctx context.Context, userID int64, postID int64) error {
-	postIDString := strconv.FormatInt(postID, 10)
-
-	errRedis := redis.Saved.ZRem(ctx, userID, postIDString)
+	errRedis := redis.Saved.ZRem(ctx, userID, postID)
 	if errRedis != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,

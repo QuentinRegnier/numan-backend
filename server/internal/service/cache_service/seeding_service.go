@@ -256,6 +256,11 @@ func SeedSpeedCache(ctx context.Context) error {
 				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("speed_cache_user_store_failed")
 				continue
 			}
+			if fullUser, errFull := postgres.FuncLoadUser(backgroundCtx, userPayload.ID, "", "", ""); errFull == nil && fullUser.ID != 0 {
+				if errAuth := SetUserAuthInCache(backgroundCtx, fullUser); errAuth != nil {
+					numan_log.Warn(ctx).Err(errAuth).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("user_auth_cache_seed_failed")
+				}
+			}
 			userLang := variables.DefaultContentLanguage
 			if settings, errSet := object_cache_service.GetUserSettingsCascade(backgroundCtx, userPayload.ID); errSet == nil {
 				if variables.IsSupportedLanguage(settings.DisplayAndContent.Language) {

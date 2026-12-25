@@ -1,0 +1,3 @@
+OK
+{ ok: 1, dropped: 'numan_mongo' }
+ok  	github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/map_handlers/test	45.214s

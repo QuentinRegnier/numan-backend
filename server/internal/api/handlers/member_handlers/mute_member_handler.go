@@ -1,6 +1,7 @@
 package member_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
@@ -9,6 +10,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/member_service"
 	"github.com/gin-gonic/gin"
 )
+
+var muteMemberSuccessJSON = []byte(`{"message":"Statut de restriction mis à jour."}`)
 
 // MuteMemberHandler godoc
 // @Summary      Restreindre un membre (Mute)
@@ -90,7 +93,7 @@ func MuteMemberHandler(c *gin.Context) {
 
 	// 2. Parsing du JSON (URL clean !)
 	var input member_models.MuteMemberInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Payload invalide.", err))
 		return
 	}
@@ -101,6 +104,8 @@ func MuteMemberHandler(c *gin.Context) {
 		return
 	}
 
-	// 4. Succès
-	c.JSON(http.StatusOK, gin.H{"message": "Statut de restriction mis à jour."})
+	// 4. Succès (réponse statique sans réflexion ni allocation de map)
+	c.Writer.Header().Set("Content-Type", pkg.JSONContentType)
+	c.Writer.WriteHeader(http.StatusOK)
+	_, _ = c.Writer.Write(muteMemberSuccessJSON)
 }

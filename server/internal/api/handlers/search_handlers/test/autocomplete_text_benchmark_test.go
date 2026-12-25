@@ -13,13 +13,15 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkAutocompleteTextHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-
+	env := test.SetupRealBenchEnvTB(b)
 	ctx := context.Background()
+	require.NoError(b, env.FlushRedis(ctx))
+
 	if err := cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{
 		ID: 501, Username: "alice_dev", Grade: variables.UserGradeUser, TrustScore: 0.90,
 	}); err != nil {

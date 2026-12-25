@@ -22,9 +22,12 @@ func BenchmarkVerifyTwoFactorEmailHandler(b *testing.B) {
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-2fa-email")
 	gin.SetMode(gin.TestMode)
 	_ = pkg.InitSnowflake(1)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", variables.TwoFactorBitEmail), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", variables.TwoFactorBitEmail)
 
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -33,11 +36,10 @@ func BenchmarkVerifyTwoFactorEmailHandler(b *testing.B) {
 	})
 	r.POST("/verify-2fa/email", two_factor_handlers.VerifyTwoFactorEmailHandler)
 
-	ctx := context.Background()
 	sess := auth_models.PreAuthSession{
 		Token:            "bench-email-1",
 		Flow:             "login",
-		UserID:           42,
+		UserID:           userID,
 		Method:           variables.TwoFactorMethodEmail,
 		AvailableMethods: []int{variables.TwoFactorMethodEmail},
 		CodeHash:         security.HashEmailOTP("123456"),

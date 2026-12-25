@@ -2,7 +2,7 @@ package auth_service
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +67,11 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		if errQueue := redis.EnqueueDB(ctx, userPayload.ID, 0, redis.EntityUser, redis.ActionCreate, &userPayload, redis.TargetMongo); errQueue != nil {
 			numan_log.Warn(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Action(numan_log.ActionHydrate).Msg("login_user_l2_heal_enqueue_failed")
 		}
+	}
+
+	// Réchauffement synchrone du cache L1 Tier 1 Core (UsersAuth) pour les appels 2FA/auth suivants
+	if errAuth := cache_service.SetUserAuthInCache(ctx, userPayload); errAuth != nil {
+		numan_log.Warn(ctx).Err(errAuth).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Action(numan_log.ActionHydrate).Msg("login_user_auth_l1_hydrate_failed")
 	}
 
 	// ── ÉTAPE 2 : CONTRÔLE DE SÉCURITÉ ET STATUT DU COMPTE ──────────────────
@@ -208,7 +213,7 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 	}
 
 	// Vérification de la Timeline Utilisateur
-	timelineKey := fmt.Sprintf("profile:posts:zset:%d", userPayload.ID)
+	timelineKey := "profile:posts:zset:" + strconv.FormatInt(userPayload.ID, 10)
 	timelineExists, errTimeline := redis.Exists(ctx, timelineKey)
 	if errTimeline != nil || !timelineExists {
 		if errMark := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errMark != nil {
@@ -227,19 +232,33 @@ func Login(ctx context.Context, input auth_models.LoginInput, ipAddresses []stri
 		}
 	}
 
-	// ── ÉTAPE 5 : MISE EN FILE D'ATTENTE (Write-Behind) ─────────────────────
+	// ── ÉTAPE 5 : MISE EN FILE D'ATTENTE (Write-Behind en 1 seul pipeline) ──
 
 	dbAction := redis.ActionUpdate
 	if isNewSession {
 		dbAction = redis.ActionCreate
 	}
 
-	errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, userPayload.ID, redis.EntitySession, dbAction, sessionPayload, redis.TargetAll)
-	if errQueue != nil {
+	batch := make([]redis.EnqueueItem, 0, 2)
+	batch = append(batch, redis.EnqueueItem{
+		ID:           sessionPayload.ID,
+		PartitionKey: userPayload.ID,
+		Entity:       redis.EntitySession,
+		Action:       dbAction,
+		Data:         sessionPayload,
+		Target:       redis.TargetAll,
+	})
+	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, userPayload.ID, sessionPayload.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionPayload.ID)
+	if lcenOK {
+		batch = append(batch, lcenItem)
+	}
+
+	if errQueue := redis.EnqueueDBBatch(ctx, batch); errQueue != nil {
 		// Loggué en Error car la persistance est brisée, mais on ne bloque pas le retour du token au client
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("login_session_enqueue_failed")
+	} else if lcenOK {
+		compliance_service.RecordLCENMetric(lcenLabel)
 	}
-	compliance_service.RecordLCENEvent(ctx, userPayload.ID, sessionPayload.ID, compliance_models.LCENActionLogin, compliance_models.LCENEntitySession, sessionPayload.ID)
 
 	return auth_models.LoginResponse{
 		RequiresTwoFactor: false,

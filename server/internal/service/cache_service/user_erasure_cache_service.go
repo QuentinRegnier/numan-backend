@@ -2,7 +2,6 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -38,101 +37,84 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	}
 
 	uidStr := strconv.FormatInt(userID, 10)
-	var failedOps int
-	recordErr := func(op string, err error) {
-		if err != nil {
-			failedOps++
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).TargetUserID(userID).Operation(op).Msg("gdpr_l1_purge_step_failed")
-		}
-	}
-	delObj := func(c *repoRedis.Collection, id any) {
-		if c != nil && c.IsReady() {
-			recordErr("delete_object", c.DeleteObject(ctx, id))
-		}
-	}
+	batch := repoRedis.NewPurgeBatch()
 
-	// 1. Identity & Autocomplete (Users, UsersLite, UsersLex, UserSettings, Presence)
-	delObj(repoRedis.Users, userID)
-	delObj(repoRedis.UsersLite, userID)
-	delObj(repoRedis.UserSettings, userID)
-	delObj(repoRedis.Presence, userID)
+	// 1. Identity & Autocomplete (UsersAuth, Users, UsersLite, UsersLex, UserSettings, Presence)
+	batch.UnlinkInt64(repoRedis.UsersAuth, userID)
+	batch.UnlinkInt64(repoRedis.Users, userID)
+	batch.UnlinkInt64(repoRedis.UsersLite, userID)
+	batch.UnlinkInt64(repoRedis.UserSettings, userID)
+	batch.UnlinkInt64(repoRedis.Presence, userID)
 
 	if cleanUser := strings.ToLower(strings.TrimSpace(username)); cleanUser != "" {
-		if repoRedis.UsersLex != nil && repoRedis.UsersLex.IsReady() {
-			member := fmt.Sprintf("%s:%d", cleanUser, userID)
-			recordErr("users_lex_zrem", repoRedis.UsersLex.ZRem(ctx, variables.LexicographicGlobalKey, member))
-		}
+		batch.ZRem(repoRedis.UsersLex, variables.LexicographicGlobalKey, cleanUser+":"+uidStr)
 	}
 
 	// 2. Auth & Security (Sessions, SessionIndexes, Passkeys, PreAuth, WebSocket Kick)
-	delObj(repoRedis.Passkeys, userID)
-	delObj(repoRedis.PreAuth, userID)
+	batch.UnlinkInt64(repoRedis.Passkeys, userID)
+	batch.UnlinkInt64(repoRedis.PreAuth, userID)
 	for _, sid := range opt.SessionIDs {
 		if sid > 0 {
-			delObj(repoRedis.Sessions, sid)
+			batch.UnlinkInt64(repoRedis.Sessions, sid)
 		}
 	}
 	for _, fid := range opt.FirebaseIDs {
 		if fid != "" {
-			delObj(repoRedis.SessionIndexes, fmt.Sprintf("%d:%s", userID, fid))
+			batch.UnlinkString(repoRedis.SessionIndexes, uidStr+":"+fid)
 		}
 	}
 
 	// 3. Social & Profile (UserTimeline, Saved, SpeedRelations*, SpeedAddable, AuthorPostWindows, FanOutAuthorWindows)
-	delObj(repoRedis.UserTimeline, userID)
-	delObj(repoRedis.Saved, userID)
-	delObj(repoRedis.SpeedRelations, userID)
-	delObj(repoRedis.SpeedRelationsIndex, userID)
-	delObj(repoRedis.SpeedAddable, userID)
-	delObj(repoRedis.AuthorPostWindows, userID)
-	delObj(repoRedis.FanOutAuthorWindows, userID)
+	batch.UnlinkInt64(repoRedis.UserTimeline, userID)
+	batch.UnlinkInt64(repoRedis.Saved, userID)
+	batch.UnlinkInt64(repoRedis.SpeedRelations, userID)
+	batch.UnlinkInt64(repoRedis.SpeedRelationsIndex, userID)
+	batch.UnlinkInt64(repoRedis.SpeedAddable, userID)
+	batch.UnlinkInt64(repoRedis.AuthorPostWindows, userID)
+	batch.UnlinkInt64(repoRedis.FanOutAuthorWindows, userID)
 
 	// 4. Messaging & Notifications (Inbox, SyncLedger, Notifications, ConvMembers, ConvMeta)
-	delObj(repoRedis.UserInbox, userID)
-	delObj(repoRedis.InboxActivity, userID)
-	delObj(repoRedis.UserSyncLedger, userID)
-	delObj(repoRedis.NotificationsZSet, userID)
-	delObj(repoRedis.NotificationCursors, userID)
-	delObj(repoRedis.NotificationActivity, userID)
-	delObj(repoRedis.UserPublicComms, userID)
+	batch.UnlinkInt64(repoRedis.UserInbox, userID)
+	batch.UnlinkInt64(repoRedis.InboxActivity, userID)
+	batch.UnlinkInt64(repoRedis.UserSyncLedger, userID)
+	batch.UnlinkInt64(repoRedis.NotificationsZSet, userID)
+	batch.UnlinkInt64(repoRedis.NotificationCursors, userID)
+	batch.UnlinkInt64(repoRedis.NotificationActivity, userID)
+	batch.UnlinkInt64(repoRedis.UserPublicComms, userID)
 
 	for _, cid := range opt.ConversationIDs {
 		if cid <= 0 {
 			continue
 		}
-		if repoRedis.ConvParticipants != nil && repoRedis.ConvParticipants.IsReady() {
-			recordErr("conv_participants_srem", repoRedis.ConvParticipants.SRem(ctx, cid, uidStr))
-		}
-		if repoRedis.ConvMembers != nil && repoRedis.ConvMembers.IsReady() {
-			recordErr("conv_members_hdel", repoRedis.ConvMembers.HDel(ctx, cid, uidStr))
-		}
-		delObj(repoRedis.ConvMeta, cid)
-		delObj(repoRedis.Members, fmt.Sprintf("%d:%d", cid, userID))
+		batch.SRem(repoRedis.ConvParticipants, cid, uidStr)
+		batch.HDel(repoRedis.ConvMembers, cid, uidStr)
+		batch.UnlinkInt64(repoRedis.ConvMeta, cid)
+		batch.UnlinkString(repoRedis.Members, strconv.FormatInt(cid, 10)+":"+uidStr)
 	}
 
 	// 5. Algorithms, Feeds & Recommendations
-	delObj(repoRedis.TelemetryProfiles, userID)
-	delObj(repoRedis.UserRecoListGeo, userID)
-	delObj(repoRedis.UserRecoListAff, userID)
-	delObj(repoRedis.UserRecoListTaste, userID)
-	delObj(repoRedis.UserRecoListGlobal, userID)
-	delObj(repoRedis.CuckooUserRecoSkips, userID)
-	delObj(repoRedis.LockUserRecoCompute, userID)
-	delObj(repoRedis.FeedsObject, userID)
-	delObj(repoRedis.FeedsPersonalized, userID)
-	delObj(repoRedis.FeedsMailbox, userID)
-	delObj(repoRedis.UserRepostsIndex, userID)
-	delObj(repoRedis.FeedSchedule, userID)
-	delObj(repoRedis.CuckooSeen, userID)
+	batch.UnlinkInt64(repoRedis.TelemetryProfiles, userID)
+	batch.UnlinkInt64(repoRedis.UserRecoListGeo, userID)
+	batch.UnlinkInt64(repoRedis.UserRecoListAff, userID)
+	batch.UnlinkInt64(repoRedis.UserRecoListTaste, userID)
+	batch.UnlinkInt64(repoRedis.UserRecoListGlobal, userID)
+	batch.UnlinkInt64(repoRedis.CuckooUserRecoSkips, userID)
+	batch.UnlinkInt64(repoRedis.LockUserRecoCompute, userID)
+	batch.UnlinkInt64(repoRedis.FeedsObject, userID)
+	batch.UnlinkInt64(repoRedis.FeedsPersonalized, userID)
+	batch.UnlinkInt64(repoRedis.FeedsMailbox, userID)
+	batch.UnlinkInt64(repoRedis.UserRepostsIndex, userID)
+	batch.UnlinkInt64(repoRedis.FeedSchedule, userID)
+	batch.UnlinkInt64(repoRedis.CuckooSeen, userID)
 
-	// Remove user from UsersLang sets (cover explicitly passed codes + common language IDs 0..10)
+	// Remove user from UsersLang sets (cover explicitly passed codes + common language IDs 0..5)
 	if repoRedis.UsersLang != nil && repoRedis.UsersLang.IsReady() {
 		langs := opt.LanguageCodes
 		if len(langs) == 0 {
 			langs = []int{0, 1, 2, 3, 4, 5}
 		}
 		for _, lang := range langs {
-			recordErr("users_lang_srem", repoRedis.UsersLang.SRem(ctx, lang, uidStr))
+			batch.SRem(repoRedis.UsersLang, lang, uidStr)
 		}
 	}
 
@@ -142,16 +124,19 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 			continue
 		}
 		pidStr := strconv.FormatInt(pid, 10)
-		delObj(repoRedis.Posts, pid)
-		delObj(repoRedis.PostComments, pid)
-		delObj(repoRedis.PostRepostsSet, pid)
-		delObj(repoRedis.PostVIPRepostTags, pid)
-		delObj(repoRedis.ContentVectors, pid)
-		if repoRedis.RankedPosts != nil && repoRedis.RankedPosts.IsReady() {
-			recordErr("ranked_posts_likes_zrem", repoRedis.RankedPosts.ZRem(ctx, "likes", pidStr))
-			recordErr("ranked_posts_views_zrem", repoRedis.RankedPosts.ZRem(ctx, "views", pidStr))
-			recordErr("ranked_posts_recent_zrem", repoRedis.RankedPosts.ZRem(ctx, "recent", pidStr))
-		}
+		batch.UnlinkInt64(repoRedis.Posts, pid)
+		batch.UnlinkInt64(repoRedis.PostComments, pid)
+		batch.UnlinkInt64(repoRedis.PostRepostsSet, pid)
+		batch.UnlinkInt64(repoRedis.PostVIPRepostTags, pid)
+		batch.UnlinkInt64(repoRedis.ContentVectors, pid)
+		batch.ZRem(repoRedis.RankedPosts, "likes", pidStr)
+		batch.ZRem(repoRedis.RankedPosts, "views", pidStr)
+		batch.ZRem(repoRedis.RankedPosts, "recent", pidStr)
+	}
+
+	failedOps, batchErr := batch.Exec(ctx)
+	if batchErr != nil {
+		numan_log.Warn(ctx).Err(batchErr).Dep(numan_log.DepRedis).TargetUserID(userID).Int("failed_ops", failedOps).Msg("gdpr_l1_purge_batch_failed")
 	}
 
 	// 7. Real-time WebSocket session kick (Tier 3 PubSub)

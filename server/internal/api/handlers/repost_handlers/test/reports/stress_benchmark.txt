@@ -1,0 +1,16 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — repost_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-24T16:46:07+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressCreateRepost_Redis            | POST /repost/set             | redis    | 150 reposts  |      723 |      1661393 |     1.6614 |      22622 |        318
+BenchmarkStressCreateRepost_Mongo            | POST /repost/set             | mongo    | 150 reposts  |      271 |      4540347 |     4.5403 |      65307 |        975
+BenchmarkStressCreateRepost_Postgres         | POST /repost/set             | postgres | 150 reposts  |      260 |      4341001 |     4.3410 |      71178 |       1066
+BenchmarkStressDeleteRepost_Redis            | POST /repost/delete          | redis    | 150 reposts  |     1340 |       926925 |     0.9269 |      17641 |        183
+BenchmarkStressDeleteRepost_Mongo            | POST /repost/delete          | mongo    | 150 reposts  |      882 |      1355191 |     1.3552 |      27748 |        316
+BenchmarkStressDeleteRepost_Postgres         | POST /repost/delete          | postgres | 150 reposts  |      765 |      1554342 |     1.5543 |      28200 |        331
+BenchmarkStressGetUserReposts_Redis          | POST /repost/user/get        | redis    | 30/150 reposts |      430 |      2626672 |     2.6267 |     376459 |       2572
+BenchmarkStressGetUserReposts_Mongo          | POST /repost/user/get        | mongo    | 30/150 reposts |     1105 |      1093316 |     1.0933 |      18390 |        181
+BenchmarkStressGetUserReposts_Postgres       | POST /repost/user/get        | postgres | 30/150 reposts |     1129 |      1012964 |     1.0130 |      18397 |        181
+========================================================================================================================

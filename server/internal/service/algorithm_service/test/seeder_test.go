@@ -256,6 +256,12 @@ func seedSimulationEnvironment(t *testing.T, ctx context.Context, ds *simDataset
 			}
 			for i, sp := range batch {
 				sc := scores[i]
+				if sc == 0 && sp.AgeHours <= variables.TrendGlobalHourlyTTL.Hours() && redis.TrendGlobalHourly.IsReady() {
+					hourStr := domain.MillisToTime(sp.Payload.CreatedAt).UTC().Format("2006010215")
+					if hScore, errH := redis.TrendGlobalHourly.ZScore(ctx, variables.TrendGlobalHourlySubKey(bk.lang, hourStr), members[i]); errH == nil && hScore > 0 {
+						sc = hScore
+					}
+				}
 				env.GlobalScores[sp.Payload.ID] = sc
 				if sc > 0 {
 					ageSec := sp.AgeHours * 3600.0

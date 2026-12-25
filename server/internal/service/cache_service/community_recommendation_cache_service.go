@@ -5,16 +5,131 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/vmihailenco/msgpack/v5"
 )
+
+const communityRecoLocalCacheTTL = 2 * time.Second
+
+type communityRecoRankedCacheEntry struct {
+	clientID uintptr
+	expires  int64 // UnixNano
+	data     []RankedCommunityEntry
+}
+
+type communityRecoPinsCacheEntry struct {
+	clientID uintptr
+	expires  int64 // UnixNano
+	data     map[int]int64
+}
+
+var communityRecoLocalCache struct {
+	mu     sync.RWMutex
+	ranked map[string]communityRecoRankedCacheEntry
+	pins   map[string]communityRecoPinsCacheEntry
+}
+
+// InvalidateCommunityRecoLocalCache purge le micro-cache L0 in-process pour une langue (ou toutes si lang == "").
+func InvalidateCommunityRecoLocalCache(lang string) {
+	communityRecoLocalCache.mu.Lock()
+	defer communityRecoLocalCache.mu.Unlock()
+	if lang == "" {
+		communityRecoLocalCache.ranked = nil
+		communityRecoLocalCache.pins = nil
+		return
+	}
+	if communityRecoLocalCache.ranked != nil {
+		delete(communityRecoLocalCache.ranked, lang)
+	}
+	if communityRecoLocalCache.pins != nil {
+		delete(communityRecoLocalCache.pins, lang)
+	}
+}
+
+func invalidateCommunityRecoPinsLocalCache(lang string) {
+	communityRecoLocalCache.mu.Lock()
+	if communityRecoLocalCache.pins != nil {
+		delete(communityRecoLocalCache.pins, lang)
+	}
+	communityRecoLocalCache.mu.Unlock()
+}
+
+func invalidateCommunityRecoRankedLocalCache(lang string) {
+	communityRecoLocalCache.mu.Lock()
+	if communityRecoLocalCache.ranked != nil {
+		delete(communityRecoLocalCache.ranked, lang)
+	}
+	communityRecoLocalCache.mu.Unlock()
+}
+
+func getCommunityRecoLocalPhase1(lang string) ([]RankedCommunityEntry, bool, map[int]int64, bool) {
+	clientID := redis.CoreClientIdentity()
+	if clientID == 0 || lang == "" {
+		return nil, false, nil, false
+	}
+	now := time.Now().UnixNano()
+	communityRecoLocalCache.mu.RLock()
+	defer communityRecoLocalCache.mu.RUnlock()
+
+	var ranked []RankedCommunityEntry
+	var rankedOK bool
+	if e, ok := communityRecoLocalCache.ranked[lang]; ok && e.clientID == clientID && e.expires > now {
+		ranked = e.data
+		rankedOK = true
+	}
+
+	var pins map[int]int64
+	var pinsOK bool
+	if e, ok := communityRecoLocalCache.pins[lang]; ok && e.clientID == clientID && e.expires > now {
+		pins = e.data
+		pinsOK = true
+	}
+
+	return ranked, rankedOK, pins, pinsOK
+}
+
+func setCommunityRecoLocalPhase1(lang string, ranked []RankedCommunityEntry, saveRanked bool, pins map[int]int64, savePins bool) {
+	clientID := redis.CoreClientIdentity()
+	if clientID == 0 || lang == "" || (!saveRanked && !savePins) {
+		return
+	}
+	exp := time.Now().Add(communityRecoLocalCacheTTL).UnixNano()
+	communityRecoLocalCache.mu.Lock()
+	defer communityRecoLocalCache.mu.Unlock()
+
+	if saveRanked {
+		if communityRecoLocalCache.ranked == nil {
+			communityRecoLocalCache.ranked = make(map[string]communityRecoRankedCacheEntry, 16)
+		}
+		communityRecoLocalCache.ranked[lang] = communityRecoRankedCacheEntry{
+			clientID: clientID,
+			expires:  exp,
+			data:     ranked,
+		}
+	}
+	if savePins {
+		if communityRecoLocalCache.pins == nil {
+			communityRecoLocalCache.pins = make(map[string]communityRecoPinsCacheEntry, 16)
+		}
+		communityRecoLocalCache.pins[lang] = communityRecoPinsCacheEntry{
+			clientID: clientID,
+			expires:  exp,
+			data:     pins,
+		}
+	}
+}
 
 // RankedCommunityEntry représente une entrée précalculée du ZSET
 // community:reco:ranked:{lang}.
@@ -179,31 +294,40 @@ func GetUserPublicCommunities(ctx context.Context, userID int64) ([]int64, error
 	return pkg.ParseInt64List(raw), nil
 }
 
-// GetDirectFriendIDsCapped récupère les amis directs (degré 1) de l'utilisateur
-// depuis SpeedRelationsIndex (in:2 et out:2) en un seul Pipeline Redis, borné à capLimit.
-func GetDirectFriendIDsCapped(ctx context.Context, userID int64, capLimit int) ([]int64, error) {
-	if userID <= 0 || !redis.IsReady() || redis.SpeedRelationsIndex == nil {
-		return []int64{}, nil
+// parseDirectFriendIDs fusionne, déduplique et borne à capLimit les listes in/out d'amis directs.
+// Évite toute allocation lorsque les deux listes sont vides, et évite la map `seen` si une seule liste est non vide
+// (les membres d'un même ZSET Redis étant déjà garantis uniques).
+func parseDirectFriendIDs(userID int64, capLimit int, listA, listB []string) []int64 {
+	rawTotal := len(listA) + len(listB)
+	if rawTotal == 0 || capLimit <= 0 {
+		return []int64{}
 	}
-	if capLimit <= 0 {
-		capLimit = variables.CommunityRecoFriendEvalCap
+	allocCap := rawTotal
+	if allocCap > capLimit {
+		allocCap = capLimit
 	}
-	if capLimit <= 0 {
-		return []int64{}, nil
+	friends := make([]int64, 0, allocCap)
+
+	// Fast-path : si une seule liste est peuplée, pas de doublons inter-listes possibles.
+	if len(listA) == 0 || len(listB) == 0 {
+		src := listA
+		if len(src) == 0 {
+			src = listB
+		}
+		for _, s := range src {
+			if len(friends) >= capLimit {
+				break
+			}
+			id := pkg.ParseInt64(s)
+			if id <= 0 || id == userID {
+				continue
+			}
+			friends = append(friends, id)
+		}
+		return friends
 	}
 
-	ids := []any{
-		fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, userID),
-		fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, userID),
-	}
-	lists, err := redis.SpeedRelationsIndex.ZRevRangeBatch(ctx, ids, 0, int64(capLimit-1))
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[int64]struct{}, capLimit)
-	friends := make([]int64, 0, capLimit)
-
+	seen := make(map[int64]struct{}, allocCap)
 	appendList := func(raw []string) {
 		for _, s := range raw {
 			if len(friends) >= capLimit {
@@ -221,35 +345,248 @@ func GetDirectFriendIDsCapped(ctx context.Context, userID int64, capLimit int) (
 		}
 	}
 
+	appendList(listA)
+	if len(friends) < capLimit {
+		appendList(listB)
+	}
+	return friends
+}
+
+func formatRelationIndexSuffix(dir string, state int, userID int64) string {
+	var stack [48]byte
+	buf := stack[:0]
+	buf = append(buf, dir...)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, int64(state), 10)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, userID, 10)
+	return string(buf)
+}
+
+// GetDirectFriendIDsCapped récupère les amis directs (degré 1) de l'utilisateur
+// depuis SpeedRelationsIndex (in:2 et out:2) en un seul Pipeline Redis, borné à capLimit.
+func GetDirectFriendIDsCapped(ctx context.Context, userID int64, capLimit int) ([]int64, error) {
+	if userID <= 0 || !redis.IsReady() || redis.SpeedRelationsIndex == nil {
+		return []int64{}, nil
+	}
+	if capLimit <= 0 {
+		capLimit = variables.CommunityRecoFriendEvalCap
+	}
+	if capLimit <= 0 {
+		return []int64{}, nil
+	}
+
+	ids := []any{
+		formatRelationIndexSuffix("in", variables.RelationStateFriend, userID),
+		formatRelationIndexSuffix("out", variables.RelationStateFriend, userID),
+	}
+	lists, err := redis.SpeedRelationsIndex.ZRevRangeBatch(ctx, ids, 0, int64(capLimit-1))
+	if err != nil {
+		return nil, err
+	}
+
+	var listA, listB []string
 	if len(lists) > 0 {
-		appendList(lists[0])
+		listA = lists[0]
 	}
-	if len(friends) < capLimit && len(lists) > 1 {
-		appendList(lists[1])
+	if len(lists) > 1 {
+		listB = lists[1]
 	}
-	return friends, nil
+	return parseDirectFriendIDs(userID, capLimit, listA, listB), nil
+}
+
+// CommunityRecoPhase1Data regroupe les données décodées de la phase 1 (1 seul RTT Redis Core).
+type CommunityRecoPhase1Data struct {
+	Ranked     []RankedCommunityEntry
+	Pins       map[int]int64
+	PinsErr    error
+	FriendIDs  []int64
+	FriendsErr error
+}
+
+// GetCommunityRecoPhase1 charge le classement global, les épinglages administratifs et les amis directs.
+// Utilise le micro-cache L0 in-process (TTL 2s) pour ranked & pins : en cas de hit, ne requête Redis que
+// pour les amis directs (1 RTT minimal ou 0 RTT si userID <= 0) ; en cas de miss, exécute tout en 1 RTT Pipeline.
+func GetCommunityRecoPhase1(ctx context.Context, lang string, userID int64, friendCap int) (CommunityRecoPhase1Data, error) {
+	if !isCommunityRecoCacheReady() {
+		return CommunityRecoPhase1Data{}, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Le cache de recommandation de communautés est indisponible.",
+			numan_error.New("community reco redis collections not initialized"),
+		)
+	}
+	if friendCap <= 0 {
+		friendCap = variables.CommunityRecoFriendEvalCap
+	}
+
+	if cachedRanked, rankedOK, cachedPins, pinsOK := getCommunityRecoLocalPhase1(lang); rankedOK && pinsOK {
+		var friendIDs []int64
+		var friendsErr error
+		if userID > 0 && friendCap > 0 {
+			friendIDs, friendsErr = GetDirectFriendIDsCapped(ctx, userID, friendCap)
+		}
+		return CommunityRecoPhase1Data{
+			Ranked:     cachedRanked,
+			Pins:       cachedPins,
+			FriendIDs:  friendIDs,
+			FriendsErr: friendsErr,
+		}, nil
+	}
+
+	raw, err := redis.FetchCommunityRecoPhase1(ctx, lang, userID, variables.RelationStateFriend, friendCap)
+	if err != nil {
+		return CommunityRecoPhase1Data{}, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Le cache de recommandation de communautés est indisponible.",
+			err,
+		)
+	}
+	if raw.RankedErr != nil {
+		return CommunityRecoPhase1Data{}, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de lire le classement des communautés depuis le cache.",
+			raw.RankedErr,
+		)
+	}
+
+	ranked := make([]RankedCommunityEntry, 0, len(raw.Ranked))
+	for _, z := range raw.Ranked {
+		var convID int64
+		switch v := z.Member.(type) {
+		case string:
+			convID = pkg.ParseInt64(v)
+		default:
+			convID = pkg.ParseInt64(fmt.Sprintf("%v", v))
+		}
+		if convID <= 0 {
+			continue
+		}
+		ranked = append(ranked, RankedCommunityEntry{
+			ConversationID: convID,
+			Score:          z.Score,
+		})
+	}
+
+	var pins map[int]int64
+	if raw.PinsErr == nil && len(raw.Pins) > 0 {
+		pins = make(map[int]int64, len(raw.Pins))
+		for slotStr, convStr := range raw.Pins {
+			slot, errSlot := strconv.Atoi(slotStr)
+			convID := pkg.ParseInt64(convStr)
+			if errSlot != nil || slot <= 0 || convID <= 0 {
+				continue
+			}
+			pins[slot] = convID
+		}
+	}
+
+	setCommunityRecoLocalPhase1(lang, ranked, true, pins, raw.PinsErr == nil)
+
+	var friendIDs []int64
+	if raw.HasFriendsQ && raw.FriendsErr == nil {
+		friendIDs = parseDirectFriendIDs(userID, friendCap, raw.FriendsIn, raw.FriendsOut)
+	}
+
+	return CommunityRecoPhase1Data{
+		Ranked:     ranked,
+		Pins:       pins,
+		PinsErr:    raw.PinsErr,
+		FriendIDs:  friendIDs,
+		FriendsErr: raw.FriendsErr,
+	}, nil
+}
+
+// CommunityRecoPageHydrationData regroupe ConvMeta + compteurs de membres hydratés en 1 seul RTT Redis Core.
+type CommunityRecoPageHydrationData struct {
+	Metas           map[int64]lite_models.ConvLiteRequest
+	MissingMetaIDs  []int64
+	MetaErr         error
+	MemberCounts    map[int64]int
+	MemberCountsErr error
+}
+
+// GetCommunityRecoPageHydration hydrate en un seul Pipeline Redis Core (1 RTT) les ConvMeta
+// et les compteurs de membres (SpeedCommunity avec repli immédiat sur SCARD ConvParticipants).
+func GetCommunityRecoPageHydration(ctx context.Context, conversationIDs []int64) (CommunityRecoPageHydrationData, error) {
+	n := len(conversationIDs)
+	out := CommunityRecoPageHydrationData{
+		Metas:        make(map[int64]lite_models.ConvLiteRequest, n),
+		MemberCounts: make(map[int64]int, n),
+	}
+	if n == 0 || !redis.IsReady() {
+		out.MissingMetaIDs = conversationIDs
+		return out, nil
+	}
+
+	raw, err := redis.FetchCommunityRecoPageHydration(ctx, conversationIDs)
+	if err != nil {
+		out.MissingMetaIDs = conversationIDs
+		return out, err
+	}
+
+	out.MetaErr = raw.ConvMetaErr
+	out.MemberCountsErr = raw.MemberCountsErr
+
+	for i, id := range conversationIDs {
+		if raw.ConvMetaFound[i] {
+			var meta lite_models.ConvLiteRequest
+			if redis.UnmarshalMsgPackString(raw.ConvMetaRaw[i], &meta) == nil {
+				out.Metas[id] = meta
+			} else {
+				out.MissingMetaIDs = append(out.MissingMetaIDs, id)
+			}
+		} else {
+			out.MissingMetaIDs = append(out.MissingMetaIDs, id)
+		}
+
+		resolvedCount := false
+		if raw.SpeedCommFound[i] {
+			var comm lite_models.CommunityLiteRequest
+			if redis.UnmarshalMsgPackString(raw.SpeedCommRaw[i], &comm) == nil && comm.MemberCount >= 0 {
+				out.MemberCounts[id] = comm.MemberCount
+				resolvedCount = true
+			}
+		}
+		if !resolvedCount && raw.ParticipantCounts[i] > 0 {
+			out.MemberCounts[id] = int(raw.ParticipantCounts[i])
+		}
+	}
+
+	return out, nil
 }
 
 // GetFriendsPublicCommunities agrège en un seul Pipeline Redis (SMEMBERS par ami)
-// le nombre d'amis directs membres de chaque communauté publique.
+// le nombre d'amis directs membres de chaque communauté publique, sans map intermédiaire.
 func GetFriendsPublicCommunities(ctx context.Context, friendIDs []int64) (map[int64]int, error) {
 	counts := make(map[int64]int)
 	if len(friendIDs) == 0 || !isCommunityRecoCacheReady() {
 		return counts, nil
 	}
 
-	membersByFriend, err := redis.UserPublicComms.SMembersBatch(ctx, friendIDs)
-	if err != nil {
-		return nil, err
+	// Dédupliquer friendIDs uniquement si nécessaire (>1 ami)
+	uniqueFriends := friendIDs
+	if len(friendIDs) > 1 {
+		seenIDs := make(map[int64]struct{}, len(friendIDs))
+		uniqueFriends = make([]int64, 0, len(friendIDs))
+		for _, fid := range friendIDs {
+			if _, dup := seenIDs[fid]; dup {
+				continue
+			}
+			seenIDs[fid] = struct{}{}
+			uniqueFriends = append(uniqueFriends, fid)
+		}
 	}
 
-	for _, fid := range friendIDs {
-		members := membersByFriend[fid]
-		if len(members) == 0 {
-			continue
+	var seenForFriend map[int64]struct{}
+	err := redis.UserPublicComms.ForEachSMembersBatch(ctx, uniqueFriends, func(_ int64, members []string) {
+		if seenForFriend == nil {
+			seenForFriend = make(map[int64]struct{}, len(members))
+		} else {
+			clear(seenForFriend)
 		}
-		// Déduplication par sécurité sur un même ami
-		seenForFriend := make(map[int64]struct{}, len(members))
 		for _, rawID := range members {
 			convID := pkg.ParseInt64(rawID)
 			if convID <= 0 {
@@ -261,6 +598,9 @@ func GetFriendsPublicCommunities(ctx context.Context, friendIDs []int64) (map[in
 			seenForFriend[convID] = struct{}{}
 			counts[convID]++
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return counts, nil
 }
@@ -329,6 +669,7 @@ func ReplaceRankedCommunitiesByLang(ctx context.Context, lang string, entries []
 			Member: strconv.FormatInt(e.ConversationID, 10),
 		})
 	}
+	invalidateCommunityRecoRankedLocalCache(lang)
 	return redis.CommunityRecoRanked.ZSetReplaceAtomic(ctx, lang, members, 0)
 }
 
@@ -337,7 +678,64 @@ func UpsertRankedCommunityScore(ctx context.Context, lang string, conversationID
 	if lang == "" || conversationID <= 0 || !isCommunityRecoCacheReady() {
 		return nil
 	}
+	invalidateCommunityRecoRankedLocalCache(lang)
 	return redis.CommunityRecoRanked.ZAdd(ctx, lang, score, strconv.FormatInt(conversationID, 10))
+}
+
+// IndexNewCommunityInSpeedCache regroupe en 1 seul Pipeline CoreClient (1 RTT) toute l'indexation L1
+// lors de la création d'une communauté publique : ConvMeta, ConvParticipants, ConvMembers,
+// SpeedCommunity, CommunitiesLex, UserPublicComms, CommunityRecoRanked et InboxActivity.
+func IndexNewCommunityInSpeedCache(
+	ctx context.Context,
+	fullConversation conversation_models.ConversationPayload,
+	members []member_models.MemberPayload,
+	communitySearchRecord lite_models.CommunityLiteRequest,
+	publicCommUserIDs []int64,
+	lang string,
+	initialScore float64,
+	callerID int64,
+) (int64, error) {
+	if lang != "" && isCommunityRecoCacheReady() {
+		invalidateCommunityRecoRankedLocalCache(lang)
+	}
+	convLite := service.ToConvLiteRequest(fullConversation)
+	writes := make([]redis.MemberSpeedCacheWrite, len(members))
+	for i := range members {
+		m := members[i]
+		writes[i] = redis.MemberSpeedCacheWrite{
+			ConversationID: m.ConversationID,
+			UserID:         m.UserID,
+			Data: lite_models.MemberLiteRequest{
+				ConversationID:    m.ConversationID,
+				UserID:            m.UserID,
+				Role:              m.Role,
+				Settings:          service.ToMemberSettingsLite(m.Settings),
+				FrozenMessageID:   m.FrozenMessageID,
+				LastReadMessageID: m.LastReadMessageID,
+				UnreadCount:       m.UnreadCount,
+				JoinedAt:          m.JoinedAt,
+			},
+		}
+	}
+	lexValue := strings.ToLower(communitySearchRecord.Name) + ":" + strconv.FormatInt(communitySearchRecord.ID, 10)
+	nowMs := domain.NowMillis()
+	if err := redis.ExecCreateCommunitySpeedCachePipeline(
+		ctx,
+		fullConversation.ID,
+		convLite,
+		writes,
+		communitySearchRecord,
+		variables.LexicographicGlobalKey,
+		lexValue,
+		publicCommUserIDs,
+		lang,
+		initialScore,
+		callerID,
+		nowMs,
+	); err != nil {
+		return -1, err
+	}
+	return nowMs, nil
 }
 
 // GetRankedCommunityScore retourne le score actuel d'une communauté dans le ZSET de sa langue.
@@ -360,6 +758,7 @@ func RemoveRankedCommunity(ctx context.Context, lang string, conversationID int6
 	if lang == "" || conversationID <= 0 || !isCommunityRecoCacheReady() {
 		return nil
 	}
+	invalidateCommunityRecoRankedLocalCache(lang)
 	return redis.CommunityRecoRanked.ZRem(ctx, lang, strconv.FormatInt(conversationID, 10))
 }
 
@@ -396,6 +795,7 @@ func SetCommunityPinInCache(ctx context.Context, lang string, slot int, conversa
 	if lang == "" || slot <= 0 || conversationID <= 0 || !isCommunityRecoCacheReady() {
 		return nil
 	}
+	invalidateCommunityRecoPinsLocalCache(lang)
 	return redis.CommunityRecoPins.HSet(ctx, lang, strconv.Itoa(slot), strconv.FormatInt(conversationID, 10))
 }
 
@@ -404,6 +804,7 @@ func DeleteCommunityPinInCache(ctx context.Context, lang string, slot int) error
 	if lang == "" || slot <= 0 || !isCommunityRecoCacheReady() {
 		return nil
 	}
+	invalidateCommunityRecoPinsLocalCache(lang)
 	return redis.CommunityRecoPins.HDel(ctx, lang, strconv.Itoa(slot))
 }
 
@@ -419,6 +820,7 @@ func ReplaceCommunityPinsByLang(ctx context.Context, lang string, pins map[int]i
 		}
 		fields[strconv.Itoa(slot)] = strconv.FormatInt(convID, 10)
 	}
+	invalidateCommunityRecoPinsLocalCache(lang)
 	return redis.CommunityRecoPins.HashReplaceAtomic(ctx, lang, fields, 0)
 }
 
@@ -427,6 +829,7 @@ func RemoveCommunityPinByConversationID(ctx context.Context, lang string, conver
 	if lang == "" || conversationID <= 0 || !isCommunityRecoCacheReady() {
 		return nil
 	}
+	invalidateCommunityRecoPinsLocalCache(lang)
 	pins, err := GetCommunityPinsByLang(ctx, lang)
 	if err != nil {
 		return err

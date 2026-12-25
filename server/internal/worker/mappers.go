@@ -1,8 +1,8 @@
 package worker
 
 import (
-	"encoding/json"
 	"fmt"
+	json "github.com/goccy/go-json"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"

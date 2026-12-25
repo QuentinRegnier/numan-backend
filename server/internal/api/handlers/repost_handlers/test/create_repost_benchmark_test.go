@@ -27,9 +27,10 @@ import (
 func setupRepostBench(b *testing.B, postID int64) *gin.Engine {
 	b.Helper()
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
 	require.NoError(b, pkg.InitSnowflake(1))
 	ctx := context.Background()
+	_ = env.FlushRedis(ctx)
 	now := domain.NowTime().UTC()
 	nowMs := domain.TimeToMillis(now)
 

@@ -47,13 +47,22 @@ func ImportPOIsService(
 		return map_models.ImportPOIsOutput{}, errCache
 	}
 
-	// 2. Ordonnancement Write-Behind vers PostgreSQL L3 (sans MongoDB L2)
-	for _, p := range payloads {
-		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionCreate).Msg("poi_import_enqueue_failed")
-			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return map_models.ImportPOIsOutput{}, errQ
-		}
+	// 2. Ordonnancement Write-Behind vers PostgreSQL L3 (sans MongoDB L2) en un seul pipeline
+	enqueueItems := make([]redis.EnqueueItem, 0, len(payloads))
+	for i := range payloads {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           payloads[i].ID,
+			PartitionKey: payloads[i].ID,
+			Entity:       redis.EntityPOI,
+			Action:       redis.ActionCreate,
+			Data:         payloads[i],
+			Target:       redis.TargetPostgres,
+		})
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Action(numan_log.ActionCreate).Count(len(payloads)).Msg("poi_import_enqueue_failed")
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+		return map_models.ImportPOIsOutput{}, errQ
 	}
 
 	numan_log.Info(ctx).
@@ -95,14 +104,30 @@ func SetPOIsService(
 		return map_models.SetPOIOutput{}, errCache
 	}
 
-	// 2. Ordonnancement Write-Behind vers PostgreSQL L3
-	for _, p := range payloads {
-		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionCreate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionCreate).Msg("poi_create_enqueue_failed")
-			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return map_models.SetPOIOutput{}, errQ
+	// 2. Ordonnancement Write-Behind vers PostgreSQL L3 + LCEN en un seul pipeline
+	enqueueItems := make([]redis.EnqueueItem, 0, len(payloads)*2)
+	lcenLabels := make([]string, 0, len(payloads))
+	for i := range payloads {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           payloads[i].ID,
+			PartitionKey: payloads[i].ID,
+			Entity:       redis.EntityPOI,
+			Action:       redis.ActionCreate,
+			Data:         payloads[i],
+			Target:       redis.TargetPostgres,
+		})
+		if lcenItem, label, ok := compliance_service.BuildLCENEnqueueItem(ctx, adminID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityPOI, payloads[i].ID); ok {
+			enqueueItems = append(enqueueItems, lcenItem)
+			lcenLabels = append(lcenLabels, label)
 		}
-		compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionCreate, compliance_models.LCENEntityPOI, p.ID)
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Action(numan_log.ActionCreate).Count(len(payloads)).Msg("poi_create_enqueue_failed")
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+		return map_models.SetPOIOutput{}, errQ
+	}
+	for _, label := range lcenLabels {
+		compliance_service.RecordLCENMetric(label)
 	}
 
 	numan_log.Info(ctx).
@@ -229,13 +254,22 @@ func UpdatePOIsService(
 		return map_models.UpdatePOIOutput{}, errSet
 	}
 
-	// 2. Ordonnancement Write-Behind vers PostgreSQL L3
-	for _, p := range updatedPayloads {
-		if errQ := redis.EnqueueDB(ctx, p.ID, p.ID, redis.EntityPOI, redis.ActionUpdate, p, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", p.ID).Action(numan_log.ActionUpdate).Msg("poi_update_enqueue_failed")
-			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return map_models.UpdatePOIOutput{}, errQ
-		}
+	// 2. Ordonnancement Write-Behind vers PostgreSQL L3 en un seul pipeline
+	enqueueItems := make([]redis.EnqueueItem, 0, len(updatedPayloads))
+	for i := range updatedPayloads {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           updatedPayloads[i].ID,
+			PartitionKey: updatedPayloads[i].ID,
+			Entity:       redis.EntityPOI,
+			Action:       redis.ActionUpdate,
+			Data:         updatedPayloads[i],
+			Target:       redis.TargetPostgres,
+		})
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Count(len(updatedPayloads)).Msg("poi_update_enqueue_failed")
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+		return map_models.UpdatePOIOutput{}, errQ
 	}
 
 	numan_log.Info(ctx).
@@ -283,20 +317,36 @@ func DeletePOIsService(
 		object_cache_service.PurgePOIReviewsFromL1(ctx, id)
 	}
 
-	// 2. Ordonnancement Write-Behind Soft Delete vers PostgreSQL L3 (conservation légale des données et avis)
+	// 2. Ordonnancement Write-Behind Soft Delete vers PostgreSQL L3 + LCEN en un seul pipeline
 	now := domain.NowMillis()
+	enqueueItems := make([]redis.EnqueueItem, 0, len(uniqueIDs)*2)
+	lcenLabels := make([]string, 0, len(uniqueIDs))
 	for _, id := range uniqueIDs {
-		delPayload := map[string]any{
-			"id":         id,
-			"visibility": variables.POIVisibilitySoftDeleted,
-			"updated_at": now,
+		delPayload := poiSoftDeletePayload{
+			ID:         id,
+			Visibility: variables.POIVisibilitySoftDeleted,
+			UpdatedAt:  now,
 		}
-		if errQ := redis.EnqueueDB(ctx, id, id, redis.EntityPOI, redis.ActionDelete, delPayload, redis.TargetPostgres); errQ != nil {
-			numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Entity("poi", id).Action(numan_log.ActionSoftDelete).Msg("poi_soft_delete_enqueue_failed")
-			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return map_models.DeletePOIOutput{}, errQ
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           id,
+			PartitionKey: id,
+			Entity:       redis.EntityPOI,
+			Action:       redis.ActionDelete,
+			Data:         delPayload,
+			Target:       redis.TargetPostgres,
+		})
+		if lcenItem, label, ok := compliance_service.BuildLCENEnqueueItem(ctx, adminID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOI, id); ok {
+			enqueueItems = append(enqueueItems, lcenItem)
+			lcenLabels = append(lcenLabels, label)
 		}
-		compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionDelete, compliance_models.LCENEntityPOI, id)
+	}
+	if errQ := redis.EnqueueDBBatch(ctx, enqueueItems); errQ != nil {
+		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).Action(numan_log.ActionSoftDelete).Count(len(uniqueIDs)).Msg("poi_soft_delete_enqueue_failed")
+		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
+		return map_models.DeletePOIOutput{}, errQ
+	}
+	for _, label := range lcenLabels {
+		compliance_service.RecordLCENMetric(label)
 	}
 
 	numan_log.Info(ctx).
@@ -309,6 +359,12 @@ func DeletePOIsService(
 		DeletedCount: len(uniqueIDs),
 		POIIDs:       uniqueIDs,
 	}, nil
+}
+
+type poiSoftDeletePayload struct {
+	ID         int64 `json:"id"`
+	Visibility int   `json:"visibility"`
+	UpdatedAt  int64 `json:"updated_at"`
 }
 
 func buildAndValidatePOIPayloads(items []map_models.CreatePOIItemInput) ([]map_models.POIPayload, []int64, error) {

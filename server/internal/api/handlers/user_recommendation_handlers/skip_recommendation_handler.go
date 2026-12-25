@@ -1,6 +1,7 @@
 package user_recommendation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_recommendation_models"
@@ -64,7 +65,7 @@ func SkipUserRecommendationHandler(c *gin.Context) {
 	}
 
 	var input user_recommendation_models.SkipUserRecommendationInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le JSON de la requête est mal formaté ou incomplet.", errBind))
 		return
 	}
@@ -75,5 +76,5 @@ func SkipUserRecommendationHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, output)
+	jsoncodec.WriteJSON(c, http.StatusOK, output)
 }

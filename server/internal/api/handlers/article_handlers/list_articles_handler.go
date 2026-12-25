@@ -1,6 +1,7 @@
 package article_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"io"
 	"net/http"
 
@@ -139,7 +140,7 @@ func ListArticlesHandler(c *gin.Context) {
 	}
 
 	var input article_models.GetArticlesInput
-	if errBind := c.ShouldBindJSON(&input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
+	if errBind := jsoncodec.BindJSON(c, &input); errBind != nil && !numan_error.Is(errBind, io.EOF) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", errBind))
 		return
 	}
@@ -151,5 +152,5 @@ func ListArticlesHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

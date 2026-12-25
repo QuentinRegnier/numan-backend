@@ -11,11 +11,12 @@ import (
 
 // CreateMessageInput valide les données entrantes.
 type CreateMessageInput struct {
-	ConversationID int64          `json:"conversation_id" binding:"required"`
-	MessageType    int            `json:"message_type" binding:"min=0,max=10"`
-	Content        string         `json:"content" binding:"omitempty,max=2200"`
-	Attachments    map[string]any `json:"attachments" binding:"omitempty"`
-	ThreadParentID int64          `json:"thread_parent_id" binding:"omitempty"` // NOUVEAU
+	ConversationID        int64          `json:"conversation_id" binding:"required"`
+	MessageType           int            `json:"message_type" binding:"min=0,max=10"`
+	Content               string         `json:"content" binding:"omitempty,max=2200"`
+	Attachments           map[string]any `json:"attachments" binding:"omitempty"`
+	ThreadParentID        int64          `json:"thread_parent_id" binding:"omitempty"` // NOUVEAU
+	PreGeneratedMessageID int64          `json:"-"`                                    // Usage interne uniquement (appels asynchrones)
 }
 
 // Validate vérifie les règles métier d'envoi d'un message.
@@ -34,6 +35,9 @@ func (p *CreateMessageInput) Validate() error {
 	}
 	if p.ThreadParentID < 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant du message parent ne peut pas être négatif.", nil)
+	}
+	if p.PreGeneratedMessageID < 0 {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant pré-généré du message ne peut pas être négatif.", nil)
 	}
 	switch p.MessageType {
 	case variables.MessageTypeText:

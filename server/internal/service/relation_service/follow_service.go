@@ -65,8 +65,8 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 
 	// ── ÉTAPE 4 : MISE À JOUR IMMÉDIATE DU CACHE L1 ─────────────────────────
 	// Impacte instantanément le rendu UI et les futurs Fan-Outs de posts.
-	currentTime := domain.NowTime()
-	errCache := cache_service.UpdateRelationState(ctx, input.TargetID, callerID, newRelationState, domain.TimeToMillis(currentTime))
+	nowMs := domain.NowMillis()
+	errCache := cache_service.UpdateRelationState(ctx, input.TargetID, callerID, newRelationState, nowMs)
 	if errCache != nil {
 		// Error already wrapped by cache_service.UpdateRelationState; propagate it without wrapping again.
 		return errCache
@@ -78,8 +78,8 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 		PrimaryID:   callerID,
 		SecondaryID: input.TargetID,
 		State:       newRelationState,
-		CreatedAt:   domain.TimeToMillis(currentTime),
-		UpdatedAt:   domain.TimeToMillis(currentTime),
+		CreatedAt:   nowMs,
+		UpdatedAt:   nowMs,
 	}
 
 	if err := relationPayload.Validate(); err != nil {

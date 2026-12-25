@@ -6,31 +6,31 @@
 
 --------------------------------------------------------------------------------
   SCÉNARIO 1 — POST /feed/get/force (Tampon A sync + B/C async + 50 posts)
-  Itérations=10 | Posts retournés=50 | Moy=146.12 ms | P50=148.87 ms | P95=157.88 ms | Min=132.51 ms | Max=157.88 ms
+  Itérations=10 | Posts retournés=50 | Moy=54.75 ms | P50=55.67 ms | P95=73.48 ms | Min=41.86 ms | Max=73.48 ms
 --------------------------------------------------------------------------------
-  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.11 ms (  0.1%)
-  [2] Algorithme de Recommandation (Distributeur total)   :  104.60 ms ( 71.6%)
-        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :   59.59 ms ( 40.8%)
-        ├─ Caissière (1 appels/req)                      :   44.91 ms ( 30.7%)
-        │    ├─ ZScores S(p,t) (MOST Cache)               :    6.45 ms (  4.4%)
-        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    8.48 ms (  5.8%)
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.10 ms (  0.2%)
+  [2] Algorithme de Recommandation (Distributeur total)   :   41.60 ms ( 76.0%)
+        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :   31.19 ms ( 57.0%)
+        ├─ Caissière (1 appels/req)                      :   10.31 ms ( 18.8%)
+        │    ├─ ZScores S(p,t) (MOST Cache)               :    0.74 ms (  1.4%)
+        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    1.90 ms (  3.5%)
         │    ├─ Pré-filtrage LSH                          :    0.00 ms (  0.0%)
-        │    ├─ Scoring personnalisé R(u,p)               :    0.30 ms (  0.2%)
+        │    ├─ Scoring personnalisé R(u,p)               :    0.08 ms (  0.2%)
         │    ├─ Matrice de similarité G (n×n)             :    0.00 ms (  0.0%)
-        │    ├─ Sélection diversité MMR                   :   29.60 ms ( 20.3%)
+        │    ├─ Sélection diversité MMR                   :    7.53 ms ( 13.7%)
         │    ├─ Ordonnancement Vague de Dopamine          :    0.01 ms (  0.0%)
         │    ├─ Saupoudrage Amis directs                  :    0.01 ms (  0.0%)
-        │    └─ Sauvegarde FeedsPersonalized              :    0.05 ms (  0.0%)
-        └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.04 ms (  0.0%)
-  [3] Hydratation 50 posts (post_service.GetPosts)        :   17.55 ms ( 12.0%)
-  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :   23.86 ms ( 16.3%)
+        │    └─ Sauvegarde FeedsPersonalized              :    0.04 ms (  0.1%)
+        └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.03 ms (  0.1%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :    3.99 ms (  7.3%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    9.06 ms ( 16.6%)
 
 --------------------------------------------------------------------------------
   SCÉNARIO 2 — POST /feed/get (Cache Hit Tampon A + Hydratation 50 posts)
-  Itérations=20 | Posts retournés=50 | Moy=7.86 ms | P50=7.83 ms | P95=8.36 ms | Min=7.50 ms | Max=8.72 ms
+  Itérations=20 | Posts retournés=50 | Moy=2.58 ms | P50=2.50 ms | P95=3.05 ms | Min=2.39 ms | Max=3.10 ms
 --------------------------------------------------------------------------------
-  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.09 ms (  1.2%)
-  [2] Algorithme de Recommandation (Distributeur total)   :    0.03 ms (  0.4%)
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.08 ms (  2.9%)
+  [2] Algorithme de Recommandation (Distributeur total)   :    0.04 ms (  1.7%)
         ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :    0.00 ms (  0.0%)
         ├─ Caissière (0 appels/req)                      :    0.00 ms (  0.0%)
         │    ├─ ZScores S(p,t) (MOST Cache)               :    0.00 ms (  0.0%)
@@ -43,28 +43,28 @@
         │    ├─ Saupoudrage Amis directs                  :    0.00 ms (  0.0%)
         │    └─ Sauvegarde FeedsPersonalized              :    0.00 ms (  0.0%)
         └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.00 ms (  0.0%)
-  [3] Hydratation 50 posts (post_service.GetPosts)        :    6.11 ms ( 77.7%)
-  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.62 ms ( 20.7%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :    1.12 ms ( 43.5%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.34 ms ( 51.9%)
 
 --------------------------------------------------------------------------------
   SCÉNARIO 3 — POST /feed/get (Scroll Page 2 : Fusion/Extension + Hydratation 50 posts)
-  Itérations=10 | Posts retournés=50 | Moy=112.31 ms | P50=108.89 ms | P95=127.00 ms | Min=104.21 ms | Max=127.00 ms
+  Itérations=10 | Posts retournés=50 | Moy=53.41 ms | P50=56.91 ms | P95=65.63 ms | Min=40.55 ms | Max=65.63 ms
 --------------------------------------------------------------------------------
-  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.11 ms (  0.1%)
-  [2] Algorithme de Recommandation (Distributeur total)   :  103.53 ms ( 92.2%)
-        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :   61.01 ms ( 54.3%)
-        ├─ Caissière (1 appels/req)                      :   42.37 ms ( 37.7%)
-        │    ├─ ZScores S(p,t) (MOST Cache)               :    6.31 ms (  5.6%)
-        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    7.68 ms (  6.8%)
+  [1] Profil & Social L1 (Friends + Settings + Telemetry) :    0.10 ms (  0.2%)
+  [2] Algorithme de Recommandation (Distributeur total)   :   50.66 ms ( 94.9%)
+        ├─ Magasinier + Panier (MOST + Markov + Mailbox)  :   40.52 ms ( 75.9%)
+        ├─ Caissière (2 appels/req)                      :    9.92 ms ( 18.6%)
+        │    ├─ ZScores S(p,t) (MOST Cache)               :    0.83 ms (  1.6%)
+        │    ├─ MGET Vecteurs 224D (ContentVectors)       :    1.84 ms (  3.4%)
         │    ├─ Pré-filtrage LSH                          :    0.00 ms (  0.0%)
-        │    ├─ Scoring personnalisé R(u,p)               :    0.29 ms (  0.3%)
+        │    ├─ Scoring personnalisé R(u,p)               :    0.09 ms (  0.2%)
         │    ├─ Matrice de similarité G (n×n)             :    0.00 ms (  0.0%)
-        │    ├─ Sélection diversité MMR                   :   28.06 ms ( 25.0%)
+        │    ├─ Sélection diversité MMR                   :    7.12 ms ( 13.3%)
         │    ├─ Ordonnancement Vague de Dopamine          :    0.01 ms (  0.0%)
-        │    ├─ Saupoudrage Amis directs                  :    0.01 ms (  0.0%)
+        │    ├─ Saupoudrage Amis directs                  :    0.02 ms (  0.0%)
         │    └─ Sauvegarde FeedsPersonalized              :    0.00 ms (  0.0%)
         └─ Sauvegarde FeedState (Tampons A/B/C)           :    0.00 ms (  0.0%)
-  [3] Hydratation 50 posts (post_service.GetPosts)        :    6.99 ms (  6.2%)
-  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.67 ms (  1.5%)
+  [3] Hydratation 50 posts (post_service.GetPosts)        :    1.31 ms (  2.4%)
+  [4] Overhead Gin HTTP + JSON Marshal/Unmarshal          :    1.34 ms (  2.5%)
 
 ================================================================================

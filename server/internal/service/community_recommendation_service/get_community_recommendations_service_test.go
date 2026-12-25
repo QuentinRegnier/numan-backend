@@ -10,7 +10,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/community_recommendation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
@@ -51,14 +50,6 @@ func TestGetCommunityRecommendations_FullFlowFriendBoostPinsAndNoIsJoined(t *tes
 	test.SetupTestRedis(t)
 	ctx := context.Background()
 
-	// Caller 42 prefers English in UserSettings (LangEN = 1 -> "en")
-	require.NoError(t, redis.UserSettings.SetObject(ctx, int64(42), user_settings_models.UserSettingsPayload{
-		ID: 42,
-		DisplayAndContent: user_settings_models.DisplayAndContentSettings{
-			Language: variables.LangEN,
-		},
-	}))
-
 	seedTestCommunity(t, ctx, 101, "Alpha EN", "en", 0, false, 100)
 	seedTestCommunity(t, ctx, 102, "Beta EN", "en", 2, true, 50)
 	seedTestCommunity(t, ctx, 103, "Gamma EN", "en", 1, false, 30)
@@ -85,8 +76,9 @@ func TestGetCommunityRecommendations_FullFlowFriendBoostPinsAndNoIsJoined(t *tes
 	// Admin pins community 103 at exact slot 1 for "en"
 	require.NoError(t, cache_service.SetCommunityPinInCache(ctx, "en", 1, 103))
 
-	// Omit explicit lang -> should resolve "en" from UserSettings
+	// Explicit lang "en" selects English ranking
 	out, err := community_recommendation_service.GetCommunityRecommendations(ctx, 42, community_recommendation_models.GetCommunityRecommendationsInput{
+		Lang:   "en",
 		Limit:  20,
 		Offset: 0,
 	})

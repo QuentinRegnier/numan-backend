@@ -38,7 +38,7 @@ func FuncLoadMessagesByIDs(ctx context.Context, messageIDs []int64) ([]message_m
 		}
 	}()
 
-	messages := make([]message_models.MessagePayload, 0)
+	messages := make([]message_models.MessagePayload, 0, len(messageIDs))
 	for rows.Next() {
 		var m message_models.MessagePayload
 		var attachBytes []byte

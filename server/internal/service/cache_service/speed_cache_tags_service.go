@@ -34,14 +34,8 @@ func SearchTagsByPrefix(ctx context.Context, searchPrefix string, searchOffset, 
 		return []string{}, nil
 	}
 
-	// 2. Formatage du retour
-	// Pour les tags, la valeur stockée (slug) se suffit à elle-même, pas besoin de Split ou d'ID.
-	var extractedTagsList []string
-	for _, resultString := range lexicographicResults {
-		extractedTagsList = append(extractedTagsList, resultString)
-	}
-
-	return extractedTagsList, nil
+	// 2. Formatage du retour (zero-copy : la valeur stockée se suffit à elle-même)
+	return lexicographicResults, nil
 }
 
 // StoreTagInSpeedCache ajoute un nouveau hashtag dans l'index d'autocomplétion.

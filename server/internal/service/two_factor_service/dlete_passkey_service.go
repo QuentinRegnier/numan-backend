@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -61,6 +62,9 @@ func DeletePasskey(ctx context.Context, userID int64, input two_factor_models.De
 			if err := userPayload.Validate(); err != nil {
 				// Error already wrapped by UserPayload.Validate; propagate it without wrapping again.
 				return err
+			}
+			if errSet := cache_service.SetUserAuthInCache(ctx, userPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("passkey_delete_user_auth_cache_set_failed")
 			}
 			if errQueueUser := redis.EnqueueDB(ctx, userPayload.ID, userPayload.ID, redis.EntityUser, redis.ActionUpdate, userPayload, redis.TargetAll); errQueueUser != nil {
 				numan_log.Error(ctx).Err(errQueueUser).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("passkey_delete_bitmask_enqueue_failed")

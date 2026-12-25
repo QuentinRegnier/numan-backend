@@ -52,20 +52,13 @@ func TestNotificationCacheService(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 		var appErr *numan_error.AppError
 
-		// EVAL failure in AddNotificationToZSET
+		// EVAL failure in AddNotificationToZSET (ZADD + ZCARD + EXPIRE are atomic in Lua)
 		srv.SetFailCmd("EVAL", numan_error.New("eval err"))
 		err := AddNotificationToZSET(ctx, 1, 100, 1000)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, http.StatusInternalServerError, appErr.HTTPStatus)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
 		srv.SetFailCmd("EVAL", nil)
-
-		// EXPIRE failure in AddNotificationToZSET
-		srv.SetFailCmd("EXPIRE", numan_error.New("expire err"))
-		err = AddNotificationToZSET(ctx, 1, 100, 1000)
-		require.ErrorAs(t, err, &appErr)
-		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
-		srv.SetFailCmd("EXPIRE", nil)
 
 		// ZREVRANGE failure in GetNotificationIDsFromZSET
 		srv.SetFailCmd("ZREVRANGE", numan_error.New("zrev err"))

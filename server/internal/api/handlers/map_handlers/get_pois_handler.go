@@ -1,6 +1,7 @@
 package map_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/map_models"
@@ -15,43 +16,47 @@ import (
 // @Description  Exécute une recherche spatiale dans le cache Redis GEO L1 (`GEOSEARCH BYBOX`), hydrate les entités depuis l'Object Cache Redis L1 (`MGET`), déclenche une auto-guérison sélective depuis PostgreSQL L3 en cas de cache miss et résout les URLs signées des médias en lot.
 // @Description
 // @Description  **Authentication & Authorization:**
-// @Description  - Authentication requirements: Route sécurisée. Requiert un JWT valide et une signature HMAC valide.
+// @Description  - Authentication requirements: Route sécurisée nécessitant un token JWT valide et une signature HMAC valide.
 // @Description  - Required permissions or roles: Tout utilisateur authentifié.
-// @Description  - Relevant middleware: TraceIDMiddleware, CustomRecoveryMiddleware, JWTMiddleware, HMACMiddleware, MaxBodySize, RateLimiter, CORS.
-// @Description
-// @Description  **Request Contract:**
-// @Description  - Required fields: `sw_lat` (float64), `sw_lng` (float64), `ne_lat` (float64), `ne_lng` (float64) dans `map_models.GetPoisInBBoxInput`.
-// @Description  - Validation rules: `sw_lat <= ne_lat`, `sw_lng <= ne_lng`, latitudes dans `[-90, 90]`, longitudes dans `[-180, 180]`.
 // @Description
 // @Description  **Execution Workflow:**
-// @Description  1. Extraction de l'identifiant de l'appelant (`callerID`) depuis le contexte Gin.
-// @Description  2. Parsing et validation du corps JSON (`c.ShouldBindJSON`).
-// @Description  3. Délégation à `map_service.GetPOIsInBBoxService`.
-// @Description  4. Recherche spatiale L1 dans Redis GEO (`POIsGeo`) et MGET sur `POIs`.
-// @Description  5. Auto-guérison L3 (`postgres.FuncGetPOIsByIDs` / `postgres.FuncGetPOIsInBBox`) si nécessaire.
-// @Description  6. Résolution groupée des médias (`media_service.FormatMediaViewsCascade`) et construction des vues `POIView`.
-// @Description  7. Renvoi du DTO `map_models.GetPoisInBBoxOutput`.
-// @Description
-// @Description  **Success Behavior:**
-// @Description  - HTTP status: 200 OK
-// @Description  - Response body: JSON `map_models.GetPoisInBBoxOutput` contenant le tableau `pois` (`[]map_models.POIView`).
+// @Description  1. **Validation Synchrone :**
+// @Description     - Extraction de l'ID de l'utilisateur requérant depuis le contexte Gin (`pkg.GetUserIDFromContext`).
+// @Description     - Binding JSON GIN et validation géométrique stricte de la Bounding Box WGS84 (`sw_lat <= ne_lat`, `sw_lng <= ne_lng`).
+// @Description  2. **Recherche Spatiale & Hydratation L1 :**
+// @Description     - Requête spatiale L1 dans Redis GEO (`POIsGeo` via `GEOSEARCH BYBOX`).
+// @Description     - Hydratation en lot depuis l'Object Cache Redis L1 (`POIs` via `MGET`).
+// @Description  3. **Auto-Guérison Sélective L3 -> L1 :**
+// @Description     - En cas de cache miss partiel ou de cold cache GEO, récupération depuis PostgreSQL L3 (`FuncGetPOIsByIDs` / `FuncGetPOIsInBBox`) et réhydratation de L1.
+// @Description  4. **Filtrage, Tri & Résolution Groupée des Médias :**
+// @Description     - Filtrage de visibilité, déduplication, bornage exact WGS84 et tri déterministe (note décroissante, ID croissant).
+// @Description     - Résolution groupée des médias sans N+1 (`media_service.FormatMediaViewsCascade`) et assemblage de `GetPoisInBBoxOutput`.
 // @Description
 // @Description  **Error Responses & Reproduction Conditions:**
 // @Description
 // @Description  🔴 **400 Bad Request:**
-// @Description  - **[INVALID_PAYLOAD] Malformed JSON or invalid bounding box coordinates:**
-// @Description    - Trigger: JSON malformé, coordonnées hors bornes WGS84 ou `sw_lat > ne_lat` / `sw_lng > ne_lng`.
-// @Description    - Response: `numan_error.PublicErrorResponse` (`numan_error.CodeInvalidPayload`).
 // @Description
-// @Description  🔐 **401 Unauthorized:**
-// @Description  - **[UNAUTHORIZED] Missing or invalid JWT:**
-// @Description    - Trigger: Token JWT absent ou invalide dans le contexte.
-// @Description    - Response: `numan_error.PublicErrorResponse` (`numan_error.CodeUnauthorized`).
+// @Description  - **[numan_error.CodeInvalidPayload] Requête mal formatée ou coordonnées invalides:**
+// @Description    - Trigger: JSON malformé, coordonnées hors bornes WGS84 ou `sw_lat > ne_lat` / `sw_lng > ne_lng`.
+// @Description    - Execution stage: Validation GIN / `GetPoisInBBoxInput.Validate`.
+// @Description    - Response: `numan_error.PublicErrorResponse`.
+// @Description    - Error code: `numan_error.CodeInvalidPayload`
+// @Description
+// @Description  🟡 **401 Unauthorized:**
+// @Description
+// @Description  - **[numan_error.CodeUnauthorized] Jeton invalide ou absent:**
+// @Description    - Trigger: Le client HTTP n'envoie pas de token, ou le JWT a expiré.
+// @Description    - Execution stage: Middleware global d'authentification.
+// @Description    - Response: `numan_error.PublicErrorResponse`.
+// @Description    - Error code: `numan_error.CodeUnauthorized`
 // @Description
 // @Description  ⚫ **500 Internal Server Error:**
-// @Description  - **[DATABASE_ERROR / CACHE_ERROR] Storage failure:**
-// @Description    - Trigger: Indisponibilité simultanée de Redis L1 et PostgreSQL L3.
+// @Description
+// @Description  - **[numan_error.CodeInternalError] Erreur de service ou de stockage inattendue:**
+// @Description    - Trigger: Indisponibilité simultanée de Redis L1 et PostgreSQL L3, ou timeout critique.
+// @Description    - Execution stage: Exécution du service métier `map_service.GetPOIsInBBoxService`.
 // @Description    - Response: `numan_error.PublicErrorResponse`.
+// @Description    - Error code: `numan_error.CodeInternalError`
 // @Tags         map
 // @Accept       json
 // @Produce      json
@@ -60,7 +65,7 @@ import (
 // @Param        X-Timestamp   header string                        true "Timestamp Unix de la requête"
 // @Param        input         body   map_models.GetPoisInBBoxInput true "Coordonnées Sud-Ouest et Nord-Est de la Bounding Box"
 // @Success      200  {object}  map_models.GetPoisInBBoxOutput
-// @Failure      400  {object}  numan_error.PublicErrorResponse "Invalid Payload or Coordinates"
+// @Failure      400  {object}  numan_error.PublicErrorResponse "Invalid Payload"
 // @Failure      401  {object}  numan_error.PublicErrorResponse "Unauthorized"
 // @Failure      500  {object}  numan_error.PublicErrorResponse "Internal Server Error"
 // @Router       /map/poi/get [post]
@@ -72,7 +77,7 @@ func GetPOIsInBBoxHandler(c *gin.Context) {
 	}
 
 	var input map_models.GetPoisInBBoxInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou coordonnées manquantes.", err))
 		return
 	}
@@ -83,5 +88,5 @@ func GetPOIsInBBoxHandler(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, out)
+	jsoncodec.WriteJSON(c, http.StatusOK, out)
 }

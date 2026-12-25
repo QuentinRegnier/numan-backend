@@ -1,14 +1,42 @@
 package telemetry_handlers
 
 import (
+	"bytes"
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/telemetry_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
+	json "github.com/goccy/go-json"
 )
+
+const (
+	telemetryJSONContentType = "application/json; charset=utf-8"
+	telemetryMaxPooledBufCap = 1 << 20 // 1 MiB
+)
+
+var telemetryBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 4096))
+	},
+}
+
+func getTelemetryBuf() *bytes.Buffer {
+	buf := telemetryBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	return buf
+}
+
+func putTelemetryBuf(buf *bytes.Buffer) {
+	if buf.Cap() <= telemetryMaxPooledBufCap {
+		telemetryBufPool.Put(buf)
+	}
+}
 
 // SyncTelemetryHandler godoc
 // @Summary      Synchroniser la télémétrie client/serveur
@@ -67,9 +95,22 @@ func SyncTelemetryHandler(c *gin.Context) {
 		return
 	}
 
-	// 2. PARSING DU PAYLOAD
+	// 2. PARSING DU PAYLOAD (buffer poolé + pré-allocation du vecteur 224 floats, sans réflexion validator Gin)
 	var input telemetry_models.SyncTelemetryPayload
-	if err := c.ShouldBindJSON(&input); err != nil {
+	input.Vector.Values = make([]float32, 0, variables.VectorDimTotal)
+	if c.Request.Body == nil {
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", nil))
+		return
+	}
+	reqBuf := getTelemetryBuf()
+	if _, err := reqBuf.ReadFrom(c.Request.Body); err != nil {
+		putTelemetryBuf(reqBuf)
+		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
+		return
+	}
+	err = json.Unmarshal(reqBuf.Bytes(), &input)
+	putTelemetryBuf(reqBuf)
+	if err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -81,10 +122,21 @@ func SyncTelemetryHandler(c *gin.Context) {
 		return
 	}
 
-	// 4. RÉPONSE DYNAMIQUE (200 OK vs 202 Accepted)
+	// 4. RÉPONSE DYNAMIQUE (200 OK vs 202 Accepted) via buffer poolé
+	status := http.StatusAccepted
 	if output.NeedUpdate {
-		c.JSON(http.StatusOK, output) // Le client doit lire le body et se mettre à jour
-	} else {
-		c.JSON(http.StatusAccepted, output) // On a accepté et processé sa donnée en async
+		status = http.StatusOK // Le client doit lire le body et se mettre à jour
 	}
+	respBuf := getTelemetryBuf()
+	defer putTelemetryBuf(respBuf)
+	if err := json.NewEncoder(respBuf).Encode(output); err != nil {
+		jsoncodec.WriteJSON(c, status, output)
+		return
+	}
+	raw := respBuf.Bytes()
+	// json.Encoder.Encode ajoute un '\n' final; on le retire pour une sortie JSON identique à c.JSON.
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
+	}
+	c.Data(status, telemetryJSONContentType, raw)
 }

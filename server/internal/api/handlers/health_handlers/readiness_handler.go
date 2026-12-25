@@ -2,12 +2,20 @@ package health_handlers
 
 import (
 	"net/http"
+	"sync"
 
 	_ "github.com/QuentinRegnier/numan-backend/server/internal/domain/models/health_models"
 	_ "github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/health_service"
 	"github.com/gin-gonic/gin"
 )
+
+var readinessBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 512)
+		return &b
+	},
+}
 
 // ReadinessHandler godoc
 // @Summary      Sonde de disponibilité Kubernetes (Readiness Probe — /readyz)
@@ -67,17 +75,24 @@ import (
 // @Failure      503  {object}  health_models.ReadinessOutput "Service Unavailable (Pod en drainage SIGTERM ou dépendance critique indisponible)"
 // @Router       /readyz [get]
 func ReadinessHandler(c *gin.Context) {
-	NewReadinessHandler(health_service.DefaultReadinessChecker())(c)
+	serveReadiness(c, health_service.DefaultReadinessChecker())
 }
 
 // NewReadinessHandler construit un handler Gin /readyz à partir d'un ReadinessChecker injectable (tests unitaires).
 func NewReadinessHandler(checker health_service.ReadinessChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		out, ready := health_service.CheckReadiness(c.Request.Context(), checker)
-		if !ready {
-			c.JSON(http.StatusServiceUnavailable, out)
-			return
-		}
-		c.JSON(http.StatusOK, out)
+		serveReadiness(c, checker)
 	}
+}
+
+func serveReadiness(c *gin.Context, checker health_service.ReadinessChecker) {
+	bufPtr := readinessBufPool.Get().(*[]byte)
+	buf, ready := health_service.AppendReadinessJSON((*bufPtr)[:0], c.Request.Context(), checker)
+	status := http.StatusOK
+	if !ready {
+		status = http.StatusServiceUnavailable
+	}
+	c.Data(status, "application/json; charset=utf-8", buf)
+	*bufPtr = buf
+	readinessBufPool.Put(bufPtr)
 }

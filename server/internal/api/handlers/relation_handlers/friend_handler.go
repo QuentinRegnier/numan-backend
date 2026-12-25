@@ -1,6 +1,7 @@
 package relation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/relation_models"
@@ -176,6 +177,11 @@ func UnFriendHandler(c *gin.Context) {
 	handleFriendAction(c, variables.ActionDemoteToFollower)
 }
 
+var (
+	promoteFriendSuccessJSON  = []byte(`{"message":"Action 'PromoteToFriend' exécutée avec succès"}`)
+	demoteFollowerSuccessJSON = []byte(`{"message":"Action 'DemoteToFollower' exécutée avec succès"}`)
+)
+
 func handleFriendAction(c *gin.Context, action bool) {
 	callerID, err := pkg.GetUserIDFromContext(c)
 	if err != nil {
@@ -184,7 +190,7 @@ func handleFriendAction(c *gin.Context, action bool) {
 	}
 
 	var input relation_models.RelationActionInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -195,9 +201,9 @@ func handleFriendAction(c *gin.Context, action bool) {
 		return
 	}
 
-	message := "DemoteToFollower"
+	resp := demoteFollowerSuccessJSON
 	if action == variables.ActionPromoteToFriend {
-		message = "PromoteToFriend"
+		resp = promoteFriendSuccessJSON
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Action '" + message + "' exécutée avec succès"})
+	c.Data(http.StatusOK, "application/json; charset=utf-8", resp)
 }

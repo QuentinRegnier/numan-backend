@@ -1,6 +1,7 @@
 package user_settings_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
@@ -49,7 +50,7 @@ import (
 // @Router       /check-username [post]
 func CheckUsernameHandler(c *gin.Context) {
 	var input user_settings_models.CheckUsernameInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Paramètre manquant ou invalide.", err))
 		return
 	}

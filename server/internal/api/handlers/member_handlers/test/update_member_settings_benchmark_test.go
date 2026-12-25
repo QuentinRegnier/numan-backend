@@ -12,7 +12,8 @@ import (
 
 func BenchmarkUpdateMemberSettingsHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	_ = test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	_ = env.FlushRedis(b.Context())
 	seedMemberBenchL1(b, 7112, 1001, 1002, variables.MemberRoleNormal)
 
 	r := gin.New()

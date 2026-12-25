@@ -31,8 +31,13 @@ import (
 // ActivateMediaBatch valide et sort une liste de médias de leur état "fantôme" (Out-of-Band).
 // Si le TrustScore du propriétaire est < 0.40, le média est placé en Quarantaine (Visibility = 2).
 func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) error {
+	_, err := activateMediaBatchInternal(ctx, mediaIDs, ownerID)
+	return err
+}
+
+func activateMediaBatchInternal(ctx context.Context, mediaIDs []int64, ownerID int64) (float64, error) {
 	if len(mediaIDs) == 0 {
-		return nil
+		return 0.0, nil
 	}
 
 	currentTime := domain.NowTime()
@@ -45,6 +50,7 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 		}
 	}
 
+	maxIAScore := 0.0
 	for _, mediaID := range mediaIDs {
 		if mediaID <= 0 {
 			continue
@@ -54,15 +60,19 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 		mediaPayload, errCascade := getMediaCascade(ctx, mediaID)
 		if errCascade != nil {
 			// Error already wrapped by getMediaCascade; propagate it without wrapping again.
-			return errCascade
+			return 0.0, errCascade
 		}
 
 		// ── ÉTAPE 2 : SÉCURITÉ ZERO-TRUST ───────────────────────────────────
 		if mediaPayload.OwnerID != ownerID {
-			return numan_error.NewForbidden(numan_error.CodeForbidden, "Tentative d'utilisation d'un média qui ne vous appartient pas.", nil)
+			return 0.0, numan_error.NewForbidden(numan_error.CodeForbidden, "Tentative d'utilisation d'un média qui ne vous appartient pas.", nil)
 		}
 		if mediaPayload.Visibility == variables.MediaVisibilityRejected {
-			return numan_error.NewForbidden(numan_error.CodeMediaRejected, "Ce média a été rejeté par la modération.", nil)
+			return 0.0, numan_error.NewForbidden(numan_error.CodeMediaRejected, "Ce média a été rejeté par la modération.", nil)
+		}
+
+		if mediaPayload.IAScore > maxIAScore {
+			maxIAScore = mediaPayload.IAScore
 		}
 
 		// ── ÉTAPE 3 : ACTIVATION OU MAINTIEN EN QUARANTAINE ─────────────────
@@ -75,7 +85,7 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 
 		if err := mediaPayload.Validate(); err != nil {
 			// Error already wrapped by mediaPayload.Validate; propagate it without wrapping again.
-			return err
+			return 0.0, err
 		}
 
 		// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE (L1) ────────────────────────────
@@ -87,11 +97,11 @@ func ActivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) er
 		errQueue := redis.EnqueueDB(ctx, mediaID, ownerID, redis.EntityMedia, redis.ActionUpdate, mediaPayload, redis.TargetAll)
 		if errQueue != nil {
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return errQueue
+			return 0.0, errQueue
 		}
 	}
 
-	return nil
+	return maxIAScore, nil
 }
 
 // DeactivateMediaBatch repasse une liste de médias à l'état de fantôme (Soft Delete).
@@ -143,22 +153,7 @@ func DeactivateMediaBatch(ctx context.Context, mediaIDs []int64, ownerID int64) 
 
 // ActivateMediaBatchWithMaxIAScore active un lot de médias (1 à 4 images d'un Post) et retourne Score_IA_Post = MAX(P_ia).
 func ActivateMediaBatchWithMaxIAScore(ctx context.Context, mediaIDs []int64, ownerID int64) (float64, error) {
-	if err := ActivateMediaBatch(ctx, mediaIDs, ownerID); err != nil {
-		// Error already wrapped by ActivateMediaBatch; propagate it without wrapping again.
-		return 0.0, err
-	}
-	maxIAScore := 0.0
-	for _, mediaID := range mediaIDs {
-		if mediaID <= 0 {
-			continue
-		}
-		if mediaPayload, err := getMediaCascade(ctx, mediaID); err == nil {
-			if mediaPayload.IAScore > maxIAScore {
-				maxIAScore = mediaPayload.IAScore
-			}
-		}
-	}
-	return maxIAScore, nil
+	return activateMediaBatchInternal(ctx, mediaIDs, ownerID)
 }
 
 // ActivateMediaForMessage active un média attaché à un message privé/groupe (Visibility = 1, sans blocage quarantaine)
@@ -209,8 +204,20 @@ func ValidateAndActivateAdminArticleMedia(
 	markdownMediaID int64,
 	attachmentMediaIDs []int64,
 ) error {
+	_, err := ValidateAndActivateAdminArticleMediaWithResolved(ctx, coverMediaID, markdownMediaID, attachmentMediaIDs)
+	return err
+}
+
+// ValidateAndActivateAdminArticleMediaWithResolved valide et active en batch les médias d'un article,
+// puis retourne la map des MediaPayload déjà résolus pour éviter un second aller-retour Redis lors de la construction de la réponse.
+func ValidateAndActivateAdminArticleMediaWithResolved(
+	ctx context.Context,
+	coverMediaID int64,
+	markdownMediaID int64,
+	attachmentMediaIDs []int64,
+) (map[int64]media_models.MediaPayload, error) {
 	if markdownMediaID <= 0 {
-		return numan_error.NewBadRequest(
+		return nil, numan_error.NewBadRequest(
 			numan_error.CodeInvalidPayload,
 			"L'identifiant du document Markdown (markdown_media_id) est obligatoire.",
 			nil,
@@ -248,7 +255,27 @@ func ValidateAndActivateAdminArticleMedia(
 	}
 
 	// Étape 1 : Validation complète avant toute mutation (tout-ou-rien)
+	// Pré-chargement batch L1 MGET en 1 seul RTT pour éviter N appels séquentiels.
 	resolvedPayloads := make(map[int64]media_models.MediaPayload, len(checks))
+	if len(checks) > 1 && redis.IsReady() && redis.Media != nil {
+		batchIDs := make([]int64, 0, len(checks))
+		seenBatch := make(map[int64]struct{}, len(checks))
+		for _, chk := range checks {
+			if _, ok := seenBatch[chk.mediaID]; !ok {
+				seenBatch[chk.mediaID] = struct{}{}
+				batchIDs = append(batchIDs, chk.mediaID)
+			}
+		}
+		if res, errMany := redis.Media.GetMany(ctx, batchIDs); errMany == nil && res != nil {
+			for id, raw := range res.Found {
+				var mp media_models.MediaPayload
+				if errUn := msgpack.Unmarshal(raw, &mp); errUn == nil && mp.ID > 0 {
+					resolvedPayloads[id] = mp
+				}
+			}
+		}
+	}
+
 	for _, chk := range checks {
 		mp, exists := resolvedPayloads[chk.mediaID]
 		if !exists {
@@ -256,21 +283,21 @@ func ValidateAndActivateAdminArticleMedia(
 			mp, errCascade = getMediaCascade(ctx, chk.mediaID)
 			if errCascade != nil {
 				if appErr, ok := numan_error.AsAppError(errCascade); ok && appErr.HTTPStatus == http.StatusNotFound {
-					return numan_error.NewBadRequest(
+					return nil, numan_error.NewBadRequest(
 						numan_error.CodeInvalidPayload,
 						fmt.Sprintf("Le média d'article (%s = %d) est introuvable ou a été supprimé.", chk.roleLabel, chk.mediaID),
 						numan_error.Errorf("article media %d (%s) not found", chk.mediaID, chk.roleLabel),
 					)
 				}
 				// Error already wrapped by getMediaCascade; propagate it without wrapping again.
-				return errCascade
+				return nil, errCascade
 			}
 			resolvedPayloads[chk.mediaID] = mp
 		}
 
 		cleanPath := strings.TrimPrefix(strings.TrimSpace(mp.StoragePath), "/")
 		if !strings.HasPrefix(cleanPath, variables.ArticleMediaStoragePrefix) {
-			return numan_error.NewForbidden(
+			return nil, numan_error.NewForbidden(
 				numan_error.CodeForbidden,
 				"Accès refusé : seuls les assets publics d'articles (préfixe 'articles/') peuvent être rattachés à un article.",
 				numan_error.Errorf("media %d has non-article storage_path %q", chk.mediaID, mp.StoragePath),
@@ -278,14 +305,14 @@ func ValidateAndActivateAdminArticleMedia(
 		}
 
 		if mp.Visibility == variables.MediaVisibilityRejected {
-			return numan_error.NewForbidden(
+			return nil, numan_error.NewForbidden(
 				numan_error.CodeMediaRejected,
 				"Ce média a été rejeté par la modération.",
 				nil,
 			)
 		}
 		if mp.Visibility != variables.MediaVisibilityPending && mp.Visibility != variables.MediaVisibilityPublic {
-			return numan_error.NewBadRequest(
+			return nil, numan_error.NewBadRequest(
 				numan_error.CodeInvalidPayload,
 				fmt.Sprintf("Le statut du média (%d) ne permet pas son rattachement à un article.", chk.mediaID),
 				numan_error.Errorf("media %d has visibility %d", chk.mediaID, mp.Visibility),
@@ -295,7 +322,7 @@ func ValidateAndActivateAdminArticleMedia(
 		ext := strings.ToLower(filepath.Ext(cleanPath))
 		if chk.isMarkdown {
 			if ext != ".md" {
-				return numan_error.NewBadRequest(
+				return nil, numan_error.NewBadRequest(
 					numan_error.CodeInvalidPayload,
 					"Le champ markdown_media_id doit obligatoirement référencer un fichier Markdown (.md).",
 					numan_error.Errorf("media %d has extension %q instead of .md", chk.mediaID, ext),
@@ -303,7 +330,7 @@ func ValidateAndActivateAdminArticleMedia(
 			}
 		} else {
 			if ext != ".avif" && ext != ".gif" && ext != ".webp" {
-				return numan_error.NewBadRequest(
+				return nil, numan_error.NewBadRequest(
 					numan_error.CodeInvalidPayload,
 					fmt.Sprintf("Le champ %s doit référencer un asset visuel (.avif, .gif ou .webp).", chk.roleLabel),
 					numan_error.Errorf("media %d has extension %q instead of visual asset", chk.mediaID, ext),
@@ -334,19 +361,20 @@ func ValidateAndActivateAdminArticleMedia(
 
 		if errVal := mp.Validate(); errVal != nil {
 			// Error already wrapped by mp.Validate; propagate it without wrapping again.
-			return errVal
+			return nil, errVal
 		}
 		if errCache := object_cache_service.SetMediaInObjectCache(ctx, mp); errCache != nil {
 			// Error already wrapped by object_cache_service.SetMediaInObjectCache; propagate it without wrapping again.
-			return errCache
+			return nil, errCache
 		}
 		if errQueue := redis.EnqueueDB(ctx, mediaID, mp.OwnerID, redis.EntityMedia, redis.ActionUpdate, mp, redis.TargetAll); errQueue != nil {
 			// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-			return errQueue
+			return nil, errQueue
 		}
+		resolvedPayloads[mediaID] = mp
 	}
 
-	return nil
+	return resolvedPayloads, nil
 }
 
 // DeactivateAdminMediaBatch désactive (Soft-Delete : Visibility = -1) une liste d'assets d'articles (`articles/`)

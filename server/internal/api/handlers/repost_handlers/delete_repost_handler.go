@@ -1,6 +1,7 @@
 package repost_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/repost_models"
@@ -34,7 +35,7 @@ func DeleteRepostHandler(c *gin.Context) {
 	}
 
 	var input repost_models.DeleteRepostInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
@@ -43,10 +44,10 @@ func DeleteRepostHandler(c *gin.Context) {
 		return
 	}
 
-	if err := repost_service.DeleteRepost(c.Request.Context(), callerID, input); err != nil {
+	if err := repost_service.DeleteRepostValidated(c.Request.Context(), callerID, input); err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Republication supprimée avec succès."})
+	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Republication supprimée avec succès."})
 }

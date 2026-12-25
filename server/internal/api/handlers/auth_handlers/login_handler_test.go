@@ -80,6 +80,26 @@ func TestLoginHandler(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
 
+	t.Run("403 Forbidden on deactivated account", func(t *testing.T) {
+		setupAuthMockDBForLogin(t, 1003, "deactivated@numan.app", "SecretPass123", false, true)
+
+		r := setupAuthTestRouter(nil, "")
+		body, _ := json.Marshal(auth_models.LoginInput{
+			Email:                  "deactivated@numan.app",
+			PasswordHash:           "SecretPass123",
+			FirebaseInstallationID: "fb-login-3",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		var errResp numan_error.PublicErrorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
+		assert.Equal(t, numan_error.CodeForbidden, errResp.Code)
+	})
+
 	t.Run("400 Bad Request on invalid JSON", func(t *testing.T) {
 		r := setupAuthTestRouter(nil, "")
 		req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(`{"email":"bad"}`))

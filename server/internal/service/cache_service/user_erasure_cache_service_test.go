@@ -25,6 +25,7 @@ func TestPurgeAllUserDataFromL1_ExhaustiveEviction(t *testing.T) {
 	postID := int64(9901)
 
 	// Seed representative keys across Identity, Autocomplete, Auth, Social, Messaging, Algo & MOST
+	require.NoError(t, repoRedis.UsersAuth.SetPrimitive(ctx, userID, "user-auth-blob"))
 	require.NoError(t, repoRedis.Users.SetPrimitive(ctx, userID, "user-blob"))
 	require.NoError(t, repoRedis.UsersLite.SetPrimitive(ctx, userID, "lite-blob"))
 	require.NoError(t, repoRedis.UserSettings.SetPrimitive(ctx, userID, "settings-blob"))
@@ -55,6 +56,7 @@ func TestPurgeAllUserDataFromL1_ExhaustiveEviction(t *testing.T) {
 
 	// Verify all seeded keys/members were evicted
 	for name, fn := range map[string]func() (bool, error){
+		"UsersAuth":    func() (bool, error) { _, err := repoRedis.UsersAuth.GetBytes(ctx, userID); return err == nil, nil },
 		"Users":        func() (bool, error) { _, err := repoRedis.Users.GetBytes(ctx, userID); return err == nil, nil },
 		"UsersLite":    func() (bool, error) { _, err := repoRedis.UsersLite.GetBytes(ctx, userID); return err == nil, nil },
 		"UserSettings": func() (bool, error) { _, err := repoRedis.UserSettings.GetBytes(ctx, userID); return err == nil, nil },

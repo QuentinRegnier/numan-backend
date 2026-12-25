@@ -30,9 +30,9 @@ func MongoLoadMedia(mediaIDs []int64) ([]media_models.MediaPayload, error) {
 	defer cancel()
 
 	// On filtre sur visibility = 1 (MediaVisibilityPublic) pour ignorer les médias supprimés ou en quarantaine
-	filter := bson.M{
-		"id":         bson.M{"$in": mediaIDs},
-		"visibility": variables.MediaVisibilityPublic,
+	filter := bson.D{
+		{Key: "id", Value: bson.D{{Key: "$in", Value: mediaIDs}}},
+		{Key: "visibility", Value: variables.MediaVisibilityPublic},
 	}
 
 	cursor, err := Media.DB.Collection(Media.Name).Find(ctx, filter)
@@ -50,8 +50,20 @@ func MongoLoadMedia(mediaIDs []int64) ([]media_models.MediaPayload, error) {
 		}
 	}()
 
-	results := []media_models.MediaPayload{}
-	if err = cursor.All(ctx, &results); err != nil {
+	results := make([]media_models.MediaPayload, 0, len(mediaIDs))
+	for cursor.Next(ctx) {
+		var m media_models.MediaPayload
+		if err := decodeMediaPayloadFast(cursor.Current, &m); err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible d'extraire les médias de la requête (Storage L2).",
+				err,
+			)
+		}
+		results = append(results, m)
+	}
+	if err = cursor.Err(); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,

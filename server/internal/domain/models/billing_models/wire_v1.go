@@ -479,7 +479,10 @@ type ProvidersHealthResponse struct {
 
 func isWellFormedHTTPSURL(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || len(trimmed) > 2048 {
+	if len(trimmed) < len("https://")+1 || len(trimmed) > 2048 {
+		return false
+	}
+	if !strings.EqualFold(trimmed[:8], "https://") {
 		return false
 	}
 	u, err := url.Parse(trimmed)

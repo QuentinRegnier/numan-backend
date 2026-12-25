@@ -2,8 +2,10 @@ package member_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -36,9 +38,9 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 
 	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST ────────────────────────────────
 
-	callerMemberPayload, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
+	callerMemberPayload, errSecurity := security_service.LeftMemberRoleCheck(ctx, input.ConversationID, callerID)
 	if errSecurity != nil {
-		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
+		// Error already wrapped by security_service.LeftMemberRoleCheck; propagate it without wrapping again.
 		return member_models.GetCommunityRequestsOutput{}, errSecurity
 	}
 
@@ -51,7 +53,7 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 	var pendingMembersPayloads []member_models.MemberPayload
 
 	// TENTATIVE L2 (Warm Storage MongoDB)
-	membersFromMongo, errMongo := mongo.MongoLoadMembersByRolePaginated(input.ConversationID, variables.MemberRolePending, input.Limit, input.Offset)
+	membersFromMongo, errMongo := mongo.MongoLoadMembersByRolePaginatedContext(ctx, input.ConversationID, variables.MemberRolePending, input.Limit, input.Offset)
 	if errMongo == nil && len(membersFromMongo) > 0 {
 		pendingMembersPayloads = membersFromMongo
 	} else {
@@ -64,43 +66,85 @@ func GetCommunityRequests(ctx context.Context, callerID int64, input member_mode
 
 		pendingMembersPayloads = membersFromPostgres
 
-		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Queue)
-		for _, pendingMember := range pendingMembersPayloads {
-			go func(m member_models.MemberPayload) {
-				bgCtx := numan_log.DetachContext(ctx)
-				if errSync := redis.EnqueueDB(bgCtx, m.ID, m.ConversationID, redis.EntityMembers, redis.ActionUpdate, m, redis.TargetMongo); errSync != nil {
-					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(m.ConversationID).TargetUserID(m.UserID).Action(numan_log.ActionSync).Msg("pending_member_mongo_rehydrate_enqueue_failed")
-				}
-			}(pendingMember)
-		}
-	}
-
-	// ── ÉTAPE 3 : HYDRATATION MASSIVE VIA SPEED CACHE (L1) ET GÉNÉRATION DES MÉDIAS
-
-	var userRequestsViews []auth_models.UserLiteView
-
-	for _, pendingMember := range pendingMembersPayloads {
-		// Extraction en O(1) depuis la RAM (avec fallback local au service)
-		if userLiteData, errLite := cache_service.GetUserLite(ctx, pendingMember.UserID); errLite == nil {
-
-			var userAvatarView media_models.MediaView
-			if userLiteData.ProfilePictureID > 0 {
-				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLiteData.ProfilePictureID, userLiteData.ID, 0, callerID); errMedia == nil {
-					userAvatarView = mediaView
+		// AUTO-GUÉRISON L3 -> L2 (1 goroutine / batch EnqueueDBBatch)
+		if len(pendingMembersPayloads) > 0 {
+			items := make([]redis.EnqueueItem, len(pendingMembersPayloads))
+			for i, m := range pendingMembersPayloads {
+				items[i] = redis.EnqueueItem{
+					ID:           m.ID,
+					PartitionKey: m.ConversationID,
+					Entity:       redis.EntityMembers,
+					Action:       redis.ActionUpdate,
+					Data:         m,
+					Target:       redis.TargetMongo,
 				}
 			}
-
-			userRequestsViews = append(userRequestsViews, auth_models.UserLiteView{
-				User:     userLiteData,
-				Avatar:   userAvatarView,
-				IsOnline: cache_service.IsUserOnline(ctx, userLiteData.ID),
-			})
+			go func(convID int64, batch []redis.EnqueueItem) {
+				bgCtx := numan_log.DetachContext(ctx)
+				if errSync := redis.EnqueueDBBatch(bgCtx, batch); errSync != nil {
+					numan_log.Warn(bgCtx).Err(errSync).Dep(numan_log.DepRedis).ConversationID(convID).Count(len(batch)).Action(numan_log.ActionSync).Msg("pending_members_mongo_rehydrate_enqueue_failed")
+				}
+			}(input.ConversationID, items)
 		}
 	}
 
-	// Prévention stricte du `null` en JSON
-	if userRequestsViews == nil {
-		userRequestsViews = make([]auth_models.UserLiteView, 0)
+	// ── ÉTAPE 3 : HYDRATATION MASSIVE VIA SPEED CACHE (BATCH L1 + PARALLÈLE) ─
+	userRequestsViews := make([]auth_models.UserLiteView, 0, len(pendingMembersPayloads))
+	if len(pendingMembersPayloads) > 0 {
+		userIDs := make([]int64, len(pendingMembersPayloads))
+		for i, p := range pendingMembersPayloads {
+			userIDs[i] = p.UserID
+		}
+		var (
+			usersData   []lite_models.UserLiteRequest
+			usersFound  []bool
+			onlineFlags []bool
+			wgHydrate   sync.WaitGroup
+		)
+		wgHydrate.Add(2)
+		go func() {
+			defer wgHydrate.Done()
+			usersData, usersFound = cache_service.GetUsersLiteSlice(ctx, userIDs)
+		}()
+		go func() {
+			defer wgHydrate.Done()
+			onlineFlags = cache_service.AreUsersOnlineSlice(ctx, userIDs)
+		}()
+		wgHydrate.Wait()
+
+		avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(pendingMembersPayloads))
+		avatarIdx := make([]int, len(pendingMembersPayloads))
+		for i := range pendingMembersPayloads {
+			avatarIdx[i] = -1
+			if usersFound[i] && usersData[i].ProfilePictureID > 0 {
+				avatarIdx[i] = len(avatarReqs)
+				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+					MediaID:  usersData[i].ProfilePictureID,
+					AuthorID: usersData[i].ID,
+				})
+			}
+		}
+
+		var avatarViews []media_models.MediaView
+		var avatarErrs []error
+		if len(avatarReqs) > 0 {
+			avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		}
+
+		for i := range pendingMembersPayloads {
+			if !usersFound[i] {
+				continue
+			}
+			var userAvatarView media_models.MediaView
+			if idx := avatarIdx[i]; idx >= 0 && avatarErrs[idx] == nil {
+				userAvatarView = avatarViews[idx]
+			}
+			userRequestsViews = append(userRequestsViews, auth_models.UserLiteView{
+				User:     usersData[i],
+				Avatar:   userAvatarView,
+				IsOnline: onlineFlags[i],
+			})
+		}
 	}
 
 	return member_models.GetCommunityRequestsOutput{

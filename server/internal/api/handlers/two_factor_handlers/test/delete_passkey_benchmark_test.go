@@ -2,6 +2,7 @@ package two_factor_handlers_benchmark_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
@@ -15,9 +16,12 @@ import (
 
 func BenchmarkDeletePasskeyHandler(b *testing.B) {
 	gin.SetMode(gin.TestMode)
-	test.SetupTestRedisTB(b)
-	_, dbCleanup := test.SetupMockDB(&testing.T{}, mockBenchTwoFactorDBQuery(42, "alice", "alice@example.com", "$2a$10$hash", "", variables.TwoFactorBitPasskey), nil)
-	b.Cleanup(dbCleanup)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
+	userID := ds.PrimaryUserID
+	seedBenchTwoFactorUser(b, ctx, env, userID, "$2a$10$hash", "", variables.TwoFactorBitPasskey)
 
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -27,7 +31,7 @@ func BenchmarkDeletePasskeyHandler(b *testing.B) {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("trace_id", "bench-2fa-delete-pk")
-		c.Set("userID", int64(42))
+		c.Set("userID", userID)
 		c.Next()
 	})
 	r.DELETE("/auth/passkeys", two_factor_handlers.DeletePasskeyHandler)
@@ -38,7 +42,7 @@ func BenchmarkDeletePasskeyHandler(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		b.StopTimer()
-		seedBenchPasskey(b, 5001, 42, "cred-bench-del", pub, 1)
+		seedBenchPasskey(b, 5001, userID, "cred-bench-del", pub, 1)
 		b.StartTimer()
 
 		req := httptest.NewRequest(http.MethodDelete, "/auth/passkeys", bytes.NewReader(body))

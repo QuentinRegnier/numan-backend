@@ -1,6 +1,7 @@
 package conversation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -32,7 +33,7 @@ import (
 // @Description  **Execution Workflow:**
 // @Description  1. **Extraction d'identité et binding JSON (Handler) :**
 // @Description     - Extraction de `callerID` via `pkg.GetUserIDFromContext(c)`. Rejet `401` (`CodeUserIsNotIdentified`) si absent.
-// @Description     - Binding GIN via `c.ShouldBindJSON(&input)` (`title` et `lang` obligatoires).
+// @Description     - Binding GIN via `jsoncodec.BindJSON(c, &input)` (`title` et `lang` obligatoires).
 // @Description  2. **Validation métier et normalisation linguistique (`conversation_service.CreateCommunity`) :**
 // @Description     - Contrôle via `input.Validate()` (longueur `title`, `lang` supporté via `variables.NormalizeCommunityLang`, `owner_id >= 0`, `settings.Validate()`, `external_link.Validate()`).
 // @Description  3. **Contrôle du grade, du quota et de la délégation :**
@@ -127,7 +128,7 @@ func CreateCommunityHandler(c *gin.Context) {
 
 	// 2. Parsing du Body
 	var input conversation_models.CreateCommunityInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le format des données est invalide.", err))
 		return
 	}
@@ -140,5 +141,5 @@ func CreateCommunityHandler(c *gin.Context) {
 	}
 
 	// 4. Réponse
-	c.JSON(http.StatusCreated, output)
+	jsoncodec.WriteJSON(c, http.StatusCreated, output)
 }

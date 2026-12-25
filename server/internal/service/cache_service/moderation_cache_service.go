@@ -15,8 +15,15 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
+var allModerationQueueNames = []string{
+	variables.ModerationQueueActive,
+	variables.ModerationQueuePeerReview,
+	variables.ModerationQueueFinalVote,
+	variables.ModerationQueueAdmin,
+}
+
 func ticketLockKey(reportID int64) string {
-	return fmt.Sprintf("lock:%d", reportID)
+	return "lock:" + strconv.FormatInt(reportID, 10)
 }
 
 // SaveModerationTicket persiste l'état complet du ticket de modération dans redis.ModerationTickets.
@@ -27,7 +34,7 @@ func SaveModerationTicket(ctx context.Context, ticket *moderation_models.Moderat
 	if redis.ModerationTickets == nil {
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Cache de modération non initialisé", numan_error.New("ModerationTickets nil"))
 	}
-	if err := redis.ModerationTickets.SetObject(ctx, ticket.ReportID, ticket); err != nil {
+	if err := redis.ModerationTickets.SetObjectInt64(ctx, ticket.ReportID, ticket); err != nil {
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible d'enregistrer le ticket de modération en cache.", err)
 	}
 	return nil
@@ -39,7 +46,7 @@ func GetModerationTicket(ctx context.Context, reportID int64) (*moderation_model
 		return nil, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Cache de modération non initialisé", numan_error.New("ModerationTickets nil"))
 	}
 	var rec moderation_models.ModerationTicketRecord
-	if err := redis.ModerationTickets.GetObject(ctx, reportID, &rec); err != nil {
+	if err := redis.ModerationTickets.GetObjectInt64(ctx, reportID, &rec); err != nil {
 		if numan_error.Is(err, redis.ErrNotFound) {
 			return nil, numan_error.NewNotFound(numan_error.CodeNotFound, "Ticket de modération introuvable", err)
 		}
@@ -48,21 +55,36 @@ func GetModerationTicket(ctx context.Context, reportID int64) (*moderation_model
 	return &rec, nil
 }
 
-// DeleteModerationTicket supprime l'objet ticket du cache L1 (utilisé après archivage froid).
+// CleanupClosedTicketState retire en un seul pipeline Redis les files, le verrou et le minuteur WaitingForInfo d'un ticket.
+func CleanupClosedTicketState(ctx context.Context, reportID int64) error {
+	if reportID <= 0 {
+		return nil
+	}
+	return redis.CleanupModerationTicketPipeline(
+		ctx,
+		allModerationQueueNames,
+		ticketLockKey(reportID),
+		variables.ModerationExpirationLocks,
+		variables.ModerationExpirationWaitingInfo,
+		strconv.FormatInt(reportID, 10),
+		0,
+	)
+}
+
+// DeleteModerationTicket supprime l'objet ticket du cache L1 (utilisé après archivage froid) en un seul pipeline.
 func DeleteModerationTicket(ctx context.Context, reportID int64) error {
 	if redis.ModerationTickets == nil {
 		return nil
 	}
-	if err := RemoveTicketFromAllModerationQueues(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_queues_cleanup_failed")
-	}
-	if err := ReleaseTicketLock(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_lock_release_failed")
-	}
-	if err := ClearTicketWaitingInfoExpiration(ctx, reportID); err != nil {
-		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_waiting_info_cleanup_failed")
-	}
-	return redis.ModerationTickets.DeleteObject(ctx, reportID)
+	return redis.CleanupModerationTicketPipeline(
+		ctx,
+		allModerationQueueNames,
+		ticketLockKey(reportID),
+		variables.ModerationExpirationLocks,
+		variables.ModerationExpirationWaitingInfo,
+		strconv.FormatInt(reportID, 10),
+		reportID,
+	)
 }
 
 // IndexTicketInModerationQueue insère ou met à jour le score d'un ticket dans l'une des files ZSET ("active", "peer_review", "final_vote", "admin").
@@ -78,6 +100,41 @@ func IndexTicketInModerationQueue(ctx context.Context, queueName string, reportI
 	return nil
 }
 
+// PersistReportAndEnqueue regroupe en un seul pipeline Redis la sauvegarde du ticket de modération,
+// son indexation dans la file ZSET et l'enqueue Write-Behind.
+// Les erreurs de cache/indexation sont journalisées en warning (non bloquantes) ; seule l'erreur d'enqueue est retournée.
+func PersistReportAndEnqueue(
+	ctx context.Context,
+	reportID int64,
+	ticket *moderation_models.ModerationTicketRecord,
+	queueName string,
+	priorityScore float64,
+	entity redis.EntityType,
+	action redis.ActionType,
+	payload any,
+	target redis.DBTarget,
+) error {
+	ticketErr, queueIndexErr, enqueueErr := redis.PersistReportAndEnqueue(
+		ctx,
+		reportID,
+		ticket,
+		queueName,
+		priorityScore,
+		0,
+		entity,
+		action,
+		payload,
+		target,
+	)
+	if ticketErr != nil {
+		numan_log.Warn(ctx).Err(ticketErr).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_cache_save_failed")
+	}
+	if queueIndexErr != nil {
+		numan_log.Warn(ctx).Err(queueIndexErr).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_queue_index_failed")
+	}
+	return enqueueErr
+}
+
 // RemoveTicketFromModerationQueue retire un ticket d'une sous-file ZSET spécifique.
 func RemoveTicketFromModerationQueue(ctx context.Context, queueName string, reportID int64) error {
 	if redis.ModerationQueues == nil {
@@ -87,22 +144,14 @@ func RemoveTicketFromModerationQueue(ctx context.Context, queueName string, repo
 	return redis.ModerationQueues.ZRem(ctx, queueName, member)
 }
 
-// RemoveTicketFromAllModerationQueues retire un ticket de toutes les sous-files ZSET de modération.
+// RemoveTicketFromAllModerationQueues retire un ticket de toutes les sous-files ZSET de modération en un seul pipeline.
 func RemoveTicketFromAllModerationQueues(ctx context.Context, reportID int64) error {
-	if redis.ModerationQueues == nil {
+	if !redis.ModerationQueues.IsReady() {
 		return nil
 	}
 	member := strconv.FormatInt(reportID, 10)
-	queues := []string{
-		variables.ModerationQueueActive,
-		variables.ModerationQueuePeerReview,
-		variables.ModerationQueueFinalVote,
-		variables.ModerationQueueAdmin,
-	}
-	for _, q := range queues {
-		if err := redis.ModerationQueues.ZRem(ctx, q, member); err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Str("queue", q).Msg("moderation_ticket_queue_remove_failed")
-		}
+	if err := redis.ModerationQueues.ZRemBatch(ctx, allModerationQueueNames, member); err != nil {
+		numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_queues_remove_batch_failed")
 	}
 	return nil
 }
@@ -243,7 +292,7 @@ func GetOrInitModeratorStats(ctx context.Context, userID int64, defaultGrade int
 		return nil, numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Cache ModeratorStats non initialisé", numan_error.New("ModeratorStats nil"))
 	}
 	var stats moderation_models.ModeratorStatsRecord
-	err := redis.ModeratorStats.GetObject(ctx, userID, &stats)
+	err := redis.ModeratorStats.GetObjectInt64(ctx, userID, &stats)
 	if err == nil && stats.UserID == userID {
 		return &stats, nil
 	}
@@ -288,7 +337,7 @@ func SaveModeratorStats(ctx context.Context, stats *moderation_models.ModeratorS
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Cache ModeratorStats non initialisé", numan_error.New("ModeratorStats nil"))
 	}
 	stats.UpdatedAt = domain.NowMillis()
-	if err := redis.ModeratorStats.SetObject(ctx, stats.UserID, stats); err != nil {
+	if err := redis.ModeratorStats.SetObjectInt64(ctx, stats.UserID, stats); err != nil {
 		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Impossible de sauvegarder les statistiques de gouvernance.", err)
 	}
 	return nil

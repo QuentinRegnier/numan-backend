@@ -2,14 +2,14 @@ package sync_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -35,36 +35,23 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		SettingsUpdated: false,
 	}
 
-	// ── ÉTAPE 1 : DELTA SYNC DU PROFIL UTILISATEUR (CASCADE L2 -> L3) ───────
-	// Note architecturale : Pas de L1 ici car le Speed Cache ne stocke pas les données privées (Email, Phone).
+	// ── LANCEMENT PARALLÈLE DES SETTINGS (indépendant du chargement profil) ──
+	var settingsPayload user_settings_models.UserSettingsPayload
+	var errSettings error
+	var settingsWG sync.WaitGroup
+	settingsWG.Add(1)
+	go func() {
+		defer settingsWG.Done()
+		settingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, callerID)
+	}()
 
-	userPayload, errMongo := mongo.MongoLoadUser(ctx, callerID, "", "", "")
-	if errMongo != nil && errMongo.Error() != "mongo: no documents in result" {
-		numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Msg("sync_identity_user_l2_read_failed")
-	}
+	// ── ÉTAPE 1 : DELTA SYNC DU PROFIL UTILISATEUR (CASCADE L1 UsersAuth -> L2 -> L3) ──
 
-	if userPayload.ID == 0 {
-		// FALLBACK L3 (PostgreSQL)
-		var errPg error
-		userPayload, errPg = postgres.FuncLoadUser(ctx, callerID, "", "", "")
-		if errPg != nil {
-			// Error already wrapped by postgres.FuncLoadUser; propagate it without wrapping again.
-			return output, errPg
-		}
-
-		if userPayload.ID == 0 {
-			// L'utilisateur n'existe vraiment pas dans le système.
-			return output, numan_error.NewNotFound(numan_error.CodeNotFound, "Profil introuvable.", nil)
-		}
-
-		// AUTO-GUÉRISON L3 -> L2 (Asynchrone via Worker)
-		// L'hydratation L1 du SpeedCache se fera automatiquement si l'utilisateur met à jour son profil plus tard.
-		go func(u auth_models.UserPayload) {
-			bgCtx := numan_log.DetachContext(ctx)
-			if errEnq := redis.EnqueueDB(bgCtx, u.ID, 0, redis.EntityUser, redis.ActionUpdate, u, redis.TargetMongo); errEnq != nil {
-				numan_log.Warn(bgCtx).Err(errEnq).Dep(numan_log.DepRedis).Action(numan_log.ActionSync).Msg("sync_identity_user_l2_heal_enqueue_failed")
-			}
-		}(userPayload)
+	userPayload, errUser := cache_service.GetUserAuthCascade(ctx, callerID)
+	if errUser != nil {
+		settingsWG.Wait()
+		// Error already wrapped by GetUserAuthCascade; propagate it without wrapping again.
+		return output, errUser
 	}
 
 	// Traitement du Profil si trouvé et mis à jour récemment
@@ -74,6 +61,23 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		userBadges := userPayload.Badges
 		if userBadges == nil {
 			userBadges = auth_models.UserBadges{}
+		}
+
+		var avatarView media_models.MediaView
+		var errMedia error
+		var isOnline bool
+
+		if userPayload.ProfilePictureID > 0 {
+			var mediaWG sync.WaitGroup
+			mediaWG.Add(1)
+			go func(mediaID, ownerID int64) {
+				defer mediaWG.Done()
+				avatarView, errMedia = media_service.GenerateMediaViewCascade(ctx, mediaID, ownerID, 0, callerID)
+			}(userPayload.ProfilePictureID, userPayload.ID)
+			isOnline = cache_service.IsUserOnline(ctx, userPayload.ID) // O(1) L1 Call
+			mediaWG.Wait()
+		} else {
+			isOnline = cache_service.IsUserOnline(ctx, userPayload.ID) // O(1) L1 Call
 		}
 
 		// MAPPING SÉCURISÉ : On transfère uniquement les champs publics et autorisés au client
@@ -96,20 +100,17 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 			Badges:           userBadges,
 			CreatedAt:        userPayload.CreatedAt,
 			UpdatedAt:        userPayload.UpdatedAt,
-			IsOnline:         cache_service.IsUserOnline(ctx, userPayload.ID), // O(1) L1 Call
+			IsOnline:         isOnline,
 		}
 
 		// HYDRATATION DE L'AVATAR (Composition par Valeur avec HMAC de sécurité)
-		if userPayload.ProfilePictureID > 0 {
-			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, userPayload.ID, 0, callerID); errMedia == nil {
-				output.Avatar = mediaView
-			}
+		if userPayload.ProfilePictureID > 0 && errMedia == nil {
+			output.Avatar = avatarView
 		}
 	}
 
-	// ── ÉTAPE 2 : DELTA SYNC DES PARAMÈTRES (CASCADE COMPLÈTE EXISTANTE) ────
-
-	settingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID)
+	// ── ÉTAPE 2 : RÉCUPÉRATION DES PARAMÈTRES CHARGÉS EN PARALLÈLE ──────────
+	settingsWG.Wait()
 	if errSettings != nil {
 		// On loggue, mais on ne fait pas crasher l'identité entière pour un échec de settings.
 		numan_log.Warn(ctx).Err(errSettings).Msg("sync_identity_settings_load_failed")

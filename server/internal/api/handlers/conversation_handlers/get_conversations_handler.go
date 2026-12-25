@@ -1,6 +1,7 @@
 package conversation_handlers
 
 import (
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -78,7 +79,7 @@ func GetConversationsHandler(c *gin.Context) {
 
 	// 2. Récupération du joli JSON
 	var input conversation_models.GetConversationsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := jsoncodec.BindJSON(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou tableau vide.", err))
 		return
 	}
@@ -91,5 +92,5 @@ func GetConversationsHandler(c *gin.Context) {
 	}
 
 	// 4. Renvoi du tableau
-	c.JSON(http.StatusOK, views)
+	jsoncodec.WriteJSON(c, http.StatusOK, views)
 }

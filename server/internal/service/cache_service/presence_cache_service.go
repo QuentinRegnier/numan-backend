@@ -47,12 +47,25 @@ func MarkUserOnline(ctx context.Context, userID int64) error {
 
 // IsUserOnline vérifie instantanément si un utilisateur est connecté sur n'importe quelle instance (O(1)).
 func IsUserOnline(ctx context.Context, userID int64) bool {
-	isOnline, errRedis := redis.Presence.Exists(ctx, userID)
+	isOnline, errRedis := redis.Presence.ExistsInt64(ctx, userID)
 	if errRedis != nil {
 		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("presence_check_l1_failed")
 		return false // En cas de doute ou de panne cache, on considère hors-ligne
 	}
 	return isOnline
+}
+
+// AreUsersOnlineSlice vérifie la présence d'un lot d'utilisateurs en 1 RTT sans allocation de map ni copie des valeurs.
+func AreUsersOnlineSlice(ctx context.Context, userIDs []int64) []bool {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	found, errRedis := redis.Presence.MGetExistsInt64(ctx, userIDs)
+	if errRedis != nil {
+		numan_log.Warn(ctx).Err(errRedis).Dep(numan_log.DepRedis).Msg("presence_batch_check_l1_failed")
+		return make([]bool, len(userIDs))
+	}
+	return found
 }
 
 // AreUsersOnline récupère le statut de présence d'un lot d'utilisateurs en O(1) réseau.

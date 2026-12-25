@@ -1,0 +1,13 @@
+========================================================================================================================
+  STRESS BENCHMARK REPORT — message_handlers (modes: redis, mongo, postgres)
+  Date: 2026-12-25T22:43:11+01:00
+========================================================================================================================
+Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+BenchmarkStressGetMessages_Redis             | POST /messages/get           | redis    | 300 msgs     |      364 |       843817 |     0.8438 |     144769 |        792
+BenchmarkStressGetMessages_Mongo             | POST /messages/get           | mongo    | 300 msgs     |      130 |      2431412 |     2.4314 |     239453 |       2188
+BenchmarkStressGetMessages_Postgres          | POST /messages/get           | postgres | 300 msgs     |       86 |      3375329 |     3.3753 |     240559 |       2382
+BenchmarkStressGetMessageReactions_Redis     | POST /messages/reactions/list | redis    | 120 reacts   |      321 |       878184 |     0.8782 |     157089 |        868
+BenchmarkStressGetMessageReactions_Mongo     | POST /messages/reactions/list | mongo    | 120 reacts   |      118 |      2582982 |     2.5830 |     320765 |       2062
+BenchmarkStressGetMessageReactions_Postgres  | POST /messages/reactions/list | postgres | 120 reacts   |       82 |      3440063 |     3.4401 |     325359 |       2738
+========================================================================================================================

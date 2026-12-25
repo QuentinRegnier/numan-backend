@@ -34,10 +34,13 @@ func BenchmarkRefreshJWT(b *testing.B) {
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-security-handlers")
 	gin.SetMode(gin.TestMode)
 	_ = pkg.InitSnowflake(1)
-	test.SetupTestRedisTB(b)
+	env := test.SetupRealBenchEnvTB(b)
+	ctx := context.Background()
+	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
+	env.SeedRealDataset(b, ctx, ds)
 
+	userID := ds.PrimaryUserID
 	const (
-		userID        = int64(7001)
 		deviceID      = "fid-bench-jwt-1"
 		masterToken   = "master-bench-jwt-1"
 		currentSecret = "secret-bench-jwt-1"
@@ -70,7 +73,6 @@ func BenchmarkRefreshJWT(b *testing.B) {
 	ts := fmt.Sprintf("%d", domain.TimeToSeconds(now))
 	dummyReq := httptest.NewRequest(http.MethodPost, "/refresh/jwt", bytes.NewReader(body))
 	sig := signBenchReq(dummyReq, body, ts, currentSecret)
-	ctx := context.Background()
 
 	b.ReportAllocs()
 	b.ResetTimer()

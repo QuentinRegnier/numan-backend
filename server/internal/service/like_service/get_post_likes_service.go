@@ -2,9 +2,11 @@ package like_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/like_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -117,15 +119,26 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 			return like_models.GetPostLikesOutput{}, errPg
 		}
 
-		for _, likePayload := range likesFromPostgres {
-			userIDsThatLiked = append(userIDsThatLiked, likePayload.UserID)
-
-			go func(l like_models.LikePayload) {
+		if len(likesFromPostgres) > 0 {
+			userIDsThatLiked = make([]int64, 0, len(likesFromPostgres))
+			l2Items := make([]redis.EnqueueItem, 0, len(likesFromPostgres))
+			for _, likePayload := range likesFromPostgres {
+				userIDsThatLiked = append(userIDsThatLiked, likePayload.UserID)
+				l2Items = append(l2Items, redis.EnqueueItem{
+					ID:           likePayload.ID,
+					PartitionKey: likePayload.TargetID,
+					Entity:       redis.EntityLike,
+					Action:       redis.ActionUpdate,
+					Data:         likePayload,
+					Target:       redis.TargetMongo,
+				})
+			}
+			go func(items []redis.EnqueueItem) {
 				bgCtx := numan_log.DetachContext(ctx)
-				if errQueue := redis.EnqueueDB(bgCtx, l.ID, l.TargetID, redis.EntityLike, redis.ActionUpdate, l, redis.TargetMongo); errQueue != nil {
-					numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).Entity("like", l.ID).PostID(l.TargetID).Action(numan_log.ActionHydrate).Msg("post_like_l2_rehydrate_enqueue_failed")
+				if errQueue := redis.EnqueueDBBatch(bgCtx, items); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).PostID(input.PostID).Count(len(items)).Action(numan_log.ActionHydrate).Msg("post_likes_l2_rehydrate_batch_enqueue_failed")
 				}
-			}(likePayload)
+			}(l2Items)
 		}
 	}
 
@@ -138,25 +151,59 @@ func GetPostLikes(ctx context.Context, input like_models.GetPostLikesInput) (lik
 		}, nil
 	}
 
-	var hydratedUsersList []auth_models.UserLiteView
+	var (
+		usersLiteSlice []lite_models.UserLiteRequest
+		usersOK        []bool
+		onlineFlags    []bool
+		wgHydrate      sync.WaitGroup
+	)
+	wgHydrate.Add(2)
+	go func() {
+		defer wgHydrate.Done()
+		usersLiteSlice, usersOK = cache_service.GetUsersLiteSlice(ctx, userIDsThatLiked)
+	}()
+	go func() {
+		defer wgHydrate.Done()
+		onlineFlags = cache_service.AreUsersOnlineSlice(ctx, userIDsThatLiked)
+	}()
+	wgHydrate.Wait()
 
-	for _, targetUserID := range userIDsThatLiked {
-
-		if userLiteData, errCache := cache_service.GetUserLite(ctx, targetUserID); errCache == nil {
-
-			var userAvatarView media_models.MediaView
-			if userLiteData.ProfilePictureID > 0 {
-				if generatedView, errMedia := media_service.GenerateMediaViewCascade(ctx, userLiteData.ProfilePictureID, targetUserID, 0, input.CallerID); errMedia == nil {
-					userAvatarView = generatedView
-				}
-			}
-
-			hydratedUsersList = append(hydratedUsersList, auth_models.UserLiteView{
-				User:     userLiteData,
-				Avatar:   userAvatarView,
-				IsOnline: cache_service.IsUserOnline(ctx, targetUserID),
+	avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(userIDsThatLiked))
+	avatarSlotByIdx := make([]int, len(userIDsThatLiked))
+	for i, targetUserID := range userIDsThatLiked {
+		avatarSlotByIdx[i] = -1
+		if usersOK[i] && usersLiteSlice[i].ProfilePictureID > 0 {
+			avatarSlotByIdx[i] = len(avatarReqs)
+			avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+				MediaID:  usersLiteSlice[i].ProfilePictureID,
+				AuthorID: targetUserID,
 			})
 		}
+	}
+
+	var avatarViews []media_models.MediaView
+	var avatarErrs []error
+	if len(avatarReqs) > 0 {
+		avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, input.CallerID)
+	}
+
+	hydratedUsersList := make([]auth_models.UserLiteView, 0, len(userIDsThatLiked))
+
+	for i := range userIDsThatLiked {
+		if !usersOK[i] {
+			continue
+		}
+
+		var userAvatarView media_models.MediaView
+		if slot := avatarSlotByIdx[i]; slot >= 0 && slot < len(avatarErrs) && avatarErrs[slot] == nil {
+			userAvatarView = avatarViews[slot]
+		}
+
+		hydratedUsersList = append(hydratedUsersList, auth_models.UserLiteView{
+			User:     usersLiteSlice[i],
+			Avatar:   userAvatarView,
+			IsOnline: onlineFlags[i],
+		})
 	}
 
 	return like_models.GetPostLikesOutput{

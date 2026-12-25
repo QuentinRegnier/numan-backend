@@ -152,6 +152,12 @@ func NewMockRowsWithErr(cols []string, rows [][]driver.Value, errOnNext error) d
 // SetupMockDB replaces infradb.PostgresDB and infradb.PostgresReadDB with a shared mock database and returns a cleanup function.
 func SetupMockDB(t *testing.T, onQuery queryHandler, onExec execHandler) (*sql.DB, func()) {
 	t.Helper()
+	return SetupMockDBTB(t, onQuery, onExec)
+}
+
+// SetupMockDBTB replaces infradb.PostgresDB and infradb.PostgresReadDB with a shared mock database for tests and benchmarks.
+func SetupMockDBTB(tb testing.TB, onQuery queryHandler, onExec execHandler) (*sql.DB, func()) {
+	tb.Helper()
 	origDB := infradb.PostgresDB
 	origReadDB := infradb.PostgresReadDB
 
@@ -170,7 +176,7 @@ func SetupMockDB(t *testing.T, onQuery queryHandler, onExec execHandler) (*sql.D
 		infradb.PostgresDB = origDB
 		infradb.PostgresReadDB = origReadDB
 	}
-	t.Cleanup(cleanup)
+	tb.Cleanup(cleanup)
 	return db, cleanup
 }
 

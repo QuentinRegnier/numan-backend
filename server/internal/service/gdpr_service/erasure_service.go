@@ -2,8 +2,9 @@ package gdpr_service
 
 import (
 	"context"
-	"encoding/json"
+	json "github.com/goccy/go-json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -116,22 +117,8 @@ func RequestAccountDeletionService(
 		return gdpr_models.DeleteAccountRequestOutput{}, errCreate
 	}
 
-	// 5. Immediately deactivate account + revoke ALL L3 sessions (Art. 19 Firebase tokens) + purge L1 visibility + WS kick
-	if errDeact := postgres.FuncSetUserDeactivated(ctx, userID, true, nowMs); errDeact != nil {
-		numan_log.Warn(ctx).Err(errDeact).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg("gdpr_delete_request_user_deactivate_failed")
-	}
-	revokedPG, errRev := postgres.FuncDeleteAllUserSessionsPG(ctx, userID)
-	if errRev != nil {
-		numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg("gdpr_delete_request_sessions_revoke_failed")
-	}
-	if errPurge := cache_service.PurgeAllUserDataFromL1(ctx, userID, userPayload.Username, cache_service.UserL1PurgeOptions{
-		SessionIDs:      sessionIDs,
-		FirebaseIDs:     firebaseIDs,
-		NotifyWebSocket: true,
-		WebSocketReason: "account_deletion_requested",
-	}); errPurge != nil {
-		numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("gdpr_delete_request_l1_purge_failed")
-	}
+	// 5. Immediately deactivate account + revoke ALL L3 sessions + purge L1 visibility + WS kick in parallel
+	revokedPG, _ := deactivateRevokeAndPurgeAccount(ctx, userID, userPayload.Username, nowMs, sessionIDs, firebaseIDs, "account_deletion_requested", "gdpr_delete_request")
 
 	// 6. Asynchronous LCEN technical log (PostgreSQL ONLY)
 	compliance_service.RecordLCENEvent(ctx, userID, 0, compliance_models.LCENActionAccountClose, compliance_models.LCENEntityUser, userID)
@@ -340,20 +327,7 @@ func AdminForceErasureService(
 		return gdpr_models.AdminForceErasureOutput{}, errCreate
 	}
 
-	if errDeact := postgres.FuncSetUserDeactivated(ctx, input.UserID, true, nowMs); errDeact != nil {
-		numan_log.Warn(ctx).Err(errDeact).Dep(numan_log.DepPostgres).TargetUserID(input.UserID).Msg("gdpr_admin_erasure_user_deactivate_failed")
-	}
-	if _, errRev := postgres.FuncDeleteAllUserSessionsPG(ctx, input.UserID); errRev != nil {
-		numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepPostgres).TargetUserID(input.UserID).Msg("gdpr_admin_erasure_sessions_revoke_failed")
-	}
-	if errPurge := cache_service.PurgeAllUserDataFromL1(ctx, input.UserID, userPayload.Username, cache_service.UserL1PurgeOptions{
-		SessionIDs:      sessionIDs,
-		FirebaseIDs:     firebaseIDs,
-		NotifyWebSocket: true,
-		WebSocketReason: "admin_gdpr_erasure",
-	}); errPurge != nil {
-		numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(input.UserID).Msg("gdpr_admin_erasure_l1_purge_failed")
-	}
+	deactivateRevokeAndPurgeAccount(ctx, input.UserID, userPayload.Username, nowMs, sessionIDs, firebaseIDs, "admin_gdpr_erasure", "gdpr_admin_erasure")
 	compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionAccountClose, compliance_models.LCENEntityUser, input.UserID)
 
 	return gdpr_models.AdminForceErasureOutput{
@@ -437,13 +411,21 @@ func AdminExportRequisitionService(
 	var lcenLogs []compliance_models.LCENActivityLogPayload
 	var holds []compliance_models.LegalHoldRecord
 	if targetUserID > 0 {
-		var errLogs error
-		lcenLogs, errLogs = postgres.FuncQueryLCENActivityLogs(ctx, targetUserID, input.FromMs, input.ToMs, logsLimit)
+		var errLogs, errHolds error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			lcenLogs, errLogs = postgres.FuncQueryLCENActivityLogs(ctx, targetUserID, input.FromMs, input.ToMs, logsLimit)
+		}()
+		go func() {
+			defer wg.Done()
+			holds, errHolds = postgres.FuncListActiveLegalHoldsForUser(ctx, targetUserID)
+		}()
+		wg.Wait()
 		if errLogs != nil {
 			return gdpr_models.AdminRequisitionExportOutput{}, errLogs
 		}
-		var errHolds error
-		holds, errHolds = postgres.FuncListActiveLegalHoldsForUser(ctx, targetUserID)
 		if errHolds != nil {
 			return gdpr_models.AdminRequisitionExportOutput{}, errHolds
 		}
@@ -514,51 +496,46 @@ func AdminReplayErasuresService(
 	}
 
 	nowMs := domain.NowMillis()
-	for _, item := range completed {
-		exists, errExists := postgres.FuncCheckUserExistsPG(ctx, item.UserID)
+	if len(completed) > 0 {
+		userIDs := make([]int64, len(completed))
+		for i, item := range completed {
+			userIDs[i] = item.UserID
+		}
+		existingUsers, errExists := postgres.FuncCheckUsersExistPG(ctx, userIDs)
 		if errExists != nil {
 			return out, errExists
 		}
-		if !exists {
-			out.AlreadyPurgedCount++
-			continue
-		}
-		out.RequeuedCount++
-		out.RequeuedUserIDs = append(out.RequeuedUserIDs, item.UserID)
-
-		if input.DryRun {
-			continue
-		}
-
-		replayRec := compliance_models.ErasureRequestRecord{
-			ID:           pkg.SafeGenerateID(),
-			UserID:       item.UserID,
-			EmailSHA256:  item.EmailSHA256,
-			RequestType:  compliance_models.ErasureTypeAdminForced,
-			State:        compliance_models.ErasureStateRequested,
-			GraceUntilMs: nowMs,
-			RequestedBy:  adminID,
-			Reason:       "Post-backup DR non-resurrection replay: " + input.LegalBasisRef,
-			CreatedAt:    nowMs,
-			UpdatedAt:    nowMs,
-		}
-		if errIns := postgres.FuncCreateErasureRequest(ctx, replayRec); errIns != nil {
-			// Ignore duplicate active erasure request cleanly
-			if appErr, ok := numan_error.AsAppError(errIns); !ok || appErr.Code != numan_error.CodeErasureAlreadyPending {
-				return out, errIns
+		for _, item := range completed {
+			if !existingUsers[item.UserID] {
+				out.AlreadyPurgedCount++
+				continue
 			}
-		}
-		if errDeact := postgres.FuncSetUserDeactivated(ctx, item.UserID, true, nowMs); errDeact != nil {
-			numan_log.Warn(ctx).Err(errDeact).Dep(numan_log.DepPostgres).TargetUserID(item.UserID).Msg("gdpr_replay_erasure_user_deactivate_failed")
-		}
-		if _, errRev := postgres.FuncDeleteAllUserSessionsPG(ctx, item.UserID); errRev != nil {
-			numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepPostgres).TargetUserID(item.UserID).Msg("gdpr_replay_erasure_sessions_revoke_failed")
-		}
-		if errPurge := cache_service.PurgeAllUserDataFromL1(ctx, item.UserID, "", cache_service.UserL1PurgeOptions{
-			NotifyWebSocket: true,
-			WebSocketReason: "dr_erasure_replay",
-		}); errPurge != nil {
-			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(item.UserID).Msg("gdpr_replay_erasure_l1_purge_failed")
+			out.RequeuedCount++
+			out.RequeuedUserIDs = append(out.RequeuedUserIDs, item.UserID)
+
+			if input.DryRun {
+				continue
+			}
+
+			replayRec := compliance_models.ErasureRequestRecord{
+				ID:           pkg.SafeGenerateID(),
+				UserID:       item.UserID,
+				EmailSHA256:  item.EmailSHA256,
+				RequestType:  compliance_models.ErasureTypeAdminForced,
+				State:        compliance_models.ErasureStateRequested,
+				GraceUntilMs: nowMs,
+				RequestedBy:  adminID,
+				Reason:       "Post-backup DR non-resurrection replay: " + input.LegalBasisRef,
+				CreatedAt:    nowMs,
+				UpdatedAt:    nowMs,
+			}
+			if errIns := postgres.FuncCreateErasureRequest(ctx, replayRec); errIns != nil {
+				// Ignore duplicate active erasure request cleanly
+				if appErr, ok := numan_error.AsAppError(errIns); !ok || appErr.Code != numan_error.CodeErasureAlreadyPending {
+					return out, errIns
+				}
+			}
+			deactivateRevokeAndPurgeAccount(ctx, item.UserID, "", nowMs, nil, nil, "dr_erasure_replay", "gdpr_replay_erasure")
 		}
 	}
 
@@ -570,4 +547,51 @@ func AdminReplayErasuresService(
 		Msg("gdpr_dr_erasure_replay_executed")
 
 	return out, nil
+}
+
+// deactivateRevokeAndPurgeAccount executes L3 deactivation, L3 session revocation, and L1 cache/WebSocket purge concurrently.
+func deactivateRevokeAndPurgeAccount(
+	ctx context.Context,
+	userID int64,
+	username string,
+	nowMs int64,
+	sessionIDs []int64,
+	firebaseIDs []string,
+	wsReason string,
+	logPrefix string,
+) (int64, error) {
+	var errDeact, errRev, errPurge error
+	var revokedPG int64
+
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		errDeact = postgres.FuncSetUserDeactivated(ctx, userID, true, nowMs)
+	}()
+	go func() {
+		defer wg.Done()
+		revokedPG, errRev = postgres.FuncDeleteAllUserSessionsPG(ctx, userID)
+	}()
+	go func() {
+		defer wg.Done()
+		errPurge = cache_service.PurgeAllUserDataFromL1(ctx, userID, username, cache_service.UserL1PurgeOptions{
+			SessionIDs:      sessionIDs,
+			FirebaseIDs:     firebaseIDs,
+			NotifyWebSocket: true,
+			WebSocketReason: wsReason,
+		})
+	}()
+	wg.Wait()
+
+	if errDeact != nil {
+		numan_log.Warn(ctx).Err(errDeact).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg(logPrefix + "_user_deactivate_failed")
+	}
+	if errRev != nil {
+		numan_log.Warn(ctx).Err(errRev).Dep(numan_log.DepPostgres).TargetUserID(userID).Msg(logPrefix + "_sessions_revoke_failed")
+	}
+	if errPurge != nil {
+		numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(userID).Msg(logPrefix + "_l1_purge_failed")
+	}
+	return revokedPG, errDeact
 }
