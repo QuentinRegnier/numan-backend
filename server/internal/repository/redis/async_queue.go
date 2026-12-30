@@ -66,6 +66,7 @@ const (
 	EntityLegalHold          EntityType = "LegalHolds"
 	EntityErasureRequest     EntityType = "ErasureRequests"
 	EntityWatermarkDelivery  EntityType = "WatermarkDeliveries"
+	EntityInteractionEvent   EntityType = "InteractionEvents"
 )
 
 // DBTarget : Bitmask pour savoir où envoyer (Mongo, Postgres, ou les deux)

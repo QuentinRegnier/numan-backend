@@ -89,5 +89,34 @@ func TestBanEvasionCacheService_L1AndL3Rehydration(t *testing.T) {
 		c2, err := RecordAndCountSignupVelocity(ctx, "subnet:198.51.100.0/24", "u2", time.Hour)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), c2)
+
+		riskRes := EvaluateSignupRiskRedis(ctx, "198.51.100.0/24", "ua-hash-1", "u3", time.Hour)
+		require.NoError(t, riskRes.SubnetErr)
+		require.NoError(t, riskRes.UAErr)
+		assert.Equal(t, int64(3), riskRes.SubnetCount)
+		assert.Equal(t, int64(1), riskRes.UACount)
+		assert.True(t, riskRes.RecentBanSubnet)
+	})
+
+	t.Run("signup_cascade_combined_l3_rehydrates_banned_device", func(t *testing.T) {
+		calls := 0
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			calls++
+			assert.Contains(t, query, "moderation.func_is_identity_banned")
+			assert.Contains(t, query, "moderation.func_is_device_banned")
+			return test.NewMockRows(
+				[]string{"identity_banned", "device_banned"},
+				[][]driver.Value{{false, true}},
+			), nil
+		}, nil)
+
+		sig, banned := CheckSignupBansCascade(ctx, "clean-e", "clean-p", variables.BannedDeviceTypeFirebase, "banned-dev-l3")
+		assert.True(t, banned)
+		assert.Equal(t, "firebase_installation_id", sig)
+		assert.Equal(t, 1, calls)
+
+		isMember, err := redis.BanEvasionIdentityBlacklist.SIsMember(ctx, variables.BanEvasionSetDevice, "banned-dev-l3")
+		require.NoError(t, err)
+		assert.True(t, isMember)
 	})
 }

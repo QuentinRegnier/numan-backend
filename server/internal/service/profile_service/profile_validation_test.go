@@ -4,13 +4,19 @@ import (
 	"context"
 	"database/sql/driver"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/profile_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/profile_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -104,5 +110,44 @@ func TestGetProfile_SecurityAndErrorPropagation(t *testing.T) {
 
 		_, err := profile_service.GetProfile(ctx, 10, profile_models.GetProfileInput{})
 		assertProfileAppErrorNotDoubleWrapped(t, err, http.StatusInternalServerError, numan_error.CodeDatabaseError)
+	})
+
+	t.Run("overlapped combined interactions query populates LikedPostIDs and SavedPostIDs", func(t *testing.T) {
+		test.SetupTestRedis(t)
+		nowMs := domain.NowMillis()
+		require.NoError(t, cache_service.SetUserAuthInCache(ctx, auth_models.UserPayload{
+			ID: 55, Username: "bob", Email: "bob@numan.app", PasswordHash: "hash", CreatedAt: nowMs, UpdatedAt: nowMs,
+		}))
+		require.NoError(t, object_cache_service.SetUserSettings(ctx, user_settings_models.UserSettingsPayload{
+			ID: 55, UserID: 55, CreatedAt: nowMs, UpdatedAt: nowMs,
+		}))
+		require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
+			ID: 701, UserID: 55, Content: "Post 1", Visibility: variables.PostVisibilityAll, CreatedAt: nowMs, UpdatedAt: nowMs,
+		}))
+		require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
+			ID: 702, UserID: 55, Content: "Post 2", Visibility: variables.PostVisibilityAll, CreatedAt: nowMs - 1000, UpdatedAt: nowMs - 1000,
+		}))
+		require.NoError(t, repoRedis.UserTimeline.ZAdd(ctx, int64(55), float64(nowMs), strconv.FormatInt(701, 10)))
+		require.NoError(t, repoRedis.UserTimeline.ZAdd(ctx, int64(55), float64(nowMs-1000), strconv.FormatInt(702, 10)))
+
+		_, cleanup := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			if strings.Contains(query, "func_check_user_post_interactions_batch") {
+				return test.NewMockRows(
+					[]string{"kind", "post_id"},
+					[][]driver.Value{
+						{int64(0), int64(701)},
+						{int64(1), int64(702)},
+					},
+				), nil
+			}
+			return test.NewMockRows([]string{"id"}, nil), nil
+		}, nil)
+		defer cleanup()
+
+		out, err := profile_service.GetProfile(ctx, 55, profile_models.GetProfileInput{TargetID: 55, Limit: 2})
+		require.NoError(t, err)
+		assert.Equal(t, []int64{701}, out.LikedPostIDs)
+		assert.Equal(t, []int64{702}, out.SavedPostIDs)
+		require.Len(t, out.Posts, 2)
 	})
 }

@@ -95,7 +95,7 @@ func LeaveConversationHandler(c *gin.Context) {
 	}
 
 	var input conversation_models.LeaveConversationInput
-	if err := jsoncodec.BindJSON(c, &input); err != nil {
+	if err := pkg.BindJSONPooled(c, &input); err != nil || input.ConversationID == 0 {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou conversation_id manquant.", err))
 		return
 	}

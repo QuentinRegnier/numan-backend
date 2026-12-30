@@ -203,17 +203,34 @@ func HasUserReposted(ctx context.Context, originalPostID, userID int64) bool {
 	return false
 }
 
-// HasUserRepostedBatch vérifie en 1 seul RTT pipeline (SISMEMBER) si userID a republié chacun des originalPostIDs.
+// HasUserRepostedSlice vérifie en 1 seul RTT (EVALSHA / pipeline slab) si userID a republié
+// chacun des originalPostIDs et retourne une tranche []bool alignée 1:1 sans allocation de map.
+func HasUserRepostedSlice(ctx context.Context, originalPostIDs []int64, userID int64) []bool {
+	n := len(originalPostIDs)
+	if n == 0 {
+		return nil
+	}
+	flags := make([]bool, n)
+	if userID <= 0 || redis.PostRepostsSet == nil || !redis.PostRepostsSet.IsReady() {
+		return flags
+	}
+	res, err := redis.PostRepostsSet.SIsMemberSameMemberBatchInt64(ctx, originalPostIDs, userID)
+	if err != nil {
+		for i, pid := range originalPostIDs {
+			flags[i] = HasUserReposted(ctx, pid, userID)
+		}
+		return flags
+	}
+	return res
+}
+
+// HasUserRepostedBatch vérifie en 1 seul RTT (EVALSHA / pipeline slab) si userID a republié chacun des originalPostIDs.
 func HasUserRepostedBatch(ctx context.Context, originalPostIDs []int64, userID int64) map[int64]bool {
 	out := make(map[int64]bool, len(originalPostIDs))
 	if userID <= 0 || len(originalPostIDs) == 0 || redis.PostRepostsSet == nil || !redis.PostRepostsSet.IsReady() {
 		return out
 	}
-	checks := make([]redis.SetMemberCheck, len(originalPostIDs))
-	for i, pid := range originalPostIDs {
-		checks[i] = redis.SetMemberCheck{Key: pid, Member: userID}
-	}
-	flags, err := redis.PostRepostsSet.SIsMemberBatch(ctx, checks)
+	flags, err := redis.PostRepostsSet.SIsMemberSameMemberBatchInt64(ctx, originalPostIDs, userID)
 	if err != nil {
 		for _, pid := range originalPostIDs {
 			out[pid] = HasUserReposted(ctx, pid, userID)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
@@ -33,8 +34,8 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 		return member_models.PromoteMemberOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DÉCIDEUR & CIBLE (BATCH L1) ──────────
-	callerMemberPayload, errSecurity, targetMemberPayload, errTargetSecurity := resolveActiveCallerAndTargetMembers(ctx, input.ConversationID, callerID, input.TargetUserID)
+	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS DU DÉCIDEUR, CIBLE & CONVERSATION (BATCH L1) ──
+	callerMemberPayload, errSecurity, targetMemberPayload, errTargetSecurity, convPayload, convFound := ResolveActiveCallerAndTargetMembersForMutation(ctx, input.ConversationID, callerID, input.TargetUserID)
 	if errSecurity != nil {
 		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
 		return member_models.PromoteMemberOutput{}, errSecurity
@@ -68,11 +69,7 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 		return member_models.PromoteMemberOutput{}, err
 	}
 
-	// ── ÉTAPE 4 : MISE À JOUR SYNCHRONE (OBJECT ET SPEED CACHE L1) ──────────
-
-	if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
-		numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_object_cache_update_failed")
-	}
+	// ── ÉTAPE 4 & 5 : ÉCRITURES L1 + ENQUEUE + ACTIVITY FUSIONNÉES EN 1 RTT ─
 
 	liteMemberRequest := lite_models.MemberLiteRequest{
 		ConversationID:    targetMemberPayload.ConversationID,
@@ -84,24 +81,68 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 		LastReadMessageID: targetMemberPayload.LastReadMessageID,
 		JoinedAt:          targetMemberPayload.JoinedAt,
 	}
-	if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false); errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_speed_cache_update_failed")
+
+	enqueueItem := redis.EnqueueItem{
+		ID:           targetMemberPayload.ID,
+		PartitionKey: input.ConversationID,
+		Entity:       redis.EntityMembers,
+		Action:       redis.ActionUpdate,
+		Data:         targetMemberPayload,
+		Target:       redis.TargetAll,
 	}
 
-	// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
+	writeRes, errPipe := cache_service.ApplyMemberMutationCoreCacheAndEnqueue(ctx, cache_service.MemberMutationWriteOpts{
+		MemberPayload:             targetMemberPayload,
+		MemberLite:                liteMemberRequest,
+		UpdateParticipants:        true,
+		Active:                    true,
+		InboxActivityUserID:       callerID,
+		TargetInboxActivityUserID: targetMemberPayload.UserID,
+		Enqueue:                   &enqueueItem,
+		WriteObjectMember:         true,
+	})
+	if errPipe != nil {
+		if writeRes.EnqueueErr != nil {
+			// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+			return member_models.PromoteMemberOutput{}, writeRes.EnqueueErr
+		}
+		return member_models.PromoteMemberOutput{}, numan_error.NewInternal(errPipe)
+	}
 
-	errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, input.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
-	if errQueue != nil {
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-		return member_models.PromoteMemberOutput{}, errQueue
+	if writeRes.ObjectMemberErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.ObjectMemberErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_object_cache_update_failed")
+	} else if !writeRes.WroteObjectMember {
+		if errSetObj := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errSetObj != nil {
+			numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_object_cache_update_failed")
+		}
+	}
+	if writeRes.SpeedCacheErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.SpeedCacheErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Action(numan_log.ActionUpdate).Msg("member_promote_speed_cache_update_failed")
+	}
+
+	latestActivityTimestampMs := writeRes.NowMs
+	if writeRes.InboxActivityErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.InboxActivityErr).Dep(numan_log.DepRedis).TargetUserID(callerID).Msg("inbox_activity_timestamp_update_failed")
+		latestActivityTimestampMs = -1
+	}
+
+	if writeRes.EnqueueErr != nil {
+		// Error already wrapped by EnqueueDB; propagate it without wrapping again.
+		return member_models.PromoteMemberOutput{}, writeRes.EnqueueErr
 	}
 
 	// ── ÉTAPE 6 : MESSAGE SYSTÈME ET DIFFUSION WEBSOCKET (ASYNCHRONE) ────────
 
-	go func() {
+	hasConv := convFound && convPayload.ID != 0
+	var convCopy conversation_models.ConversationPayload
+	if hasConv {
+		convCopy = convPayload
+	}
+
+	go func(hasConv bool, conv conversation_models.ConversationPayload) {
 		bgCtx := numan_log.DetachContext(ctx)
 
-		callerUsername, targetUsername := resolveActorAndTargetUsernames(bgCtx, callerID, input.TargetUserID)
+		callerIdentity, targetIdentity := ResolveActorAndTargetIdentities(bgCtx, callerID, input.TargetUserID)
 		systemMessageInput := message_models.CreateMessageInput{
 			MessageType: variables.MessageTypeSystem,
 			Content:     "",
@@ -109,27 +150,31 @@ func PromoteMember(ctx context.Context, callerID int64, input member_models.Prom
 				"sys_action": variables.SysActionMemberPromoted,
 				"actor": map[string]any{
 					"id":       callerID,
-					"username": callerUsername,
+					"username": callerIdentity.Username,
 				},
 				"target": map[string]any{
 					"id":       input.TargetUserID,
-					"username": targetUsername,
+					"username": targetIdentity.Username,
 				},
 			},
 		}
-		if _, errSysMsg := message_service.CreateMessage(bgCtx, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-			numan_log.Warn(bgCtx).Err(errSysMsg).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Msg("member_promoted_system_message_failed")
-		}
 
-		errBroadcast := realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.promoted", targetMemberPayload)
+		var convPtr *conversation_models.ConversationPayload
+		if hasConv {
+			convPtr = &conv
+		}
+		message_service.CreateSystemMessagePreloadedWithConvType(bgCtx, callerID, input.ConversationID, systemMessageInput, callerMemberPayload, convPtr, &callerIdentity, true)
+
+		var errBroadcast error
+		if hasConv {
+			errBroadcast = realtime_service.BroadcastToConversationWithTypeAndParticipants(bgCtx, input.ConversationID, conv.Type, "member.promoted", targetMemberPayload, nil)
+		} else {
+			errBroadcast = realtime_service.BroadcastToConversation(bgCtx, input.ConversationID, "member.promoted", targetMemberPayload)
+		}
 		if errBroadcast != nil {
 			numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(targetMemberPayload.UserID).Msg("member_promoted_ws_broadcast_failed")
 		}
-	}()
-
-	// ── ÉTAPE 8 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
+	}(hasConv, convCopy)
 
 	return member_models.PromoteMemberOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

@@ -2,6 +2,7 @@ package sync_service
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
@@ -32,42 +33,69 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 		return sync_models.SyncMessagesOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : CONTRÔLE D'ACCÈS ZERO-TRUST (CASCADE) ─────────────────────
-
-	_, errSecurity := security_service.LeftMember(ctx, input.ConversationID, callerID)
-	if errSecurity != nil {
-		// Error already wrapped by security_service.LeftMember; propagate it without wrapping again.
-		return sync_models.SyncMessagesOutput{}, errSecurity
+	limit := input.Limit
+	if limit <= 0 {
+		limit = sync_models.SyncMessagesDefaultLimit
+	}
+	if limit > sync_models.SyncMessagesMaxLimit {
+		limit = sync_models.SyncMessagesMaxLimit
 	}
 
-	// ── ÉTAPE 2 : RÉCUPÉRATION DES ID MUTÉS (O(log N) RAM L1) ───────────────
+	// ── VAGUE 1 (1 RTT) : MEMBRE L1 + CONVERSATION L1 + LEDGER PAGINÉ (CURSEUR COMPOSÉ ts+id) ──
 
-	modifiedMessageIDs, errCache := cache_service.GetModifiedMessageIDs(ctx, input.ConversationID, input.SinceMs)
-	if errCache != nil {
-		// Error already wrapped by cache_service.GetModifiedMessageIDs; propagate it without wrapping again.
-		return sync_models.SyncMessagesOutput{}, errCache
+	initL1 := object_cache_service.GetSyncMessagesInitPaginatedL1(
+		ctx,
+		input.ConversationID,
+		callerID,
+		input.SinceMs,
+		input.Cursor.TimestampMs,
+		input.Cursor.MessageID,
+		input.Cursor.Valid,
+		limit,
+	)
+
+	// Contrôle d'accès Zero-Trust STRICT avant toute exploitation du Ledger.
+	if initL1.MemberOK {
+		if initL1.Member.Role < variables.MemberRoleNormal {
+			return sync_models.SyncMessagesOutput{}, numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : vous êtes banni ou ne faites plus partie de cette conversation.", nil)
+		}
+	} else {
+		if _, errSecurity := security_service.LeftMemberSkipL1(ctx, input.ConversationID, callerID); errSecurity != nil {
+			// Error already wrapped by security_service.LeftMemberSkipL1; propagate it without wrapping again.
+			return sync_models.SyncMessagesOutput{}, errSecurity
+		}
 	}
 
+	if initL1.LedgerErr != nil {
+		return sync_models.SyncMessagesOutput{}, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Erreur lors de la lecture du ConvMessageLedger",
+			initL1.LedgerErr,
+		)
+	}
+
+	modifiedMessageIDs := initL1.ModifiedMessageIDs
 	if len(modifiedMessageIDs) == 0 {
 		return sync_models.SyncMessagesOutput{
 			Messages: make([]message_models.MessageView, 0),
 		}, nil
 	}
 
-	// ── ÉTAPE 3 : RÉCUPÉRATION MASSIVE DES MESSAGES (L1 -> L3) ──────────────
-
-	// On récupère le type de la conversation pour le formatage des avatars Twitch.
-	conversationPayload, errConv := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
-	if errConv != nil {
-		numan_log.Warn(ctx).Err(errConv).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("sync_messages_conv_meta_read_failed")
+	// Métadonnées conversation déjà lues en Vague 1 (pour le formatage des avatars Twitch).
+	conversationPayload := initL1.Conversation
+	if !initL1.ConvOK && initL1.ConvErr != nil {
+		numan_log.Warn(ctx).Err(initL1.ConvErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("sync_messages_conv_meta_read_failed")
 	}
 
-	// A. Lecture batchée de l'Object Cache (L1) en 1 seul RTT (MGET), sans allocation de map.
+	// ── VAGUE 2 (1 RTT) : MESSAGES L1 + RÉACTIONS L1 EN PARALLÈLE/PIPELINE ─
+
 	// /!\ On n'utilise pas object_cache_service.GetMessagesView car ce dernier filtre les messages
 	// avec "visibility = false". Le client a BESOIN des messages supprimés pour purger son SQLite local.
-	l1Payloads, l1Found, missingMessageIDsFromL1 := object_cache_service.GetMessagesFromObjectCacheBatchAligned(ctx, modifiedMessageIDs)
+	l1Payloads, l1Found, missingMessageIDsFromL1, reactionCountsList, userReactionsList :=
+		cache_service.GetMessagesAndReactionsBatchL1(ctx, modifiedMessageIDs, callerID)
 
-	// B. Fallback L3 (PostgreSQL) pour les Cache Misses éventuels (Bypass Mongo pour la sûreté des données mutables)
+	// Fallback L3 (PostgreSQL) pour les Cache Misses éventuels (Bypass Mongo pour la sûreté des données mutables).
 	var l3MessagesMap map[int64]message_models.MessagePayload
 	if len(missingMessageIDsFromL1) > 0 {
 		pgMessagesList, errPg := postgres.FuncLoadMessagesByIDs(ctx, missingMessageIDsFromL1)
@@ -78,23 +106,27 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 			l3MessagesMap = make(map[int64]message_models.MessagePayload, len(pgMessagesList))
 			for _, pgMessage := range pgMessagesList {
 				l3MessagesMap[pgMessage.ID] = pgMessage
-
-				// Auto-guérison L1 silencieuse
-				go func(payload message_models.MessagePayload) {
-					backgroundCtx := numan_log.DetachContext(ctx)
-					if errSet := object_cache_service.SetMessageInObjectCache(backgroundCtx, payload); errSet != nil {
-						numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).MessageID(payload.ID).Action(numan_log.ActionHydrate).Msg("sync_messages_l1_heal_failed")
-					}
-				}(pgMessage)
 			}
+			// Auto-guérison L1 silencieuse groupée en 1 seule goroutine + 1 pipeline Redis.
+			go func(msgs []message_models.MessagePayload) {
+				backgroundCtx := numan_log.DetachContext(ctx)
+				if errSet := object_cache_service.SetMessagesInObjectCacheBatch(backgroundCtx, msgs); errSet != nil {
+					numan_log.Warn(backgroundCtx).Err(errSet).Dep(numan_log.DepRedis).Count(len(msgs)).Action(numan_log.ActionHydrate).Msg("sync_messages_l1_heal_failed")
+				}
+			}(pgMessagesList)
 		}
 	}
 
-	// ── ÉTAPE 4 : ASSEMBLAGE ET HYDRATATION BATCHÉE DES VUES (DTO) ──────────
+	// ── ASSEMBLAGE DIRECT DES VUES + COLLECTE EXPÉDITEURS UNIQUES ───────────
 
-	// 4.1 Collecte ordonnée des messages résolus + hydratation pièces jointes / widgets
-	resolvedMessages := make([]message_models.MessagePayload, 0, len(modifiedMessageIDs))
-	resolvedMessageIDs := make([]int64, 0, len(modifiedMessageIDs))
+	nModified := len(modifiedMessageIDs)
+	hydratedMessageViews := make([]message_models.MessageView, 0, nModified)
+	senderIdxByMsg := make([]int, 0, nModified)
+
+	// Fast-path stack sans map pour <= 8 expéditeurs uniques ; pré-alloue 1 fois au-delà.
+	var stackSenders [8]int64
+	uniqueSenderIDs := stackSenders[:0]
+	var senderIdxMap map[int64]int
 
 	for i, messageID := range modifiedMessageIDs {
 		var messagePayload message_models.MessagePayload
@@ -141,141 +173,125 @@ func SyncMessages(ctx context.Context, callerID int64, input sync_models.SyncMes
 			message_service.HydrateWidgetMedia(ctx, &messagePayload, callerID)
 		}
 
-		resolvedMessages = append(resolvedMessages, messagePayload)
-		resolvedMessageIDs = append(resolvedMessageIDs, messagePayload.ID)
+		// Déduplication des expéditeurs (sentinelle RGPD sender_id == 0 -> deleted_user)
+		sid := messagePayload.SenderID
+		sIdx := -1
+		if sid != 0 {
+			if senderIdxMap == nil {
+				for j := 0; j < len(uniqueSenderIDs); j++ {
+					if uniqueSenderIDs[j] == sid {
+						sIdx = j
+						break
+					}
+				}
+				if sIdx < 0 {
+					if len(uniqueSenderIDs) < len(stackSenders) {
+						sIdx = len(uniqueSenderIDs)
+						uniqueSenderIDs = append(uniqueSenderIDs, sid)
+					} else {
+						// Bascule en 1 allocation unique vers slice + map pré-dimensionnées.
+						grown := make([]int64, len(uniqueSenderIDs), nModified)
+						copy(grown, uniqueSenderIDs)
+						uniqueSenderIDs = grown
+						senderIdxMap = make(map[int64]int, nModified)
+						for j, id := range uniqueSenderIDs {
+							senderIdxMap[id] = j
+						}
+						sIdx = len(uniqueSenderIDs)
+						senderIdxMap[sid] = sIdx
+						uniqueSenderIDs = append(uniqueSenderIDs, sid)
+					}
+				}
+			} else if idx, exists := senderIdxMap[sid]; exists {
+				sIdx = idx
+			} else {
+				sIdx = len(uniqueSenderIDs)
+				senderIdxMap[sid] = sIdx
+				uniqueSenderIDs = append(uniqueSenderIDs, sid)
+			}
+		}
+
+		senderIdxByMsg = append(senderIdxByMsg, sIdx)
+		hydratedMessageViews = append(hydratedMessageViews, message_models.MessageView{
+			MessagePayload: messagePayload,
+			ReactionCounts: reactionCountsList[i],
+			UserReaction:   userReactionsList[i],
+		})
 	}
 
-	if len(resolvedMessages) == 0 {
+	if len(hydratedMessageViews) == 0 {
 		return sync_models.SyncMessagesOutput{
-			Messages: make([]message_models.MessageView, 0),
+			Messages: hydratedMessageViews,
 		}, nil
 	}
 
-	// 4.2 Déduplication et chargement batch des expéditeurs en 1 RTT (sentinelle RGPD sender_id == 0 -> deleted_user)
-	// Fast-path stack sans map pour <= 8 expéditeurs uniques (majorité des conversations).
-	var stackSenders [8]int64
-	uniqueSenderIDs := stackSenders[:0]
-	var senderIdxMap map[int64]int
-	senderIdxByMsg := make([]int, len(resolvedMessages))
-
-	for i, msg := range resolvedMessages {
-		if msg.SenderID == 0 {
-			senderIdxByMsg[i] = -1
-			continue
-		}
-		if senderIdxMap == nil {
-			idx := -1
-			for j := 0; j < len(uniqueSenderIDs); j++ {
-				if uniqueSenderIDs[j] == msg.SenderID {
-					idx = j
-					break
-				}
-			}
-			if idx >= 0 {
-				senderIdxByMsg[i] = idx
-				continue
-			}
-			if len(uniqueSenderIDs) < len(stackSenders) {
-				senderIdxByMsg[i] = len(uniqueSenderIDs)
-				uniqueSenderIDs = append(uniqueSenderIDs, msg.SenderID)
-				continue
-			}
-			senderIdxMap = make(map[int64]int, len(resolvedMessages))
-			for j, id := range uniqueSenderIDs {
-				senderIdxMap[id] = j
-			}
-		}
-		if idx, exists := senderIdxMap[msg.SenderID]; exists {
-			senderIdxByMsg[i] = idx
-		} else {
-			idx = len(uniqueSenderIDs)
-			senderIdxMap[msg.SenderID] = idx
-			uniqueSenderIDs = append(uniqueSenderIDs, msg.SenderID)
-			senderIdxByMsg[i] = idx
-		}
-	}
+	// ── VAGUE 3 (1 RTT) : IDENTITÉS EXPÉDITEURS MINIMALES (+ AVATARS SI GROUPE) ─
 
 	isCommunityConv := conversationPayload.Type == variables.ConversationTypeCommunityPriv ||
 		conversationPayload.Type == variables.ConversationTypeCommunityPub
 
-	var senders []struct {
-		Username         string
-		ProfilePictureID int64
-		Found            bool
-	}
-	var avatarIdxBySender []int
-	var avatarViews []media_models.MediaView
-	var avatarErrs []error
+	var (
+		sendersSlice      []cache_service.UserIdentity
+		sendersFound      []bool
+		avatarIdxBySender []int
+		avatarViews       []media_models.MediaView
+		avatarErrs        []error
+	)
 
 	if len(uniqueSenderIDs) > 0 {
-		sendersLite, sendersFound := cache_service.GetUsersLiteSlice(ctx, uniqueSenderIDs)
-		senders = make([]struct {
-			Username         string
-			ProfilePictureID int64
-			Found            bool
-		}, len(uniqueSenderIDs))
-		avatarIdxBySender = make([]int, len(uniqueSenderIDs))
-		var avatarReqs []media_service.AvatarMediaRequest
+		sendersSlice, sendersFound = cache_service.GetUsersIdentitySlice(ctx, uniqueSenderIDs)
 
-		for i, ok := range sendersFound {
-			avatarIdxBySender[i] = -1
-			if !ok {
-				continue
-			}
-			senders[i].Username = sendersLite[i].Username
-			senders[i].ProfilePictureID = sendersLite[i].ProfilePictureID
-			senders[i].Found = true
-			if !isCommunityConv && sendersLite[i].ProfilePictureID > 0 {
+		if !isCommunityConv {
+			avatarIdxBySender = make([]int, len(uniqueSenderIDs))
+			var avatarReqs []media_service.AvatarMediaRequest
+			for i, ok := range sendersFound {
+				avatarIdxBySender[i] = -1
+				if !ok || sendersSlice[i].ProfilePictureID <= 0 {
+					continue
+				}
 				avatarIdxBySender[i] = len(avatarReqs)
 				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
-					MediaID:  sendersLite[i].ProfilePictureID,
+					MediaID:  sendersSlice[i].ProfilePictureID,
 					AuthorID: uniqueSenderIDs[i],
 				})
 			}
-		}
 
-		// 4.3 Résolution/signature batch des avatars uniques en 1 RTT (mode non-Twitch)
-		if len(avatarReqs) > 0 {
-			avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+			// Résolution/signature batch des avatars uniques en 1 RTT (mode non-Twitch)
+			if len(avatarReqs) > 0 {
+				avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+			}
 		}
 	}
 
-	// 4.4 Chargement batch des réactions (compteurs + réaction callerID) en 1 RTT (Pipeline Redis)
-	reactionCountsList, userReactionsList := cache_service.GetMessagesReactionsBatch(ctx, resolvedMessageIDs, callerID)
-
-	// 4.5 Composition finale des DTOs (pré-allouée)
-	hydratedMessageViews := make([]message_models.MessageView, len(resolvedMessages))
-	for i, messagePayload := range resolvedMessages {
-		var resolvedSenderUsername string
-		var resolvedSenderIsDeleted bool
-		var resolvedSenderAvatar media_models.MediaView
-		var resolvedSenderAvatarCommunityID int64
-
+	// Hydratation en place des champs expéditeur sur hydratedMessageViews
+	for i := range hydratedMessageViews {
 		sIdx := senderIdxByMsg[i]
-		if sIdx < 0 || !senders[sIdx].Found {
-			resolvedSenderUsername = message_models.DeletedUserUsername
-			resolvedSenderIsDeleted = true
-		} else {
-			resolvedSenderUsername = senders[sIdx].Username
-			if isCommunityConv {
-				resolvedSenderAvatarCommunityID = senders[sIdx].ProfilePictureID // Mode Twitch pour les salons
-			} else if aIdx := avatarIdxBySender[sIdx]; aIdx >= 0 && aIdx < len(avatarErrs) && avatarErrs[aIdx] == nil {
-				resolvedSenderAvatar = avatarViews[aIdx]
-			}
+		if sIdx < 0 || !sendersFound[sIdx] {
+			hydratedMessageViews[i].SenderUsername = message_models.DeletedUserUsername
+			hydratedMessageViews[i].SenderIsDeleted = true
+			continue
 		}
+		hydratedMessageViews[i].SenderUsername = sendersSlice[sIdx].Username
+		if isCommunityConv {
+			hydratedMessageViews[i].SenderAvatarCommunityID = sendersSlice[sIdx].ProfilePictureID // Mode Twitch pour les salons
+		} else if aIdx := avatarIdxBySender[sIdx]; aIdx >= 0 && aIdx < len(avatarErrs) && avatarErrs[aIdx] == nil {
+			hydratedMessageViews[i].SenderAvatar = avatarViews[aIdx]
+		}
+	}
 
-		hydratedMessageViews[i] = message_models.MessageView{
-			MessagePayload:          messagePayload,
-			SenderUsername:          resolvedSenderUsername,
-			SenderIsDeleted:         resolvedSenderIsDeleted,
-			SenderAvatar:            resolvedSenderAvatar,
-			SenderAvatarCommunityID: resolvedSenderAvatarCommunityID,
-			ReactionCounts:          reactionCountsList[i],
-			UserReaction:            userReactionsList[i],
+	var nextCursor sync_models.SyncMessageCursor
+	if len(initL1.LedgerEntries) > 0 {
+		last := initL1.LedgerEntries[len(initL1.LedgerEntries)-1]
+		nextCursor = sync_models.SyncMessageCursor{
+			TimestampMs: last.ScoreMs,
+			MessageID:   last.MessageID,
+			Valid:       true,
 		}
 	}
 
 	return sync_models.SyncMessagesOutput{
-		Messages: hydratedMessageViews,
+		Messages:   hydratedMessageViews,
+		HasMore:    initL1.HasMore,
+		NextCursor: nextCursor,
 	}, nil
 }

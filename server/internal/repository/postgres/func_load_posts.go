@@ -60,7 +60,11 @@ func FuncLoadPosts(ctx context.Context, postIDs []int64, limit int, offset int) 
 		}
 	}()
 
-	// Un seul appel remplace toute la boucle
-	// Error already wrapped by scanPosts; propagate it without wrapping again.
-	return scanPosts(ctx, rows)
+	// Un seul appel remplace toute la boucle, avec pré-allocation adaptée au lot demandé.
+	// Error already wrapped by scanPostsWithCap; propagate it without wrapping again.
+	expectedCap := limit
+	if len(postIDs) > 0 && (expectedCap <= 0 || len(postIDs) < expectedCap) {
+		expectedCap = len(postIDs)
+	}
+	return scanPostsWithCap(ctx, rows, expectedCap)
 }

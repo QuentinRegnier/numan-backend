@@ -1,16 +1,16 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — feed_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T15:51:19+01:00
+  Date: 2026-12-27T12:34:08+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressGetFeedForce_Redis            | POST /feed/get/force         | redis    | 250 feed-pool |       50 |     20008723 |    20.0087 |    2335838 |      13537
-BenchmarkStressGetFeedForce_Mongo            | POST /feed/get/force         | mongo    | 250 feed-pool |       14 |     81047690 |    81.0477 |    5116467 |      38597
-BenchmarkStressGetFeedForce_Postgres         | POST /feed/get/force         | postgres | 250 feed-pool |       16 |     72842117 |    72.8421 |    5302473 |      40189
-BenchmarkStressGetFeedBufferHit_Redis        | POST /feed/get               | redis    | 250 feed-pool |      558 |      2302064 |     2.3021 |     400339 |       2940
-BenchmarkStressGetFeedBufferHit_Mongo        | POST /feed/get               | mongo    | 250 feed-pool |      138 |      9159997 |     9.1600 |     595370 |       4787
-BenchmarkStressGetFeedBufferHit_Postgres     | POST /feed/get               | postgres | 250 feed-pool |      100 |     12786854 |    12.7869 |     730622 |       6196
-BenchmarkStressGetFeedScroll_Redis           | POST /feed/get (scroll)      | redis    | 250 feed-pool |       61 |     17281069 |    17.2811 |    1732039 |      11115
-BenchmarkStressGetFeedScroll_Mongo           | POST /feed/get (scroll)      | mongo    | 250 feed-pool |       15 |     68638805 |    68.6388 |    2334409 |      21609
-BenchmarkStressGetFeedScroll_Postgres        | POST /feed/get (scroll)      | postgres | 250 feed-pool |       19 |     62653591 |    62.6536 |    2471956 |      22941
+BenchmarkStressGetFeedForce_Redis            | POST /feed/get/force         | redis    | 250 feed-pool |       18 |     17269215 |    17.2692 |    1873017 |      10810
+BenchmarkStressGetFeedForce_Mongo            | POST /feed/get/force         | mongo    | 250 feed-pool |       13 |     21919564 |    21.9196 |    2270620 |      13829
+BenchmarkStressGetFeedForce_Postgres         | POST /feed/get/force         | postgres | 250 feed-pool |       12 |     22368566 |    22.3686 |    2407804 |      15303
+BenchmarkStressGetFeedBufferHit_Redis        | POST /feed/get               | redis    | 250 feed-pool |      148 |      1906897 |     1.9069 |     307812 |       1522
+BenchmarkStressGetFeedBufferHit_Mongo        | POST /feed/get               | mongo    | 250 feed-pool |      100 |      2555706 |     2.5557 |     550428 |       1559
+BenchmarkStressGetFeedBufferHit_Postgres     | POST /feed/get               | postgres | 250 feed-pool |      100 |      3660848 |     3.6608 |     634013 |       2465
+BenchmarkStressGetFeedScroll_Redis           | POST /feed/get (scroll)      | redis    | 250 feed-pool |       18 |     14784294 |    14.7843 |    1539078 |       9352
+BenchmarkStressGetFeedScroll_Mongo           | POST /feed/get (scroll)      | mongo    | 250 feed-pool |       16 |     18206937 |    18.2069 |    1760380 |       9849
+BenchmarkStressGetFeedScroll_Postgres        | POST /feed/get (scroll)      | postgres | 250 feed-pool |       18 |     19002249 |    19.0022 |    1802938 |      10697
 ========================================================================================================================

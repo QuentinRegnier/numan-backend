@@ -283,3 +283,139 @@ func GetUsersAuthBatch(ctx context.Context, userIDs []int64) ([]auth_models.User
 
 	return users, okFlags
 }
+
+// GetUsersAuthBatchSkipL1 charge un lot d'identifiants utilisateurs directement depuis L2 (MongoDB $in)
+// puis L3 (PostgreSQL ANY($1)), sans ré-interroger Redis L1 (utile après un pipeline L1 groupé).
+// Déclenche l'auto-guérison L2 asynchrone pour les hits L3. Si hydrateL1 est false, l'appelant se charge
+// d'écrire les profils trouvés dans redis.UsersAuth (ex. dans son propre pipeline d'écriture).
+func GetUsersAuthBatchSkipL1(ctx context.Context, userIDs []int64, hydrateL1 bool) map[int64]auth_models.UserPayload {
+	if len(userIDs) == 0 {
+		return nil
+	}
+
+	uniqueIDs := make([]int64, 0, len(userIDs))
+	seen := make(map[int64]struct{}, len(userIDs))
+	for _, uid := range userIDs {
+		if uid <= 0 {
+			continue
+		}
+		if _, ok := seen[uid]; !ok {
+			seen[uid] = struct{}{}
+			uniqueIDs = append(uniqueIDs, uid)
+		}
+	}
+	if len(uniqueIDs) == 0 {
+		return nil
+	}
+
+	found := make(map[int64]auth_models.UserPayload, len(uniqueIDs))
+
+	// 1. L2 MongoDB ($in, décodage BSON direct)
+	if mongoUsers, errMongo := mongo.MongoLoadUsersByIDs(ctx, uniqueIDs); errMongo == nil && len(mongoUsers) > 0 {
+		for _, mu := range mongoUsers {
+			if mu.ID > 0 {
+				found[mu.ID] = mu
+			}
+		}
+	}
+
+	var pgIDs []int64
+	for _, uid := range uniqueIDs {
+		if _, ok := found[uid]; !ok {
+			pgIDs = append(pgIDs, uid)
+		}
+	}
+
+	// 2. L3 PostgreSQL (1 seule requête batch ANY($1), avec fallback unitaire en cas d'erreur de vue/fake)
+	if len(pgIDs) > 0 {
+		var l2Items []redis.EnqueueItem
+		if pgUsers, errPg := postgres.FuncLoadUsersByIDs(ctx, pgIDs); errPg == nil {
+			l2Items = make([]redis.EnqueueItem, 0, len(pgUsers))
+			for _, u := range pgUsers {
+				if u.ID == 0 {
+					continue
+				}
+				found[u.ID] = u
+				l2Items = append(l2Items, redis.EnqueueItem{
+					ID:           u.ID,
+					PartitionKey: 0,
+					Entity:       redis.EntityUser,
+					Action:       redis.ActionUpdate,
+					Data:         u,
+					Target:       redis.TargetMongo,
+				})
+			}
+		} else if len(pgIDs) == 1 {
+			if u, errUnit := postgres.FuncLoadUser(ctx, pgIDs[0], "", "", ""); errUnit == nil && u.ID > 0 {
+				found[u.ID] = u
+				l2Items = []redis.EnqueueItem{{
+					ID:           u.ID,
+					PartitionKey: 0,
+					Entity:       redis.EntityUser,
+					Action:       redis.ActionUpdate,
+					Data:         u,
+					Target:       redis.TargetMongo,
+				}}
+			}
+		} else {
+			const maxWorkers = 8
+			workers := min(len(pgIDs), maxWorkers)
+			var (
+				wg   sync.WaitGroup
+				mu   sync.Mutex
+				jobs = make(chan int64, len(pgIDs))
+			)
+			l2Items = make([]redis.EnqueueItem, 0, len(pgIDs))
+			for _, uid := range pgIDs {
+				jobs <- uid
+			}
+			close(jobs)
+
+			wg.Add(workers)
+			for w := 0; w < workers; w++ {
+				go func() {
+					defer wg.Done()
+					for uid := range jobs {
+						u, errUnit := postgres.FuncLoadUser(ctx, uid, "", "", "")
+						if errUnit != nil || u.ID == 0 {
+							continue
+						}
+						mu.Lock()
+						found[u.ID] = u
+						l2Items = append(l2Items, redis.EnqueueItem{
+							ID:           u.ID,
+							PartitionKey: 0,
+							Entity:       redis.EntityUser,
+							Action:       redis.ActionUpdate,
+							Data:         u,
+							Target:       redis.TargetMongo,
+						})
+						mu.Unlock()
+					}
+				}()
+			}
+			wg.Wait()
+		}
+
+		if len(l2Items) > 0 {
+			go func(items []redis.EnqueueItem) {
+				bgCtx := numan_log.DetachContext(ctx)
+				if errQueue := redis.EnqueueDBBatch(bgCtx, items); errQueue != nil {
+					numan_log.Warn(bgCtx).Err(errQueue).Dep(numan_log.DepRedis).Count(len(items)).Action(numan_log.ActionHydrate).Msg("user_auth_batch_l2_heal_enqueue_failed")
+				}
+			}(l2Items)
+		}
+	}
+
+	if hydrateL1 && len(found) > 0 && redis.UsersAuth != nil && redis.UsersAuth.IsReady() {
+		l1Heal := make(map[int64]any, len(found))
+		for uid, u := range found {
+			l1Heal[uid] = u
+		}
+		if errSet := redis.UsersAuth.SetMany(ctx, l1Heal); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("user_auth_batch_l1_hydrate_failed")
+		}
+	}
+
+	return found
+}

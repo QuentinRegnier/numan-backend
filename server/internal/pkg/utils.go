@@ -2,6 +2,9 @@ package pkg
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"html"
 	"net/http"
 	"os"
@@ -12,16 +15,14 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
-	"github.com/goccy/go-json"
+	json "github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
-	"github.com/golang-jwt/jwt/v5"
 	"go.mongodb.org/mongo-driver/bson"
 )
 
@@ -70,40 +71,35 @@ func getJWTSecretBytes() []byte {
 	return b
 }
 
-// authTokenClaims implémente jwt.Claims sans map ni pointeurs pour éviter les allocations sur GenerateToken.
-// Les noms et types JSON sont strictement identiques à ceux produits par jwt.MapClaims.
-type authTokenClaims struct {
-	Sub string `json:"sub"`
-	Dev string `json:"dev"`
-	Exp int64  `json:"exp"`
-	Iat int64  `json:"iat"`
+// hs256JWTHeaderB64 est l'encodage Base64URL RFC 7519 constant de {"alg":"HS256","typ":"JWT"}.
+const hs256JWTHeaderB64 = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+
+func appendJSONString(dst []byte, s string) []byte {
+	needsEscape := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			needsEscape = true
+			break
+		}
+	}
+	if !needsEscape {
+		dst = append(dst, '"')
+		dst = append(dst, s...)
+		dst = append(dst, '"')
+		return dst
+	}
+	if encoded, err := json.Marshal(s); err == nil {
+		return append(dst, encoded...)
+	}
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	dst = append(dst, '"')
+	return dst
 }
 
-func (c authTokenClaims) GetExpirationTime() (*jwt.NumericDate, error) {
-	return jwt.NewNumericDate(time.Unix(c.Exp, 0)), nil
-}
-
-func (c authTokenClaims) GetIssuedAt() (*jwt.NumericDate, error) {
-	return jwt.NewNumericDate(time.Unix(c.Iat, 0)), nil
-}
-
-func (c authTokenClaims) GetNotBefore() (*jwt.NumericDate, error) {
-	return nil, nil
-}
-
-func (c authTokenClaims) GetIssuer() (string, error) {
-	return "", nil
-}
-
-func (c authTokenClaims) GetSubject() (string, error) {
-	return c.Sub, nil
-}
-
-func (c authTokenClaims) GetAudience() (jwt.ClaimStrings, error) {
-	return nil, nil
-}
-
-// GenerateToken : Création JWT
+// GenerateToken : Création JWT HS256 conforme RFC 7519 (strictement identique à golang-jwt/jwt/v5)
+// sans réflexion ni allocation de map.
 func GenerateToken(userID int64, firebaseInstallationID string, expirationSeconds int) (string, error) {
 	secretBytes := getJWTSecretBytes()
 	if len(secretBytes) == 0 {
@@ -115,17 +111,48 @@ func GenerateToken(userID int64, firebaseInstallationID string, expirationSecond
 		)
 	}
 
-	now := domain.NowTime()
-	iat := domain.TimeToSeconds(now)
-	claims := authTokenClaims{
-		Sub: strconv.FormatInt(userID, 10),
-		Dev: firebaseInstallationID, // Ajout du claim personnalisé
-		Exp: iat + int64(expirationSeconds),
-		Iat: iat,
+	iat := domain.TimeToSeconds(domain.NowTime())
+	exp := iat + int64(expirationSeconds)
+
+	// Construction du payload JSON : {"sub":"<userID>","dev":"<firebaseID>","exp":<exp>,"iat":<iat>}
+	var payloadStack [256]byte
+	payload := payloadStack[:0]
+	payload = append(payload, `{"sub":"`...)
+	payload = strconv.AppendInt(payload, userID, 10)
+	payload = append(payload, `","dev":`...)
+	payload = appendJSONString(payload, firebaseInstallationID)
+	payload = append(payload, `,"exp":`...)
+	payload = strconv.AppendInt(payload, exp, 10)
+	payload = append(payload, `,"iat":`...)
+	payload = strconv.AppendInt(payload, iat, 10)
+	payload = append(payload, '}')
+
+	payloadB64Len := base64.RawURLEncoding.EncodedLen(len(payload))
+	sigB64Len := base64.RawURLEncoding.EncodedLen(sha256.Size) // 43
+	signingLen := len(hs256JWTHeaderB64) + 1 + payloadB64Len
+	totalLen := signingLen + 1 + sigB64Len
+
+	var tokenStack [512]byte
+	var tokenBuf []byte
+	if totalLen <= len(tokenStack) {
+		tokenBuf = tokenStack[:totalLen]
+	} else {
+		tokenBuf = make([]byte, totalLen)
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(secretBytes)
+	copy(tokenBuf, hs256JWTHeaderB64)
+	tokenBuf[len(hs256JWTHeaderB64)] = '.'
+	base64.RawURLEncoding.Encode(tokenBuf[len(hs256JWTHeaderB64)+1:signingLen], payload)
+
+	mac := hmac.New(sha256.New, secretBytes)
+	mac.Write(tokenBuf[:signingLen])
+	var sig [sha256.Size]byte
+	mac.Sum(sig[:0])
+
+	tokenBuf[signingLen] = '.'
+	base64.RawURLEncoding.Encode(tokenBuf[signingLen+1:], sig[:])
+
+	return string(tokenBuf), nil
 }
 
 // ToMap convertit une structure en map[string]any en préservant les types Go exacts (int, time.Time, etc.)

@@ -12,14 +12,15 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
+	pgInfra "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/anti_ban_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/attestation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/email_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -44,7 +45,12 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 	phoneHash := security.HashPhoneE164(input.Phone)
 	deviceHash := security.HashDeviceToken(input.FirebaseInstallationID)
 
-	if bannedSignal, isBanned := cache_service.CheckSignupBansCascade(ctx, emailHash, phoneHash, variables.BannedDeviceTypeFirebase, deviceHash); isBanned {
+	bannedSignal, isBanned, errBan := cache_service.CheckSignupBansAuthoritative(ctx, emailHash, phoneHash, variables.BannedDeviceTypeFirebase, deviceHash)
+	if errBan != nil {
+		// NL-6 fail-closed : impossible de garantir la validité des blacklists -> refuser l'inscription (503).
+		return auth_models.SignUpResponse{}, errBan
+	}
+	if isBanned {
 		numan_log.Warn(ctx).Str("signal", bannedSignal).Msg("signup_blocked_hard_ban_evasion")
 		if bannedSignal == "firebase_installation_id" {
 			return auth_models.SignUpResponse{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "L'inscription n'est pas autorisée depuis cet appareil.", nil)
@@ -80,21 +86,9 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		return auth_models.SignUpResponse{}, numan_error.NewConflict(numan_error.CodeConflict, "Ce numéro de téléphone est déjà utilisé.", nil)
 	}
 
-	parsedBirthdate, errParse := time.Parse("02012006", input.Birthdate)
-	if errParse != nil {
-		return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le format de la date de naissance est invalide.", errParse)
-	}
-
-	userAgeInYears := time.Since(parsedBirthdate).Hours() / 24 / 365
-	if userAgeInYears < 13 {
-		return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Vous devez avoir au moins 13 ans pour vous inscrire.", nil)
-	}
-	if userAgeInYears > 120 {
-		return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La date de naissance fournie est incohérente.", nil)
-	}
-
-	if input.Gender < 0 || input.Gender > 2 {
-		return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le genre sélectionné n'est pas reconnu.", nil)
+	parsedBirthdate, okBirthdate := auth_models.ParseBirthdateDDMMYYYY(input.Birthdate)
+	if !okBirthdate {
+		return auth_models.SignUpResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le format de la date de naissance est invalide.", nil)
 	}
 
 	// Interception Double Authentification (2FA) si demandée dès l'inscription
@@ -119,11 +113,31 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		}
 	}
 
-	// Évaluation silencieuse du risque réseau/comportemental (sans blocage IP sec ni indice à l'attaquant)
-	riskAssessment := anti_ban_service.EvaluateSignupRisk(ctx, newUserID, ipAddress, input, attRes)
+	// NL-6 : EvaluateSignupRisk est déplacé en asynchrone durable (PostgreSQL auth.signup_risk_evaluations + Redis Stream)
+	// pendant la fenêtre naturelle du paywall. L'accès au paiement (POST /billing/checkout + webhook) est
+	// strictement bloqué tant que l'évaluation n'est pas explicitement passée à `approved`.
 	initialTrustScore := variables.TrustScoreInitial
-	if riskAssessment.ShouldSilentQuarantine {
-		initialTrustScore = variables.TrustScoreSilentQuarantine
+	clientMeta := compliance_models.ClientMetaFromContext(ctx)
+	effectiveIP := clientMeta.IP
+	if effectiveIP == "" {
+		effectiveIP = compliance_models.NormalizeClientIP(ipAddress)
+	}
+	riskEvalCtx := postgres.SignupRiskEvalContext{
+		IP:             effectiveIP,
+		UserAgentHash:  clientMeta.UserAgentHash,
+		Platform:       input.Platform,
+		HardwareIDHash: input.HardwareIDHash,
+		AttVerified:    attRes.Verified,
+		DeviceInfo:     input.DeviceInfo,
+	}
+	if pgInfra.WriteDB() != nil {
+		if errRiskPg := postgres.FuncUpsertSignupRiskPending(ctx, newUserID, riskEvalCtx, variables.SignupRiskDefaultMaxAttempts, domain.TimeToMillis(currentTime)); errRiskPg != nil {
+			numan_log.Error(ctx).Err(errRiskPg).Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, newUserID).Msg("signup_risk_pending_persist_failed")
+			return auth_models.SignUpResponse{}, errRiskPg
+		}
+	}
+	if errRiskL1 := cache_service.SetSignupRiskStatusL1(ctx, newUserID, variables.SignupRiskStatusPending); errRiskL1 != nil {
+		numan_log.Warn(ctx).Err(errRiskL1).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Msg("signup_risk_status_l1_init_failed")
 	}
 
 	// A. Hydratation du Payload Utilisateur Principal
@@ -226,48 +240,52 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		return auth_models.SignUpResponse{}, err
 	}
 
-	// ── ÉTAPE 3 : MISE EN CACHE IMMÉDIATE (L1 RAM - Évite les latences) ────
+	// ── ÉTAPE 3 & 4 : MISE EN CACHE L1 + PERSISTANCE ASYNCHRONE EN 1 RTT ──
 
-	if errCache := cache_service.SetUserAuthInCache(ctx, userPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_auth_cache_set_failed")
-	}
-
-	if errCache := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_timeline_init_failed")
-	}
-
-	if errCache := cache_service.SetSessionInCache(ctx, sessionPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("signup_session_cache_set_failed")
-	}
-
-	if errCache := cache_service.AddUserToSpeedCache(ctx, userPayload, userSettingsPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_speed_cache_add_failed")
-	}
-
-	if errCache := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errCache != nil {
-		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_settings_cache_set_failed")
-	}
-
-	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (Write-Behind en 1 seul pipeline) ──
-
-	enqueueBatch := make([]redis.EnqueueItem, 0, 4)
-	enqueueBatch = append(enqueueBatch,
-		redis.EnqueueItem{ID: newUserID, PartitionKey: 0, Entity: redis.EntityUser, Action: redis.ActionCreate, Data: userPayload, Target: redis.TargetAll},
-		redis.EnqueueItem{ID: newSessionID, PartitionKey: newUserID, Entity: redis.EntitySession, Action: redis.ActionCreate, Data: sessionPayload, Target: redis.TargetAll},
-		redis.EnqueueItem{ID: settingsID, PartitionKey: newUserID, Entity: redis.EntityUserSettings, Action: redis.ActionCreate, Data: userSettingsPayload, Target: redis.TargetAll},
-	)
+	var enqueueBuf [4]redis.EnqueueItem
+	enqueueBuf[0] = redis.EnqueueItem{ID: newUserID, PartitionKey: 0, Entity: redis.EntityUser, Action: redis.ActionCreate, Data: userPayload, Target: redis.TargetAll}
+	enqueueBuf[1] = redis.EnqueueItem{ID: newSessionID, PartitionKey: newUserID, Entity: redis.EntitySession, Action: redis.ActionCreate, Data: sessionPayload, Target: redis.TargetAll}
+	enqueueBuf[2] = redis.EnqueueItem{ID: settingsID, PartitionKey: newUserID, Entity: redis.EntityUserSettings, Action: redis.ActionCreate, Data: userSettingsPayload, Target: redis.TargetAll}
+	enqueueBatch := enqueueBuf[:3]
 	lcenItem, lcenLabel, lcenOK := compliance_service.BuildLCENEnqueueItem(ctx, newUserID, newSessionID, compliance_models.LCENActionCreate, compliance_models.LCENEntityUser, newUserID)
 	if lcenOK {
-		enqueueBatch = append(enqueueBatch, lcenItem)
+		enqueueBuf[3] = lcenItem
+		enqueueBatch = enqueueBuf[:4]
 	}
-	if errQueue := redis.EnqueueDBBatch(ctx, enqueueBatch); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("signup_batch_enqueue_failed")
+
+	commitRes := cache_service.CommitSignupStateAndEnqueue(ctx, userPayload, sessionPayload, userSettingsPayload, enqueueBatch)
+	if commitRes.ErrUserAuth != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrUserAuth).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_auth_cache_set_failed")
+	}
+	if commitRes.ErrTimeline != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrTimeline).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_timeline_init_failed")
+	} else if commitRes.ErrTimelineTTL != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrTimelineTTL).Dep(numan_log.DepRedis).TargetUserID(userPayload.ID).Msg("user_timeline_ttl_refresh_failed")
+	}
+	if commitRes.ErrSession != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrSession).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("signup_session_cache_set_failed")
+	}
+	if commitRes.ErrLex != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrLex).Dep(numan_log.DepRedis).TargetUserID(userPayload.ID).Msg("user_lex_index_update_failed")
+	}
+	if commitRes.ErrUserLite != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrUserLite).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_speed_cache_add_failed")
+	}
+	if commitRes.ErrUserLang != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrUserLang).Dep(numan_log.DepRedis).TargetUserID(userPayload.ID).Msg("user_lang_index_update_failed")
+	}
+	if commitRes.ErrUserSettings != nil {
+		numan_log.Warn(ctx).Err(commitRes.ErrUserSettings).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("signup_user_settings_cache_set_failed")
+	}
+	if commitRes.ErrEnqueue != nil {
+		numan_log.Error(ctx).Err(commitRes.ErrEnqueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("signup_batch_enqueue_failed")
 	} else if lcenOK {
 		compliance_service.RecordLCENMetric(lcenLabel)
 	}
 
-	if riskAssessment.ShouldSilentQuarantine {
-		anti_ban_service.RaiseModerationEvasionAlert(ctx, newUserID, riskAssessment.RiskScore, riskAssessment.Signals, "silent_quarantine_on_signup")
+	// NL-6 : réveil immédiat du worker EvaluateSignupRisk via Redis Stream (PostgreSQL reste la source durable de vérité)
+	if errStream := cache_service.EnqueueSignupRiskStream(ctx, newUserID); errStream != nil {
+		numan_log.Warn(ctx).Err(errStream).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Msg("signup_risk_stream_xadd_failed_pg_sweeper_will_recover")
 	}
 
 	if input.ProfilePictureID > 0 {
@@ -281,17 +299,15 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 
 	// ── ÉTAPE 5 : CUCKOO FILTERS (Prévention O(1) de l'unicité en RAM) ─────
 
-	if cuckoo.GlobalCuckoo != nil {
-		cuckoo.GlobalCuckoo.Insert([]byte("username:" + userPayload.Username))
-		cuckoo.GlobalCuckoo.Insert([]byte("email:" + userPayload.Email))
-		cuckoo.GlobalCuckoo.Insert([]byte("phone:" + userPayload.Phone))
-	}
+	cuckoo.InsertGlobalUserIdentifiers(userPayload.Username, userPayload.Email, userPayload.Phone)
 
-	go func() {
-		cuckoo.BroadcastCuckooUpdate(cuckoo.ActionAdd, "username", userPayload.Username)
-		cuckoo.BroadcastCuckooUpdate(cuckoo.ActionAdd, "email", userPayload.Email)
-		cuckoo.BroadcastCuckooUpdate(cuckoo.ActionAdd, "phone", userPayload.Phone)
-	}()
+	go func(username, email, phone string) {
+		cuckoo.BroadcastCuckooUpdatesBatch(cuckoo.ActionAdd, [][2]string{
+			{"username", username},
+			{"email", email},
+			{"phone", phone},
+		})
+	}(userPayload.Username, userPayload.Email, userPayload.Phone)
 
 	// ── ÉTAPE 6 : RÉPONSE DÉFINITIVE PRÊTE À ÊTRE SÉRIALISÉE ───────────────
 
@@ -304,24 +320,26 @@ func CreateUser(ctx context.Context, input auth_models.SignUpInput, ipAddress st
 		}
 	}
 
-	// EXPÉDITION ASYNCHRONE DE L'EMAIL DE BIENVENUE
-	// Exécuté dans une goroutine dédiée avec context.Background() pour ne pas impacter le temps de réponse HTTP (< 5ms)
-	go func(targetID int64, email, username string) {
-		bgCtx := numan_log.DetachContext(ctx)
-		errEmail := email_service.DispatchEmail(
-			bgCtx,
-			targetID,
-			email,
-			"welcome",
-			"Bienvenue sur Numan !",
-			map[string]any{
-				"Username": username,
-			},
-		)
-		if errEmail != nil {
-			numan_log.Warn(bgCtx).Err(errEmail).Dep(numan_log.DepSMTP).Int64(numan_log.LogKeyUserID, targetID).Str("template", "welcome").Msg("signup_welcome_email_dispatch_failed")
-		}
-	}(userPayload.ID, userPayload.Email, userPayload.Username)
+	// EXPÉDITION ASYNCHRONE DE L'EMAIL DE BIENVENUE (uniquement si MasterEmailEnabled est actif)
+	// Exécuté dans une goroutine dédiée avec context détaché pour ne pas impacter le temps de réponse HTTP.
+	if userSettingsPayload.Notifications.MasterEmailEnabled {
+		go func(targetID int64, email, username string) {
+			bgCtx := numan_log.DetachContext(ctx)
+			errEmail := email_service.DispatchEmail(
+				bgCtx,
+				targetID,
+				email,
+				"welcome",
+				"Bienvenue sur Numan !",
+				map[string]any{
+					"Username": username,
+				},
+			)
+			if errEmail != nil {
+				numan_log.Warn(bgCtx).Err(errEmail).Dep(numan_log.DepSMTP).Int64(numan_log.LogKeyUserID, targetID).Str("template", "welcome").Msg("signup_welcome_email_dispatch_failed")
+			}
+		}(userPayload.ID, userPayload.Email, userPayload.Username)
+	}
 
 	return auth_models.SignUpResponse{
 		RequiresTwoFactor: false,

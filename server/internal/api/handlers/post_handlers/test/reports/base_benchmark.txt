@@ -1,12 +1,12 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — post_handlers
-  Date: 2026-12-25T22:58:38+01:00
+  Date: 2026-12-27T12:40:33+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkCreatePostHandler                 | POST /posts/set                |      256 |      1135351 |     1.1354 |      14430 |        162
-BenchmarkDeletePostHandler                 | DELETE /posts/delete           |      223 |      1353355 |     1.3534 |      16102 |        251
-BenchmarkGetPostHandler                    | POST /posts/get                |      524 |       505299 |     0.5053 |      16503 |        132
-BenchmarkGetUserPostsHandler               | POST /posts/user/get           |      516 |       649523 |     0.6495 |      17274 |        153
-BenchmarkUpdatePostHandler                 | PUT /posts/update              |      722 |       430384 |     0.4304 |      14524 |         83
+BenchmarkCreatePostHandler                 | POST /posts/set                |      242 |      1163304 |     1.1633 |      14567 |        162
+BenchmarkDeletePostHandler                 | DELETE /posts/delete           |      237 |      1300477 |     1.3005 |      16001 |        246
+BenchmarkGetPostHandler                    | POST /posts/get                |      633 |       442683 |     0.4427 |      15763 |        127
+BenchmarkGetUserPostsHandler               | POST /posts/user/get           |      531 |       586538 |     0.5865 |      16522 |        148
+BenchmarkUpdatePostHandler                 | PUT /posts/update              |      693 |       425317 |     0.4253 |      14545 |         83
 ====================================================================================================

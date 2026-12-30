@@ -56,7 +56,7 @@ func MongoLoadNotificationsPaginated(c context.Context, userID int64, limit int6
 		)
 	}
 
-	// Fast-path : décodage BSON direct sans map[string]any ni pkg.ToStruct.
+	// Fast-path : décodage BSON direct sans réflexion ni allocation de map[string]any.
 	if Notifications.DB != nil {
 		reqCtx, cancel := contextWithDefaultTimeout(c)
 		defer cancel()
@@ -64,8 +64,18 @@ func MongoLoadNotificationsPaginated(c context.Context, userID int64, limit int6
 		opts := options.Find().
 			SetSort(bson.D{{Key: "created_at", Value: -1}}).
 			SetSkip(offset).
-			SetLimit(limit)
-		cur, err := Notifications.DB.Collection(Notifications.Name).Find(reqCtx, bson.M{"user_id": userID}, opts)
+			SetLimit(limit).
+			SetProjection(bson.D{
+				{Key: "_id", Value: 0},
+				{Key: "id", Value: 1},
+				{Key: "user_id", Value: 1},
+				{Key: "actor_id", Value: 1},
+				{Key: "type", Value: 1},
+				{Key: "target_id", Value: 1},
+				{Key: "is_read", Value: 1},
+				{Key: "created_at", Value: 1},
+			})
+		cur, err := Notifications.DB.Collection(Notifications.Name).Find(reqCtx, bson.D{{Key: "user_id", Value: userID}}, opts)
 		if err != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
@@ -81,7 +91,19 @@ func MongoLoadNotificationsPaginated(c context.Context, userID int64, limit int6
 		}()
 
 		notifs := make([]notification_models.NotificationPayload, 0, min(limit, 128))
-		if err := cur.All(reqCtx, &notifs); err != nil {
+		for cur.Next(reqCtx) {
+			var n notification_models.NotificationPayload
+			if err := decodeNotificationPayloadFast(cur.Current, &n); err != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeDatabaseError,
+					"Impossible de traiter les notifications.",
+					err,
+				)
+			}
+			notifs = append(notifs, n)
+		}
+		if err := cur.Err(); err != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,

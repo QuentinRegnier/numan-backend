@@ -86,6 +86,12 @@ func StartWriteBehindWorkers(ctx context.Context) error {
 	// Consommateur de la file Trust Score (événements temps réel)
 	startTrustScoreWorker(ctx)
 
+	// Consommateur de la file Télémétrie MOST Cache (NL-5 : vues, LangWeights & classements asynchrones)
+	startTelemetryViewWorker(ctx)
+
+	// Évaluation anti-ban-evasion asynchrone durable (NL-6 : Redis Stream + Sweeper PostgreSQL)
+	startSignupRiskWorker(ctx)
+
 	// Expiration verrous & minuteurs de modération (SLA strict 48h/7j)
 	StartModerationExpirationWorker(ctx)
 

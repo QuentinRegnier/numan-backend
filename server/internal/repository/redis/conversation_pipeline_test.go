@@ -91,4 +91,66 @@ func TestConversationPipelinePrimitives(t *testing.T) {
 	var m55 sampleMemberObj
 	require.NoError(t, redis.ConvMembers.GetObjectCompositeInt64(ctx, 55, 1, &m55))
 	assert.Equal(t, 7, m55.Unread)
+
+	// 8. GetConvParticipantsInt64 & MGetCompositeInt64Packed
+	parts, err := redis.GetConvParticipantsInt64(ctx, 55)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{1, 2}, parts)
+
+	hitCount := 0
+	require.NoError(t, redis.ConvMembers.MGetCompositeInt64Packed(ctx, 55, []int64{1, 999, 2}, func(idx int, raw []byte) {
+		hitCount++
+		assert.NotEmpty(t, raw)
+	}))
+	assert.Equal(t, 2, hitCount)
+
+	// 9. BatchGetTwoMembersAndConversation
+	require.NoError(t, redis.Members.SetObjectCompositeInt64(ctx, 55, 1, sampleMemberObj{ConversationID: 55, UserID: 1, Unread: 3}))
+	require.NoError(t, redis.Members.SetObjectCompositeInt64(ctx, 55, 2, sampleMemberObj{ConversationID: 55, UserID: 2, Unread: 4}))
+	cRaw, cFound, tRaw, tFound, convRaw, convFound, err := redis.BatchGetTwoMembersAndConversation(ctx, 55, 1, 2)
+	require.NoError(t, err)
+	assert.True(t, cFound && len(cRaw) > 0)
+	assert.True(t, tFound && len(tRaw) > 0)
+	assert.True(t, convFound && len(convRaw) > 0)
+
+	// 10. ExecMemberUpdateAndEnqueuePipeline
+	updRes, err := redis.ExecMemberUpdateAndEnqueuePipeline(ctx, redis.MemberUpdateAndEnqueueOpts{
+		ConversationID:      55,
+		UserID:              2,
+		MemberLiteData:      sampleMemberObj{ConversationID: 55, UserID: 2, Unread: 9},
+		UpdateParticipants:  true,
+		Active:              false,
+		InboxActivityUserID: 1,
+		RemovePublicComm:    true,
+		FetchSpeedCommunity: true,
+		Enqueue: &redis.EnqueueItem{
+			ID:           5502,
+			PartitionKey: 55,
+			Entity:       redis.EntityMembers,
+			Action:       redis.ActionUpdate,
+			Data:         sampleMemberObj{ConversationID: 55, UserID: 2, Unread: 9},
+			Target:       redis.TargetAll,
+		},
+		ObjectMemberData: sampleMemberObj{ConversationID: 55, UserID: 2, Unread: 9},
+	})
+	require.NoError(t, err)
+	require.NoError(t, updRes.EnqueueErr)
+	assert.Greater(t, updRes.NowMs, int64(0))
+	assert.True(t, updRes.WroteObjectMember)
+
+	var m55u2 sampleMemberObj
+	require.NoError(t, redis.ConvMembers.GetObjectCompositeInt64(ctx, 55, 2, &m55u2))
+	assert.Equal(t, 9, m55u2.Unread)
+	partsAfter, err := redis.GetConvParticipantsInt64(ctx, 55)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1}, partsAfter)
+
+	// 11. ExecIndexNewConversationPipeline
+	require.NoError(t, redis.ExecIndexNewConversationPipeline(ctx, 66, sampleConvObj{ID: 66, Title: "NewConv"}, []redis.MemberSpeedCacheWrite{
+		{ConversationID: 66, UserID: 10, Data: sampleMemberObj{ConversationID: 66, UserID: 10, Unread: 0}},
+		{ConversationID: 66, UserID: 20, Data: sampleMemberObj{ConversationID: 66, UserID: 20, Unread: 0}},
+	}, 0, 100, 10, 1700000000200))
+	var conv66 sampleConvObj
+	require.NoError(t, redis.ConvMeta.GetObject(ctx, int64(66), &conv66))
+	assert.Equal(t, "NewConv", conv66.Title)
 }

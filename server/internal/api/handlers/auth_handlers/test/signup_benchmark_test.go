@@ -14,6 +14,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/gin-gonic/gin"
 	cuckoolib "github.com/seiflotfy/cuckoofilter"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,7 @@ func BenchmarkSignUpHandler(b *testing.B) {
 	ds := test.NewStressDataset(test.DefaultStressDatasetConfig())
 	env.SeedRealDataset(b, ctx, ds)
 	require.NoError(b, pkg.InitSnowflake(1))
+	require.NoError(b, cache_service.MarkBanEvasionBlacklistReady(ctx))
 	b.Setenv("JWT_SECRET", "bench-jwt-secret-key")
 	b.Setenv("NUMAN_IDENTITY_HMAC_SECRET", "bench-hmac-secret-key")
 

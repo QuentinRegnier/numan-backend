@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -208,6 +209,38 @@ func TestLeftConversation(t *testing.T) {
 
 		_, err := security_service.LeftConversation(ctx, 999, 1)
 		assertAppErrorNotDoubleWrapped(t, err, http.StatusInternalServerError, numan_error.CodeDatabaseError)
+	})
+
+	t.Run("L3 parallel fallback hydrates conversation and member in L1", func(t *testing.T) {
+		test.SetupTestRedis(t)
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			if strings.Contains(query, "func_get_conversation_json") {
+				return test.NewMockRows(
+					[]string{"func_get_conversation_json"},
+					[][]driver.Value{{[]byte(`{"id":32,"type":3,"title":"Hydrated L3","state":0}`)}},
+				), nil
+			}
+			if strings.Contains(query, "func_get_member") {
+				return test.NewMockRows(
+					[]string{"id", "conversation_id", "user_id", "role", "settings", "joined_at", "unread_count", "frozen_message_id", "last_read_message_id", "created_at", "updated_at"},
+					[][]driver.Value{{int64(3201), int64(32), int64(7), int64(variables.MemberRoleOwner), `{}`, int64(1000), int64(0), nil, nil, int64(1000), int64(1000)}},
+				), nil
+			}
+			return test.NewMockRows([]string{"id"}, nil), nil
+		}, nil)
+
+		got, err := security_service.LeftConversation(ctx, 32, 7)
+		require.NoError(t, err)
+		assert.Equal(t, int64(32), got.ID)
+		assert.Equal(t, "Hydrated L3", got.Title)
+
+		cachedConv, errConv := object_cache_service.GetConversationFromObjectCache(ctx, 32)
+		require.NoError(t, errConv)
+		assert.Equal(t, "Hydrated L3", cachedConv.Title)
+
+		cachedMem, errMem := object_cache_service.GetMemberFromObjectCache(ctx, 32, 7)
+		require.NoError(t, errMem)
+		assert.Equal(t, variables.MemberRoleOwner, cachedMem.Role)
 	})
 }
 

@@ -20,8 +20,30 @@ import (
 // # SERVICE : SPEED CACHE (RELATIONS ET GRAPHE SOCIAL)
 // ############################################################################
 
+const speedRelationsReadinessKey = "speed_relations"
+
+// IsSpeedRelationsReady indique si le Hash L1 Core SpeedRelations a été complètement
+// initialisé au démarrage : l'absence de champ dans ce Hash signifie alors RelationNone sans fallback L2/L3.
+func IsSpeedRelationsReady(ctx context.Context) bool {
+	if redis.SystemReadiness == nil || !redis.SystemReadiness.IsReady() || redis.SpeedRelations == nil || !redis.SpeedRelations.IsReady() {
+		return false
+	}
+	v, err := redis.SystemReadiness.GetInt64(ctx, speedRelationsReadinessKey)
+	return err == nil && v == 1
+}
+
+// MarkSpeedRelationsReady pose le marqueur autoritaire de complétude de SpeedRelations après seeding complet.
+func MarkSpeedRelationsReady(ctx context.Context) error {
+	if redis.SystemReadiness == nil || !redis.SystemReadiness.IsReady() {
+		return redis.ErrNotInitialized
+	}
+	return redis.SystemReadiness.SetPrimitive(ctx, speedRelationsReadinessKey, "1")
+}
+
 // RelationValue est le moteur d'accès L1 -> L2 -> L3 pour récupérer l'état
 // relationnel exact entre deux utilisateurs.
+// NL-9 : aucune entrée "0" n'est jamais écrite dans SpeedRelations ; l'absence d'entrée
+// signifie RelationStateNone lorsque SpeedRelations est marqué complet.
 func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 	callerIDString := strconv.FormatInt(callerID, 10)
 
@@ -31,13 +53,17 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 		if relationState, errParse := strconv.Atoi(cachedStateString); errParse == nil {
 			return relationState
 		}
+	} else if numan_error.Is(errRedis, redis.ErrNotFound) && IsSpeedRelationsReady(ctx) {
+		return variables.RelationStateNone
 	}
 
 	// ── ÉTAPE 2 : COLD STORAGE L2 (MONGODB WARM STORAGE) ────────────────────
 	relationStateFromMongo, errMongo := mongo.MongoGetRelationState(ctx, callerID, targetID)
 	if errMongo == nil {
-		if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromMongo); errHSet != nil {
-			numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l2_failed")
+		if relationStateFromMongo != variables.RelationStateNone {
+			if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromMongo); errHSet != nil {
+				numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l2_failed")
+			}
 		}
 		return relationStateFromMongo
 	}
@@ -49,23 +75,25 @@ func RelationValue(ctx context.Context, targetID int64, callerID int64) int {
 		return variables.RelationStateNone // Zéro-valeur sécurisée par défaut
 	}
 
-	if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromPg); errHSet != nil {
-		numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l3_failed")
-	}
+	if relationStateFromPg != variables.RelationStateNone {
+		if errHSet := redis.SpeedRelations.HSet(ctx, targetID, callerIDString, relationStateFromPg); errHSet != nil {
+			numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Msg("relation_l1_rehydration_from_l3_failed")
+		}
 
-	// RÉHYDRATATION L2 ASYNCHRONE
-	go func(currentState int) {
-		backgroundCtx := numan_log.DetachContext(ctx)
-		relationPayload := relation_models.RelationPayload{
-			PrimaryID:   callerID,
-			SecondaryID: targetID,
-			State:       currentState,
-			UpdatedAt:   domain.NowMillis(),
-		}
-		if err := redis.EnqueueDB(backgroundCtx, 0, targetID, redis.EntityRelation, redis.ActionUpdate, relationPayload, redis.TargetMongo); err != nil {
-			numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Action(numan_log.ActionSync).Msg("relation_l2_enqueue_failed")
-		}
-	}(relationStateFromPg)
+		// RÉHYDRATATION L2 ASYNCHRONE (uniquement pour les relations existantes != 0)
+		go func(currentState int) {
+			backgroundCtx := numan_log.DetachContext(ctx)
+			relationPayload := relation_models.RelationPayload{
+				PrimaryID:   callerID,
+				SecondaryID: targetID,
+				State:       currentState,
+				UpdatedAt:   domain.NowMillis(),
+			}
+			if err := redis.EnqueueDB(backgroundCtx, 0, targetID, redis.EntityRelation, redis.ActionUpdate, relationPayload, redis.TargetMongo); err != nil {
+				numan_log.Error(backgroundCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(targetID).Int64("caller_id", callerID).Action(numan_log.ActionSync).Msg("relation_l2_enqueue_failed")
+			}
+		}(relationStateFromPg)
+	}
 
 	return relationStateFromPg
 }
@@ -102,7 +130,8 @@ func BilateralRelationValues(ctx context.Context, callerID int64, targetID int64
 }
 
 // RelationValuesFromCallerBatch résout en 1 seul HMGET L1 la relation HGet(callerID, targetID)
-// pour un lot de targetIDs (ex: vérifier si callerID a bloqué plusieurs auteurs), avec fallback L2/L3 sur chaque miss.
+// pour un lot de targetIDs (ex: vérifier si callerID a bloqué plusieurs auteurs), puis résout tous les
+// cache miss en lot (1 requête MongoDB $in -> 1 requête PostgreSQL ANY($2) -> 1 seul HSET L1 + 1 batch L2).
 func RelationValuesFromCallerBatch(ctx context.Context, callerID int64, targetIDs []int64) []int {
 	results := make([]int, len(targetIDs))
 	if len(targetIDs) == 0 {
@@ -119,23 +148,155 @@ func RelationValuesFromCallerBatch(ctx context.Context, callerID int64, targetID
 	}
 
 	vals, err := redis.SpeedRelations.HMGet(ctx, callerID, fields...)
+
+	var missedIndices []int
+	var missedIDs []int64
+	var seenMissed map[int64]struct{}
+
 	if err != nil || len(vals) != len(targetIDs) {
+		missedIndices = make([]int, len(targetIDs))
+		missedIDs = make([]int64, 0, len(targetIDs))
+		seenMissed = make(map[int64]struct{}, len(targetIDs))
 		for i, tid := range targetIDs {
-			results[i] = RelationValue(ctx, callerID, tid)
+			missedIndices[i] = i
+			if _, dup := seenMissed[tid]; !dup {
+				seenMissed[tid] = struct{}{}
+				missedIDs = append(missedIDs, tid)
+			}
 		}
+	} else {
+		for i, tid := range targetIDs {
+			if rawStr, ok := vals[i].(string); ok {
+				if state, errParse := strconv.Atoi(rawStr); errParse == nil {
+					results[i] = state
+					continue
+				}
+			}
+			missedIndices = append(missedIndices, i)
+			if seenMissed == nil {
+				seenMissed = make(map[int64]struct{}, len(targetIDs)-i)
+			}
+			if _, dup := seenMissed[tid]; !dup {
+				seenMissed[tid] = struct{}{}
+				missedIDs = append(missedIDs, tid)
+			}
+		}
+	}
+
+	if len(missedIDs) == 0 {
+		return results
+	}
+	if err == nil && IsSpeedRelationsReady(ctx) {
+		// SpeedRelations complet : toute absence de champ signifie RelationStateNone (0).
 		return results
 	}
 
-	for i, tid := range targetIDs {
-		if rawStr, ok := vals[i].(string); ok {
-			if state, errParse := strconv.Atoi(rawStr); errParse == nil {
-				results[i] = state
-				continue
-			}
-		}
-		results[i] = RelationValue(ctx, callerID, tid)
+	resolved := ResolveMissedRelationsFromCallerBatch(ctx, callerID, missedIDs)
+	for _, idx := range missedIndices {
+		results[idx] = resolved[targetIDs[idx]]
 	}
 	return results
+}
+
+// ResolveMissedRelationsFromCallerBatch résout en lot (L2 MongoDB $in -> L3 PostgreSQL ANY($2)
+// -> L1 1 seul HSET -> L2 1 seul EnqueueDBBatch) les relations `HGet(callerID, tid)` manquantes en L1.
+// Sémantique strictement identique à RelationValue(ctx, callerID, tid) pour chaque tid.
+func ResolveMissedRelationsFromCallerBatch(ctx context.Context, callerID int64, missedIDs []int64) map[int64]int {
+	if len(missedIDs) == 0 {
+		return nil
+	}
+	// Fast-path 1 seul miss : évite les allocations batch.
+	if len(missedIDs) == 1 {
+		return map[int64]int{missedIDs[0]: RelationValue(ctx, callerID, missedIDs[0])}
+	}
+
+	uniqueIDs := missedIDs
+	if len(missedIDs) > 1 {
+		seen := make(map[int64]struct{}, len(missedIDs))
+		dedup := make([]int64, 0, len(missedIDs))
+		for _, id := range missedIDs {
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				dedup = append(dedup, id)
+			}
+		}
+		uniqueIDs = dedup
+	}
+
+	resolved := make(map[int64]int, len(uniqueIDs))
+	l1Heal := make(map[int64]int, len(uniqueIDs))
+
+	// ── ÉTAPE 2 : BATCH L2 (MONGODB $in sur caller_id, target_id=callerID) ──
+	if mongoStates, errMongo := mongo.MongoGetRelationStatesToTargetBatch(ctx, uniqueIDs, callerID); errMongo == nil && len(mongoStates) > 0 {
+		for cid, st := range mongoStates {
+			resolved[cid] = st
+			if st != variables.RelationStateNone {
+				l1Heal[cid] = st
+			}
+		}
+	}
+
+	var pgIDs []int64
+	for _, cid := range uniqueIDs {
+		if _, ok := resolved[cid]; !ok {
+			pgIDs = append(pgIDs, cid)
+		}
+	}
+
+	// ── ÉTAPE 3 : BATCH L3 (POSTGRESQL ANY($2) sur primary_id, secondary_id=callerID) ──
+	if len(pgIDs) > 0 {
+		pgStates, errPg := postgres.FuncGetRelationStatesToTargetBatch(ctx, pgIDs, callerID)
+		if errPg != nil {
+			numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).TargetUserID(callerID).Count(len(pgIDs)).Msg("relations_to_target_batch_l3_read_failed")
+			for _, cid := range pgIDs {
+				resolved[cid] = variables.RelationStateNone
+			}
+		} else {
+			nowMs := domain.NowMillis()
+			l2Items := make([]redis.EnqueueItem, 0, len(pgIDs))
+			for _, cid := range pgIDs {
+				st := pgStates[cid] // 0 (RelationStateNone) si absent de auth.relations
+				resolved[cid] = st
+				if st == variables.RelationStateNone {
+					// NL-9 : ne jamais stocker "0" en L1 ou L2 pour une relation inexistante.
+					continue
+				}
+				l1Heal[cid] = st
+				l2Items = append(l2Items, redis.EnqueueItem{
+					ID:           0,
+					PartitionKey: callerID,
+					Entity:       redis.EntityRelation,
+					Action:       redis.ActionUpdate,
+					Data: relation_models.RelationPayload{
+						PrimaryID:   cid,
+						SecondaryID: callerID,
+						State:       st,
+						UpdatedAt:   nowMs,
+					},
+					Target: redis.TargetMongo,
+				})
+			}
+
+			// Réhydratation L2 asynchrone groupée (1 goroutine + 1 pipeline)
+			if len(l2Items) > 0 {
+				go func(items []redis.EnqueueItem) {
+					bgCtx := numan_log.DetachContext(ctx)
+					if errQ := redis.EnqueueDBBatch(bgCtx, items); errQ != nil {
+						numan_log.Error(bgCtx).Err(errQ).Dep(numan_log.DepRedis).TargetUserID(callerID).Count(len(items)).Action(numan_log.ActionSync).Msg("relations_to_target_batch_l2_enqueue_failed")
+					}
+				}(l2Items)
+			}
+		}
+	}
+
+	// Réhydratation L1 en 1 seul HSET sur speed_cache:relations:default:{callerID}
+	if len(l1Heal) > 0 {
+		if errHSet := redis.BatchHSetRelationsForTarget(ctx, callerID, l1Heal); errHSet != nil {
+			numan_log.Warn(ctx).Err(errHSet).Dep(numan_log.DepRedis).TargetUserID(callerID).Count(len(l1Heal)).Msg("relations_to_target_batch_l1_rehydration_failed")
+		}
+	}
+
+	return resolved
 }
 
 // RelationValuesBatch résout l'état relationnel entre callerID et un lot de targetIDs
@@ -190,6 +351,9 @@ func RelationValuesBatch(ctx context.Context, targetIDs []int64, callerID int64)
 	if len(missedIDs) == 0 {
 		return results
 	}
+	if errBatch == nil && IsSpeedRelationsReady(ctx) {
+		return results
+	}
 
 	// Fast-path 1 seul miss : évite les allocations batch.
 	if len(missedIDs) == 1 {
@@ -207,7 +371,9 @@ func RelationValuesBatch(ctx context.Context, targetIDs []int64, callerID int64)
 	if mongoStates, errMongo := mongo.MongoGetRelationStatesBatch(ctx, callerID, missedIDs); errMongo == nil && len(mongoStates) > 0 {
 		for tid, st := range mongoStates {
 			resolved[tid] = st
-			l1Heal[tid] = st
+			if st != variables.RelationStateNone {
+				l1Heal[tid] = st
+			}
 		}
 	}
 
@@ -232,6 +398,10 @@ func RelationValuesBatch(ctx context.Context, targetIDs []int64, callerID int64)
 			for _, tid := range pgIDs {
 				st := pgStates[tid] // 0 (RelationStateNone) si absent de auth.relations
 				resolved[tid] = st
+				if st == variables.RelationStateNone {
+					// NL-9 : ne jamais stocker "0" en L1 ou L2 pour une relation inexistante.
+					continue
+				}
 				l1Heal[tid] = st
 				l2Items = append(l2Items, redis.EnqueueItem{
 					ID:           0,

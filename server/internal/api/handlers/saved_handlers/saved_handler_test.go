@@ -22,9 +22,10 @@ func TestSavePostHandler(t *testing.T) {
 		})
 
 		require.Equal(t, http.StatusOK, w.Code)
-		var resp map[string]string
+		var resp map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.Contains(t, resp["message"], "save")
+		assert.Equal(t, true, resp["success"])
+		assert.Equal(t, "SAVE_ADD", resp["operation"])
 
 		ids, err := object_cache_service.GetSavedPostIDs(context.Background(), 1001, 0, 10)
 		require.NoError(t, err)
@@ -75,9 +76,10 @@ func TestUnsavePostHandler(t *testing.T) {
 		})
 
 		require.Equal(t, http.StatusOK, w.Code)
-		var resp map[string]string
+		var resp map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.Contains(t, resp["message"], "unsave")
+		assert.Equal(t, true, resp["success"])
+		assert.Equal(t, "SAVE_REMOVE", resp["operation"])
 
 		ids, err := object_cache_service.GetSavedPostIDs(context.Background(), 1001, 0, 10)
 		require.NoError(t, err)

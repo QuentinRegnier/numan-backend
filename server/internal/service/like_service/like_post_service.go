@@ -9,6 +9,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/like_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -24,31 +25,51 @@ import (
 // # SERVICE : AIMER OU DÉSAIMER UN POST (TOGGLE)
 // ############################################################################
 
-// TogglePostLike agit comme un routeur asynchrone ultra-rapide (Fire and Forget).
+// TogglePostLike exécute une mutation de like/unlike avec idempotence, journal FIFO atomique Redis Core,
+// Write-Behind L2/L3 (sans jamais avaler les erreurs) et diffusion live WSEnvelope (NL-7).
 func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikePostInput) error {
+	_, err := TogglePostLikeWithResult(ctx, callerID, input)
+	return err
+}
+
+// TogglePostLikeWithResult retourne la révision NL-7 attribuée (`interactions_rev`) après validation.
+func TogglePostLikeWithResult(ctx context.Context, callerID int64, input like_models.LikePostInput) (sync_models.InteractionMutationResponse, error) {
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD D'ENTRÉE ────────────────────────────
 	if err := input.Validate(); err != nil {
-		// Error already wrapped by like_models.LikePostInput.Validate; propagate it without wrapping again.
-		return err
+		return sync_models.InteractionMutationResponse{}, err
 	}
 	if callerID <= 0 {
-		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
+		return sync_models.InteractionMutationResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
 	}
 
-	// ── ÉTAPE 1 : IDEMPOTENCE EN RAM (O(1)) ─────────────────────────────────
+	opCode := variables.InteractionOpLikeAdd
+	if input.Action == "unlike" {
+		opCode = variables.InteractionOpLikeRemove
+	}
+
+	// ── ÉTAPE 1 : JOURNAL FIFO ATOMIQUE & IDEMPOTENCE CLIENT_MUTATION_ID (NL-7) ──
+	mutResp, errJournal := cache_service.RecordInteractionEventAndBroadcast(ctx, callerID, opCode, input.PostID, input.ClientMutationID)
+	if errJournal != nil {
+		return sync_models.InteractionMutationResponse{}, errJournal
+	}
+	if mutResp.Replayed {
+		return mutResp, nil
+	}
+
+	// ── ÉTAPE 2 : IDEMPOTENCE DE COMPTEUR EN RAM (O(1)) ─────────────────────
 
 	if input.Action == "like" {
 		if !cache_service.TryAddLikeIdempotency(ctx, variables.LikeTargetTypePost, input.PostID, callerID) {
-			return nil
+			return mutResp, nil
 		}
 	} else {
 		if !cache_service.TryRemoveLikeIdempotency(ctx, variables.LikeTargetTypePost, input.PostID, callerID) {
-			return nil
+			return mutResp, nil
 		}
 	}
 
-	// ── ÉTAPE 2 & 3 : PRÉPARATION WRITE-BEHIND + MISE À JOUR L1 PARALLÈLE ───
+	// ── ÉTAPE 3 : PRÉPARATION WRITE-BEHIND + MISE À JOUR L1 PARALLÈLE ───
 
 	deltaValue := 1
 	redisActionType := redis.ActionCreate
@@ -68,8 +89,7 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 	}
 
 	if err := likeRecordPayload.Validate(); err != nil {
-		// Error already wrapped by like_models.LikePayload.Validate; propagate it without wrapping again.
-		return err
+		return sync_models.InteractionMutationResponse{}, err
 	}
 
 	// Lecture opportuniste en L1 et enfilement persistance Write-Behind en parallèle (1 RTT mur au lieu de 2)
@@ -132,8 +152,9 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 	}
 
 	if errQueue != nil {
+		// NL-7 : ne jamais avaler silencieusement une erreur de mise en file de persistance.
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(input.PostID).Msg("post_like_enqueue_failed")
-		return nil // Non bloquant pour l'UX
+		return sync_models.InteractionMutationResponse{}, errQueue
 	}
 
 	// ── ÉTAPE 4 : NOTIFICATION TEMPS RÉEL & BONUS TRUST SCORE ──────────────
@@ -164,5 +185,5 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 		}(postAuthorID)
 	}
 
-	return nil
+	return mutResp, nil
 }

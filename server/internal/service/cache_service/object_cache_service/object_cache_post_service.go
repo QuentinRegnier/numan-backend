@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
@@ -13,6 +14,17 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/vmihailenco/msgpack/v5"
 )
+
+// msgpackHasNonEmptyVector vérifie sans décodage si le payload MsgPack d'un PostPayload
+// contient un vecteur 224D non vide (évite d'allouer un slab []float32 inutile quand Vector est nil/vide).
+func msgpackHasNonEmptyVector(raw string) bool {
+	idx := strings.LastIndex(raw, "\xa6vector")
+	if idx < 0 || idx+7 >= len(raw) {
+		return false
+	}
+	tag := raw[idx+7]
+	return tag != 0xc0 && tag != 0x90
+}
 
 var postBatchBufPool = sync.Pool{
 	New: func() any {
@@ -39,30 +51,56 @@ func GetPostFromObjectCache(ctx context.Context, postID int64) (post_models.Post
 	return postPayload, nil
 }
 
-// GetPostsFromObjectCacheBatch récupère un lot de posts depuis le cache L1 en un seul MGET.
-// Utilise un slab []float32 contigu unique pour éliminer les growSliceValue répétés lors du décodage MsgPack des vecteurs.
+// GetPostsFromObjectCacheBatch récupère un lot de posts depuis le cache L1 en un seul MGET
+// (MGetInt64Strings + UnmarshalMsgPackString). N'alloue le slab []float32 contigu que pour
+// les posts disposant effectivement d'un vecteur non vide.
 func GetPostsFromObjectCacheBatch(ctx context.Context, postIDs []int64) (map[int64]post_models.PostPayload, error) {
 	out := make(map[int64]post_models.PostPayload, len(postIDs))
 	if len(postIDs) == 0 {
 		return out, nil
 	}
-	res, err := redis.Posts.GetMany(ctx, postIDs)
+	raws, found, err := redis.Posts.MGetInt64Strings(ctx, postIDs)
 	if err != nil {
 		return out, err
 	}
-	if len(res.Found) == 0 {
-		return out, nil
+
+	var stackHasVec [64]bool
+	hasVec := stackHasVec[:0]
+	if len(postIDs) <= len(stackHasVec) {
+		hasVec = stackHasVec[:len(postIDs)]
+	} else {
+		hasVec = make([]bool, len(postIDs))
+	}
+	vecCount := 0
+	for i := range postIDs {
+		if found[i] && msgpackHasNonEmptyVector(raws[i]) {
+			hasVec[i] = true
+			vecCount++
+		}
 	}
 
 	dim := variables.VectorDimTotal
-	slab := make([]float32, len(res.Found)*dim)
+	var slab []float32
+	if vecCount > 0 {
+		slab = make([]float32, vecCount*dim)
+	}
 	off := 0
-	for id, raw := range res.Found {
+	for i, id := range postIDs {
+		if !found[i] {
+			continue
+		}
+		if _, dup := out[id]; dup {
+			continue
+		}
 		var p post_models.PostPayload
-		p.Vector = slab[off : off : off+dim]
-		if errDec := redis.UnmarshalMsgPackBytes(raw, &p); errDec == nil {
+		if hasVec[i] && len(slab) > 0 {
+			p.Vector = slab[off : off : off+dim]
+		}
+		if errDec := redis.UnmarshalMsgPackString(raws[i], &p); errDec == nil {
 			out[id] = p
-			off += dim
+			if hasVec[i] && len(slab) > 0 {
+				off += dim
+			}
 		}
 	}
 	return out, nil
@@ -100,10 +138,19 @@ func SetPostsInObjectCacheBatch(ctx context.Context, posts []post_models.PostPay
 		}
 	}()
 
-	enc := msgpack.NewEncoder(buf)
+	enc := msgpack.GetEncoder()
+	enc.Reset(buf)
+	defer msgpack.PutEncoder(enc)
+
 	items := make([]redis.EncodedInt64Item, len(posts))
 	// On mémorise les offsets dans le buffer unique pour un seul backing array.
-	offsets := make([]int, len(posts))
+	var stackOffsets [64]int
+	var offsets []int
+	if len(posts) <= len(stackOffsets) {
+		offsets = stackOffsets[:len(posts)]
+	} else {
+		offsets = make([]int, len(posts))
+	}
 	for i := range posts {
 		start := buf.Len()
 		if err := enc.Encode(&posts[i]); err != nil {

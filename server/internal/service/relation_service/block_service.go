@@ -11,6 +11,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -107,6 +108,19 @@ func ToggleBlock(ctx context.Context, callerID int64, input relation_models.Rela
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).TargetUserID(input.TargetID).Msg("block_toggle_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
+	}
+
+	// ── ÉTAPE 7 : SYNCHRONISATION LIVE MULTI-APPAREILS (DISCRÈTE) ───────────
+	// Sécurité / discrétion : uniquement vers les autres appareils de l'acteur, jamais vers l'utilisateur bloqué.
+	wsPayload := map[string]any{
+		"primary_id":   callerID,
+		"secondary_id": input.TargetID,
+		"state":        newRelationState,
+		"action":       input.Action,
+		"updated_at":   nowMs,
+	}
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationRelationUpdated, wsPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).TargetUserID(input.TargetID).Msg("block_ws_distribute_failed")
 	}
 
 	return nil

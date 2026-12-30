@@ -3,10 +3,12 @@ package moderation_service
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -199,6 +201,255 @@ func ApplyPreventiveShadowbanWithPost(ctx context.Context, postPayload post_mode
 		PostID(postID).
 		Action(numan_log.ActionUpdate).
 		Msg("preventive_shadowban_applied")
+}
+
+// ApplyPreventiveShadowbanBatch applique le shadowban préventif en lot sur des publications déjà chargées
+// et/ou des IDs manquants en respectant la cascade stricte L1 -> L2 (Mongo) -> L3 (Postgres) en requêtes batchées,
+// puis exécute en parallèle 1 seul pipeline Object Redis (Posts + UserTimeline + Media) et 1 seul EnqueueDBBatch.
+func ApplyPreventiveShadowbanBatch(
+	ctx context.Context,
+	preloadedPosts []post_models.PostPayload,
+	missingPostIDs []int64,
+	skipL1Posts bool,
+) error {
+	if len(preloadedPosts) == 0 && len(missingPostIDs) == 0 {
+		return nil
+	}
+
+	postsToShadow := make([]post_models.PostPayload, 0, len(preloadedPosts)+len(missingPostIDs))
+	seenPostIDs := make(map[int64]struct{}, len(preloadedPosts)+len(missingPostIDs))
+	for _, p := range preloadedPosts {
+		if p.ID <= 0 {
+			continue
+		}
+		if _, dup := seenPostIDs[p.ID]; dup {
+			continue
+		}
+		seenPostIDs[p.ID] = struct{}{}
+		postsToShadow = append(postsToShadow, p)
+	}
+
+	// 1. Chargement batch des posts manquants : L1 (si non déjà vérifié) -> L2 Mongo -> L3 Postgres
+	if len(missingPostIDs) > 0 {
+		pendingIDs := make([]int64, 0, len(missingPostIDs))
+		for _, id := range missingPostIDs {
+			if id <= 0 {
+				continue
+			}
+			if _, dup := seenPostIDs[id]; dup {
+				continue
+			}
+			seenPostIDs[id] = struct{}{}
+			pendingIDs = append(pendingIDs, id)
+		}
+
+		// L1 Object Cache (optionnel si non déjà tenté par l'appelant)
+		if !skipL1Posts && len(pendingIDs) > 0 {
+			if l1Posts, l1Found, errL1 := object_cache_service.GetPostsSliceFromObjectCache(ctx, pendingIDs); errL1 == nil {
+				remaining := pendingIDs[:0]
+				for i, id := range pendingIDs {
+					if l1Found[i] && l1Posts[i].ID != 0 {
+						postsToShadow = append(postsToShadow, l1Posts[i])
+					} else {
+						remaining = append(remaining, id)
+					}
+				}
+				pendingIDs = remaining
+			}
+		}
+
+		// L2 MongoDB ($in en 1 requête)
+		if len(pendingIDs) > 0 {
+			if mongoPosts, errMongo := mongo.MongoLoadPosts(ctx, pendingIDs); errMongo == nil && len(mongoPosts) > 0 {
+				foundInL2 := make(map[int64]struct{}, len(mongoPosts))
+				for _, p := range mongoPosts {
+					if p.ID != 0 {
+						postsToShadow = append(postsToShadow, p)
+						foundInL2[p.ID] = struct{}{}
+					}
+				}
+				remaining := pendingIDs[:0]
+				for _, id := range pendingIDs {
+					if _, ok := foundInL2[id]; !ok {
+						remaining = append(remaining, id)
+					}
+				}
+				pendingIDs = remaining
+			}
+		}
+
+		// L3 PostgreSQL (1 seule requête batch ANY($1) pour les reliquats L2)
+		if len(pendingIDs) > 0 {
+			postsPg, errPg := postgres.FuncLoadPosts(ctx, pendingIDs, len(pendingIDs), 0)
+			if errPg != nil {
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Count(len(pendingIDs)).Msg("preventive_shadowban_post_load_failed")
+			} else {
+				for _, p := range postsPg {
+					if p.ID != 0 {
+						postsToShadow = append(postsToShadow, p)
+					}
+				}
+			}
+		}
+	}
+
+	if len(postsToShadow) == 0 {
+		return nil
+	}
+
+	// 2. Collecte dédupliquée des MediaIDs attachés & chargement batch L1 -> L2 -> L3
+	var uniqueMediaIDs []int64
+	var seenMedia map[int64]struct{}
+	for i := range postsToShadow {
+		for _, mid := range postsToShadow[i].MediaIDs {
+			if mid <= 0 {
+				continue
+			}
+			if seenMedia == nil {
+				seenMedia = make(map[int64]struct{}, len(postsToShadow))
+			}
+			if _, dup := seenMedia[mid]; !dup {
+				seenMedia[mid] = struct{}{}
+				uniqueMediaIDs = append(uniqueMediaIDs, mid)
+			}
+		}
+	}
+
+	var mediaToShadow []media_models.MediaPayload
+	if len(uniqueMediaIDs) > 0 {
+		mediaToShadow = make([]media_models.MediaPayload, 0, len(uniqueMediaIDs))
+		pendingMedia := uniqueMediaIDs
+
+		// L1 Media Object Cache (1 MGET)
+		if l1Media := object_cache_service.GetMediaBatchFromObjectCache(ctx, pendingMedia); len(l1Media) > 0 {
+			remaining := make([]int64, 0, len(pendingMedia)-len(l1Media))
+			for _, mid := range pendingMedia {
+				if m, ok := l1Media[mid]; ok && m.ID != 0 {
+					mediaToShadow = append(mediaToShadow, m)
+				} else {
+					remaining = append(remaining, mid)
+				}
+			}
+			pendingMedia = remaining
+		}
+
+		// L2 MongoDB (1 requête $in toutes visibilités)
+		if len(pendingMedia) > 0 {
+			if l2Media, errMongo := mongo.MongoLoadMediaByIDsAllVis(ctx, pendingMedia); errMongo == nil && len(l2Media) > 0 {
+				remaining := make([]int64, 0, len(pendingMedia)-len(l2Media))
+				for _, mid := range pendingMedia {
+					if m, ok := l2Media[mid]; ok && m.ID != 0 {
+						mediaToShadow = append(mediaToShadow, m)
+					} else {
+						remaining = append(remaining, mid)
+					}
+				}
+				pendingMedia = remaining
+			}
+		}
+
+		// L3 PostgreSQL (1 seule requête batch FuncLoadMediaBatch)
+		if len(pendingMedia) > 0 {
+			l3Media, errPg := postgres.FuncLoadMediaBatch(ctx, pendingMedia)
+			if errPg != nil {
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Count(len(pendingMedia)).Msg("preventive_shadowban_media_load_failed")
+			} else {
+				for _, mid := range pendingMedia {
+					if m, ok := l3Media[mid]; ok && m.ID != 0 {
+						mediaToShadow = append(mediaToShadow, m)
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Préparation des écritures L1 Object Redis + Write-Behind Core Redis en parallèle
+	nowMs := domain.NowMillis()
+	postWrites := make([]redis.ShadowbanPostWrite, len(postsToShadow))
+	enqueueItems := make([]redis.EnqueueItem, 0, len(postsToShadow)+len(mediaToShadow))
+	for i := range postsToShadow {
+		postsToShadow[i].Visibility = variables.PostVisibilityQuarantine
+		postsToShadow[i].UpdatedAt = nowMs
+		p := postsToShadow[i]
+		postWrites[i] = redis.ShadowbanPostWrite{
+			PostID: p.ID,
+			UserID: p.UserID,
+			Post:   p,
+		}
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           p.ID,
+			PartitionKey: p.UserID,
+			Entity:       redis.EntityPost,
+			Action:       redis.ActionUpdate,
+			Data:         p,
+			Target:       redis.TargetAll,
+		})
+	}
+
+	var mediaWrites []redis.ShadowbanMediaWrite
+	if len(mediaToShadow) > 0 {
+		mediaWrites = make([]redis.ShadowbanMediaWrite, len(mediaToShadow))
+		for i := range mediaToShadow {
+			mediaToShadow[i].Visibility = variables.MediaVisibilityQuarantine
+			mediaToShadow[i].UpdatedAt = nowMs
+			m := mediaToShadow[i]
+			mediaWrites[i] = redis.ShadowbanMediaWrite{
+				MediaID: m.ID,
+				Media:   m,
+			}
+			enqueueItems = append(enqueueItems, redis.EnqueueItem{
+				ID:           m.ID,
+				PartitionKey: m.OwnerID,
+				Entity:       redis.EntityMedia,
+				Action:       redis.ActionUpdate,
+				Data:         m,
+				Target:       redis.TargetAll,
+			})
+		}
+	}
+
+	var (
+		postSetErr  error
+		timelineErr error
+		mediaSetErr error
+		enqueueErr  error
+		wg          sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		postSetErr, timelineErr, mediaSetErr = redis.ShadowbanObjectCachePipeline(ctx, postWrites, mediaWrites)
+	}()
+	go func() {
+		defer wg.Done()
+		enqueueErr = redis.EnqueueDBBatch(ctx, enqueueItems)
+	}()
+	wg.Wait()
+
+	if postSetErr != nil {
+		numan_log.Error(ctx).Err(postSetErr).Dep(numan_log.DepRedis).Count(len(postWrites)).Msg("preventive_shadowban_post_cache_update_failed")
+		return numan_error.NewInternal(postSetErr)
+	}
+	if timelineErr != nil {
+		numan_log.Warn(ctx).Err(timelineErr).Dep(numan_log.DepRedis).Count(len(postWrites)).Msg("preventive_shadowban_profile_remove_failed")
+	}
+	if mediaSetErr != nil {
+		numan_log.Error(ctx).Err(mediaSetErr).Dep(numan_log.DepRedis).Count(len(mediaWrites)).Msg("preventive_shadowban_media_cache_update_failed")
+		return numan_error.NewInternal(mediaSetErr)
+	}
+	if enqueueErr != nil {
+		numan_log.Error(ctx).Err(enqueueErr).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Count(len(enqueueItems)).Msg("preventive_shadowban_post_enqueue_failed")
+		return enqueueErr
+	}
+
+	evLog := numan_log.Info(ctx).
+		Count(len(postsToShadow)).
+		Action(numan_log.ActionUpdate)
+	if len(postsToShadow) == 1 {
+		evLog = evLog.PostID(postsToShadow[0].ID)
+	}
+	evLog.Msg("preventive_shadowban_applied")
+	return nil
 }
 
 // ReviewQuarantineMedia traite la décision d'un modérateur sur un média/post en quarantaine.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
@@ -71,7 +72,7 @@ func CreatePOIReviewService(
 		}
 	} else {
 		var errPOI error
-		poi, errPOI = getPOIWithFallback(ctx, input.POIID)
+		poi, errPOI = getPOIFromL3AndRehydrate(ctx, input.POIID)
 		if errPOI != nil {
 			return map_models.CreatePOIReviewOutput{}, errPOI
 		}
@@ -202,75 +203,141 @@ func GetPOIReviewsService(
 		limit = variables.MaxPOIReviewLimit
 	}
 
-	// 1. Préchargement pipeline L1 : POI parent + ZSET IDs en 1 RTT
-	var (
-		zsetIDs  []int64
-		poi      map_models.POIPayload
-		poiFound bool
-	)
+	// 1. Préchargement atomique L1 : POI parent + ZSET IDs + payloads avis en 1 RTT
 	if input.Offset < variables.MaxZsetPOIReview {
-		var errPrefetch error
-		poi, poiFound, zsetIDs, errPrefetch = object_cache_service.PrefetchPOIAndReviewIDs(ctx, input.POIID, input.Offset, limit)
+		poi, poiFound, zsetIDs, prefetchedReviews, presentFlags, missingIDs, errPrefetch := object_cache_service.PrefetchPOIAndReviewsL1(ctx, input.POIID, input.Offset, limit)
 		if errPrefetch != nil {
 			return map_models.GetPOIReviewsOutput{}, errPrefetch
 		}
-		if poiFound {
-			if poi.Visibility < variables.POIVisibilityPublic {
-				if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{input.POIID}); errDel != nil {
-					numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", input.POIID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
+		if poiFound && poi.Visibility < variables.POIVisibilityPublic {
+			if errDel := object_cache_service.DeletePOIsFromObjectCache(ctx, []int64{input.POIID}); errDel != nil {
+				numan_log.Warn(ctx).Err(errDel).Dep(numan_log.DepRedis).Entity("poi", input.POIID).Action(numan_log.ActionEvict).Msg("poi_soft_deleted_l1_evict_failed")
+			}
+			return map_models.GetPOIReviewsOutput{}, numan_error.NewNotFound(
+				numan_error.CodeNotFound,
+				fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
+				nil,
+			)
+		}
+
+		// 2. Fast Path L1 (ZSET des avis textuels non vide)
+		if len(zsetIDs) > 0 {
+			if !poiFound {
+				if _, errPOI := getPOIFromL3AndRehydrate(ctx, input.POIID); errPOI != nil {
+					return map_models.GetPOIReviewsOutput{}, errPOI
 				}
+			}
+
+			if len(missingIDs) > 0 && infradb.PostgresDB != nil {
+				l3Missing, errL3 := postgres.FuncGetPOIReviewsByIDs(ctx, missingIDs)
+				if errL3 != nil {
+					numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Int64("poi_id", input.POIID).Msg("poi_reviews_l3_missing_fetch_failed")
+				} else if len(l3Missing) > 0 {
+					if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, l3Missing); errRehydrate != nil {
+						numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_l1_missing_rehydrate_failed")
+					}
+					missingMap := make(map[int64]map_models.POIReviewPayload, len(l3Missing))
+					for i := range l3Missing {
+						missingMap[l3Missing[i].ID] = l3Missing[i]
+					}
+					for i, id := range zsetIDs {
+						if !presentFlags[i] {
+							if r, ok := missingMap[id]; ok {
+								prefetchedReviews[i] = r
+								presentFlags[i] = true
+							}
+						}
+					}
+				}
+			}
+
+			reviews := make([]map_models.POIReviewPayload, 0, len(zsetIDs))
+			for i := range zsetIDs {
+				if presentFlags[i] && prefetchedReviews[i].Visibility >= variables.POIReviewVisibilityPublic && strings.TrimSpace(prefetchedReviews[i].Content) != "" {
+					reviews = append(reviews, prefetchedReviews[i])
+				}
+			}
+			return map_models.GetPOIReviewsOutput{Reviews: hydratePOIReviewViewsBatch(ctx, callerID, reviews)}, nil
+		}
+
+		// 3. Fallback PostgreSQL L3 (ZSET vide) : si le POI est aussi absent de L1,
+		// exécuter en parallèle FuncGetPOIsByIDs et FuncGetPOIReviewsPaginated puis réhydrater en 1 seul RTT L1.
+		if infradb.PostgresDB == nil {
+			if !poiFound {
 				return map_models.GetPOIReviewsOutput{}, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
 					fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
 					nil,
 				)
 			}
+			return map_models.GetPOIReviewsOutput{Reviews: make([]map_models.POIReviewView, 0)}, nil
+		}
+
+		var (
+			l3Reviews  []map_models.POIReviewPayload
+			errRevL3   error
+			poiToCache *map_models.POIPayload
+		)
+		if !poiFound {
+			var (
+				l3POIs   []map_models.POIPayload
+				errPOIL3 error
+				wg       sync.WaitGroup
+			)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				l3POIs, errPOIL3 = postgres.FuncGetPOIsByIDs(ctx, []int64{input.POIID})
+			}()
+			l3Reviews, errRevL3 = postgres.FuncGetPOIReviewsPaginated(ctx, input.POIID, limit, input.Offset)
+			wg.Wait()
+
+			if errPOIL3 != nil {
+				return map_models.GetPOIReviewsOutput{}, errPOIL3
+			}
+			if len(l3POIs) == 0 || l3POIs[0].Visibility < variables.POIVisibilityPublic {
+				return map_models.GetPOIReviewsOutput{}, numan_error.NewNotFound(
+					numan_error.CodeNotFound,
+					fmt.Sprintf("Le point d'intérêt %d est introuvable.", input.POIID),
+					nil,
+				)
+			}
+			poi = l3POIs[0]
+			poiToCache = &poi
 		} else {
-			if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
-				return map_models.GetPOIReviewsOutput{}, errPOI
+			l3Reviews, errRevL3 = postgres.FuncGetPOIReviewsPaginated(ctx, input.POIID, limit, input.Offset)
+		}
+		if errRevL3 != nil {
+			// Error already wrapped by postgres.FuncGetPOIReviewsPaginated; propagate it without wrapping again.
+			return map_models.GetPOIReviewsOutput{}, errRevL3
+		}
+
+		liveReviews := make([]map_models.POIReviewPayload, 0, len(l3Reviews))
+		reviews := make([]map_models.POIReviewPayload, 0, len(l3Reviews))
+		for i := range l3Reviews {
+			if l3Reviews[i].Visibility < variables.POIReviewVisibilityPublic {
+				continue
+			}
+			liveReviews = append(liveReviews, l3Reviews[i])
+			if strings.TrimSpace(l3Reviews[i].Content) != "" {
+				reviews = append(reviews, l3Reviews[i])
 			}
 		}
-	} else {
-		if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
-			return map_models.GetPOIReviewsOutput{}, errPOI
-		}
-	}
-
-	var reviews []map_models.POIReviewPayload
-
-	// 2. Fast Path L1 (ZSET des avis textuels uniquement)
-	if input.Offset < variables.MaxZsetPOIReview && len(zsetIDs) > 0 {
-		foundMap, missingIDs, errBatch := object_cache_service.GetPOIReviewsBatchFromObjectCache(ctx, zsetIDs)
-		if errBatch != nil {
-			numan_log.Warn(ctx).Err(errBatch).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Msg("poi_reviews_object_cache_mget_failed")
-			foundMap = make(map[int64]map_models.POIReviewPayload)
-			missingIDs = zsetIDs
-		}
-
-		if len(missingIDs) > 0 && infradb.PostgresDB != nil {
-			l3Missing, errL3 := postgres.FuncGetPOIReviewsByIDs(ctx, missingIDs)
-			if errL3 != nil {
-				numan_log.Warn(ctx).Err(errL3).Dep(numan_log.DepPostgres).Int64("poi_id", input.POIID).Msg("poi_reviews_l3_missing_fetch_failed")
-			} else if len(l3Missing) > 0 {
-				if errRehydrate := object_cache_service.SetPOIReviewsBatchInObjectCache(ctx, l3Missing); errRehydrate != nil {
-					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_l1_missing_rehydrate_failed")
-				}
-				for _, r := range l3Missing {
-					foundMap[r.ID] = r
-				}
-			}
-		}
-
-		for _, id := range zsetIDs {
-			if r, ok := foundMap[id]; ok && r.Visibility >= variables.POIReviewVisibilityPublic && strings.TrimSpace(r.Content) != "" {
-				reviews = append(reviews, r)
+		if poiToCache != nil || len(liveReviews) > 0 {
+			if errRehydrate := object_cache_service.RehydratePOIAndReviewsL1(ctx, input.POIID, poiToCache, liveReviews, reviews); errRehydrate != nil {
+				numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_reviews_object_cache_l1_rehydrate_failed")
 			}
 		}
 
 		return map_models.GetPOIReviewsOutput{Reviews: hydratePOIReviewViewsBatch(ctx, callerID, reviews)}, nil
 	}
 
-	// 2. Fallback PostgreSQL L3 (lorsque le ZSET L1 est vide ou au-delà du plafond)
+	// 4. Offset au-delà du plafond ZSET L1 : contrôle POI + lecture paginée directe L3
+	if _, errPOI := getPOIWithFallback(ctx, input.POIID); errPOI != nil {
+		return map_models.GetPOIReviewsOutput{}, errPOI
+	}
+
+	var reviews []map_models.POIReviewPayload
 	if infradb.PostgresDB != nil {
 		l3Reviews, errL3 := postgres.FuncGetPOIReviewsPaginated(ctx, input.POIID, limit, input.Offset)
 		if errL3 != nil {
@@ -279,18 +346,14 @@ func GetPOIReviewsService(
 		}
 		if len(l3Reviews) > 0 {
 			liveReviews := make([]map_models.POIReviewPayload, 0, len(l3Reviews))
-			for _, r := range l3Reviews {
-				if r.Visibility < variables.POIReviewVisibilityPublic {
+			reviews = make([]map_models.POIReviewPayload, 0, len(l3Reviews))
+			for i := range l3Reviews {
+				if l3Reviews[i].Visibility < variables.POIReviewVisibilityPublic {
 					continue
 				}
-				liveReviews = append(liveReviews, r)
-				if strings.TrimSpace(r.Content) != "" {
-					if input.Offset < variables.MaxZsetPOIReview {
-						if errZAdd := object_cache_service.AddTextReviewToZSET(ctx, input.POIID, r.ID, r.CreatedAt); errZAdd != nil {
-							numan_log.Warn(ctx).Err(errZAdd).Dep(numan_log.DepRedis).Entity("poi_review", r.ID).Int64("poi_id", input.POIID).Action(numan_log.ActionHydrate).Msg("poi_review_zset_l1_rehydrate_failed")
-						}
-					}
-					reviews = append(reviews, r)
+				liveReviews = append(liveReviews, l3Reviews[i])
+				if strings.TrimSpace(l3Reviews[i].Content) != "" {
+					reviews = append(reviews, l3Reviews[i])
 				}
 			}
 			if len(liveReviews) > 0 {
@@ -341,7 +404,7 @@ func DeletePOIReviewService(
 		}
 	} else {
 		var errPOI error
-		poi, errPOI = getPOIWithFallback(ctx, input.POIID)
+		poi, errPOI = getPOIFromL3AndRehydrate(ctx, input.POIID)
 		if errPOI != nil {
 			return map_models.DeletePOIReviewOutput{}, errPOI
 		}
@@ -455,6 +518,18 @@ func getPOIWithFallback(ctx context.Context, poiID int64) (map_models.POIPayload
 		return map_models.POIPayload{}, errL1
 	}
 
+	return getPOIFromL3AndRehydrate(ctx, poiID)
+}
+
+func getPOIFromL3AndRehydrate(ctx context.Context, poiID int64) (map_models.POIPayload, error) {
+	if infradb.PostgresDB == nil {
+		return map_models.POIPayload{}, numan_error.NewNotFound(
+			numan_error.CodeNotFound,
+			fmt.Sprintf("Le point d'intérêt %d est introuvable.", poiID),
+			nil,
+		)
+	}
+
 	l3POIs, errL3 := postgres.FuncGetPOIsByIDs(ctx, []int64{poiID})
 	if errL3 != nil {
 		// Error already wrapped by postgres.FuncGetPOIsByIDs; propagate it without wrapping again.
@@ -468,8 +543,8 @@ func getPOIWithFallback(ctx context.Context, poiID int64) (map_models.POIPayload
 		)
 	}
 
-	poi = l3POIs[0]
-	if errSet := object_cache_service.SetPOIInObjectCache(ctx, poi); errSet != nil {
+	poi := l3POIs[0]
+	if errSet := object_cache_service.RehydratePOIAndReviewsL1(ctx, poiID, &poi, nil, nil); errSet != nil {
 		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Entity("poi", poiID).Action(numan_log.ActionHydrate).Msg("poi_l1_rehydrate_from_l3_failed")
 	}
 	return poi, nil
@@ -587,18 +662,30 @@ func hydratePOIReviewViewsBatch(ctx context.Context, callerID int64, reviews []m
 	}
 
 	var avatarIDs []int64
-	for _, u := range usersMap {
-		if u.ProfilePictureID > 0 {
-			avatarIDs = append(avatarIDs, u.ProfilePictureID)
+	if len(usersMap) > 0 {
+		avatarIDs = make([]int64, 0, len(usersMap))
+		var avatarSeen map[int64]struct{}
+		for _, u := range usersMap {
+			if u.ProfilePictureID > 0 {
+				if avatarSeen == nil {
+					avatarSeen = make(map[int64]struct{}, len(usersMap))
+				}
+				if _, dup := avatarSeen[u.ProfilePictureID]; !dup {
+					avatarSeen[u.ProfilePictureID] = struct{}{}
+					avatarIDs = append(avatarIDs, u.ProfilePictureID)
+				}
+			}
 		}
 	}
 
 	var mediaMap map[int64]media_models.MediaView
 	if len(avatarIDs) > 0 {
 		mediaViews := media_service.FormatMediaViewsCascade(ctx, avatarIDs, 0, 0, callerID)
-		mediaMap = make(map[int64]media_models.MediaView, len(mediaViews))
-		for _, mv := range mediaViews {
-			mediaMap[mv.MediaID] = mv
+		if len(mediaViews) > 0 {
+			mediaMap = make(map[int64]media_models.MediaView, len(mediaViews))
+			for _, mv := range mediaViews {
+				mediaMap[mv.MediaID] = mv
+			}
 		}
 	}
 

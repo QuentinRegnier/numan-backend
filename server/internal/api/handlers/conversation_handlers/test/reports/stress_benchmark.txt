@@ -1,43 +1,43 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — conversation_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T15:48:47+01:00
+  Date: 2026-12-28T03:04:54+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressAddMember_Redis               | POST /group/user/set         | redis    | 500 members  |      170 |      7457821 |     7.4578 |    1276362 |      22846
-BenchmarkStressAddMember_Mongo               | POST /group/user/set         | mongo    | 500 members  |      100 |     11424229 |    11.4242 |    1416754 |      25226
-BenchmarkStressAddMember_Postgres            | POST /group/user/set         | postgres | 500 members  |      100 |     12420049 |    12.4200 |    1462378 |      26140
-BenchmarkStressCreateCommunity_Redis         | POST /conversation/community/set | redis    | 500 users    |     1756 |       686050 |     0.6861 |      17316 |        234
-BenchmarkStressCreateCommunity_Mongo         | POST /conversation/community/set | mongo    | 500 users    |     1983 |       646206 |     0.6462 |      17332 |        234
-BenchmarkStressCreateCommunity_Postgres      | POST /conversation/community/set | postgres | 500 users    |     1801 |       655574 |     0.6556 |      17359 |        234
-BenchmarkStressCreateConversation_Redis      | POST /conversation/set       | redis    | 500 users    |       92 |     13463475 |    13.4635 |     753623 |      12861
-BenchmarkStressCreateConversation_Mongo      | POST /conversation/set       | mongo    | 500 users    |       99 |     12545324 |    12.5453 |     246629 |       3750
-BenchmarkStressCreateConversation_Postgres   | POST /conversation/set       | postgres | 500 users    |      100 |     11037207 |    11.0372 |     249346 |       3778
-BenchmarkStressGetConversations_Redis        | POST /conversation/get       | redis    | 120 convs    |      133 |      9604330 |     9.6043 |     174442 |       2451
-BenchmarkStressGetConversations_Mongo        | POST /conversation/get       | mongo    | 120 convs    |       84 |     13818272 |    13.8183 |     229280 |       3276
-BenchmarkStressGetConversations_Postgres     | POST /conversation/get       | postgres | 120 convs    |       91 |     11542536 |    11.5425 |     232951 |       3287
-BenchmarkStressGetUserConvs_Redis            | POST /conversation/user/get  | redis    | 120 convs    |      823 |      1402801 |     1.4028 |     144317 |       2141
-BenchmarkStressGetUserConvs_Mongo            | POST /conversation/user/get  | mongo    | 120 convs    |      906 |      1275075 |     1.2751 |      30594 |        471
-BenchmarkStressGetUserConvs_Postgres         | POST /conversation/user/get  | postgres | 120 convs    |      826 |      1536070 |     1.5361 |      37638 |        522
-BenchmarkStressGetWatermarks_Redis           | POST /conversation/watermarks/get | redis    | 500 members  |     4532 |       223607 |     0.2236 |       8069 |         49
-BenchmarkStressGetWatermarks_Mongo           | POST /conversation/watermarks/get | mongo    | 500 members  |     2196 |       572384 |     0.5724 |      16581 |        175
-BenchmarkStressGetWatermarks_Postgres        | POST /conversation/watermarks/get | postgres | 500 members  |     1436 |       865577 |     0.8656 |      19554 |        234
-BenchmarkStressJoinGroup_Redis               | POST /group/join             | redis    | 500 members  |      166 |      6788878 |     6.7889 |    1102637 |      17674
-BenchmarkStressJoinGroup_Mongo               | POST /group/join             | mongo    | 500 members  |      246 |      5467322 |     5.4673 |     608057 |      10777
-BenchmarkStressJoinGroup_Postgres            | POST /group/join             | postgres | 500 members  |      244 |      5852705 |     5.8527 |     629451 |      11332
-BenchmarkStressLeaveConversation_Redis       | DELETE /conversation/delete  | redis    | 500 members  |      633 |      2132710 |     2.1327 |     323859 |       6715
-BenchmarkStressLeaveConversation_Mongo       | DELETE /conversation/delete  | mongo    | 500 members  |      540 |      2162746 |     2.1627 |      33370 |        505
-BenchmarkStressLeaveConversation_Postgres    | DELETE /conversation/delete  | postgres | 500 members  |      564 |      2264948 |     2.2649 |      29106 |        476
-BenchmarkStressPinConversation_Redis         | POST /conversation/pin       | redis    | 120 convs    |     1102 |      1101475 |     1.1015 |      19007 |        215
-BenchmarkStressPinConversation_Mongo         | POST /conversation/pin       | mongo    | 120 convs    |     2803 |       462944 |     0.4629 |      16216 |        164
-BenchmarkStressPinConversation_Postgres      | POST /conversation/pin       | postgres | 120 convs    |      774 |      1585487 |     1.5855 |      30518 |        402
-BenchmarkStressSuggestContacts_Redis         | POST /conversation/suggest   | redis    | 500 users    |       64 |     16564330 |    16.5643 |     323531 |       3994
-BenchmarkStressSuggestContacts_Mongo         | POST /conversation/suggest   | mongo    | 500 users    |     4994 |       255239 |     0.2552 |       8086 |         56
-BenchmarkStressSuggestContacts_Postgres      | POST /conversation/suggest   | postgres | 500 users    |     5095 |       259160 |     0.2592 |       8084 |         56
-BenchmarkStressUnpinConversation_Redis       | DELETE /conversation/unpin   | redis    | 120 convs    |     2593 |       498831 |     0.4988 |      10433 |        111
-BenchmarkStressUnpinConversation_Mongo       | DELETE /conversation/unpin   | mongo    | 120 convs    |     1309 |       777838 |     0.7778 |      18946 |        237
-BenchmarkStressUnpinConversation_Postgres    | DELETE /conversation/unpin   | postgres | 120 convs    |     1695 |       710636 |     0.7106 |      18107 |        197
-BenchmarkStressUpdateConversation_Redis      | PUT /conversation/update     | redis    | 120 convs    |      758 |      1869961 |     1.8700 |     317053 |       6651
-BenchmarkStressUpdateConversation_Mongo      | PUT /conversation/update     | mongo    | 120 convs    |      861 |      1469295 |     1.4693 |      32960 |        474
-BenchmarkStressUpdateConversation_Postgres   | PUT /conversation/update     | postgres | 120 convs    |      571 |      2067745 |     2.0677 |      36376 |        484
+BenchmarkStressAddMember_Redis               | POST /group/user/set         | redis    | 500 members  |      318 |       988963 |     0.9890 |      28863 |        414
+BenchmarkStressAddMember_Mongo               | POST /group/user/set         | mongo    | 500 members  |      139 |      2091968 |     2.0920 |      47786 |        691
+BenchmarkStressAddMember_Postgres            | POST /group/user/set         | postgres | 500 members  |      130 |      2342532 |     2.3425 |      51674 |        779
+BenchmarkStressCreateCommunity_Redis         | POST /conversation/community/set | redis    | 500 users    |      438 |       682901 |     0.6829 |      16392 |        208
+BenchmarkStressCreateCommunity_Mongo         | POST /conversation/community/set | mongo    | 500 users    |      439 |       676915 |     0.6769 |      16437 |        208
+BenchmarkStressCreateCommunity_Postgres      | POST /conversation/community/set | postgres | 500 users    |      403 |       688304 |     0.6883 |      16445 |        208
+BenchmarkStressCreateConversation_Redis      | POST /conversation/set       | redis    | 500 users    |      121 |      2492995 |     2.4930 |     178066 |       2361
+BenchmarkStressCreateConversation_Mongo      | POST /conversation/set       | mongo    | 500 users    |      100 |      4897117 |     4.8971 |     112478 |       1372
+BenchmarkStressCreateConversation_Postgres   | POST /conversation/set       | postgres | 500 users    |      126 |      2453600 |     2.4536 |     104950 |       1342
+BenchmarkStressGetConversations_Redis        | POST /conversation/get       | redis    | 120 convs    |       76 |      3506944 |     3.5069 |      76063 |        520
+BenchmarkStressGetConversations_Mongo        | POST /conversation/get       | mongo    | 120 convs    |      211 |      1286448 |     1.2864 |      62088 |        473
+BenchmarkStressGetConversations_Postgres     | POST /conversation/get       | postgres | 120 convs    |      142 |      2789635 |     2.7896 |      75344 |        648
+BenchmarkStressGetUserConvs_Redis            | POST /conversation/user/get  | redis    | 120 convs    |      180 |      1618853 |     1.6189 |     157522 |       1660
+BenchmarkStressGetUserConvs_Mongo            | POST /conversation/user/get  | mongo    | 120 convs    |      193 |      1499813 |     1.4998 |      34704 |        406
+BenchmarkStressGetUserConvs_Postgres         | POST /conversation/user/get  | postgres | 120 convs    |      205 |      1341178 |     1.3412 |      32632 |        422
+BenchmarkStressGetWatermarks_Redis           | POST /conversation/watermarks/get | redis    | 500 members  |      813 |       373777 |     0.3738 |       8544 |         74
+BenchmarkStressGetWatermarks_Mongo           | POST /conversation/watermarks/get | mongo    | 500 members  |      327 |       995457 |     0.9955 |      17832 |        225
+BenchmarkStressGetWatermarks_Postgres        | POST /conversation/watermarks/get | postgres | 500 members  |      237 |      1229186 |     1.2292 |      20791 |        284
+BenchmarkStressJoinGroup_Redis               | POST /group/join             | redis    | 500 members  |      417 |       761375 |     0.7614 |      22299 |        308
+BenchmarkStressJoinGroup_Mongo               | POST /group/join             | mongo    | 500 members  |      381 |       748782 |     0.7488 |      30858 |        412
+BenchmarkStressJoinGroup_Postgres            | POST /group/join             | postgres | 500 members  |      292 |      1148001 |     1.1480 |      34095 |        446
+BenchmarkStressLeaveConversation_Redis       | DELETE /conversation/delete  | redis    | 500 members  |      931 |       393753 |     0.3938 |      14982 |        181
+BenchmarkStressLeaveConversation_Mongo       | DELETE /conversation/delete  | mongo    | 500 members  |      543 |       543963 |     0.5440 |      25226 |        337
+BenchmarkStressLeaveConversation_Postgres    | DELETE /conversation/delete  | postgres | 500 members  |      354 |       833719 |     0.8337 |      26986 |        370
+BenchmarkStressPinConversation_Redis         | POST /conversation/pin       | redis    | 120 convs    |      237 |      1203694 |     1.2037 |      19500 |        240
+BenchmarkStressPinConversation_Mongo         | POST /conversation/pin       | mongo    | 120 convs    |      364 |       841473 |     0.8415 |      17429 |        214
+BenchmarkStressPinConversation_Postgres      | POST /conversation/pin       | postgres | 120 convs    |      100 |      2503257 |     2.5033 |      31892 |        453
+BenchmarkStressSuggestContacts_Redis         | POST /conversation/suggest   | redis    | 500 users    |      193 |      1307374 |     1.3074 |     105756 |        858
+BenchmarkStressSuggestContacts_Mongo         | POST /conversation/suggest   | mongo    | 500 users    |     2103 |       134125 |     0.1341 |       8094 |         58
+BenchmarkStressSuggestContacts_Postgres      | POST /conversation/suggest   | postgres | 500 users    |     2260 |       124056 |     0.1241 |       8098 |         58
+BenchmarkStressUnpinConversation_Redis       | DELETE /conversation/unpin   | redis    | 120 convs    |      506 |       628071 |     0.6281 |      10912 |        136
+BenchmarkStressUnpinConversation_Mongo       | DELETE /conversation/unpin   | mongo    | 120 convs    |      256 |      1277737 |     1.2777 |      20211 |        287
+BenchmarkStressUnpinConversation_Postgres    | DELETE /conversation/unpin   | postgres | 120 convs    |      248 |      1384777 |     1.3848 |      19383 |        247
+BenchmarkStressUpdateConversation_Redis      | PUT /conversation/update     | redis    | 120 convs    |      250 |      1080030 |     1.0800 |      13862 |        133
+BenchmarkStressUpdateConversation_Mongo      | PUT /conversation/update     | mongo    | 120 convs    |      418 |       691088 |     0.6911 |      29490 |        363
+BenchmarkStressUpdateConversation_Postgres   | PUT /conversation/update     | postgres | 120 convs    |      249 |      1313704 |     1.3137 |      35029 |        422
 ========================================================================================================================

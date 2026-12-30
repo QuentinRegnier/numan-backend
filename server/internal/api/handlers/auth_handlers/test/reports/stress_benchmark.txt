@@ -1,25 +1,25 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — auth_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T15:41:01+01:00
+  Date: 2026-12-28T03:00:56+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressAddCertification_Redis        | POST /certification          | redis    | 500 users    |      664 |      1913345 |     1.9133 |      29611 |        375
-BenchmarkStressAddCertification_Mongo        | POST /certification          | mongo    | 500 users    |      654 |      1809287 |     1.8093 |      29551 |        374
-BenchmarkStressAddCertification_Postgres     | POST /certification          | postgres | 500 users    |      561 |      1852820 |     1.8528 |      29646 |        375
-BenchmarkStressDeleteSession_Redis           | DELETE /session/delete       | redis    | 50 sessions  |     2305 |       516679 |     0.5167 |      11881 |        133
-BenchmarkStressDeleteSession_Mongo           | DELETE /session/delete       | mongo    | 50 sessions  |     1396 |       805004 |     0.8050 |      14276 |        203
-BenchmarkStressDeleteSession_Postgres        | DELETE /session/delete       | postgres | 50 sessions  |     1452 |       813307 |     0.8133 |      14255 |        203
-BenchmarkStressLogin_Redis                   | POST /login                  | redis    | 500 users    |      922 |      1295065 |     1.2951 |      31359 |        366
-BenchmarkStressLogin_Mongo                   | POST /login                  | mongo    | 500 users    |      459 |      2644511 |     2.6445 |      51939 |        696
-BenchmarkStressLogin_Postgres                | POST /login                  | postgres | 500 users    |      361 |      3218825 |     3.2188 |      58249 |        805
-BenchmarkStressLogout_Redis                  | POST /logout                 | redis    | 50 sessions  |     2325 |       524072 |     0.5241 |      11350 |        131
-BenchmarkStressLogout_Mongo                  | POST /logout                 | mongo    | 50 sessions  |     1576 |       704043 |     0.7040 |      23738 |        354
-BenchmarkStressLogout_Postgres               | POST /logout                 | postgres | 50 sessions  |     1387 |       896818 |     0.8968 |      21375 |        279
-BenchmarkStressGetSessions_Redis             | GET /session/get             | redis    | 50 sessions  |     2833 |       409064 |     0.4091 |      78395 |       1154
-BenchmarkStressGetSessions_Mongo             | GET /session/get             | mongo    | 50 sessions  |     2826 |       422290 |     0.4223 |      78487 |       1154
-BenchmarkStressGetSessions_Postgres          | GET /session/get             | postgres | 50 sessions  |     2806 |       425905 |     0.4259 |      78778 |       1155
-BenchmarkStressSignUp_Redis                  | POST /signup                 | redis    | 500 users    |      261 |      4608607 |     4.6086 |      66216 |        928
-BenchmarkStressSignUp_Mongo                  | POST /signup                 | mongo    | 500 users    |      243 |      4679769 |     4.6798 |      70141 |        971
-BenchmarkStressSignUp_Postgres               | POST /signup                 | postgres | 500 users    |      277 |      4410462 |     4.4105 |      70939 |        971
+BenchmarkStressAddCertification_Redis        | POST /certification          | redis    | 500 users    |      169 |      1792554 |     1.7926 |      29408 |        366
+BenchmarkStressAddCertification_Mongo        | POST /certification          | mongo    | 500 users    |      165 |      1792165 |     1.7922 |      29629 |        366
+BenchmarkStressAddCertification_Postgres     | POST /certification          | postgres | 500 users    |      157 |      1755893 |     1.7559 |      29525 |        366
+BenchmarkStressDeleteSession_Redis           | DELETE /session/delete       | redis    | 50 sessions  |      550 |       516600 |     0.5166 |      11675 |        114
+BenchmarkStressDeleteSession_Mongo           | DELETE /session/delete       | mongo    | 50 sessions  |      372 |       796408 |     0.7964 |      14121 |        184
+BenchmarkStressDeleteSession_Postgres        | DELETE /session/delete       | postgres | 50 sessions  |      391 |       864353 |     0.8644 |      14176 |        184
+BenchmarkStressLogin_Redis                   | POST /login                  | redis    | 500 users    |      266 |      1404275 |     1.4043 |      30251 |        287
+BenchmarkStressLogin_Mongo                   | POST /login                  | mongo    | 500 users    |       97 |      2591490 |     2.5915 |      48233 |        568
+BenchmarkStressLogin_Postgres                | POST /login                  | postgres | 500 users    |       93 |      3423354 |     3.4234 |      58610 |        752
+BenchmarkStressLogout_Redis                  | POST /logout                 | redis    | 50 sessions  |      613 |       514680 |     0.5147 |      10865 |        111
+BenchmarkStressLogout_Mongo                  | POST /logout                 | mongo    | 50 sessions  |      516 |       595368 |     0.5954 |      19271 |        221
+BenchmarkStressLogout_Postgres               | POST /logout                 | postgres | 50 sessions  |      344 |       878108 |     0.8781 |      20923 |        258
+BenchmarkStressGetSessions_Redis             | GET /session/get             | redis    | 50 sessions  |      746 |       416974 |     0.4170 |      78508 |       1155
+BenchmarkStressGetSessions_Mongo             | GET /session/get             | mongo    | 50 sessions  |      697 |       418873 |     0.4189 |      78340 |       1154
+BenchmarkStressGetSessions_Postgres          | GET /session/get             | postgres | 50 sessions  |      650 |       419195 |     0.4192 |      78273 |       1154
+BenchmarkStressSignUp_Redis                  | POST /signup                 | redis    | 500 users    |      254 |      1018781 |     1.0188 |      29814 |        367
+BenchmarkStressSignUp_Mongo                  | POST /signup                 | mongo    | 500 users    |      225 |      1374213 |     1.3742 |      29154 |        352
+BenchmarkStressSignUp_Postgres               | POST /signup                 | postgres | 500 users    |      217 |      1465065 |     1.4651 |      29308 |        352
 ========================================================================================================================

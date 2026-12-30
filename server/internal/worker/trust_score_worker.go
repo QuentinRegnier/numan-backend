@@ -17,6 +17,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/anti_ban_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
@@ -379,6 +380,8 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 		mongoUpdates = append(mongoUpdates, mongo.UserTrustScoreUpdate{
 			UserID:                  userID,
 			TrustScore:              newScore,
+			Banned:                  isBanned,
+			BanReason:               change.BanReason,
 			QuarantinePostsApproved: change.QuarantinePostsApproved,
 			LastInfractionAt:        lastInf,
 		})
@@ -415,6 +418,11 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 }
 
 func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, change *aggregatedTrustChange) {
+	// NL-10 : Pose immédiate de l'état autoritaire de blocage + purge L2/L3 + kick WebSocket cross-instance.
+	_ = cache_service.SetUserBlockState(ctx, userID, cache_service.UserBlockStatePending)
+	_ = cache_service.InvalidateUserAuthCache(ctx, userID)
+	_ = mongo.MongoDeleteAllUserSessions(ctx, userID)
+
 	// A. Révocation immédiate de toutes les sessions de l'utilisateur (Tombstone L1 + Purge L2/L3)
 	sessions, errSess := postgres.FuncLoadAllUserSessions(ctx, userID)
 	if errSess != nil {
@@ -426,14 +434,21 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 			if errRevoke := redis.SessionBlacklist.SetPrimitive(ctx, idxKey, "revoked"); errRevoke != nil {
 				numan_log.Error(ctx).Err(errRevoke).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_blacklist_failed")
 			}
-			if errExp := redis.Expire(ctx, idxKey, 24*time.Hour); errExp != nil {
-				numan_log.Warn(ctx).Err(errExp).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_blacklist_ttl_failed")
+			if redis.Sessions != nil && redis.Sessions.IsReady() && sess.ID > 0 {
+				_ = redis.Sessions.DeleteObject(ctx, sess.ID)
+			}
+			if redis.SessionIndexes != nil && redis.SessionIndexes.IsReady() && sess.FirebaseInstallationID != "" {
+				_ = redis.SessionIndexes.DeleteObject(ctx, idxKey)
 			}
 			if errEnq := redis.EnqueueDB(ctx, sess.ID, userID, redis.EntitySession, redis.ActionDelete, sess, redis.TargetAll); errEnq != nil {
 				numan_log.Error(ctx).Err(errEnq).Worker("trust_score").Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userID).SessionID(sess.ID).Msg("trust_score_session_delete_enqueue_failed")
 			}
 		}
 	}
+	if infraPostgres.WriteDB() != nil {
+		_, _ = postgres.FuncDeleteAllUserSessionsPG(ctx, userID)
+	}
+	_ = cache_service.PublishForceKickUser(ctx, userID)
 
 	// B. Bannissement stéganographique + persistance complète anti-réinscription (email_hash, phone_hash, appareils, certifications)
 	reason := change.BanReason
@@ -442,6 +457,7 @@ func enforceHardBanAndSteganoRevocation(ctx context.Context, userID int64, chang
 	}
 	steganoID := fmt.Sprintf("A:%d", userID)
 	anti_ban_service.EnforceAntiEvasionOnHardBan(ctx, userID, steganoID, reason, change.TargetID, sessions)
+	_ = cache_service.SetUserBlockState(ctx, userID, cache_service.UserBlockStateBlocked)
 
 	numan_log.Info(ctx).
 		Worker("trust_score").

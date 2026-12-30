@@ -111,30 +111,37 @@ func FuncArchiveAndPurgeModeration(ctx context.Context, activeCutoffMs, archiveT
 	return archived, purged, nil
 }
 
-// FuncPurgeExpiredSteganoBans deletes expired stegano bans and returns the affected user IDs for Redis SRem.
-func FuncPurgeExpiredSteganoBans(ctx context.Context, nowMs int64, limit int) ([]int64, error) {
+// ExpiredSteganoBanItem représente un bannissement stéganographique expiré purgé (NL-6 : inclut email_hash/phone_hash pour SRem L1).
+type ExpiredSteganoBanItem struct {
+	UserID    int64
+	EmailHash string
+	PhoneHash string
+}
+
+// FuncPurgeExpiredSteganoBans deletes expired stegano bans and returns the affected user IDs and identity hashes for Redis SRem.
+func FuncPurgeExpiredSteganoBans(ctx context.Context, nowMs int64, limit int) ([]ExpiredSteganoBanItem, error) {
 	db := pgInfra.WriteDB()
 	if db == nil {
 		return nil, numan_error.NewInternal(numan_error.New("PostgreSQL DB not initialized"))
 	}
-	rows, err := db.QueryContext(ctx, `SELECT user_id FROM moderation.func_purge_expired_stegano_bans($1, $2)`, nowMs, limit)
+	rows, err := db.QueryContext(ctx, `SELECT user_id, email_hash, phone_hash FROM moderation.func_purge_expired_stegano_bans($1, $2)`, nowMs, limit)
 	if err != nil {
 		return nil, complianceDBError("échec de purge des bannissements stéganographiques expirés", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var userIDs []int64
+	var items []ExpiredSteganoBanItem
 	for rows.Next() {
-		var uid int64
-		if scanErr := rows.Scan(&uid); scanErr != nil {
-			return nil, complianceDBError("erreur scan user_id stegano_bans", scanErr)
+		var item ExpiredSteganoBanItem
+		if scanErr := rows.Scan(&item.UserID, &item.EmailHash, &item.PhoneHash); scanErr != nil {
+			return nil, complianceDBError("erreur scan stegano_bans expirés", scanErr)
 		}
-		userIDs = append(userIDs, uid)
+		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, complianceDBError("erreur itération stegano_bans expirés", err)
 	}
-	return userIDs, nil
+	return items, nil
 }
 
 // FuncExpireLegalHolds marks expired legal holds as released and returns their MinIO Legal Vault media paths

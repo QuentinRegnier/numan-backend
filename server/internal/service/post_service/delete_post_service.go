@@ -11,6 +11,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -72,6 +73,19 @@ func DeletePost(ctx context.Context, callerID int64, input post_models.DeletePos
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(input.PostID).Action(numan_log.ActionDelete).Msg("post_delete_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
+	}
+
+	wsTargets := []int64{callerID}
+	if postPayload.UserID > 0 && postPayload.UserID != callerID {
+		wsTargets = append(wsTargets, postPayload.UserID)
+	}
+	wsPayload := map[string]any{
+		"post_id":    postPayload.ID,
+		"user_id":    postPayload.UserID,
+		"updated_at": postPayload.UpdatedAt,
+	}
+	if errWS := realtime_service.DistributeToUsers(ctx, variables.NotificationPostDeleted, wsPayload, wsTargets); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).PostID(postPayload.ID).Msg("post_delete_ws_distribute_failed")
 	}
 
 	return nil

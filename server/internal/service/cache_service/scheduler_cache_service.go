@@ -467,8 +467,19 @@ func EnrichSocialGraph2HopSuggestions(ctx context.Context, onStep func(done, tot
 			done++
 			continue
 		}
-		hop1, errH1 := repoRedis.SpeedRelations.SMembers(ctx, uid)
-		if errH1 != nil || len(hop1) == 0 {
+		hop1Map, errH1 := repoRedis.SpeedRelations.HGetAll(ctx, uid)
+		if errH1 != nil || len(hop1Map) == 0 {
+			done++
+			continue
+		}
+		hop1 := make([]string, 0, len(hop1Map))
+		for peerIDStr, stateStr := range hop1Map {
+			st, errSt := strconv.Atoi(stateStr)
+			if errSt == nil && (st == variables.RelationStateFollow || st == variables.RelationStateFriend) {
+				hop1 = append(hop1, peerIDStr)
+			}
+		}
+		if len(hop1) == 0 {
 			done++
 			continue
 		}
@@ -491,11 +502,15 @@ func EnrichSocialGraph2HopSuggestions(ctx context.Context, onStep func(done, tot
 			if errF != nil {
 				continue
 			}
-			hop2, errH2 := repoRedis.SpeedRelations.SMembers(ctx, fID)
+			hop2Map, errH2 := repoRedis.SpeedRelations.HGetAll(ctx, fID)
 			if errH2 != nil {
 				continue
 			}
-			for _, candidate := range hop2 {
+			for candidate, stateStr := range hop2Map {
+				st, errSt := strconv.Atoi(stateStr)
+				if errSt != nil || (st != variables.RelationStateFollow && st != variables.RelationStateFriend) {
+					continue
+				}
 				if _, already := direct[candidate]; already {
 					continue
 				}

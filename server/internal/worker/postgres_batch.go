@@ -683,19 +683,10 @@ func bulkUpdatePostgres(ctx context.Context, entity redis.EntityType, events []r
 		return numan_error.NewNotFound(numan_error.CodeNotFound, "Échec BulkUpdate : mapper introuvable", err)
 	}
 
-	// ── DÉDUPLICATION RAM (LAST-WRITE-WINS) ─────────────────────────────────
-	// Indispensable : Si un événement a muté deux fois dans la même fenêtre de Flush,
-	// injecter deux fois la même Primary Key dans la table temporaire ferait crasher
-	// la commande SQL "UPDATE ... FROM".
-	dedupMap := make(map[int64]redis.AsyncEvent)
-	for _, e := range events {
-		dedupMap[e.ID] = e
-	}
-
-	dedupEvents := make([]redis.AsyncEvent, 0, len(dedupMap))
-	for _, e := range dedupMap {
-		dedupEvents = append(dedupEvents, e)
-	}
+	// ── DÉDUPLICATION RAM MONOTONE PAR RÉVISION / TIMESTAMP (NL-11) ─────────
+	// Empêche qu'un événement plus ancien arrivé dans le même lot n'écrase une mutation plus récente,
+	// tout en garantissant l'unicité de Primary Key dans la table temporaire "UPDATE ... FROM".
+	dedupEvents := deduplicateEventsKeepNewest(events)
 
 	tx, errTx := postgres.WriteDB().BeginTx(ctx, nil)
 	if errTx != nil {

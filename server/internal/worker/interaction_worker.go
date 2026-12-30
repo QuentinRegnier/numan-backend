@@ -43,13 +43,34 @@ func RegisterUnread(convID int64, userID int64) {
 		ActorID:   userID, // Le destinataire qui reçoit l'Unread
 		TargetID:  convID, // La conversation concernée
 		Type:      "unread",
-		Timestamp: domain.TimeToMillis(domain.NowTime()),
+		Timestamp: domain.NowMillis(),
 	}:
 	default:
 		// SÉCURITÉ (Backpressure) : Si le tampon est plein, on perd le compteur
 		// silencieusement plutôt que de crasher le thread HTTP. Le Fast Path L1
 		// et la fonction de guèrison automatique de func_get_member compenseront.
 		numan_log.Warn(context.Background()).Worker("interaction").Int64(numan_log.LogKeyUserID, userID).ConversationID(convID).Msg("interaction_buffer_full_unread_dropped")
+	}
+}
+
+// RegisterUnreadBatch place en lot des demandes d'incrémentation de messages non lus
+// pour une conversation en calculant l'horodatage une seule fois.
+func RegisterUnreadBatch(convID int64, userIDs []int64) {
+	if len(userIDs) == 0 {
+		return
+	}
+	nowMs := domain.NowMillis()
+	for _, userID := range userIDs {
+		select {
+		case interactionChan <- interaction{
+			ActorID:   userID,
+			TargetID:  convID,
+			Type:      "unread",
+			Timestamp: nowMs,
+		}:
+		default:
+			numan_log.Warn(context.Background()).Worker("interaction").Int64(numan_log.LogKeyUserID, userID).ConversationID(convID).Msg("interaction_buffer_full_unread_dropped")
+		}
 	}
 }
 

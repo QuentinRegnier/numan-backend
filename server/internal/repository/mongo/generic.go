@@ -41,6 +41,7 @@ var (
 	UserRecoSkips       *Collection
 	Articles            *Collection
 	BillingEntitlements *Collection
+	InteractionEvents   *Collection
 )
 
 // InitCacheDatabase initialise la structure logique de MongoDB pour les caches (Warm Storage L2)
@@ -83,6 +84,7 @@ func InitCacheDatabase() {
 	Messages = newMongoCollection(variables.MongoDatabaseName, "messaging.messages", schemaMessages)
 	MessageReactions = newMongoCollection(variables.MongoDatabaseName, "messaging.message_reactions", schemaMessageReactions)
 	Saved = newMongoCollection(variables.MongoDatabaseName, "content.saved", schemaSaved)
+	InteractionEvents = newMongoCollection(variables.MongoDatabaseName, variables.MongoCollInteractionEvents, nil)
 	Reposts = newMongoCollection(variables.MongoDatabaseName, "content.reposts", schemaReposts)
 	Passkeys = newMongoCollection(variables.MongoDatabaseName, "auth.user_passkeys", schemaPasskeys)
 	Notifications = newMongoCollection(variables.MongoDatabaseName, "activity.notifications", schemaNotifications)

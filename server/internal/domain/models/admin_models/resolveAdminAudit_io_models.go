@@ -44,6 +44,7 @@ func (p *ResolveAdminAuditInput) Validate() error {
 type ResolveAdminAuditOutput struct {
 	Ticket          moderation_models.ModerationTicketPublicView `json:"ticket"`
 	TargetBanned    bool                                         `json:"target_banned"`
+	BlockStatus     string                                       `json:"block_status,omitempty"` // "pending" | "blocked" | "failed" (NL-10)
 	PenalizedModIDs []int64                                      `json:"penalized_mod_ids,omitempty"`
 	DemotedModIDs   []int64                                      `json:"demoted_mod_ids,omitempty"`
 	RewardedModIDs  []int64                                      `json:"rewarded_mod_ids,omitempty"`

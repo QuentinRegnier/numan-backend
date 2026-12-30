@@ -280,30 +280,19 @@ func SeedSpeedCache(ctx context.Context) error {
 	numan_log.Info(ctx).Count(offsetUsers).Msg("speed_cache_users_seeding_completed")
 
 	// ── 2. GRAPHE SOCIAL (RELATIONS) ────────────────────────────────────────
-
-	numan_log.Info(ctx).Msg("speed_cache_relations_seeding_started")
-	offsetRelations := 0
-	for {
-		relationsBatchFromPg, errPg := postgres.FuncLoadRelationsPaginated(ctx, paginationLimit, offsetRelations)
-		if errPg != nil {
-			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("speed_cache_relations_load_failed")
-			break
-		}
-
-		for _, relationRecord := range relationsBatchFromPg {
-			err := UpdateRelationState(backgroundCtx, relationRecord.TargetID, relationRecord.CallerID, relationRecord.State, domain.TimeToMillis(relationRecord.CreatedAt))
-			if err != nil {
-				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("caller_id", relationRecord.CallerID).TargetUserID(relationRecord.TargetID).Msg("speed_cache_relation_update_failed")
-				continue
-			}
-		}
-
-		offsetRelations += len(relationsBatchFromPg)
-		if len(relationsBatchFromPg) < paginationLimit {
-			break
-		}
+	if errRel := SeedSpeedRelations(backgroundCtx); errRel != nil {
+		numan_log.Warn(ctx).Err(errRel).Msg("speed_cache_relations_seeding_failed")
 	}
-	numan_log.Info(ctx).Count(offsetRelations).Msg("speed_cache_relations_seeding_completed")
+
+	// ── 2B. SET GLOBAL PASSKEYS (passkey:users_with_passkeys) ───────────────
+	if errPk := SeedPasskeyUsersSet(backgroundCtx); errPk != nil {
+		numan_log.Warn(ctx).Err(errPk).Msg("passkey_users_set_seeding_failed")
+	}
+
+	// ── 2C. BLACKLISTS ANTI-RÉINSCRIPTION AUTORITAIRES TIER 1 CORE (NL-6) ───
+	if errBan := SeedBanEvasionBlacklists(backgroundCtx); errBan != nil {
+		numan_log.Warn(ctx).Err(errBan).Msg("ban_evasion_blacklists_seeding_failed")
+	}
 
 	// ── 3. COMMUNAUTÉS ──────────────────────────────────────────────────────
 
@@ -384,9 +373,6 @@ func SeedCommunityRecommendations(ctx context.Context) error {
 
 	// 2. Index inversé user:public_comms:{user_id} (paginé par lots de 10 000)
 	batchSize := variables.CommunityRecoMembershipSeedBatchSz
-	if batchSize <= 0 {
-		batchSize = 10000
-	}
 	offset := 0
 	totalMemberships := 0
 
@@ -501,5 +487,190 @@ func SeedUserCache(ctx context.Context) error {
 	}
 
 	numan_log.Info(ctx).Count(paginationOffset).Msg("user_cache_timelines_seeding_completed")
+	return nil
+}
+
+// SeedSpeedRelations reconstruit intégralement le graphe relationnel non-nul (state != 0)
+// dans SpeedRelations (TTL=0) et pose le marqueur de complétude uniquement après succès total.
+func SeedSpeedRelations(ctx context.Context) error {
+	const paginationLimit = 2000
+	numan_log.Info(ctx).Msg("speed_cache_relations_seeding_started")
+	offsetRelations := 0
+	for {
+		relationsBatchFromPg, errPg := postgres.FuncLoadRelationsPaginated(ctx, paginationLimit, offsetRelations)
+		if errPg != nil {
+			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("speed_cache_relations_load_failed")
+			return errPg
+		}
+
+		for _, relationRecord := range relationsBatchFromPg {
+			if relationRecord.State == variables.RelationStateNone {
+				continue
+			}
+			if err := UpdateRelationState(ctx, relationRecord.TargetID, relationRecord.CallerID, relationRecord.State, domain.TimeToMillis(relationRecord.CreatedAt)); err != nil {
+				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Int64("caller_id", relationRecord.CallerID).TargetUserID(relationRecord.TargetID).Msg("speed_cache_relation_update_failed")
+				return err
+			}
+		}
+
+		offsetRelations += len(relationsBatchFromPg)
+		if len(relationsBatchFromPg) < paginationLimit {
+			break
+		}
+	}
+	if errReady := MarkSpeedRelationsReady(ctx); errReady != nil {
+		numan_log.Warn(ctx).Err(errReady).Dep(numan_log.DepRedis).Msg("speed_relations_readiness_mark_failed")
+		return errReady
+	}
+	numan_log.Info(ctx).Count(offsetRelations).Msg("speed_cache_relations_seeding_completed")
+	return nil
+}
+
+// SeedPasskeyUsersSet reconstruit intégralement le SET global Tier 1 Core passkey:users_with_passkeys (TTL=0)
+// depuis PostgreSQL et pose son marqueur de complétude uniquement après reconstruction complète.
+func SeedPasskeyUsersSet(ctx context.Context) error {
+	if redis.PasskeyUsersSet == nil || !redis.PasskeyUsersSet.IsReady() {
+		return redis.ErrNotInitialized
+	}
+	const paginationLimit = 2000
+	numan_log.Info(ctx).Msg("passkey_users_set_seeding_started")
+
+	offset := 0
+	total := 0
+	for {
+		userIDs, errPg := postgres.FuncLoadPasskeyUserIDsPaginated(ctx, paginationLimit, offset)
+		if errPg != nil {
+			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("passkey_users_set_load_failed")
+			return errPg
+		}
+		if len(userIDs) > 0 {
+			members := make([]any, len(userIDs))
+			for i, uid := range userIDs {
+				members[i] = uid
+			}
+			if errAdd := redis.PasskeyUsersSet.SAdd(ctx, "global", members...); errAdd != nil {
+				numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Msg("passkey_users_set_sadd_failed")
+				return errAdd
+			}
+			total += len(userIDs)
+		}
+		offset += len(userIDs)
+		if len(userIDs) < paginationLimit {
+			break
+		}
+	}
+
+	if errReady := object_cache_service.MarkPasskeyUsersSetReady(ctx); errReady != nil {
+		numan_log.Warn(ctx).Err(errReady).Dep(numan_log.DepRedis).Msg("passkey_users_set_readiness_mark_failed")
+		return errReady
+	}
+	numan_log.Info(ctx).Count(total).Msg("passkey_users_set_seeding_completed")
+	return nil
+}
+
+// SeedBanEvasionBlacklists reconstruit intégralement les Redis Sets Tier 1 Core (TTL=0, encodage binaire 32B)
+// des blacklists anti-réinscription (emails, téléphones, appareils, certifications) depuis PostgreSQL
+// et ne pose le marqueur autoritaire de complétude qu'après reconstruction intégrale sans erreur (NL-6).
+func SeedBanEvasionBlacklists(ctx context.Context) error {
+	if redis.BanEvasionIdentityBlacklist == nil || !redis.BanEvasionIdentityBlacklist.IsReady() {
+		return redis.ErrNotInitialized
+	}
+	const pageSize = 5000
+	nowMs := domain.NowMillis()
+	numan_log.Info(ctx).Msg("ban_evasion_blacklists_seeding_started")
+
+	total := 0
+
+	// 1. Emails & téléphones bannis (moderation.stegano_bans)
+	for offset := 0; ; offset += pageSize {
+		rows, errPg := postgres.FuncLoadActiveBannedIdentitiesPaginated(ctx, nowMs, pageSize, offset)
+		if errPg != nil {
+			return errPg
+		}
+		if len(rows) > 0 {
+			emails := make([]any, 0, len(rows))
+			phones := make([]any, 0, len(rows))
+			for _, r := range rows {
+				if m := encodeBlacklistMember(r.EmailHash); m != "" {
+					emails = append(emails, m)
+				}
+				if m := encodeBlacklistMember(r.PhoneHash); m != "" {
+					phones = append(phones, m)
+				}
+			}
+			if len(emails) > 0 {
+				if errAdd := redis.BanEvasionIdentityBlacklist.SAdd(ctx, variables.BanEvasionSetEmail, emails...); errAdd != nil {
+					return errAdd
+				}
+				total += len(emails)
+			}
+			if len(phones) > 0 {
+				if errAdd := redis.BanEvasionIdentityBlacklist.SAdd(ctx, variables.BanEvasionSetPhone, phones...); errAdd != nil {
+					return errAdd
+				}
+				total += len(phones)
+			}
+		}
+		if len(rows) < pageSize {
+			break
+		}
+	}
+
+	// 2. Appareils bannis (moderation.banned_devices)
+	for offset := 0; ; offset += pageSize {
+		rows, errPg := postgres.FuncLoadActiveBannedDevicesPaginated(ctx, nowMs, pageSize, offset)
+		if errPg != nil {
+			return errPg
+		}
+		if len(rows) > 0 {
+			grouped := make(map[string][]any, 2)
+			for _, r := range rows {
+				if m := encodeBlacklistMember(r.DeviceHash); m != "" {
+					k := deviceSetKey(r.DeviceType)
+					grouped[k] = append(grouped[k], m)
+				}
+			}
+			for k, members := range grouped {
+				if errAdd := redis.BanEvasionIdentityBlacklist.SAdd(ctx, k, members...); errAdd != nil {
+					return errAdd
+				}
+				total += len(members)
+			}
+		}
+		if len(rows) < pageSize {
+			break
+		}
+	}
+
+	// 3. Certifications bannies (moderation.banned_certifications)
+	for offset := 0; ; offset += pageSize {
+		rows, errPg := postgres.FuncLoadActiveBannedCertificationsPaginated(ctx, nowMs, pageSize, offset)
+		if errPg != nil {
+			return errPg
+		}
+		if len(rows) > 0 {
+			certs := make([]any, 0, len(rows))
+			for _, h := range rows {
+				if m := encodeBlacklistMember(h); m != "" {
+					certs = append(certs, m)
+				}
+			}
+			if len(certs) > 0 {
+				if errAdd := redis.BanEvasionIdentityBlacklist.SAdd(ctx, variables.BanEvasionSetCert, certs...); errAdd != nil {
+					return errAdd
+				}
+				total += len(certs)
+			}
+		}
+		if len(rows) < pageSize {
+			break
+		}
+	}
+
+	if errReady := MarkBanEvasionBlacklistReady(ctx); errReady != nil {
+		numan_log.Warn(ctx).Err(errReady).Dep(numan_log.DepRedis).Msg("ban_evasion_blacklists_readiness_mark_failed")
+		return errReady
+	}
+	numan_log.Info(ctx).Count(total).Msg("ban_evasion_blacklists_seeding_completed")
 	return nil
 }

@@ -68,11 +68,11 @@ func LikePostHandler(c *gin.Context) {
 		return
 	}
 
-	err = like_service.TogglePostLike(c.Request.Context(), callerID, input)
+	resp, err := like_service.TogglePostLikeWithResult(c.Request.Context(), callerID, input)
 	if err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
 
-	c.Data(http.StatusOK, jsonContentType, okLikeResponseBytes)
+	pkg.WriteJSON(c, http.StatusOK, resp)
 }

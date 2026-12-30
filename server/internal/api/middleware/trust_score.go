@@ -1,12 +1,8 @@
 package middleware
 
 import (
-	"fmt"
-
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
@@ -29,23 +25,11 @@ func TrustScoreMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 1. Vérification O(1) du bannissement stéganographique
-		if redis.SteganoBanlist.IsReady() {
-			isSteganoBanned, errBan := redis.SteganoBanlist.SIsMember(
-				c.Request.Context(),
-				"global",
-				fmt.Sprintf("%d", callerID),
-			)
-			if errBan != nil {
-				numan_log.Warn(requestLogContext(c)).Err(errBan).Dep(numan_log.DepRedis).Msg("stegano_banlist_check_failed")
-			} else if isSteganoBanned {
-				numan_error.RespondWithError(c, numan_error.NewForbidden(
-					numan_error.CodeSteganoBanned,
-					"Votre compte et votre identifiant multimédia ont été définitivement bannis.",
-					nil,
-				))
-				return
-			}
+		// 1. Vérification FAIL-CLOSED (NL-10) : état de blocage utilisateur & SteganoBanlist en Tier 1 Core
+		if errBlock := cache_service.CheckUserBlockedFailClosed(c.Request.Context(), callerID); errBlock != nil {
+			numan_error.RespondWithError(c, errBlock)
+			c.Abort()
+			return
 		}
 
 		// 2. Récupération du profil allégé (Cascade L1 -> L2 -> L3)

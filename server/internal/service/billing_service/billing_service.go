@@ -156,6 +156,10 @@ type Dependencies struct {
 	// Anti-fraud hard-ban hook triggered post-commit on SEPA/card chargeback when BILLING_CHARGEBACK_AUTO_BAN_ENABLED=true.
 	HardBanUserOnChargeback func(ctx context.Context, userID int64, reason string, paymentID int64) error
 
+	// NL-6 : Double gate obligatoire EvaluateSignupRisk avant création du checkout ET avant activation webhook.
+	GetSignupRiskStatus            func(ctx context.Context, userID int64) (int, error)
+	GetSignupRiskStatusForUpdateTx func(ctx context.Context, tx *sql.Tx, userID int64) (int, error)
+
 	// Multi-currency commercial price catalog (PostgreSQL authoritative + transactional outbox + Redis cache & Pub/Sub invalidation).
 	AuthorizePriceCatalogAdmin    func(ctx context.Context, actorUserID int64) error
 	InsertPriceTx                 func(ctx context.Context, tx *sql.Tx, rec billing_models.PriceRecord) (billing_models.PriceRecord, error)
@@ -299,6 +303,14 @@ func NewService(deps Dependencies) *Service {
 	}
 	if deps.InsertVATProofTx == nil {
 		deps.InsertVATProofTx = postgres.FuncInsertVATProofTx
+	}
+
+	// NL-6 : Gate #1 (L1 -> PG fail-closed) et Gate #2 (PG FOR UPDATE dans la tx webhook).
+	if deps.GetSignupRiskStatus == nil {
+		deps.GetSignupRiskStatus = cache_service.GetSignupRiskStatusCascade
+	}
+	if deps.GetSignupRiskStatusForUpdateTx == nil {
+		deps.GetSignupRiskStatusForUpdateTx = postgres.FuncGetSignupRiskStatusForUpdateTx
 	}
 
 	// Webhook idempotency defaults.
@@ -802,6 +814,38 @@ func (s *Service) CreateCheckout(
 	}
 	if err := req.Validate(); err != nil {
 		return billing_models.CreateCheckoutResponse{}, err
+	}
+
+	// NL-6 Gate #1 obligatoire : aucun checkout ne peut être créé tant que EvaluateSignupRisk
+	// n'est pas explicitement à l'état `approved` (1).
+	//   - `pending` (0) / `failed` (3) / manquant / erreur technique -> 503 temporairement indisponible.
+	//   - `rejected` (2) -> 403 interdit définitivement.
+	riskStatus, errRisk := s.deps.GetSignupRiskStatus(ctx, userID)
+	if errRisk != nil {
+		return billing_models.CreateCheckoutResponse{}, numan_error.NewAppError(
+			http.StatusServiceUnavailable,
+			numan_error.CodeServiceUnavailable,
+			"Vérification de sécurité du compte en cours. Veuillez réessayer dans quelques instants.",
+			errRisk,
+		)
+	}
+	switch riskStatus {
+	case variables.SignupRiskStatusApproved:
+		// Autorisé à poursuivre la création du checkout.
+	case variables.SignupRiskStatusRejected:
+		return billing_models.CreateCheckoutResponse{}, numan_error.NewForbidden(
+			numan_error.CodeUserBanned,
+			"Le paiement n'est pas autorisé pour ce compte.",
+			nil,
+		)
+	default:
+		// pending (0), failed (3), ou absent (-1) : fail-closed temporaire, jamais interprété comme validé.
+		return billing_models.CreateCheckoutResponse{}, numan_error.NewAppError(
+			http.StatusServiceUnavailable,
+			numan_error.CodeServiceUnavailable,
+			"Vérification de sécurité du compte en cours. Veuillez réessayer dans quelques instants.",
+			nil,
+		)
 	}
 
 	plan, err := LookupPlan(req.PlanCode)
@@ -1727,6 +1771,28 @@ func (s *Service) handlePaymentSettledTx(
 	settledAtMs := savedPay.SettledAtMs
 	if settledAtMs <= 0 {
 		settledAtMs = nowMs
+	}
+
+	// NL-6 Gate #2 obligatoire (verrou FOR UPDATE dans la transaction PostgreSQL) :
+	// Même si Gate #1 a été passé lors du checkout, un webhook ne doit JAMAIS activer
+	// un abonnement/entitlement si l'évaluation anti-ban-evasion du compte n'est pas `approved` (1).
+	targetUserIDPtr := resolveUserID(savedPay.UserID, subUserID(existingSub), checkoutUserID(checkout))
+	if targetUserIDPtr != nil && *targetUserIDPtr > 0 && s.deps.GetSignupRiskStatusForUpdateTx != nil {
+		targetUserID := *targetUserIDPtr
+		riskStatus, errRisk := s.deps.GetSignupRiskStatusForUpdateTx(ctx, tx, targetUserID)
+		if errRisk != nil {
+			return errRisk
+		}
+		if riskStatus != variables.SignupRiskStatusApproved {
+			numan_log.Warn(ctx).
+				Str("provider", evt.Provider).
+				Str("event_id", evt.EventID).
+				TargetUserID(targetUserID).
+				Int("signup_risk_status", riskStatus).
+				Msg("billing_webhook_entitlement_blocked_signup_risk_not_approved")
+			actions.ackStatus = "blocked_signup_risk"
+			return nil
+		}
 	}
 
 	// If the settled webhook carries a MandateRefID (e.g. Mollie customerId:mandateId),

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
@@ -32,17 +31,18 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 		NeedUpdate: false,
 	}
 
-	// ── ÉTAPE 0 : COURT-CIRCUIT O(1) SUR LE SOMMET DU ZSET L1 ───────────────
-	// Si le sommet L1 existe et est déjà couvert par les curseurs du client,
-	// on évite le MGET des 100 payloads et l'hydratation complète des acteurs/avatars.
-	if latestID, latestTs, found, errTop := cache_service.GetLatestNotificationCursorFromZSET(ctx, callerID); errTop == nil && found {
-		if latestTs <= input.ClientUpdatedAt && latestID <= input.ReadUpToID {
-			syncOutput.ServerUpdated = latestTs
-			return syncOutput, nil
-		}
-	} else if input.ClientUpdatedAt > 0 || input.ReadUpToID > 0 {
-		// Miss L1 : court-circuit L2 en projection minimale {id, created_at} avant de charger/hydrater 100 payloads.
-		if latestID, latestTs, foundL2, errL2 := mongo.MongoGetLatestNotificationCursor(ctx, callerID); errL2 == nil {
+	// ── ÉTAPE 0 : COURT-CIRCUIT O(1) SUR LE SOMMET DU ZSET L1 / L2 ──────────
+	// Si le client fournit au moins un curseur non nul et que le sommet L1/L2 est déjà
+	// couvert, on évite le MGET des 100 payloads et l'hydratation complète des acteurs/avatars.
+	// Lorsque ClientUpdatedAt == 0 && ReadUpToID == 0, aucun ID Snowflake (> 0) ne peut être <= 0 :
+	// on évite donc un RTT ZREVRANGE 0 0 inutile.
+	if input.ClientUpdatedAt > 0 || input.ReadUpToID > 0 {
+		if latestID, latestTs, found, errTop := cache_service.GetLatestNotificationCursorFromZSET(ctx, callerID); errTop == nil && found {
+			if latestTs <= input.ClientUpdatedAt && latestID <= input.ReadUpToID {
+				syncOutput.ServerUpdated = latestTs
+				return syncOutput, nil
+			}
+		} else if latestID, latestTs, foundL2, errL2 := mongo.MongoGetLatestNotificationCursor(ctx, callerID); errL2 == nil {
 			if !foundL2 {
 				syncOutput.ServerUpdated = domain.NowMillis()
 				return syncOutput, nil
@@ -54,57 +54,34 @@ func SyncActivity(ctx context.Context, callerID int64, input sync_models.SyncAct
 		}
 	}
 
-	// ── ÉTAPE 1 : FETCH DES DERNIERS ÉVÉNEMENTS (L1 -> L2) ──────────────────
-
+	// ── ÉTAPE 1 : FETCH & FILTRAGE PRÉ-HYDRATATION (L1 -> L2) ───────────────
 	// L'offset 0 et limit 100 garantissent l'aspiration du sommet du ZSET chronologique.
-	requestPayload := notification_models.GetNotificationsInput{
-		Limit:  int64(variables.MaxZsetNotification),
-		Offset: 0,
-		Force:  false,
-	}
-
-	recentNotificationViews, errFetch := notification_service.GetNotifications(ctx, callerID, requestPayload)
+	// GetNotificationsSince coupe les payloads bruts selon (ClientUpdatedAt, ReadUpToID)
+	// AVANT d'hydrater les acteurs et avatars signés.
+	newNotifications, latestServerTimestamp, errFetch := notification_service.GetNotificationsSince(
+		ctx,
+		callerID,
+		int64(variables.MaxZsetNotification),
+		input.ClientUpdatedAt,
+		input.ReadUpToID,
+	)
 	if errFetch != nil {
-		// Error already wrapped by notification_service.GetNotifications; propagate it without wrapping again.
+		// Error already wrapped by notification_service.GetNotificationsSince; propagate it without wrapping again.
 		return syncOutput, errFetch
 	}
 
-	if len(recentNotificationViews) == 0 {
+	if latestServerTimestamp == 0 {
 		syncOutput.ServerUpdated = domain.NowMillis()
 		return syncOutput, nil
 	}
 
-	// ── ÉTAPE 2 : ÉVALUATION DU DELTA TEMPOREL (RÉSOLUTION CONFLIT) ─────────
-
-	latestNotificationView := recentNotificationViews[0]
-	latestServerTimestamp := latestNotificationView.CreatedAt
 	syncOutput.ServerUpdated = latestServerTimestamp
-
-	// Si l'événement le plus récent côté serveur est <= au cache client,
-	// ET que le dernier Snowflake ID lu est couvert, le client est parfaitement à jour.
-	if latestServerTimestamp <= input.ClientUpdatedAt && latestNotificationView.ID <= input.ReadUpToID {
-		return syncOutput, nil
-	}
-
-	// ── ÉTAPE 3 : FILTRAGE CHIRURGICAL ZERO-COPY (O(N)) ─────────────────────
-	// Le ZSET est trié de manière strictement décroissante chronologiquement.
-	// On détermine l'index de coupure et on retourne un sub-slice sans copier
-	// les structs NotificationView ni réallouer de tableau.
-	cutIdx := 0
-	for _, notificationView := range recentNotificationViews {
-		if notificationView.ID > input.ReadUpToID || notificationView.CreatedAt > input.ClientUpdatedAt {
-			cutIdx++
-		} else {
-			break
-		}
-	}
-
-	if cutIdx == 0 {
+	if len(newNotifications) == 0 {
 		return syncOutput, nil
 	}
 
 	syncOutput.NeedUpdate = true
-	syncOutput.Notifications = recentNotificationViews[:cutIdx]
+	syncOutput.Notifications = newNotifications
 
 	return syncOutput, nil
 }

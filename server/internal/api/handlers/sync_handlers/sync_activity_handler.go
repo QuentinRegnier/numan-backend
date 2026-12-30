@@ -89,5 +89,5 @@ func SyncActivityHandler(c *gin.Context) {
 		writeSyncActivityNoUpdateFast(c, output.ServerUpdated)
 		return
 	}
-	writeJSONFast(c, http.StatusOK, output)
+	writeSyncActivityOutputFast(c, http.StatusOK, output)
 }

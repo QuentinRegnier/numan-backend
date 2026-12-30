@@ -48,8 +48,9 @@ func DeletePasskey(ctx context.Context, userID int64, input two_factor_models.De
 		return errQueue
 	}
 
-	// S'il s'agissait de la toute dernière Passkey de l'utilisateur, on retire le bit Passkey
+	// S'il s'agissait de la toute dernière Passkey de l'utilisateur, on retire l'utilisateur du SET global et le bit Passkey
 	if len(passkeys) <= 1 {
+		object_cache_service.RemoveUserFromPasskeyUsersSet(ctx, userID)
 		userPayload, errUser := loadUserByIDCascade(ctx, userID)
 		if errUser != nil {
 			numan_log.Warn(ctx).Err(errUser).Msg("passkey_delete_user_load_failed")

@@ -1,15 +1,15 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — report_handlers
-  Date: 2026-12-24T16:45:34+01:00
+  Date: 2026-12-28T03:07:58+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkCreateReportHandler               | POST /report (L1 miss baseline) |      829 |      1319766 |     1.3198 |      25972 |        330
-BenchmarkCreateReportHandler_RedisL1Hit    | POST /report (L1 hit, same post) |     1525 |       758132 |     0.7581 |      14248 |        139
-BenchmarkCreateReportHandler_RedisL1Hit_DistinctPosts | POST /report (L1 hit, new post) |     1527 |       779737 |     0.7797 |      14294 |        155
-BenchmarkCreateReportHandler_UserTarget_L1Hit | POST /report (target=user, L1) |     1549 |       756416 |     0.7564 |      13518 |        138
-BenchmarkCreateReportHandler_Batch20Targets_L1Hit | POST /report (batch 20 posts)  |     1081 |      1130242 |     1.1302 |     110176 |        820
-BenchmarkCreateReportHandler_ShadowbanPath_L1Hit | POST /report (VIP shadowban)   |     1149 |      1133257 |     1.1333 |      16507 |        191
-BenchmarkCreateReportHandler_PostgresL3Fallback | POST /report (L1->L2->L3 PG)   |     1056 |      1153402 |     1.1534 |      18072 |        245
-BenchmarkCreateReportHandler_InvalidPayload | POST /report (400 invalid JSON) |   360087 |         3180 |     0.0032 |       8138 |         48
+BenchmarkCreateReportHandler               | POST /report (L1 miss baseline) |      230 |      1403777 |     1.4038 |      35134 |        420
+BenchmarkCreateReportHandler_RedisL1Hit    | POST /report (L1 hit, same post) |      691 |       434483 |     0.4345 |      15018 |        158
+BenchmarkCreateReportHandler_RedisL1Hit_DistinctPosts | POST /report (L1 hit, new post) |      663 |       463273 |     0.4633 |      14560 |        152
+BenchmarkCreateReportHandler_UserTarget_L1Hit | POST /report (target=user, L1) |      969 |       298515 |     0.2985 |      13920 |        151
+BenchmarkCreateReportHandler_Batch20Targets_L1Hit | POST /report (batch 20 posts)  |      427 |       786170 |     0.7862 |      69509 |        612
+BenchmarkCreateReportHandler_ShadowbanPath_L1Hit | POST /report (VIP shadowban)   |      452 |       582545 |     0.5825 |      18386 |        224
+BenchmarkCreateReportHandler_PostgresL3Fallback | POST /report (L1->L2->L3 PG)   |      193 |      1506756 |     1.5068 |      37893 |        415
+BenchmarkCreateReportHandler_InvalidPayload | POST /report (400 invalid JSON) |    92011 |         3022 |     0.0030 |       8113 |         46
 ====================================================================================================

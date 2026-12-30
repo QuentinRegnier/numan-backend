@@ -1,11 +1,14 @@
 package member_models
 
-import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+import "github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+
+const (
+	// GetBannedMembersDefaultLimit : taille UX initiale pour la modération des bannis (NL-11).
+	GetBannedMembersDefaultLimit = 25
+	GetBannedMembersMaxLimit     = 100
 )
 
-// GetBannedMembersInput valide les paramètres du JSON pour récupérer la liste
+// GetBannedMembersInput valide les paramètres du JSON pour récupérer la liste des membres bannis.
 type GetBannedMembersInput struct {
 	ConversationID int64 `json:"conversation_id" binding:"required"`
 	Limit          int64 `json:"limit" binding:"omitempty,min=1,max=100"`
@@ -20,7 +23,7 @@ func (p *GetBannedMembersInput) Validate() error {
 	if p.ConversationID <= 0 {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de conversation doit être strictement positif.", nil)
 	}
-	if p.Limit < 0 || p.Limit > 100 {
+	if p.Limit < 0 || p.Limit > GetBannedMembersMaxLimit {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "La limite doit être comprise entre 1 et 100.", nil)
 	}
 	if p.Offset < 0 {
@@ -29,12 +32,7 @@ func (p *GetBannedMembersInput) Validate() error {
 	return nil
 }
 
-// BannedUserView enrichit le profil classique avec la date du bannissement
-type BannedUserView struct {
-	auth_models.UserLiteView
-	BanDate int64 `json:"ban_date"` // Timestamp Unix (int64) correspondant à UpdatedAt du membre
-}
-
+// GetBannedMembersOutput utilise ConversationMemberModerationDTO (zéro fuite trust_score / blame_count / is_online).
 type GetBannedMembersOutput struct {
-	BannedUsers []BannedUserView `json:"banned_users"`
+	BannedUsers []ConversationMemberModerationDTO `json:"banned_users"`
 }

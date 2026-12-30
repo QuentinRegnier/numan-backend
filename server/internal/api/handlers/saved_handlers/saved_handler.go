@@ -169,18 +169,11 @@ func handleSavedAction(c *gin.Context, action string) {
 		return
 	}
 
-	if err := saved_service.ToggleSaved(c.Request.Context(), callerID, input.PostID, action); err != nil {
+	resp, err := saved_service.ToggleSavedWithResult(c.Request.Context(), callerID, input.PostID, action, input.ClientMutationID)
+	if err != nil {
 		numan_error.RespondWithError(c, err)
 		return
 	}
 
-	if action == "save" {
-		c.Data(http.StatusOK, "application/json; charset=utf-8", saveActionSuccessJSON)
-		return
-	}
-	if action == "unsave" {
-		c.Data(http.StatusOK, "application/json; charset=utf-8", unsaveActionSuccessJSON)
-		return
-	}
-	jsoncodec.WriteJSON(c, http.StatusOK, gin.H{"message": "Action '" + action + "' exécutée avec succès"})
+	jsoncodec.WriteJSON(c, http.StatusOK, resp)
 }

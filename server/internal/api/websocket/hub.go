@@ -3,6 +3,7 @@ package websocket
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 )
 
 // broadcastMessage est l'enveloppe interne pour transférer l'écoute Redis vers la boucle locale
@@ -24,6 +26,11 @@ type communitySubscription struct {
 	CommunityID int64
 }
 
+type kickRequest struct {
+	UserID int64
+	DoneCh chan int
+}
+
 type hub struct {
 	// Mode "Fan-out" (Multi-Device)
 	Clients map[int64]map[*client]bool
@@ -34,6 +41,7 @@ type hub struct {
 	Register           chan *client
 	Unregister         chan *client
 	SubscribeCommunity chan communitySubscription
+	KickUser           chan kickRequest
 
 	// SEULE voie autorisée pour ordonner l'envoi d'un message (Anti Race-Condition)
 	BroadcastRoute chan broadcastMessage
@@ -61,6 +69,7 @@ func InitHub() {
 		Register:           make(chan *client),
 		Unregister:         make(chan *client),
 		SubscribeCommunity: make(chan communitySubscription),
+		KickUser:           make(chan kickRequest, 256),
 		BroadcastRoute:     make(chan broadcastMessage, 2048), // Buffer haute capacité
 		PubSub:             ps,
 		stopCh:             make(chan struct{}),
@@ -71,8 +80,43 @@ func InitHub() {
 	globalHub = h
 	globalHubMu.Unlock()
 
+	if h.PubSub != nil {
+		if errSub := h.subscribeChannel(context.Background(), cache_service.ChannelControlKickUser); errSub != nil {
+			numan_log.Warn(context.Background()).Err(errSub).Dep(numan_log.DepRedis).Str("channel", cache_service.ChannelControlKickUser).Msg("ws_hub_control_kick_subscribe_failed")
+		}
+	}
+	cache_service.RegisterLocalWebSocketKickHook(ForceDisconnectUser)
+
 	go h.run()
 	go h.listenRedis()
+}
+
+// ForceDisconnectUser ferme immédiatement toutes les connexions WebSocket locales d'un utilisateur
+// (NL-10 : neutralisation effective des sockets déjà ouverts avant le blocage).
+func ForceDisconnectUser(userID int64) int {
+	if userID <= 0 {
+		return 0
+	}
+	globalHubMu.RLock()
+	h := globalHub
+	globalHubMu.RUnlock()
+	if h == nil {
+		return 0
+	}
+	done := make(chan int, 1)
+	select {
+	case h.KickUser <- kickRequest{UserID: userID, DoneCh: done}:
+	case <-h.stopCh:
+		return 0
+	}
+	select {
+	case closedCount := <-done:
+		return closedCount
+	case <-h.stopCh:
+		return 0
+	case <-time.After(2 * time.Second):
+		return 0
+	}
 }
 
 func (h *hub) subscribeChannel(ctx context.Context, channel string) error {
@@ -139,6 +183,17 @@ func (h *hub) listenRedis() {
 		case msg, ok := <-ch:
 			if !ok {
 				return
+			}
+			// Canal de contrôle cluster : déconnexion forcée immédiate d'un utilisateur bloqué (NL-10)
+			if msg.Channel == cache_service.ChannelControlKickUser {
+				if uid, errUID := strconv.ParseInt(strings.TrimSpace(msg.Payload), 10, 64); errUID == nil && uid > 0 {
+					select {
+					case h.KickUser <- kickRequest{UserID: uid}:
+					case <-h.stopCh:
+						return
+					}
+				}
+				continue
 			}
 			parts := strings.Split(msg.Channel, ":")
 			if len(parts) != 3 {
@@ -210,23 +265,28 @@ func (h *hub) run() {
 			h.updateStats()
 
 		case c := <-h.Unregister:
-			if connections, ok := h.Clients[c.UserID]; ok {
-				if _, ok := connections[c]; ok {
-					delete(connections, c)
-					close(c.Send)
+			h.removeClientLocked(c)
+			h.updateStats()
 
-					if len(connections) == 0 {
-						delete(h.Clients, c.UserID)
-						if h.PubSub != nil {
-							channel := fmt.Sprintf("channel:user:%d", c.UserID)
-							if err := h.unsubscribeChannel(context.Background(), channel); err != nil {
-								numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_user_channel_unsubscribe_failed")
-							}
-						}
+		case req := <-h.KickUser:
+			closed := 0
+			if connections, ok := h.Clients[req.UserID]; ok {
+				toClose := make([]*client, 0, len(connections))
+				for c := range connections {
+					toClose = append(toClose, c)
+				}
+				for _, c := range toClose {
+					h.removeClientLocked(c)
+					if c.Conn != nil {
+						_ = c.Conn.Close()
 					}
+					closed++
 				}
 			}
 			h.updateStats()
+			if req.DoneCh != nil {
+				req.DoneCh <- closed
+			}
 
 		case sub := <-h.SubscribeCommunity:
 			if _, ok := h.Communities[sub.CommunityID]; !ok {
@@ -263,9 +323,41 @@ func (h *hub) run() {
 						select {
 						case client.Send <- msg.Payload:
 						default:
-							close(client.Send)
-							delete(connections, client)
+							h.removeClientLocked(client)
 						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// removeClientLocked détache proprement un client de Clients ET de toutes les Communities (évite tout panic sur canal fermé).
+func (h *hub) removeClientLocked(c *client) {
+	for commID, members := range h.Communities {
+		if _, present := members[c]; present {
+			delete(members, c)
+			if len(members) == 0 {
+				delete(h.Communities, commID)
+				if h.PubSub != nil {
+					channel := fmt.Sprintf("channel:community:%d", commID)
+					if err := h.unsubscribeChannel(context.Background(), channel); err != nil {
+						numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_community_channel_unsubscribe_failed")
+					}
+				}
+			}
+		}
+	}
+	if connections, ok := h.Clients[c.UserID]; ok {
+		if _, present := connections[c]; present {
+			delete(connections, c)
+			close(c.Send)
+			if len(connections) == 0 {
+				delete(h.Clients, c.UserID)
+				if h.PubSub != nil {
+					channel := fmt.Sprintf("channel:user:%d", c.UserID)
+					if err := h.unsubscribeChannel(context.Background(), channel); err != nil {
+						numan_log.Warn(context.Background()).Err(err).Dep(numan_log.DepRedis).Str("channel", channel).Msg("ws_hub_user_channel_unsubscribe_failed")
 					}
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/profile_models"
@@ -12,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/media_service"
@@ -71,13 +73,183 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		selfAvatarView        media_models.MediaView
 		timelinePostsOutput   []post_models.GetPostOutput
 		errTimeline           error
+		likedPostIDs          []int64
+		savedPostIDs          []int64
+		errInteractions       error
+		wgInteractions        sync.WaitGroup
 		wgInit                sync.WaitGroup
 	)
+	defer wgInteractions.Wait()
+
+	startInteractions := func(postIDs []int64) {
+		if len(postIDs) == 0 {
+			return
+		}
+		wgInteractions.Add(1)
+		go func(ids []int64) {
+			defer wgInteractions.Done()
+			likedPostIDs, savedPostIDs, errInteractions = postgres.FuncCheckUserPostInteractionsBatch(ctx, callerID, ids)
+		}(postIDs)
+	}
+
 	timelineRequestInput := post_models.GetUserPostsInput{
 		TargetUserID: targetID,
 		Limit:        input.Limit,
 		Offset:       input.Offset,
 		Force:        false,
+	}
+
+	// Fast-path Self-Profile 1 RTT L1 (Standalone/Sentinel) : charge en un seul appel Redis
+	// UserSettings + UsersAuth + Presence + UserTimeline + Posts + PostComments + Comments + PostRepostsSet.
+	if isSelfProfile {
+		fastL1 := redis.TryGetSelfProfileFastL1(
+			ctx,
+			targetID,
+			input.Offset,
+			input.Limit,
+			variables.GetMaxPreviewPostComments(),
+			variables.UserTimelineEmptyMarker,
+		)
+		if fastL1.UsedFastPath {
+			isUserOnline = fastL1.IsOnline
+			settingsLoaded := false
+			if fastL1.SettingsFound {
+				if errUn := redis.UnmarshalMsgPackString(fastL1.SettingsRaw, &targetSettingsPayload); errUn == nil && targetSettingsPayload.UserID != 0 {
+					settingsLoaded = true
+				}
+			}
+			userLoaded := false
+			if fastL1.AuthFound {
+				if errUn := redis.UnmarshalMsgPackString(fastL1.AuthRaw, &userPayload); errUn == nil && userPayload.ID != 0 {
+					userLoaded = true
+				}
+			}
+
+			// Déclenche immédiatement la requête PostgreSQL d'interactions dès que la timeline L1 est connue.
+			if fastL1.TimelineExists && len(fastL1.PostIDs) > 0 {
+				startInteractions(fastL1.PostIDs)
+			}
+
+			// Résolution parallèle des éventuels misses L1 (UserSettings, UsersAuth) + avatar self
+			// sans jamais bloquer le démarrage de GetUserPostsWithOptions (recouvrement L2/L3 maximal).
+			var wgSettings sync.WaitGroup
+			var wgUser sync.WaitGroup
+			var wgAvatar sync.WaitGroup
+			if !settingsLoaded {
+				wgSettings.Add(1)
+				go func() {
+					defer wgSettings.Done()
+					targetSettingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, targetID)
+				}()
+			}
+			if !userLoaded {
+				wgUser.Add(1)
+				wgAvatar.Add(1)
+				go func() {
+					defer wgAvatar.Done()
+					userPayload, errUser = cache_service.GetUserAuthCascade(ctx, targetID)
+					wgUser.Done()
+					if errUser == nil && userPayload.ProfilePictureID > 0 {
+						if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
+							selfAvatarView = avatarView
+						} else if appErr, ok := numan_error.AsAppError(errMedia); !ok || appErr.Code != numan_error.CodeNotFound {
+							numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
+						}
+					}
+				}()
+			} else if userPayload.ProfilePictureID > 0 {
+				wgAvatar.Add(1)
+				go func() {
+					defer wgAvatar.Done()
+					if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
+						selfAvatarView = avatarView
+					} else if appErr, ok := numan_error.AsAppError(errMedia); !ok || appErr.Code != numan_error.CodeNotFound {
+						numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
+					}
+				}()
+			}
+
+			hydrateOpts := &post_service.HydratePostsOptions{
+				PreloadedAuthorsReady: func() map[int64]lite_models.UserLiteRequest {
+					wgUser.Wait()
+					if errUser != nil || userPayload.ID == 0 {
+						return nil
+					}
+					return map[int64]lite_models.UserLiteRequest{
+						userPayload.ID: {
+							ID:               userPayload.ID,
+							Username:         userPayload.Username,
+							ProfilePictureID: userPayload.ProfilePictureID,
+						},
+					}
+				},
+				PreloadedAvatarReady: func() map[int64]media_models.MediaView {
+					wgAvatar.Wait()
+					if errUser != nil || userPayload.ID == 0 {
+						return nil
+					}
+					return map[int64]media_models.MediaView{
+						userPayload.ID: selfAvatarView,
+					}
+				},
+			}
+			if userLoaded && userPayload.ID != 0 {
+				hydrateOpts.PreloadedAuthors = map[int64]lite_models.UserLiteRequest{
+					userPayload.ID: {
+						ID:               userPayload.ID,
+						Username:         userPayload.Username,
+						ProfilePictureID: userPayload.ProfilePictureID,
+					},
+				}
+			}
+
+			if fastL1.TimelineExists {
+				if len(fastL1.PostIDs) == 0 {
+					errTimeline = numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
+				} else if fastL1.AllPostsFound {
+					decodedPosts := make([]post_models.PostPayload, 0, len(fastL1.PostIDs))
+					allDecoded := true
+					for i := range fastL1.PostIDs {
+						var p post_models.PostPayload
+						if errUn := redis.UnmarshalMsgPackString(fastL1.PostsRaw[i], &p); errUn != nil || p.ID == 0 {
+							allDecoded = false
+							break
+						}
+						decodedPosts = append(decodedPosts, p)
+					}
+					if allDecoded {
+						if fastL1.CoreIncluded {
+							repMap := make(map[int64]bool, len(fastL1.PostIDs))
+							for i, pid := range fastL1.PostIDs {
+								if fastL1.RepostedByPost[i] {
+									repMap[pid] = true
+								}
+							}
+							hydrateOpts.PreloadedReposted = repMap
+							hydrateOpts.HasPreloadedReposted = true
+						}
+						commentRawMap := make(map[int64][]string, len(fastL1.PostIDs))
+						for i, pid := range fastL1.PostIDs {
+							commentRawMap[pid] = fastL1.CommentRawIDs[i]
+						}
+						hydrateOpts.PreloadedCommentRawIDs = commentRawMap
+						hydrateOpts.PreloadedRawComments = fastL1.CommentsByID
+						timelinePostsOutput, errTimeline = post_service.GetPostsWithPreloadedOptions(ctx, callerID, decodedPosts, hydrateOpts)
+					} else {
+						timelinePostsOutput, errTimeline = post_service.GetPostsWithOptions(ctx, callerID, post_models.GetPostInput{PostIDs: fastL1.PostIDs}, hydrateOpts)
+					}
+				} else {
+					timelinePostsOutput, errTimeline = post_service.GetPostsWithOptions(ctx, callerID, post_models.GetPostInput{PostIDs: fastL1.PostIDs}, hydrateOpts)
+				}
+			} else {
+				timelinePostsOutput, errTimeline = post_service.GetUserPostsWithOptions(ctx, callerID, timelineRequestInput, startInteractions, hydrateOpts)
+			}
+
+			wgSettings.Wait()
+			wgUser.Wait()
+			wgAvatar.Wait()
+			goto afterInit
+		}
 	}
 
 	wgInit.Add(3)
@@ -105,7 +277,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		}()
 	} else {
 		wgInit.Go(func() {
-			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
+			timelinePostsOutput, errTimeline = post_service.GetUserPostsWithHook(ctx, callerID, timelineRequestInput, startInteractions)
 		})
 	}
 	go func() {
@@ -121,7 +293,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		if isSelfProfile && errUser == nil && userPayload.ProfilePictureID > 0 {
 			if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
 				selfAvatarView = avatarView
-			} else {
+			} else if appErr, ok := numan_error.AsAppError(errMedia); !ok || appErr.Code != numan_error.CodeNotFound {
 				numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
 			}
 		}
@@ -132,6 +304,7 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 	}()
 	wgInit.Wait()
 
+afterInit:
 	if !isSelfProfile {
 		profileOutput.RelationViewerToTarget = relViewerToTarget
 		profileOutput.RelationTargetToViewer = relTargetToViewer
@@ -215,13 +388,22 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 	} else {
 		var wgContent sync.WaitGroup
 		wgContent.Go(func() {
-			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
+			opts := &post_service.HydratePostsOptions{
+				PreloadedAuthors: map[int64]lite_models.UserLiteRequest{
+					userPayload.ID: {
+						ID:               userPayload.ID,
+						Username:         userPayload.Username,
+						ProfilePictureID: userPayload.ProfilePictureID,
+					},
+				},
+			}
+			timelinePostsOutput, errTimeline = post_service.GetUserPostsWithOptions(ctx, callerID, timelineRequestInput, startInteractions, opts)
 		})
 		if userPayload.ProfilePictureID > 0 {
 			wgContent.Go(func() {
 				if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
 					profileOutput.Avatar = avatarView
-				} else {
+				} else if appErr, ok := numan_error.AsAppError(errMedia); !ok || appErr.Code != numan_error.CodeNotFound {
 					numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
 				}
 			})
@@ -234,46 +416,20 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		return profileOutput, errTimeline
 	}
 
-	var (
-		likedPostIDs []int64
-		errLikes     error
-		savedPostIDs []int64
-		errSaved     error
-		wgFinal      sync.WaitGroup
-	)
-
 	if len(timelinePostsOutput) > 0 {
 		profileOutput.Posts = timelinePostsOutput
 
-		// ── ÉTAPE 7 : HYDRATATION DES INTERACTIONS DU VIEWER ────────────────
-		batchPostIDs := make([]int64, 0, len(timelinePostsOutput))
-		for _, post := range timelinePostsOutput {
-			batchPostIDs = append(batchPostIDs, post.PostID)
-		}
-
-		wgFinal.Add(2)
-		go func() {
-			defer wgFinal.Done()
-			likedPostIDs, errLikes = postgres.FuncCheckUserLikesBatch(ctx, 0, callerID, batchPostIDs)
-		}()
-		go func() {
-			defer wgFinal.Done()
-			savedPostIDs, errSaved = postgres.FuncCheckSavedPostsBatch(ctx, callerID, batchPostIDs)
-		}()
-	}
-	wgFinal.Wait()
-
-	if len(timelinePostsOutput) > 0 {
-		if errLikes != nil {
-			numan_log.Warn(ctx).Err(errLikes).Dep(numan_log.DepPostgres).Msg("profile_post_like_state_load_failed")
-		} else if len(likedPostIDs) > 0 {
-			profileOutput.LikedPostIDs = likedPostIDs
-		}
-
-		if errSaved != nil {
-			numan_log.Warn(ctx).Err(errSaved).Dep(numan_log.DepPostgres).Msg("profile_saved_posts_load_failed")
-		} else if len(savedPostIDs) > 0 {
-			profileOutput.SavedPostIDs = savedPostIDs
+		// ── ÉTAPE 7 : RÉCOLTE DES INTERACTIONS DU VIEWER (LANCÉES EN PARALLÈLE) ─
+		wgInteractions.Wait()
+		if errInteractions != nil {
+			numan_log.Warn(ctx).Err(errInteractions).Dep(numan_log.DepPostgres).Msg("profile_post_interactions_load_failed")
+		} else {
+			if len(likedPostIDs) > 0 {
+				profileOutput.LikedPostIDs = likedPostIDs
+			}
+			if len(savedPostIDs) > 0 {
+				profileOutput.SavedPostIDs = savedPostIDs
+			}
 		}
 	}
 

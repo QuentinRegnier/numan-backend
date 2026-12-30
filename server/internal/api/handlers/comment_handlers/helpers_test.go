@@ -47,12 +47,13 @@ func seedCommentFixtures(t *testing.T, postID, commentID, authorID int64) {
 		Grade:    variables.UserGradeUser,
 	}))
 	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
-		ID:         postID,
-		UserID:     authorID,
-		Content:    "Post parent pour commentaires",
-		Visibility: variables.PostVisibilityAll,
-		CreatedAt:  nowMs,
-		UpdatedAt:  nowMs,
+		ID:           postID,
+		UserID:       authorID,
+		Content:      "Post parent pour commentaires",
+		Visibility:   variables.PostVisibilityAll,
+		CommentCount: 1,
+		CreatedAt:    nowMs,
+		UpdatedAt:    nowMs,
 	}))
 	require.NoError(t, object_cache_service.SetCommentInObjectCache(ctx, comment_models.CommentPayload{
 		ID:        commentID,

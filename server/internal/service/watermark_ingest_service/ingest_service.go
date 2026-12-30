@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/metrics"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/google/uuid"
 )
 
@@ -174,6 +175,12 @@ func (s *Service) ResolveDelivery(ctx context.Context, in watermark_models.Resol
 	}
 	if err := s.enforceDatacenterLocality(in.DatacenterID); err != nil {
 		return watermark_models.ResolveDeliveryOutput{}, err
+	}
+	// NL-10 : Empêche la résolution/téléchargement média pour un destinataire bloqué (même avec un lien émis avant le blocage)
+	if redis.UserBlockState != nil && redis.UserBlockState.IsReady() {
+		if errBlock := cache_service.CheckUserBlockedFailClosed(ctx, in.RecipientID); errBlock != nil {
+			return watermark_models.ResolveDeliveryOutput{}, errBlock
+		}
 	}
 	if in.IssuedAtMs == 0 {
 		in.IssuedAtMs = domain.NowMillis()

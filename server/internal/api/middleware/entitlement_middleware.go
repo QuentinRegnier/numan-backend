@@ -3,7 +3,6 @@ package middleware
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -64,7 +63,7 @@ func RequireEntitlementWithResolver(minTier string, resolver EntitlementResolver
 		// Defensively re-evaluate time-based entitlement policy so a custom resolver
 		// returning an expired/revoked EntitlementView can NEVER fail open.
 		if view.Status != "" {
-			view = billing_models.EvaluateEntitlementAt(view, billing_models.SubscriptionGracePeriod(), time.Now().UTC().UnixMilli())
+			view = billing_models.EvaluateEntitlementAt(view, billing_models.SubscriptionGracePeriod(), cache_service.BillingNowMs())
 		}
 
 		if !billing_models.HasMinimumTier(view.Tier, minTier) {

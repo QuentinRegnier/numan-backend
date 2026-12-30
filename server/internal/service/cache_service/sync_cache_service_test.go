@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,15 +14,22 @@ import (
 func TestSyncCacheService(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("RecordConversationMutation, RecordMessageMutation, and Pull Getters", func(t *testing.T) {
+	t.Run("RecordConversationMutation, RecordConversationMutationForConversation, RecordMessageMutation, and Pull Getters", func(t *testing.T) {
 		srv := test.SetupTestRedis(t)
 
 		require.NoError(t, RecordConversationMutation(ctx, 100, []int64{1, 2}))
 		require.NoError(t, RecordMessageMutation(ctx, 100, 999, []int64{1, 2}))
 
+		require.NoError(t, redis.ConvParticipants.SAdd(ctx, int64(101), int64(1), int64(2)))
+		require.NoError(t, RecordConversationMutationForConversation(ctx, 101, 3))
+
 		convIDs, err := GetModifiedConversationIDs(ctx, 1, 0)
 		require.NoError(t, err)
-		assert.Equal(t, []int64{100}, convIDs)
+		assert.ElementsMatch(t, []int64{100, 101}, convIDs)
+
+		extraConvIDs, err := GetModifiedConversationIDs(ctx, 3, 0)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{101}, extraConvIDs)
 
 		msgIDs, err := GetModifiedMessageIDs(ctx, 100, 0)
 		require.NoError(t, err)

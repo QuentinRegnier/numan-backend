@@ -1,22 +1,22 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — post_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-25T22:58:40+01:00
+  Date: 2026-12-27T12:40:35+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressCreatePost_Redis              | POST /posts/set              | redis    | 200 pool     |      260 |      1102619 |     1.1026 |      14929 |        171
-BenchmarkStressCreatePost_Mongo              | POST /posts/set              | mongo    | 200 pool     |      196 |      1557554 |     1.5576 |      22953 |        274
-BenchmarkStressCreatePost_Postgres           | POST /posts/set              | postgres | 200 pool     |      169 |      1752780 |     1.7528 |      25387 |        337
-BenchmarkStressDeletePost_Redis              | DELETE /posts/delete         | redis    | 200 pool     |      100 |      3137491 |     3.1375 |     122526 |        846
-BenchmarkStressDeletePost_Mongo              | DELETE /posts/delete         | mongo    | 200 pool     |      128 |      3253633 |     3.2536 |      88711 |        707
-BenchmarkStressDeletePost_Postgres           | DELETE /posts/delete         | postgres | 200 pool     |       84 |      3674396 |     3.6744 |     141653 |       1047
-BenchmarkStressGetPost_Redis                 | POST /posts/get              | redis    | 50/200 posts |      123 |      2318026 |     2.3180 |     444952 |       2884
-BenchmarkStressGetPost_Mongo                 | POST /posts/get              | mongo    | 50/200 posts |       43 |      6140467 |     6.1405 |     495627 |       3202
-BenchmarkStressGetPost_Postgres              | POST /posts/get              | postgres | 50/200 posts |       31 |     10458414 |    10.4584 |     757391 |       5305
-BenchmarkStressGetUserPosts_Redis            | POST /posts/user/get         | redis    | 20/120 posts |      223 |      1244438 |     1.2444 |     157249 |        972
-BenchmarkStressGetUserPosts_Mongo            | POST /posts/user/get         | mongo    | 20/120 posts |       48 |      5546146 |     5.5461 |     273747 |       2194
-BenchmarkStressGetUserPosts_Postgres         | POST /posts/user/get         | postgres | 20/120 posts |       60 |      5080518 |     5.0805 |     127320 |       1449
-BenchmarkStressUpdatePost_Redis              | PUT /posts/update            | redis    | 200 pool     |      669 |       406736 |     0.4067 |      15159 |         93
-BenchmarkStressUpdatePost_Mongo              | PUT /posts/update            | mongo    | 200 pool     |      181 |      1614826 |     1.6148 |      87703 |        639
-BenchmarkStressUpdatePost_Postgres           | PUT /posts/update            | postgres | 200 pool     |      115 |      2519489 |     2.5195 |     140987 |        971
+BenchmarkStressCreatePost_Redis              | POST /posts/set              | redis    | 200 pool     |      235 |      1188067 |     1.1881 |      15064 |        172
+BenchmarkStressCreatePost_Mongo              | POST /posts/set              | mongo    | 200 pool     |      201 |      1479219 |     1.4792 |      22961 |        274
+BenchmarkStressCreatePost_Postgres           | POST /posts/set              | postgres | 200 pool     |      164 |      2146698 |     2.1467 |      25359 |        337
+BenchmarkStressDeletePost_Redis              | DELETE /posts/delete         | redis    | 200 pool     |      134 |      2781153 |     2.7812 |      34127 |        779
+BenchmarkStressDeletePost_Mongo              | DELETE /posts/delete         | mongo    | 200 pool     |      129 |      2977906 |     2.9779 |      35194 |        665
+BenchmarkStressDeletePost_Postgres           | DELETE /posts/delete         | postgres | 200 pool     |       99 |      3342265 |     3.3423 |      48542 |        981
+BenchmarkStressGetPost_Redis                 | POST /posts/get              | redis    | 50/200 posts |      108 |      2623016 |     2.6230 |     364190 |       1961
+BenchmarkStressGetPost_Mongo                 | POST /posts/get              | mongo    | 50/200 posts |       61 |      5320941 |     5.3209 |     448190 |       2328
+BenchmarkStressGetPost_Postgres              | POST /posts/get              | postgres | 50/200 posts |       39 |      6668939 |     6.6689 |     686850 |       4196
+BenchmarkStressGetUserPosts_Redis            | POST /posts/user/get         | redis    | 20/120 posts |      220 |      1361588 |     1.3616 |     123213 |        710
+BenchmarkStressGetUserPosts_Mongo            | POST /posts/user/get         | mongo    | 20/120 posts |       51 |      4980765 |     4.9808 |     240546 |       1834
+BenchmarkStressGetUserPosts_Postgres         | POST /posts/user/get         | postgres | 20/120 posts |       78 |      3914669 |     3.9147 |      92257 |       1151
+BenchmarkStressUpdatePost_Redis              | PUT /posts/update            | redis    | 200 pool     |      667 |       427716 |     0.4277 |      15091 |         93
+BenchmarkStressUpdatePost_Mongo              | PUT /posts/update            | mongo    | 200 pool     |      184 |      1610119 |     1.6101 |      34806 |        598
+BenchmarkStressUpdatePost_Postgres           | PUT /posts/update            | postgres | 200 pool     |      112 |      2508592 |     2.5086 |      47948 |        905
 ========================================================================================================================

@@ -141,11 +141,11 @@ func EvaluatePostAfterLike(ctx context.Context, postPayload post_models.PostPayl
 	}
 	ops = appendScoreOpsWithMetrics(
 		ctx, ops, domain.NowTime(),
-		postPayload.ID, postPayload.LikeCount, postPayload.CommentCount, postPayload.ViewCount,
+		postPayload.ID, postIDStr, postPayload.LikeCount, postPayload.CommentCount, postPayload.ViewCount,
 		computeMediaCount(postPayload), domain.MillisToTime(postPayload.CreatedAt),
 		postPayload.Hashtags, postPayload.IndirectHashtags,
 		postPayload.Visibility, postPayload.ReportCount, postPayload.PriorityLevel,
-		normLang, postPayload.UserID, nil, false, 0,
+		normLang, postPayload.UserID, nil, false, 0, nil, nil,
 	)
 	if len(ops) == 0 {
 		return
@@ -360,6 +360,7 @@ func appendTrendZSETOps(
 	includeHourly bool,
 	includeDaily bool,
 	includeWeekly bool,
+	resolvedTags map[redis.TagLookupRequest]string,
 ) []redis.ZAddWithCapBatchItem {
 	createdAtMs := float64(domain.TimeToMillis(createdAt))
 	isDefaultLang := normLang == variables.DefaultContentLanguage
@@ -415,7 +416,21 @@ func appendTrendZSETOps(
 		tagPostsReady := redis.TagPosts.IsReady()
 
 		for _, hashtag := range tagsList {
-			cleanSlug, isFound := service.GetTagFromKeywordWithLang(ctx, hashtag, normLang, 0)
+			var cleanSlug string
+			var isFound bool
+			if resolvedTags != nil {
+				if clean, isAuto, ok := service.NormalizeTagForBatch(ctx, hashtag); ok {
+					if isAuto {
+						cleanSlug = clean
+						isFound = true
+					} else if slug, exists := resolvedTags[redis.TagLookupRequest{Lang: normLang, CleanTag: clean}]; exists && slug != "" {
+						cleanSlug = slug
+						isFound = true
+					}
+				}
+			} else {
+				cleanSlug, isFound = service.GetTagFromKeywordWithLang(ctx, hashtag, normLang, 0)
+			}
 			if !isFound || cleanSlug == "" {
 				continue
 			}
@@ -504,7 +519,7 @@ func updateTrendZSETs(
 	normLang := variables.NormalizeLangForCache(lang)
 	postIDStr := strconv.FormatInt(postID, 10)
 	ops := make([]redis.ZAddWithCapBatchItem, 0, 4+(len(directTags)+len(indirectTags))*6)
-	ops = appendTrendZSETOps(ctx, ops, postIDStr, score, createdAt, directTags, indirectTags, bucketDate, bucketHour, bucketWeek, normLang, includeHourly, includeDaily, includeWeekly)
+	ops = appendTrendZSETOps(ctx, ops, postIDStr, score, createdAt, directTags, indirectTags, bucketDate, bucketHour, bucketWeek, normLang, includeHourly, includeDaily, includeWeekly, nil)
 	if err := redis.ZAddWithCapBatch(ctx, ops); err != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -551,8 +566,368 @@ func UpdateScoreWithMetrics(
 	)
 }
 
+// bucketTimeCache évite de recalculer Format("20060102"), Format("2006010215") et ISOWeek
+// pour plusieurs posts créés dans la même heure UTC (0 allocation map via tableau fixe sur stack).
+type bucketTimeCache struct {
+	entries [4]struct {
+		valid    bool
+		unixHour int64
+		dateStr  string
+		hourStr  string
+		weekStr  string
+	}
+	nextSlot int
+}
+
+func (c *bucketTimeCache) get(bucketTime time.Time) (dateStr, hourStr, weekStr string) {
+	uh := bucketTime.Unix() / 3600
+	for i := range c.entries {
+		if c.entries[i].valid && c.entries[i].unixHour == uh {
+			return c.entries[i].dateStr, c.entries[i].hourStr, c.entries[i].weekStr
+		}
+	}
+	year, isoWeek := bucketTime.ISOWeek()
+	var wBuf [16]byte
+	wb := strconv.AppendInt(wBuf[:0], int64(year), 10)
+	wb = append(wb, '-', 'W')
+	if isoWeek < 10 {
+		wb = append(wb, '0')
+	}
+	wb = strconv.AppendInt(wb, int64(isoWeek), 10)
+	weekStr = string(wb)
+
+	y, m, d := bucketTime.Date()
+	h := bucketTime.Hour()
+	var dBuf [10]byte
+	dBuf[0] = byte('0' + (y/1000)%10)
+	dBuf[1] = byte('0' + (y/100)%10)
+	dBuf[2] = byte('0' + (y/10)%10)
+	dBuf[3] = byte('0' + y%10)
+	dBuf[4] = byte('0' + int(m)/10)
+	dBuf[5] = byte('0' + int(m)%10)
+	dBuf[6] = byte('0' + d/10)
+	dBuf[7] = byte('0' + d%10)
+	dBuf[8] = byte('0' + h/10)
+	dBuf[9] = byte('0' + h%10)
+	hourStr = string(dBuf[:10])
+	dateStr = hourStr[:8]
+
+	slot := c.nextSlot
+	c.nextSlot = (c.nextSlot + 1) & 3
+	c.entries[slot].valid = true
+	c.entries[slot].unixHour = uh
+	c.entries[slot].dateStr = dateStr
+	c.entries[slot].hourStr = hourStr
+	c.entries[slot].weekStr = weekStr
+	return dateStr, hourStr, weekStr
+}
+
+// BuildTelemetryRankingOpsFromPreloaded calcule les opérations ZSET typées (sans boxing any)
+// pour un lot de posts publics déjà préchargés en Phase 2 (auteurs, fenêtres glissantes, tags),
+// sans aucun appel Redis synchrone.
+func BuildTelemetryRankingOpsFromPreloaded(
+	ctx context.Context,
+	now time.Time,
+	posts []redis.TelemetryPostMeta,
+	postIDStrs []string,
+	authorsByID map[int64]lite_models.UserLiteRequest,
+	windowCounts []int64,
+	resolvedTags map[redis.TagLookupRequest]string,
+) []redis.TelemetryZAddItem {
+	if len(posts) == 0 {
+		return nil
+	}
+
+	rankedReady := redis.RankedPosts.IsReady()
+	tagPostsReady := redis.TagPosts.IsReady()
+	estimatedOps := len(posts) * 8
+	for i := range posts {
+		estimatedOps += (len(posts[i].Hashtags) + len(posts[i].IndirectHashtags)) * 6
+	}
+	ops := make([]redis.TelemetryZAddItem, 0, estimatedOps)
+
+	var timeCache bucketTimeCache
+	// Petits caches locaux par langue pour éviter de reconstruire les sous-clés à chaque post.
+	var strictViewsByLang [16]string
+	var strictRecentByLang [16]string
+	type langTimeKey struct {
+		lang int
+		ts   string
+	}
+	var hourlySubKeys map[langTimeKey]string
+	var dailySubKeys map[langTimeKey]string
+
+	getStrictViewsKey := func(normLang int) string {
+		if normLang >= 0 && normLang < len(strictViewsByLang) {
+			if s := strictViewsByLang[normLang]; s != "" {
+				return s
+			}
+			s := variables.StrictRankSubKey(variables.StrictTypeViews, normLang)
+			strictViewsByLang[normLang] = s
+			return s
+		}
+		return variables.StrictRankSubKey(variables.StrictTypeViews, normLang)
+	}
+	getStrictRecentKey := func(normLang int) string {
+		if normLang >= 0 && normLang < len(strictRecentByLang) {
+			if s := strictRecentByLang[normLang]; s != "" {
+				return s
+			}
+			s := variables.StrictRankSubKey(variables.StrictTypeRecent, normLang)
+			strictRecentByLang[normLang] = s
+			return s
+		}
+		return variables.StrictRankSubKey(variables.StrictTypeRecent, normLang)
+	}
+
+	for i := range posts {
+		p := &posts[i]
+		if p.Visibility != variables.PostVisibilityAll {
+			continue
+		}
+		normLang := variables.NormalizeLangForCache(p.Lang)
+		isDefaultLang := normLang == variables.DefaultContentLanguage
+		postIDStr := postIDStrs[i]
+
+		if rankedReady {
+			ops = append(ops, redis.TelemetryZAddItem{
+				Collection: redis.RankedPosts,
+				SubKey:     getStrictViewsKey(normLang),
+				Score:      float64(p.ViewCount),
+				Member:     postIDStr,
+				MaxSize:    variables.MaxStrictElements,
+			})
+			if isDefaultLang {
+				ops = append(ops, redis.TelemetryZAddItem{
+					Collection: redis.RankedPosts,
+					SubKey:     "strict:views",
+					Score:      float64(p.ViewCount),
+					Member:     postIDStr,
+					MaxSize:    variables.MaxStrictElements,
+				})
+			}
+		}
+
+		authorGrade := variables.UserGradeUser
+		authorTrustScore := 50.0
+		if p.UserID > 0 && authorsByID != nil {
+			if a, ok := authorsByID[p.UserID]; ok {
+				authorGrade = a.Grade
+				if a.TrustScore > 0 {
+					authorTrustScore = float64(a.TrustScore)
+				}
+			}
+		}
+		authorPostsInWindow := 1
+		if i < len(windowCounts) && windowCounts[i] > 1 {
+			authorPostsInWindow = int(windowCounts[i])
+		}
+
+		createdAt := domain.MillisToTime(p.CreatedAt)
+		ageDuration := now.Sub(createdAt)
+		if ageDuration < 0 {
+			ageDuration = 0
+		}
+
+		globalScore := service.CalculateRecommendationScore(service.ScoreOptions{
+			LikesCount:          p.LikeCount,
+			CommentsCount:       p.CommentCount,
+			ViewCount:           p.ViewCount,
+			MediaCount:          p.MediaCount,
+			ReportCount:         p.ReportCount,
+			AgeSeconds:          ageDuration.Seconds(),
+			AuthorGrade:         authorGrade,
+			AuthorTrustScore:    authorTrustScore,
+			AuthorPostsInWindow: authorPostsInWindow,
+			IsDeleted:           false,
+		})
+		if globalScore <= 0.0 {
+			continue
+		}
+		globalScore *= ComputeBoundedPriorityMultiplier(p.PriorityLevel)
+
+		scoreStrictRecent := float64(p.CreatedAt)
+		if rankedReady {
+			ops = append(ops, redis.TelemetryZAddItem{
+				Collection: redis.RankedPosts,
+				SubKey:     getStrictRecentKey(normLang),
+				Score:      scoreStrictRecent,
+				Member:     postIDStr,
+				MaxSize:    variables.MaxStrictElements,
+			})
+			if isDefaultLang {
+				ops = append(ops, redis.TelemetryZAddItem{
+					Collection: redis.RankedPosts,
+					SubKey:     "strict:recent",
+					Score:      scoreStrictRecent,
+					Member:     postIDStr,
+					MaxSize:    variables.MaxStrictElements,
+				})
+			}
+		}
+
+		bucketTime := createdAt.UTC()
+		if createdAt.IsZero() {
+			bucketTime = now.UTC()
+		}
+		includeHourly := ageDuration <= variables.TrendGlobalHourlyTTL
+		includeDaily := ageDuration <= variables.TrendGlobalDailyTTL
+		includeWeekly := ageDuration <= variables.TrendTagWeeklyTTL
+		if !includeHourly && !includeDaily && !includeWeekly {
+			continue
+		}
+
+		dateStr, hourStr, weekStr := timeCache.get(bucketTime)
+
+		if includeHourly {
+			if hourlySubKeys == nil {
+				hourlySubKeys = make(map[langTimeKey]string, 8)
+			}
+			hk := langTimeKey{lang: normLang, ts: hourStr}
+			sub, ok := hourlySubKeys[hk]
+			if !ok {
+				sub = variables.TrendGlobalHourlySubKey(normLang, hourStr)
+				hourlySubKeys[hk] = sub
+			}
+			ops = append(ops, redis.TelemetryZAddItem{
+				Collection: redis.TrendGlobalHourly,
+				SubKey:     sub,
+				Score:      globalScore,
+				Member:     postIDStr,
+				MaxSize:    variables.TDDMaxZSET,
+			})
+			if isDefaultLang {
+				ops = append(ops, redis.TelemetryZAddItem{
+					Collection: redis.TrendGlobalHourly,
+					SubKey:     hourStr,
+					Score:      globalScore,
+					Member:     postIDStr,
+					MaxSize:    variables.TDDMaxZSET,
+				})
+			}
+		}
+
+		if includeDaily {
+			if dailySubKeys == nil {
+				dailySubKeys = make(map[langTimeKey]string, 8)
+			}
+			dk := langTimeKey{lang: normLang, ts: dateStr}
+			sub, ok := dailySubKeys[dk]
+			if !ok {
+				sub = variables.TrendGlobalDailySubKey(normLang, dateStr)
+				dailySubKeys[dk] = sub
+			}
+			ops = append(ops, redis.TelemetryZAddItem{
+				Collection: redis.TrendGlobalDaily,
+				SubKey:     sub,
+				Score:      globalScore,
+				Member:     postIDStr,
+				MaxSize:    variables.TDDMaxZSET,
+			})
+			if isDefaultLang {
+				ops = append(ops, redis.TelemetryZAddItem{
+					Collection: redis.TrendGlobalDaily,
+					SubKey:     dateStr,
+					Score:      globalScore,
+					Member:     postIDStr,
+					MaxSize:    variables.TDDMaxZSET,
+				})
+			}
+		}
+
+		if len(p.Hashtags) == 0 && len(p.IndirectHashtags) == 0 {
+			continue
+		}
+
+		appendTagItems := func(tagsList []string, isIndirect bool) {
+			if len(tagsList) == 0 {
+				return
+			}
+			tagScore := globalScore
+			if isIndirect {
+				tagScore = globalScore * variables.IndirectTagScoreWeight
+			}
+			for _, rawTag := range tagsList {
+				clean, isAuto, ok := service.NormalizeTagForBatch(ctx, rawTag)
+				if !ok {
+					continue
+				}
+				var cleanSlug string
+				if isAuto {
+					cleanSlug = clean
+				} else if resolvedTags != nil {
+					cleanSlug = resolvedTags[redis.TagLookupRequest{Lang: normLang, CleanTag: clean}]
+				}
+				if cleanSlug == "" {
+					continue
+				}
+
+				if tagPostsReady {
+					ops = append(ops, redis.TelemetryZAddItem{
+						Collection: redis.TagPosts,
+						SubKey:     variables.TagIndexSubKey(normLang, cleanSlug),
+						Score:      scoreStrictRecent,
+						Member:     postIDStr,
+						MaxSize:    variables.MaxPostsPerTagInRAM,
+					})
+					if isDefaultLang {
+						ops = append(ops, redis.TelemetryZAddItem{
+							Collection: redis.TagPosts,
+							SubKey:     cleanSlug,
+							Score:      scoreStrictRecent,
+							Member:     postIDStr,
+							MaxSize:    variables.MaxPostsPerTagInRAM,
+						})
+					}
+				}
+				if includeDaily {
+					ops = append(ops, redis.TelemetryZAddItem{
+						Collection: redis.TrendTagDaily,
+						SubKey:     variables.TrendTagDailySubKey(normLang, cleanSlug, dateStr),
+						Score:      tagScore,
+						Member:     postIDStr,
+						MaxSize:    variables.TDDMaxZSET,
+					})
+					if isDefaultLang {
+						ops = append(ops, redis.TelemetryZAddItem{
+							Collection: redis.TrendTagDaily,
+							SubKey:     cleanSlug + ":" + dateStr,
+							Score:      tagScore,
+							Member:     postIDStr,
+							MaxSize:    variables.TDDMaxZSET,
+						})
+					}
+				}
+				if includeWeekly {
+					ops = append(ops, redis.TelemetryZAddItem{
+						Collection: redis.TrendTagWeekly,
+						SubKey:     variables.TrendTagWeeklySubKey(normLang, cleanSlug, weekStr),
+						Score:      tagScore,
+						Member:     postIDStr,
+						MaxSize:    variables.TDDMaxZSET,
+					})
+					if isDefaultLang {
+						ops = append(ops, redis.TelemetryZAddItem{
+							Collection: redis.TrendTagWeekly,
+							SubKey:     cleanSlug + ":" + weekStr,
+							Score:      tagScore,
+							Member:     postIDStr,
+							MaxSize:    variables.TDDMaxZSET,
+						})
+					}
+				}
+			}
+		}
+		appendTagItems(p.Hashtags, false)
+		appendTagItems(p.IndirectHashtags, true)
+	}
+
+	return ops
+}
+
 // EvaluatePostsAfterViewBatch réévalue en lot les posts après une ou plusieurs vues cognitives :
 // - charge les auteurs uniques en une seule passe via GetUsersLiteBatch
+// - résout tous les tags uniques en un seul pipeline via ResolveTagsFromKeywordsBatch
 // - regroupe toutes les mises à jour strict:views et tendances en un seul pipeline ZAddWithCapBatch.
 func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPayload) {
 	if len(posts) == 0 {
@@ -566,6 +941,8 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 	publicPosts := make([]post_models.PostPayload, 0, len(posts))
 	authorSeen := make(map[int64]struct{}, len(posts))
 	authorIDs := make([]int64, 0, len(posts))
+	var tagSeen map[redis.TagLookupRequest]struct{}
+	var tagReqs []redis.TagLookupRequest
 	for _, p := range posts {
 		if p.Visibility != variables.PostVisibilityAll {
 			EvictPostFromPublicTrends(ctx, p)
@@ -577,6 +954,27 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 				authorSeen[p.UserID] = struct{}{}
 				authorIDs = append(authorIDs, p.UserID)
 			}
+		}
+		if len(p.Hashtags) > 0 || len(p.IndirectHashtags) > 0 {
+			normLang := variables.NormalizeLangForCache(p.Lang)
+			if tagSeen == nil {
+				tagSeen = make(map[redis.TagLookupRequest]struct{}, 32)
+			}
+			collectTags := func(list []string) {
+				for _, rawTag := range list {
+					clean, isAuto, ok := service.NormalizeTagForBatch(ctx, rawTag)
+					if !ok || isAuto {
+						continue
+					}
+					req := redis.TagLookupRequest{Lang: normLang, CleanTag: clean}
+					if _, dup := tagSeen[req]; !dup {
+						tagSeen[req] = struct{}{}
+						tagReqs = append(tagReqs, req)
+					}
+				}
+			}
+			collectTags(p.Hashtags)
+			collectTags(p.IndirectHashtags)
 		}
 	}
 	if len(publicPosts) == 0 {
@@ -592,7 +990,17 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 		}
 	}
 
+	var resolvedTags map[redis.TagLookupRequest]string
+	if len(tagReqs) > 0 {
+		resolvedTags = service.ResolveTagsFromKeywordsBatch(ctx, tagReqs)
+	}
+
 	now := domain.NowTime()
+
+	postIDStrs := make([]string, len(publicPosts))
+	for i, p := range publicPosts {
+		postIDStrs[i] = strconv.FormatInt(p.ID, 10)
+	}
 
 	// Pré-calcul en 1 seul pipeline de la fenêtre glissante auteur pour tous les posts publics
 	var windowCounts []int64
@@ -604,7 +1012,7 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 				ID:        p.UserID,
 				CutoffMs:  cutoffMs,
 				CreatedMs: p.CreatedAt,
-				Member:    strconv.FormatInt(p.ID, 10),
+				Member:    postIDStrs[i],
 				TTL:       variables.AuthorPostWindowTTL,
 			}
 		}
@@ -615,10 +1023,11 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 
 	rankedReady := redis.RankedPosts.IsReady()
 	ops := make([]redis.ZAddWithCapBatchItem, 0, len(publicPosts)*8)
+	var timeCache bucketTimeCache
 
 	for i, p := range publicPosts {
 		normLang := variables.NormalizeLangForCache(p.Lang)
-		postIDStr := strconv.FormatInt(p.ID, 10)
+		postIDStr := postIDStrs[i]
 		if rankedReady {
 			ops = append(ops, redis.ZAddWithCapBatchItem{
 				Collection: redis.RankedPosts,
@@ -654,10 +1063,10 @@ func EvaluatePostsAfterViewBatch(ctx context.Context, posts []post_models.PostPa
 		}
 		ops = appendScoreOpsWithMetrics(
 			ctx, ops, now,
-			p.ID, p.LikeCount, p.CommentCount, p.ViewCount, len(p.MediaIDs),
+			p.ID, postIDStr, p.LikeCount, p.CommentCount, p.ViewCount, len(p.MediaIDs),
 			domain.MillisToTime(p.CreatedAt), p.Hashtags, p.IndirectHashtags,
 			p.Visibility, p.ReportCount, p.PriorityLevel, normLang, p.UserID, authorPtr,
-			authorsLoaded, preloadedWin,
+			authorsLoaded, preloadedWin, resolvedTags, &timeCache,
 		)
 	}
 
@@ -673,6 +1082,7 @@ func appendScoreOpsWithMetrics(
 	ops []redis.ZAddWithCapBatchItem,
 	now time.Time,
 	postID int64,
+	postIDStr string,
 	likesCount int,
 	commentsCount int,
 	viewsCount int,
@@ -688,6 +1098,8 @@ func appendScoreOpsWithMetrics(
 	preloadedAuthorLite *lite_models.UserLiteRequest,
 	skipAuthorFallback bool,
 	preloadedAuthorWindow int,
+	resolvedTags map[redis.TagLookupRequest]string,
+	timeCache *bucketTimeCache,
 ) []redis.ZAddWithCapBatchItem {
 	// P0 ISOLATION DE VISIBILITÉ STRICTE :
 	// Seules les publications strictement publiques (visibility == 0 / PostVisibilityAll)
@@ -772,7 +1184,9 @@ func appendScoreOpsWithMetrics(
 	}
 	globalScore *= ComputeBoundedPriorityMultiplier(priorityLevel)
 
-	postIDStr := strconv.FormatInt(postID, 10)
+	if postIDStr == "" {
+		postIDStr = strconv.FormatInt(postID, 10)
+	}
 	scoreStrictRecent := float64(domain.TimeToMillis(createdAt))
 
 	if redis.RankedPosts.IsReady() {
@@ -806,14 +1220,17 @@ func appendScoreOpsWithMetrics(
 	includeWeekly := ageDuration <= variables.TrendTagWeeklyTTL
 
 	if includeHourly || includeDaily || includeWeekly {
-		year, isoWeek := bucketTime.ISOWeek()
-		weekString := fmt.Sprintf("%d-W%02d", year, isoWeek)
-		dateString := bucketTime.Format("20060102")
-		hourString := bucketTime.Format("2006010215")
+		var dateString, hourString, weekString string
+		if timeCache != nil {
+			dateString, hourString, weekString = timeCache.get(bucketTime)
+		} else {
+			var localCache bucketTimeCache
+			dateString, hourString, weekString = localCache.get(bucketTime)
+		}
 		ops = appendTrendZSETOps(
 			ctx, ops, postIDStr, globalScore, createdAt,
 			directTags, indirectTags, dateString, hourString, weekString,
-			lang, includeHourly, includeDaily, includeWeekly,
+			lang, includeHourly, includeDaily, includeWeekly, resolvedTags,
 		)
 	}
 
@@ -840,10 +1257,10 @@ func updateScoreWithMetricsInternal(
 	ops := make([]redis.ZAddWithCapBatchItem, 0, 6+(len(directTags)+len(indirectTags))*6)
 	ops = appendScoreOpsWithMetrics(
 		ctx, ops, domain.NowTime(),
-		postID, likesCount, commentsCount, viewsCount, mediaCount,
+		postID, "", likesCount, commentsCount, viewsCount, mediaCount,
 		createdAt, directTags, indirectTags,
 		visibility, reportCount, priorityLevel, lang, authorID, preloadedAuthorLite,
-		false, 0,
+		false, 0, nil, nil,
 	)
 	if len(ops) == 0 {
 		return

@@ -87,3 +87,63 @@ func TestMongoGetRelationState(t *testing.T) {
 		})
 	}
 }
+
+func TestMongoGetRelationStatesBatch(t *testing.T) {
+	defer test.ResetCollections()
+
+	ctx := context.Background()
+
+	// 1. mongo.Relations is nil
+	mongo.Relations = nil
+	_, err := mongo.MongoGetRelationStatesBatch(ctx, 10, []int64{20, 30})
+	test.AssertDatabaseError_Mongo(t, err)
+
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+
+	// 2. Empty targetIDs returns empty map without hitting Mongo
+	mt.Run("Empty targetIDs", func(mt *mtest.T) {
+		mongo.Relations = test.NewMockCollection(mt, "relations", nil)
+		got, err := mongo.MongoGetRelationStatesBatch(ctx, 10, nil)
+		require.NoError(mt, err)
+		assert.Empty(mt, got)
+	})
+
+	// 3. Batch success with secondary_id (canonical) and target_id (legacy fallback) + verifies filter uses primary_id/secondary_id
+	mt.Run("Success canonical and legacy fields", func(mt *mtest.T) {
+		mongo.Relations = test.NewMockCollection(mt, "relations", nil)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.relations", mtest.FirstBatch,
+			bson.D{{Key: "secondary_id", Value: int64(20)}, {Key: "state", Value: int32(1)}},
+			bson.D{{Key: "target_id", Value: int64(30)}, {Key: "state", Value: int64(2)}},
+		))
+
+		got, err := mongo.MongoGetRelationStatesBatch(ctx, 10, []int64{20, 30})
+		require.NoError(mt, err)
+		assert.Equal(mt, map[int64]int{20: 1, 30: 2}, got)
+
+		evt := mt.GetStartedEvent()
+		require.NotNil(mt, evt)
+		filterRaw := evt.Command.Lookup("filter")
+		assert.Equal(mt, int64(10), filterRaw.Document().Lookup("primary_id").Int64())
+		assert.NotZero(mt, filterRaw.Document().Lookup("secondary_id").Type)
+	})
+
+	// 4. DB error
+	mt.Run("DB error", func(mt *mtest.T) {
+		mongo.Relations = test.NewMockCollection(mt, "relations", nil)
+		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 96, Message: "failed"}))
+
+		_, err := mongo.MongoGetRelationStatesBatch(ctx, 10, []int64{20})
+		test.AssertDatabaseError_Mongo(mt, err)
+	})
+
+	// 5. Invalid state type
+	mt.Run("Invalid state format", func(mt *mtest.T) {
+		mongo.Relations = test.NewMockCollection(mt, "relations", nil)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.relations", mtest.FirstBatch,
+			bson.D{{Key: "secondary_id", Value: int64(20)}, {Key: "state", Value: "bad"}},
+		))
+
+		_, err := mongo.MongoGetRelationStatesBatch(ctx, 10, []int64{20})
+		test.AssertDatabaseError_Mongo(mt, err)
+	})
+}

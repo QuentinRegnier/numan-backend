@@ -60,6 +60,7 @@ type FakeRedisServer struct {
 	zsets              map[string]map[string]float64
 	geos               map[string]map[string]geoPoint
 	lists              map[string][]string
+	writeBehindLog     []string
 	ttls               map[string]time.Duration
 	scripts            map[string]string
 	failCmds           map[string]error
@@ -517,18 +518,20 @@ func ReadWriteBehindEvents(t *testing.T, srv *FakeRedisServer) []repoRedis.Async
 	if srv == nil {
 		return nil
 	}
-	keys := srv.Keys("request_cache:q:*")
-	var events []repoRedis.AsyncEvent
-	for _, k := range keys {
-		for _, raw := range srv.ListRange(k) {
-			var evt repoRedis.AsyncEvent
-			dec := json.NewDecoder(strings.NewReader(raw))
-			dec.UseNumber()
-			if err := dec.Decode(&evt); err != nil {
-				t.Fatalf("failed to decode write-behind event from %s: %v", k, err)
-			}
-			events = append(events, evt)
+	srv.mu.RLock()
+	raws := make([]string, len(srv.writeBehindLog))
+	copy(raws, srv.writeBehindLog)
+	srv.mu.RUnlock()
+
+	events := make([]repoRedis.AsyncEvent, 0, len(raws))
+	for _, raw := range raws {
+		var evt repoRedis.AsyncEvent
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(&evt); err != nil {
+			t.Fatalf("failed to decode write-behind event: %v", err)
 		}
+		events = append(events, evt)
 	}
 	return events
 }
@@ -857,6 +860,7 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 		s.zsets = make(map[string]map[string]float64)
 		s.geos = make(map[string]map[string]geoPoint)
 		s.lists = make(map[string][]string)
+		s.writeBehindLog = nil
 		s.ttls = make(map[string]time.Duration)
 		return respSimple("OK")
 
@@ -1489,6 +1493,9 @@ func (s *FakeRedisServer) execCommandLocked(args []string) string {
 	case "RPUSH":
 		key := args[1]
 		s.lists[key] = append(s.lists[key], args[2:]...)
+		if strings.HasPrefix(key, "request_cache:q:") {
+			s.writeBehindLog = append(s.writeBehindLog, args[2:]...)
+		}
 		return respInt(int64(len(s.lists[key])))
 
 	case "LPUSH":
@@ -2195,7 +2202,7 @@ func (s *FakeRedisServer) execEval(args []string) string {
 	argv := args[3+numKeys:]
 
 	// 1. zaddCapScript
-	if strings.Contains(script, "ZREMRANGEBYRANK") {
+	if strings.Contains(script, "ZREMRANGEBYRANK") && len(keys) == 1 && len(argv) >= 3 && !strings.Contains(script, "GEOADD") && !strings.Contains(script, "MGET") && !strings.Contains(script, "SET") {
 		key := keys[0]
 		score, err := strconv.ParseFloat(argv[0], 64)
 		if err != nil {

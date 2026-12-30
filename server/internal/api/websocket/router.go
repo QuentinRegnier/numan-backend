@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/websocket/ws_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/realtime_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -29,8 +30,24 @@ func (c *client) route(message []byte) {
 	}
 
 	// =========================================================================
-	// BOUCLIER DE SÉCURITÉ ZERO-TRUST (HMAC & Anti-Rejeu)
+	// BOUCLIER DE SÉCURITÉ ZERO-TRUST (NL-10 Fail-Closed Blocage, Révocation & HMAC)
 	// =========================================================================
+
+	// 0. Vérification fail-closed blocage utilisateur & révocation de session (Redis Core)
+	if errBlock := cache_service.CheckUserBlockedFailClosed(ctx, c.UserID); errBlock != nil {
+		c.sendError(req.RequestID, "Compte bloqué ou service de sécurité indisponible")
+		if c.Conn != nil {
+			_ = c.Conn.Close()
+		}
+		return
+	}
+	if errRev := cache_service.CheckSessionBlacklistedFailClosed(ctx, c.UserID, c.DeviceID); errRev != nil {
+		c.sendError(req.RequestID, "Session révoquée")
+		if c.Conn != nil {
+			_ = c.Conn.Close()
+		}
+		return
+	}
 
 	// 1. Anti-Rejeu (Timestamp)
 	tsInt, err := pkg.ParseInt64Strict(req.Timestamp)
@@ -47,11 +64,14 @@ func (c *client) route(message []byte) {
 	// 2. Récupération instantanée de la session Ratchet en RAM (Speed Cache O(1))
 	// Cela permet de supporter la rotation de clé HTTP sans couper le WebSocket !
 	session, err := cache_service.LoadSessionFromCache(ctx, c.UserID, c.DeviceID, "")
-	if err != nil || session.ID == 0 {
+	if err != nil || session.ID == 0 || (session.ExpiresAt > 0 && domain.NowMillis() > session.ExpiresAt) {
 		if err != nil {
 			numan_log.Debug(ctx).Err(err).Dep(numan_log.DepRedis).Msg("ws_session_cache_l1_miss")
 		}
 		c.sendError(req.RequestID, "Session invalide ou expirée")
+		if c.Conn != nil {
+			_ = c.Conn.Close()
+		}
 		return
 	}
 	ctx = numan_log.WithSessionID(ctx, strconv.FormatInt(session.ID, 10))
@@ -69,6 +89,11 @@ func (c *client) route(message []byte) {
 	if !isValid {
 		c.sendError(req.RequestID, "Signature HMAC invalide")
 		return
+	}
+
+	// Présence en ligne rafraîchie uniquement après authentification & validation complètes
+	if errOnline := cache_service.MarkUserOnline(ctx, c.UserID); errOnline != nil {
+		numan_log.Warn(ctx).Err(errOnline).Dep(numan_log.DepRedis).Msg("ws_message_mark_user_online_failed")
 	}
 	// =========================================================================
 
@@ -145,18 +170,22 @@ func (c *client) respondWithRouteError(ctx context.Context, reqID, action string
 		if publicMsg == "" {
 			publicMsg = numan_error.NewInternal(nil).Message
 		}
-		c.sendError(reqID, publicMsg)
+		c.sendErrorWithCode(reqID, appErr.Code, publicMsg)
 		return
 	}
 
 	numan_log.Error(ctx).Err(err).Dep(numan_log.DepWebSocket).Action(action).Msg("ws_route_unhandled_error")
-	c.sendError(reqID, numan_error.NewInternal(nil).Message)
+	c.sendErrorWithCode(reqID, numan_error.CodeInternalError, numan_error.NewInternal(nil).Message)
 }
 
-// Helpers pour standardiser les retours
+// Helpers pour standardiser les retours sur l'enveloppe universelle WSEnvelope (NL-11, mode `ack`).
 func (c *client) sendSuccess(reqID string, data any) {
-	resp := wsResponse{EventType: "response", RequestID: reqID, Status: "success", Data: data}
-	b, err := json.Marshal(resp)
+	env, err := realtime_models.NewAckSuccessEnvelope(reqID, data)
+	if err != nil {
+		numan_log.Error(c.clientCtx()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_response_marshal_failed")
+		return
+	}
+	b, err := json.Marshal(env)
 	if err != nil {
 		numan_log.Error(c.clientCtx()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_response_marshal_failed")
 		return
@@ -165,8 +194,12 @@ func (c *client) sendSuccess(reqID string, data any) {
 }
 
 func (c *client) sendError(reqID string, errStr string) {
-	resp := wsResponse{EventType: "response", RequestID: reqID, Status: "error", Error: errStr}
-	b, err := json.Marshal(resp)
+	c.sendErrorWithCode(reqID, numan_error.CodeInvalidPayload, errStr)
+}
+
+func (c *client) sendErrorWithCode(reqID, errCode, errStr string) {
+	env := realtime_models.NewAckErrorEnvelope(reqID, errCode, errStr)
+	b, err := json.Marshal(env)
 	if err != nil {
 		numan_log.Error(c.clientCtx()).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_error_response_marshal_failed")
 		return

@@ -154,24 +154,37 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 		return cp, false, err
 	}
 
-	// 4. Purge des bannissements stéganographiques expirés + SRem sur Redis SteganoBanlist
-	expiredSteganoUsers, err := repoPostgres.FuncPurgeExpiredSteganoBans(ctx, nowMs, limit)
+	// 4. Purge des bannissements stéganographiques expirés + SRem sur Redis SteganoBanlist ET BanEvasionIdentityBlacklist (NL-6)
+	expiredSteganoBans, err := repoPostgres.FuncPurgeExpiredSteganoBans(ctx, nowMs, limit)
 	if err != nil {
 		return cp, false, err
 	}
-	if len(expiredSteganoUsers) > 0 {
-		metrics.Default().RecordComplianceVaultExpiration("stegano_bans", uint64(len(expiredSteganoUsers)))
+	if len(expiredSteganoBans) > 0 {
+		metrics.Default().RecordComplianceVaultExpiration("stegano_bans", uint64(len(expiredSteganoBans)))
 		if repoRedis.SteganoBanlist != nil && repoRedis.SteganoBanlist.IsReady() {
-			members := make([]any, 0, len(expiredSteganoUsers))
-			for _, uid := range expiredSteganoUsers {
-				members = append(members, fmt.Sprintf("%d", uid))
+			members := make([]any, 0, len(expiredSteganoBans))
+			for _, item := range expiredSteganoBans {
+				members = append(members, fmt.Sprintf("%d", item.UserID))
 			}
 			if errRem := repoRedis.SteganoBanlist.SRem(ctx, "global", members...); errRem != nil {
 				numan_log.Warn(ctx).Err(errRem).Dep(numan_log.DepRedis).Job("compliance_vault_expiration_purge").Count(len(members)).Msg("compliance_stegano_banlist_srem_failed")
 			}
 		}
+		emailHashes := make([]string, 0, len(expiredSteganoBans))
+		phoneHashes := make([]string, 0, len(expiredSteganoBans))
+		for _, item := range expiredSteganoBans {
+			if item.EmailHash != "" {
+				emailHashes = append(emailHashes, item.EmailHash)
+			}
+			if item.PhoneHash != "" {
+				phoneHashes = append(phoneHashes, item.PhoneHash)
+			}
+		}
+		if errRemID := cache_service.RemoveBannedIdentityHashes(ctx, emailHashes, phoneHashes); errRemID != nil {
+			numan_log.Warn(ctx).Err(errRemID).Dep(numan_log.DepRedis).Job("compliance_vault_expiration_purge").Msg("compliance_stegano_identity_blacklist_srem_failed")
+		}
 	}
-	cp.ItemsDone += int64(len(expiredSteganoUsers))
+	cp.ItemsDone += int64(len(expiredSteganoBans))
 
 	// 4b. Purge RGPD des appareils bannis expirés (moderation.banned_devices + SRem Redis L1)
 	if expiredDevices, errDev := repoPostgres.FuncPurgeExpiredBannedDevices(ctx, nowMs, limit); errDev != nil {
@@ -227,7 +240,7 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 		Int64("mod_archived", archivedMod).
 		Int64("mod_archive_purged", purgedModArchive).
 		Int64("vault_audit_purged", purgedAudit).
-		Int("stegano_bans_purged", len(expiredSteganoUsers)).
+		Int("stegano_bans_purged", len(expiredSteganoBans)).
 		Int("legal_holds_expired", len(expiredHolds)).
 		Int("legal_vault_files_removed", removedVaultFiles).
 		Msg("compliance_vault_expiration_purge_completed")

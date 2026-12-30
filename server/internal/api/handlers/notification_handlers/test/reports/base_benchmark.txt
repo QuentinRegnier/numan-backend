@@ -1,11 +1,11 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — notification_handlers
-  Date: 2026-12-24T16:34:27+01:00
+  Date: 2026-12-27T10:42:22+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetNotificationsHandler           | POST /notifications/get (limit=1) |     3230 |       382283 |     0.3823 |       9365 |         77
-BenchmarkGetNotificationsHandler_20WithAvatars | POST /notifications/get (limit=20, avatars) |     1360 |       897116 |     0.8971 |      71842 |        405
-BenchmarkGetNotificationsHandler_50WithAvatars | POST /notifications/get (limit=50, avatars) |      897 |      1588755 |     1.5888 |     153832 |        796
-BenchmarkReadNotificationsHandler          | POST /notifications/read       |     4783 |       248430 |     0.2484 |       8317 |         60
+BenchmarkGetNotificationsHandler           | POST /notifications/get (limit=1) |      696 |       373093 |     0.3731 |       9087 |         70
+BenchmarkGetNotificationsHandler_20WithAvatars | POST /notifications/get (limit=20, avatars) |      342 |       827551 |     0.8276 |      59945 |        175
+BenchmarkGetNotificationsHandler_50WithAvatars | POST /notifications/get (limit=50, avatars) |      298 |      1006670 |     1.0067 |     125902 |        250
+BenchmarkReadNotificationsHandler          | POST /notifications/read       |     1185 |       249126 |     0.2491 |       8323 |         60
 ====================================================================================================

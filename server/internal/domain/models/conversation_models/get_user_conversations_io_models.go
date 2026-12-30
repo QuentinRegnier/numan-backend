@@ -3,7 +3,7 @@ package conversation_models
 import "github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 
 type GetUserConversationsInput struct {
-	Limit  int64 `form:"limit,default=50"`
+	Limit  int64 `form:"limit,default=25"`
 	Offset int64 `form:"offset,default=0"`
 	Force  bool  `form:"force"`
 }

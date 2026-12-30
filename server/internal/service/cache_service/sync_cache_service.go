@@ -38,6 +38,24 @@ func RecordConversationMutation(ctx context.Context, conversationID int64, parti
 	return nil
 }
 
+// RecordConversationMutationForConversation enregistre la mutation d'une conversation pour tous ses
+// participants stockés dans ConvParticipants (plus d'éventuels extraUserIDs, ex. membre sortant).
+// Exécuté côté serveur via EVALSHA Lua en Standalone/Sentinel (0 transfert SMEMBERS) avec repli Cluster-safe.
+func RecordConversationMutationForConversation(ctx context.Context, conversationID int64, extraUserIDs ...int64) error {
+	currentTimestampMs := float64(domain.NowMillis())
+	conversationIDString := strconv.FormatInt(conversationID, 10)
+
+	if errRedis := redis.RecordConversationSyncLedgerForParticipants(ctx, conversationID, currentTimestampMs, conversationIDString, extraUserIDs...); errRedis != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Échec de la mutation du Ledger Conversation",
+			errRedis,
+		)
+	}
+	return nil
+}
+
 // RecordMessageMutation enregistre une modification granulaire sur un message
 // (Édition, Suppression, Réaction) ET signale la conversation entière comme mutée aux participants.
 func RecordMessageMutation(ctx context.Context, conversationID int64, messageID int64, participantIDsList []int64) error {

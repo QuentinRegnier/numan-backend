@@ -1,10 +1,10 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — report_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T16:45:49+01:00
+  Date: 2026-12-28T03:08:05+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressCreateReportBatch20_Redis     | POST /report                 | redis    | 20/200 targets |      183 |      5721241 |     5.7212 |     144256 |       1868
-BenchmarkStressCreateReportBatch20_Mongo     | POST /report                 | mongo    | 20/200 targets |       37 |     30608248 |    30.6082 |     318480 |       5722
-BenchmarkStressCreateReportBatch20_Postgres  | POST /report                 | postgres | 20/200 targets |       36 |     31632737 |    31.6327 |     324282 |       5828
+BenchmarkStressCreateReportBatch20_Redis     | POST /report                 | redis    | 20/200 targets |      351 |       968452 |     0.9685 |      87932 |        899
+BenchmarkStressCreateReportBatch20_Mongo     | POST /report                 | mongo    | 20/200 targets |      208 |      1350118 |     1.3501 |     117386 |        976
+BenchmarkStressCreateReportBatch20_Postgres  | POST /report                 | postgres | 20/200 targets |      152 |      1954936 |     1.9549 |     126293 |       1467
 ========================================================================================================================

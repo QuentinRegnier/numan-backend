@@ -225,3 +225,60 @@ func TestLogBuilder_CanonicalFluentMethods(t *testing.T) {
 	assert.Equal(t, "GET", second[LogKeyMethod])
 	assert.Equal(t, "/healthz", second[LogKeyRoute])
 }
+
+type wrappedCodedErr struct {
+	inner error
+}
+
+func (e wrappedCodedErr) Error() string { return "wrapped: " + e.inner.Error() }
+func (e wrappedCodedErr) Unwrap() error { return e.inner }
+
+func TestLogBuilder_WrappedCodedErrAndNoopZeroAllocs(t *testing.T) {
+	t.Run("wrapped coded error still resolved via errors.As", func(t *testing.T) {
+		buf := setupTestLogger(t)
+		coded := &stubCodedErr{
+			code:   "NOT_FOUND",
+			status: 404,
+			cause:  stubRawErr("missing media"),
+		}
+		Warn(context.Background()).Err(wrappedCodedErr{inner: coded}).Msg("wrapped_coded_event")
+
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+		assert.Equal(t, "NOT_FOUND", entry[LogKeyErrorCode])
+		assert.Equal(t, float64(404), entry[LogKeyHTTPStatus])
+		assert.Equal(t, "missing media", entry["error"])
+	})
+
+	t.Run("disabled logger returns shared noopLogBuilder with zero allocations", func(t *testing.T) {
+		orig := logger.Log
+		logger.Log = zerolog.Logger{} // zero-value disabled logger (events are nil)
+		t.Cleanup(func() {
+			logger.Log = orig
+		})
+
+		ctx := context.Background()
+		coded := &stubCodedErr{code: "NOT_FOUND", status: 404, cause: stubRawErr("missing")}
+
+		// Verify all methods are safe on noopLogBuilder and nil *LogBuilder.
+		var nilBuilder *LogBuilder
+		nilBuilder.Err(coded).Entity("notification", 1).SessionID(42).Msg("safe_nil")
+
+		assert.Same(t, noopLogBuilder, Warn(ctx))
+		assert.Same(t, noopLogBuilder, Info(ctx))
+		assert.Same(t, noopLogBuilder, Debug(ctx))
+		assert.Same(t, noopLogBuilder, Error(ctx))
+
+		allocs := testing.AllocsPerRun(100, func() {
+			Warn(ctx).
+				Err(coded).
+				Entity("notification", 9001).
+				TargetUserID(2002).
+				MediaID(300001).
+				SessionID(12345).
+				Action(ActionHydrate).
+				Msg("notification_actor_avatar_generate_failed")
+		})
+		assert.Equal(t, float64(0), allocs, "disabled/sampled logger path must allocate 0 bytes")
+	})
+}

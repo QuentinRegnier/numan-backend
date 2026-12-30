@@ -18,6 +18,20 @@ import (
 
 // GetUserPosts retourne la timeline complète d'un utilisateur.
 func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUserPostsInput) ([]post_models.GetPostOutput, error) {
+	return GetUserPostsWithHook(ctx, callerID, input, nil)
+}
+
+// GetUserPostsWithHook retourne la timeline complète d'un utilisateur et invoque onPostIDs
+// dès que les identifiants de posts candidats sont résolus (L1 ZSET ou L3 keyset), permettant
+// à un appelant composite (ex: profile_service.GetProfile) de recouvrir des requêtes parallèles
+// (likes/favoris) avec l'hydratation complète des posts.
+func GetUserPostsWithHook(ctx context.Context, callerID int64, input post_models.GetUserPostsInput, onPostIDs func(postIDs []int64)) ([]post_models.GetPostOutput, error) {
+	return GetUserPostsWithOptions(ctx, callerID, input, onPostIDs, nil)
+}
+
+// GetUserPostsWithOptions permet à un appelant composite (ex: profile_service.GetProfile) de
+// transmettre des données déjà résolues (auteurs, avatars) et d'éviter toute relecture L1/L2/L3 redondante.
+func GetUserPostsWithOptions(ctx context.Context, callerID int64, input post_models.GetUserPostsInput, onPostIDs func(postIDs []int64), hydrateOpts *HydratePostsOptions) ([]post_models.GetPostOutput, error) {
 	if err := input.Validate(); err != nil {
 		// Error already wrapped by post_models.GetUserPostsInput.Validate; propagate it without wrapping again.
 		return []post_models.GetPostOutput{}, err
@@ -41,10 +55,13 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 			// Remplacement du "nil" : On lève une erreur NotFound explicite
 			return []post_models.GetPostOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
 		}
+		if onPostIDs != nil {
+			onPostIDs(postIDsList)
+		}
 		// Capture propre de l'erreur propagée par GetPosts au lieu de forcer "nil"
-		outputs, err := GetPosts(ctx, callerID, post_models.GetPostInput{PostIDs: postIDsList})
+		outputs, err := GetPostsWithOptions(ctx, callerID, post_models.GetPostInput{PostIDs: postIDsList}, hydrateOpts)
 		if err != nil {
-			// Error already wrapped by GetPosts; propagate it without wrapping again.
+			// Error already wrapped by GetPostsWithOptions; propagate it without wrapping again.
 			return []post_models.GetPostOutput{}, err
 		}
 		return outputs, nil
@@ -67,7 +84,15 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 		return []post_models.GetPostOutput{}, numan_error.NewNotFound(numan_error.CodeNotFound, "Aucune publication trouvée pour cet utilisateur.", nil)
 	}
 
-	// Réhydratation L1 (Timeline + Object Cache) en parallèle avec l'hydratation des DTOs préchargés
+	if onPostIDs != nil {
+		ids := make([]int64, len(postsFromPostgres))
+		for i, p := range postsFromPostgres {
+			ids[i] = p.ID
+		}
+		onPostIDs(ids)
+	}
+
+	// Réhydratation L1 (Timeline atomique 1 RTT + Object Cache) en parallèle avec l'hydratation des DTOs préchargés
 	var (
 		outputs    []post_models.GetPostOutput
 		errHydrate error
@@ -76,12 +101,8 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		// PURGE AVANT BATCH : On rase le ZSET pour écraser proprement un éventuel "-1" ou une liste corrompue.
-		if errPurge := cache_service.PurgeUserTimeline(ctx, input.TargetUserID); errPurge != nil {
-			numan_log.Warn(ctx).Err(errPurge).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_purge_before_rebuild_failed")
-		}
-		if errProfile := cache_service.AddPostsToUserProfileBatch(ctx, input.TargetUserID, postsFromPostgres); errProfile != nil {
-			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_rebuild_add_posts_batch_failed")
+		if errReplace := cache_service.ReplaceUserTimeline(ctx, input.TargetUserID, postsFromPostgres); errReplace != nil {
+			numan_log.Warn(ctx).Err(errReplace).Dep(numan_log.DepRedis).TargetUserID(input.TargetUserID).Msg("user_timeline_rebuild_add_posts_batch_failed")
 		}
 	}()
 	go func() {
@@ -93,12 +114,12 @@ func GetUserPosts(ctx context.Context, callerID int64, input post_models.GetUser
 	go func() {
 		defer wg.Done()
 		// ── ÉTAPE 4 : HYDRATATION DIRECTE DES POSTS DÉJÀ CHARGÉS (ZÉRO RE-LECTURE L1) ──
-		outputs, errHydrate = GetPostsWithPreloaded(ctx, callerID, postsFromPostgres)
+		outputs, errHydrate = GetPostsWithPreloadedOptions(ctx, callerID, postsFromPostgres, hydrateOpts)
 	}()
 	wg.Wait()
 
 	if errHydrate != nil {
-		// Error already wrapped by GetPostsWithPreloaded; propagate it without wrapping again.
+		// Error already wrapped by GetPostsWithPreloadedOptions; propagate it without wrapping again.
 		return []post_models.GetPostOutput{}, errHydrate
 	}
 	return outputs, nil

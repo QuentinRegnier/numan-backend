@@ -391,3 +391,44 @@ func TestRegistry_FeedMailboxAndAuthorDiversityVariables(t *testing.T) {
 		t.Error("attendu un rejet pour FanOutRetentionLimit >= 0")
 	}
 }
+
+func TestRegistry_MaxPreviewPostCommentsHotSwap(t *testing.T) {
+	resetAllVariablesForTest(t)
+	defer resetAllVariablesForTest(t)
+
+	if GetMaxPreviewPostComments() != 2 {
+		t.Fatalf("valeur par défaut attendue MaxPreviewPostComments=2, obtenu %d", GetMaxPreviewPostComments())
+	}
+
+	// Patch à 0 autorisé (désactive complètement le préchargement des commentaires d'aperçu)
+	prepZero, err := ValidateAndPreparePatch(map[string]json.RawMessage{
+		"MaxPreviewPostComments": json.RawMessage(`0`),
+	})
+	if err != nil {
+		t.Fatalf("MaxPreviewPostComments=0 devrait être accepté : %v", err)
+	}
+	ApplyPreparedPatchInMemory(prepZero, 21)
+	if GetMaxPreviewPostComments() != 0 {
+		t.Fatalf("attendu 0 après hotswap, obtenu %d", GetMaxPreviewPostComments())
+	}
+
+	// Patch à 5 autorisé
+	prepFive, err := ValidateAndPreparePatch(map[string]json.RawMessage{
+		"MAX_PREVIEW_POST_COMMENTS": json.RawMessage(`5`),
+	})
+	if err != nil {
+		t.Fatalf("MaxPreviewPostComments=5 devrait être accepté : %v", err)
+	}
+	ApplyPreparedPatchInMemory(prepFive, 22)
+	if GetMaxPreviewPostComments() != 5 {
+		t.Fatalf("attendu 5 après hotswap, obtenu %d", GetMaxPreviewPostComments())
+	}
+
+	// Valeurs hors bornes (< 0 ou > MaxZsetPostComment) rejetées
+	if _, errNeg := ValidateAndPreparePatch(map[string]json.RawMessage{"MaxPreviewPostComments": json.RawMessage(`-1`)}); errNeg == nil {
+		t.Error("attendu un rejet pour MaxPreviewPostComments < 0")
+	}
+	if _, errOver := ValidateAndPreparePatch(map[string]json.RawMessage{"MaxPreviewPostComments": json.RawMessage(`101`)}); errOver == nil {
+		t.Error("attendu un rejet pour MaxPreviewPostComments > MaxZsetPostComment")
+	}
+}

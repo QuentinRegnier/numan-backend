@@ -1,16 +1,16 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — search_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T16:48:58+01:00
+  Date: 2026-12-27T12:42:03+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressAutocompleteTag_Redis         | POST /search/autocomplete/tags | redis    | 200 tags     |     9432 |       131194 |     0.1312 |       8796 |         67
-BenchmarkStressAutocompleteTag_Mongo         | POST /search/autocomplete/tags | mongo    | 200 tags     |     8851 |       133948 |     0.1339 |       7676 |         46
-BenchmarkStressAutocompleteTag_Postgres      | POST /search/autocomplete/tags | postgres | 200 tags     |     9312 |       133446 |     0.1334 |       7683 |         46
-BenchmarkStressAutocompleteText_Redis        | POST /search/autocomplete/text | redis    | 500 users    |      315 |      3508314 |     3.5083 |     255702 |       3074
-BenchmarkStressAutocompleteText_Mongo        | POST /search/autocomplete/text | mongo    | 500 users    |     7410 |       161917 |     0.1619 |       8414 |         64
-BenchmarkStressAutocompleteText_Postgres     | POST /search/autocomplete/text | postgres | 500 users    |     7648 |       167441 |     0.1674 |       8426 |         64
-BenchmarkStressSearchPost_Redis              | POST /search/post            | redis    | 500p/500u    |      296 |      3851258 |     3.8513 |     671045 |       4146
-BenchmarkStressSearchPost_Mongo              | POST /search/post            | mongo    | 500p/500u    |       22 |     52229257 |    52.2293 |    1280136 |      16534
-BenchmarkStressSearchPost_Postgres           | POST /search/post            | postgres | 500p/500u    |       18 |     63092668 |    63.0927 |    1701860 |      20344
+BenchmarkStressAutocompleteTag_Redis         | POST /search/autocomplete/tags | redis    | 200 tags     |     2294 |       128714 |     0.1287 |       8798 |         67
+BenchmarkStressAutocompleteTag_Mongo         | POST /search/autocomplete/tags | mongo    | 200 tags     |     2107 |       132614 |     0.1326 |       7687 |         46
+BenchmarkStressAutocompleteTag_Postgres      | POST /search/autocomplete/tags | postgres | 200 tags     |     2217 |       131985 |     0.1320 |       7700 |         46
+BenchmarkStressAutocompleteText_Redis        | POST /search/autocomplete/text | redis    | 500 users    |      721 |       399705 |     0.3997 |      54706 |        242
+BenchmarkStressAutocompleteText_Mongo        | POST /search/autocomplete/text | mongo    | 500 users    |     2090 |       146777 |     0.1468 |       8047 |         55
+BenchmarkStressAutocompleteText_Postgres     | POST /search/autocomplete/text | postgres | 500 users    |     2130 |       145202 |     0.1452 |       8049 |         55
+BenchmarkStressSearchPost_Redis              | POST /search/post            | redis    | 500p/500u    |      130 |      2183800 |     2.1838 |     198878 |       1232
+BenchmarkStressSearchPost_Mongo              | POST /search/post            | mongo    | 500p/500u    |       51 |      5108704 |     5.1087 |     245566 |       1852
+BenchmarkStressSearchPost_Postgres           | POST /search/post            | postgres | 500p/500u    |       45 |      6343092 |     6.3431 |     355755 |       2892
 ========================================================================================================================

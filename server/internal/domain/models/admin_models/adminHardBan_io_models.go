@@ -38,6 +38,7 @@ func (p *AdminHardBanInput) Validate() error {
 type AdminHardBanOutput struct {
 	TargetUserID    int64   `json:"target_user_id"`
 	Banned          bool    `json:"banned"`
+	BlockStatus     string  `json:"block_status"` // "pending" | "blocked" | "failed" (NL-10)
 	TrustScore      float64 `json:"trust_score"`
 	CGUFeedbackNote string  `json:"cgu_feedback_note,omitempty"`
 	ExecutedAt      int64   `json:"executed_at"`

@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -43,6 +44,7 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 	}
 
 	currentTimeMs := domain.NowMillis()
+	var unbannedTargets []member_models.MemberPayload
 
 	// ── ÉTAPE 2 : TRAITEMENT EN LOTS (BATCH UNBAN L1) ──────────────────────
 	var cachedTargets []member_models.MemberPayload
@@ -58,7 +60,7 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 				targetMemberPayload = m
 			} else {
 				var errFetchTarget error
-				targetMemberPayload, errFetchTarget = security_service.LeftMember(ctx, input.ConversationID, targetUserID)
+				targetMemberPayload, errFetchTarget = security_service.GetMemberAnyRoleCascade(ctx, input.ConversationID, targetUserID)
 				if errFetchTarget != nil {
 					continue // S'il n'existe pas, on ignore silencieusement
 				}
@@ -66,9 +68,9 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 		} else if i < len(targetsFound) && targetsFound[i] && cachedTargets[i].ID != 0 {
 			targetMemberPayload = cachedTargets[i]
 		} else {
-			// Extraction du membre banni (Cascade L1 -> L2 -> L3 traitée par LeftMember)
+			// NL-9 : Extraction du membre banni (role == -2) via GetMemberAnyRoleCascade (ne passe plus par LeftMember qui rejette role < 0).
 			var errFetchTarget error
-			targetMemberPayload, errFetchTarget = security_service.LeftMember(ctx, input.ConversationID, targetUserID)
+			targetMemberPayload, errFetchTarget = security_service.GetMemberAnyRoleCascade(ctx, input.ConversationID, targetUserID)
 			if errFetchTarget != nil {
 				continue // S'il n'existe pas, on ignore silencieusement
 			}
@@ -99,14 +101,36 @@ func UnbanMembers(ctx context.Context, callerID int64, input member_models.Unban
 			if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, liteMemberRequest, variables.ConversationTypeGroup, false); errSpeed != nil {
 				numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Action(numan_log.ActionUpdate).Msg("member_unban_speed_cache_update_failed")
 			}
+			// NL-9 : Synchronise aussi l'Object Cache Members pour ne pas laisser un rôle -2 périmé en L1.
+			if errObjSet := object_cache_service.SetMemberInObjectCache(ctx, targetMemberPayload); errObjSet != nil {
+				numan_log.Warn(ctx).Err(errObjSet).Dep(numan_log.DepRedis).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Action(numan_log.ActionUpdate).Msg("member_unban_object_cache_update_failed")
+			}
 
 			// ── ÉTAPE 5 : PERSISTANCE ASYNCHRONE ────────────────────────────
 
 			errQueue := redis.EnqueueDB(ctx, targetMemberPayload.ID, targetMemberPayload.ConversationID, redis.EntityMembers, redis.ActionUpdate, targetMemberPayload, redis.TargetAll)
 			if errQueue != nil {
 				numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Entity(string(redis.EntityMembers), targetMemberPayload.ID).Action(numan_log.ActionUpdate).ConversationID(targetMemberPayload.ConversationID).TargetUserID(targetUserID).Msg("member_unban_enqueue_failed")
+			} else {
+				unbannedTargets = append(unbannedTargets, targetMemberPayload)
 			}
 		}
+	}
+
+	// ── ÉTAPE 5bis : DIFFUSION TEMPS RÉEL MULTI-APPAREILS ──────────────────
+	if len(unbannedTargets) > 0 {
+		go func(convID int64, targets []member_models.MemberPayload) {
+			bgCtx := numan_log.DetachContext(ctx)
+			for _, target := range targets {
+				if errBroadcast := realtime_service.BroadcastToConversation(bgCtx, convID, variables.NotificationMemberUnbanned, target); errBroadcast != nil {
+					numan_log.Warn(bgCtx).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).TargetUserID(target.UserID).Msg("member_unbanned_ws_broadcast_failed")
+				}
+				// L'utilisateur débanni n'est plus dans ConvParticipants (role == -1) : on le notifie directement.
+				if errDist := realtime_service.DistributeToUser(bgCtx, variables.NotificationMemberUnbanned, target, target.UserID); errDist != nil {
+					numan_log.Warn(bgCtx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(convID).TargetUserID(target.UserID).Msg("member_unbanned_target_ws_distribute_failed")
+				}
+			}
+		}(input.ConversationID, unbannedTargets)
 	}
 
 	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────

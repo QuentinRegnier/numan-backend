@@ -2,14 +2,17 @@ package report_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/report_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/moderation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -30,28 +33,186 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		return err
 	}
 	currentTime := domain.NowTime()
+	nTargets := len(input.TargetIDs)
 
-	// ── ÉTAPE 1 : CALCUL DU SCORE D'URGENCE ÉCONOMIQUE & TRUST IMPACT (O(1)) ─
-	reporterScore := variables.TrustScoreInitial
-	if repLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil && repLite.TrustScore > 0 {
-		reporterScore = repLite.TrustScore
-	}
-
+	// ── VAGUE 1 (PARALLÈLE) : LECTURES INDÉPENDANTES CORE + OBJECT ──────────
+	// Core   : 1 seul MGET pour UsersLite(callerID) + [UsersLite(targets) si ReportTargetUser] + ReportAggregators(targets)
+	//          (+ fallback L1 UsersAuth -> L2 Mongo -> L3 PG pour callerID si miss L1)
+	// Object : Posts L1 (GET ou MGET sans slab Vector 224D) OU FollowerCount (ReportTargetUser) OU Comment/Message
 	var (
-		singleMeta         targetMetadata
+		reporterScore      = variables.TrustScoreInitial
+		wave1Core          redis.ReportWave1CoreResult
+		wave1CoreOK        bool
 		metas              []targetMetadata
 		economicValueScore float64
+		pendingMediaIDs    []int64
+		followerCounts     []int64
+		wgWave1            sync.WaitGroup
 	)
-	if len(input.TargetIDs) == 1 {
-		singleMeta = resolveTargetMetadata(ctx, input.TargetType, input.TargetIDs[0])
-		economicValueScore = singleMeta.economicValue
-		metas = (&[1]targetMetadata{singleMeta})[:]
-	} else {
-		metas, economicValueScore = resolveTargetMetadataBatch(ctx, input.TargetType, input.TargetIDs)
+
+	isUserTarget := input.TargetType == variables.ReportTargetUser
+	wgWave1.Add(2)
+
+	// Goroutine Core : caller trust + aggregators (+ target users L1 si targetType == User)
+	go func() {
+		defer wgWave1.Done()
+		wave1Core, wave1CoreOK = redis.ReadReportWave1Core(ctx, callerID, int64(input.TargetType), input.TargetIDs, isUserTarget)
+		if wave1CoreOK && wave1Core.CallerFound {
+			if u, ok := cache_service.DecodeUserTrustAndGradeRaw(wave1Core.CallerRaw, callerID); ok && u.TrustScore > 0 {
+				reporterScore = u.TrustScore
+			}
+			return
+		}
+		var users []cache_service.UserTrustAndGrade
+		var okFlags []bool
+		if wave1CoreOK {
+			users, okFlags = cache_service.GetUsersTrustAndGradeSkipL1Lite(ctx, []int64{callerID})
+		} else {
+			users, okFlags = cache_service.GetUsersTrustAndGradeSlice(ctx, []int64{callerID})
+		}
+		if len(okFlags) > 0 && okFlags[0] && users[0].TrustScore > 0 {
+			reporterScore = users[0].TrustScore
+		}
+	}()
+
+	// Goroutine Object : chargement des cibles (Posts / Users follower counts / Comments / Messages)
+	go func() {
+		defer wgWave1.Done()
+		switch input.TargetType {
+		case variables.ReportTargetPost:
+			metas, economicValueScore, pendingMediaIDs = resolvePostMetadataWave1(ctx, input.TargetIDs)
+		case variables.ReportTargetUser:
+			followerCounts = make([]int64, nTargets)
+			for i, id := range input.TargetIDs {
+				followerCounts[i] = cache_service.GetFollowerCount(ctx, id)
+			}
+		default:
+			metas, economicValueScore = resolveTargetMetadataBatch(ctx, input.TargetType, input.TargetIDs)
+		}
+	}()
+
+	wgWave1.Wait()
+
+	// Finalisation des métadonnées User à partir du MGET Core Wave 1 + FollowerCount
+	if isUserTarget {
+		metas = make([]targetMetadata, nTargets)
+		var missedUserTargetIDs []int64
+		var missedUserTargetIdx []int
+		for i, id := range input.TargetIDs {
+			m := targetMetadata{
+				targetID:      id,
+				ownerID:       id,
+				economicValue: float64(followerCounts[i]) * variables.ReportScoreFollowerMultiplier,
+			}
+			if wave1CoreOK && i < len(wave1Core.TargetUsersFound) && wave1Core.TargetUsersFound[i] {
+				if u, ok := cache_service.DecodeUserTrustAndGradeRaw(wave1Core.TargetUsersRaw[i], id); ok {
+					applyUserGradeAndTrust(&m, u.Grade, u.TrustScore)
+				} else {
+					missedUserTargetIDs = append(missedUserTargetIDs, id)
+					missedUserTargetIdx = append(missedUserTargetIdx, i)
+				}
+			} else {
+				missedUserTargetIDs = append(missedUserTargetIDs, id)
+				missedUserTargetIdx = append(missedUserTargetIdx, i)
+			}
+			metas[i] = m
+		}
+		if len(missedUserTargetIDs) > 0 {
+			var users []cache_service.UserTrustAndGrade
+			var okFlags []bool
+			if wave1CoreOK {
+				users, okFlags = cache_service.GetUsersTrustAndGradeSkipL1Lite(ctx, missedUserTargetIDs)
+			} else {
+				users, okFlags = cache_service.GetUsersTrustAndGradeSlice(ctx, missedUserTargetIDs)
+			}
+			for j, idx := range missedUserTargetIdx {
+				if j < len(okFlags) && okFlags[j] {
+					applyUserGradeAndTrust(&metas[idx], users[j].Grade, users[j].TrustScore)
+				}
+			}
+		}
+		for i := range metas {
+			economicValueScore += metas[i].economicValue
+		}
+	}
+
+	// ── VAGUE 2 (PARALLÈLE SI NÉCESSAIRE) : MEDIA IA SCORES + AUTEURS TRUST ─
+	var (
+		uniqueAuthorIDs []int64
+		seenAuthors     map[int64]struct{}
+	)
+	for i := range metas {
+		ownerID := metas[i].ownerID
+		if ownerID <= 0 || ownerID == callerID || metas[i].hasTrust {
+			continue
+		}
+		if len(metas) == 1 {
+			uniqueAuthorIDs = []int64{ownerID}
+			break
+		}
+		if seenAuthors == nil {
+			seenAuthors = make(map[int64]struct{}, len(metas))
+			uniqueAuthorIDs = make([]int64, 0, len(metas))
+		}
+		if _, dup := seenAuthors[ownerID]; !dup {
+			seenAuthors[ownerID] = struct{}{}
+			uniqueAuthorIDs = append(uniqueAuthorIDs, ownerID)
+		}
 	}
 
 	var (
-		finalPriority          float64
+		mediaIAScores  map[int64]float64
+		authorTrustMap map[int64]float64
+	)
+
+	fetchMedia := func() {
+		mediaIAScores = object_cache_service.GetMediaIAScoresFromObjectCacheBatch(ctx, pendingMediaIDs)
+	}
+	fetchAuthors := func() {
+		users, okFlags := cache_service.GetUsersTrustAndGradeSlice(ctx, uniqueAuthorIDs)
+		authorTrustMap = make(map[int64]float64, len(uniqueAuthorIDs))
+		for i, uid := range uniqueAuthorIDs {
+			trust := variables.TrustScoreInitial
+			if i < len(okFlags) && okFlags[i] && users[i].TrustScore > 0 {
+				trust = users[i].TrustScore
+			}
+			authorTrustMap[uid] = trust
+		}
+	}
+
+	if len(pendingMediaIDs) > 0 && len(uniqueAuthorIDs) > 0 {
+		var wgWave2 sync.WaitGroup
+		wgWave2.Add(2)
+		go func() {
+			defer wgWave2.Done()
+			fetchMedia()
+		}()
+		go func() {
+			defer wgWave2.Done()
+			fetchAuthors()
+		}()
+		wgWave2.Wait()
+	} else if len(pendingMediaIDs) > 0 {
+		fetchMedia()
+	} else if len(uniqueAuthorIDs) > 0 {
+		fetchAuthors()
+	}
+
+	if len(mediaIAScores) > 0 {
+		for i := range metas {
+			if !metas[i].hasPost || metas[i].post.IAScoreMax > 0 {
+				continue
+			}
+			for _, mID := range metas[i].post.MediaIDs {
+				if s := mediaIAScores[mID]; s > metas[i].iaScore {
+					metas[i].iaScore = s
+				}
+			}
+		}
+	}
+
+	// ── ÉTAPE 1B : AGRÉGATION EN RAM SANS I/O ───────────────────────────────
+	var (
 		primaryTargetOwnerID   int64
 		primaryAuthorTrust     = variables.TrustScoreInitial
 		maxTargetIAScore       float64
@@ -60,15 +221,18 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		sumAggOmega            float64
 		aggregatedReportCount  = 1
 		reportOrigin           = variables.ReportOriginUser
-		authorTrustCache       map[int64]float64
 	)
 
+	var stackTargets [1]moderation_service.ReporterBatchTarget
 	var batchTargets []moderation_service.ReporterBatchTarget
-	if len(metas) > 1 {
+	if len(metas) == 1 {
+		batchTargets = stackTargets[:0]
+	} else {
 		batchTargets = make([]moderation_service.ReporterBatchTarget, 0, len(metas))
 	}
 
-	for _, meta := range metas {
+	for i := range metas {
+		meta := &metas[i]
 		targetOwnerID := meta.ownerID
 		if targetOwnerID == callerID {
 			continue // Auto-signalement ignoré
@@ -81,18 +245,8 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		if meta.hasTrust {
 			authorTrust = meta.authorTrust
 		} else if targetOwnerID > 0 {
-			if cached, ok := authorTrustCache[targetOwnerID]; ok {
-				authorTrust = cached
-			} else {
-				if ownerLite, errOwner := cache_service.GetUserLite(ctx, targetOwnerID); errOwner == nil && ownerLite.TrustScore > 0 {
-					authorTrust = ownerLite.TrustScore
-				}
-				if len(metas) > 1 {
-					if authorTrustCache == nil {
-						authorTrustCache = make(map[int64]float64, len(metas))
-					}
-					authorTrustCache[targetOwnerID] = authorTrust
-				}
+			if t, ok := authorTrustMap[targetOwnerID]; ok {
+				authorTrust = t
 			}
 		}
 		primaryAuthorTrust = authorTrust
@@ -102,19 +256,39 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 			maxTargetIAScore = targetIAScore
 		}
 
-		if len(metas) == 1 {
-			// 1. Agrégation non-linéaire (Exponentielle signaleur + Amortissement Logarithmique + Bouclier Auteur + Score IA)
-			agg, computedPriority := moderation_service.RecordReporterAndComputePriority(
-				ctx,
-				input.TargetType,
-				meta.targetID,
-				targetOwnerID,
-				authorTrust,
-				targetIAScore,
-				callerID,
-				reporterScore,
-				economicValueScore,
-			)
+		batchTargets = append(batchTargets, moderation_service.ReporterBatchTarget{
+			TargetID:         meta.targetID,
+			TargetOwnerID:    targetOwnerID,
+			AuthorTrustScore: authorTrust,
+			IAScoreMax:       targetIAScore,
+		})
+	}
+
+	var aggItemsToSave []redis.CompositeInt64Item
+	if len(batchTargets) > 0 {
+		var preloadedRaw map[int64]string
+		if wave1CoreOK {
+			for i, id := range input.TargetIDs {
+				if i < len(wave1Core.AggsFound) && wave1Core.AggsFound[i] {
+					if preloadedRaw == nil {
+						preloadedRaw = make(map[int64]string, len(input.TargetIDs))
+					}
+					preloadedRaw[id] = wave1Core.AggsRaw[i]
+				}
+			}
+		}
+
+		aggs, toSave := moderation_service.ComputeReporterAggregationsPreloaded(
+			input.TargetType,
+			batchTargets,
+			preloadedRaw,
+			callerID,
+			reporterScore,
+		)
+		aggItemsToSave = toSave
+
+		for i := range aggs {
+			agg := &aggs[i]
 			accScore := moderation_service.ComputeAccumulatedReporterScore(input.TargetType, agg.MaxOmega, agg.SumOmega)
 			if accScore > accumulatedReportScore {
 				accumulatedReportScore = accScore
@@ -130,48 +304,6 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 			}
 			if agg.ReportOrigin == variables.ReportOriginHybrid {
 				reportOrigin = variables.ReportOriginHybrid
-			}
-			if computedPriority > finalPriority {
-				finalPriority = computedPriority
-			}
-		} else {
-			batchTargets = append(batchTargets, moderation_service.ReporterBatchTarget{
-				TargetID:         meta.targetID,
-				TargetOwnerID:    targetOwnerID,
-				AuthorTrustScore: authorTrust,
-				IAScoreMax:       targetIAScore,
-			})
-		}
-	}
-
-	if len(batchTargets) > 0 {
-		batchResults := moderation_service.RecordReporterAndComputePriorityBatch(
-			ctx,
-			input.TargetType,
-			batchTargets,
-			callerID,
-			reporterScore,
-			economicValueScore,
-		)
-		for _, res := range batchResults {
-			accScore := moderation_service.ComputeAccumulatedReporterScore(input.TargetType, res.Agg.MaxOmega, res.Agg.SumOmega)
-			if accScore > accumulatedReportScore {
-				accumulatedReportScore = accScore
-			}
-			if res.Agg.ReportCount > aggregatedReportCount {
-				aggregatedReportCount = res.Agg.ReportCount
-			}
-			if res.Agg.MaxOmega > maxAggOmega {
-				maxAggOmega = res.Agg.MaxOmega
-			}
-			if res.Agg.SumOmega > sumAggOmega {
-				sumAggOmega = res.Agg.SumOmega
-			}
-			if res.Agg.ReportOrigin == variables.ReportOriginHybrid {
-				reportOrigin = variables.ReportOriginHybrid
-			}
-			if res.Priority > finalPriority {
-				finalPriority = res.Priority
 			}
 		}
 	}
@@ -194,7 +326,7 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		masterInput.ReporterTrusts = []float64{reporterScore}
 	}
 	masterResult := moderation_service.ComputeMasterModerationPriority(masterInput)
-	finalPriority = masterResult.FinalQueueScore
+	finalPriority := masterResult.FinalQueueScore
 
 	// ── ÉTAPE 2 : CONSTRUCTION DU PAYLOAD DE SIGNALEMENT ENRICHI ─────────────
 	reportID := pkg.GenerateID()
@@ -248,39 +380,57 @@ func SubmitReport(ctx context.Context, callerID int64, input report_models.Creat
 		return errVal
 	}
 
-	// Masquage préventif immédiat (Shadowban / Quarantaine) si la publication fait l'objet d'un signalement à fort impact,
-	// d'une urgence vitale, d'un score élevé, ou de 3 signalements d'utilisateurs standards (>= 0.40)
+	// ── VAGUE 3 : SHADOWBAN PRÉVENTIF BATCHÉ || PERSISTANCE CORE (1 PIPELINE) ─
+	shouldShadowban := false
 	if input.TargetType == variables.ReportTargetPost {
 		isHighImpact := (reporterScore - primaryAuthorTrust) > 0.40
 		isThreeStandardReports := aggregatedReportCount >= 3 && reporterScore >= variables.TrustThresholdStandard
-		if masterResult.IsInfiniteUrgent || isHighImpact || isThreeStandardReports || finalPriority >= 10.0 {
-			for _, meta := range metas {
-				if meta.hasPost {
-					moderation_service.ApplyPreventiveShadowbanWithPost(ctx, meta.post)
-				} else {
-					moderation_service.ApplyPreventiveShadowbanToPost(ctx, meta.targetID)
-				}
+		shouldShadowban = masterResult.IsInfiniteUrgent || isHighImpact || isThreeStandardReports || finalPriority >= 10.0
+	}
+
+	persistReport := func() error {
+		return cache_service.PersistReportWithAggregatorsAndEnqueue(
+			ctx,
+			input.TargetType,
+			aggItemsToSave,
+			reportID,
+			ticketRecord,
+			variables.ModerationQueueActive,
+			finalPriority,
+			redis.EntityReport,
+			redis.ActionCreate,
+			reportPayload,
+			redis.TargetPostgres,
+		)
+	}
+
+	// NL-10 : Persistance synchrone du signalement AVANT l'application du shadowban préventif
+	// (zéro split-brain ; HTTP 200 uniquement si les deux opérations obligatoires réussissent).
+	if errPersist := persistReport(); errPersist != nil {
+		return errPersist
+	}
+
+	if !shouldShadowban {
+		return nil
+	}
+
+	var preloadedPosts []post_models.PostPayload
+	var missingPostIDs []int64
+	for i := range metas {
+		if metas[i].hasPost {
+			if preloadedPosts == nil {
+				preloadedPosts = make([]post_models.PostPayload, 0, len(metas))
 			}
+			preloadedPosts = append(preloadedPosts, metas[i].post)
+		} else {
+			if missingPostIDs == nil {
+				missingPostIDs = make([]int64, 0, len(metas))
+			}
+			missingPostIDs = append(missingPostIDs, metas[i].targetID)
 		}
 	}
 
-	// ── ÉTAPE 3 : CACHE TICKET + INDEX ZSET + PERSISTANCE ASYNCHRONE (1 PIPELINE) ─
-	if errQueue := cache_service.PersistReportAndEnqueue(
-		ctx,
-		reportID,
-		ticketRecord,
-		variables.ModerationQueueActive,
-		finalPriority,
-		redis.EntityReport,
-		redis.ActionCreate,
-		reportPayload,
-		redis.TargetPostgres,
-	); errQueue != nil {
-		// Error already wrapped by redis.PersistReportAndEnqueue / EnqueueDB; propagate it without wrapping again.
-		return errQueue
-	}
-
-	return nil
+	return moderation_service.ApplyPreventiveShadowbanBatch(ctx, preloadedPosts, missingPostIDs, true)
 }
 
 func targetIDFirst(ids []int64) int64 {

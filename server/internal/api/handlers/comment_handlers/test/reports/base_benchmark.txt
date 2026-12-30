@@ -1,11 +1,11 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — comment_handlers
-  Date: 2026-12-25T22:41:33+01:00
+  Date: 2026-12-27T12:31:13+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkCreateCommentHandler              | POST /comment/set              |      268 |      1034419 |     1.0344 |      17073 |        241
-BenchmarkDeleteCommentHandler              | DELETE /comment/delete         |      273 |      1021217 |     1.0212 |      14281 |        186
-BenchmarkGetCommentsHandler                | POST /comment/get              |      594 |       510789 |     0.5108 |      25808 |        171
-BenchmarkUpdateCommentHandler              | PUT /comment/update            |      794 |       373886 |     0.3739 |       9264 |         82
+BenchmarkCreateCommentHandler              | POST /comment/set              |      249 |      1066516 |     1.0665 |      15065 |        186
+BenchmarkDeleteCommentHandler              | DELETE /comment/delete         |      284 |      1036606 |     1.0366 |      14320 |        184
+BenchmarkGetCommentsHandler                | POST /comment/get              |     2431 |       124530 |     0.1245 |       8206 |         40
+BenchmarkUpdateCommentHandler              | PUT /comment/update            |      794 |       382684 |     0.3827 |       9267 |         82
 ====================================================================================================

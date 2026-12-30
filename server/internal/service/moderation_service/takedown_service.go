@@ -254,6 +254,14 @@ func loadTargetForTakedown(ctx context.Context, targetType int, targetID int64, 
 
 	case variables.ReportTargetComment:
 		comment, err := object_cache_service.GetCommentFromObjectCache(ctx, targetID)
+		if err != nil || comment.ID == 0 {
+			// Fallback L3 PostgreSQL en cas d'éviction L1 afin de toujours résoudre PostID et
+			// garantir la décrémentation exacte de comment_count en L1/L2/L3 lors du takedown.
+			if pgComment, errPg := postgres.FuncGetComment(ctx, targetID); errPg == nil && pgComment.ID > 0 {
+				comment = pgComment
+				err = nil
+			}
+		}
 		if err == nil && comment.ID > 0 {
 			snap.Comment = &comment
 			snap.AuthorUserID = comment.UserID

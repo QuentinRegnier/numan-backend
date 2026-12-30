@@ -105,6 +105,8 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 			c = mongo.Passkeys
 		case redis.EntityArticle:
 			c = mongo.Articles
+		case redis.EntityInteractionEvent:
+			c = mongo.InteractionEvents
 		case redis.EntityLCENLog, redis.EntityLegalHold, redis.EntityErasureRequest, redis.EntityWatermarkDelivery:
 			// PostgreSQL-authoritative entities (Compliance + WatermarkDeliveries) are never replicated to MongoDB L2.
 			continue
@@ -171,6 +173,34 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 						SetFilter(bson.M{"sha256": doc["sha256"]}).
 						SetUpdate(bson.M{"$set": doc}).
 						SetUpsert(true))
+				} else if entity == redis.EntityInteractionEvent {
+					// NL-7 : UPSERT strictement idempotent par (user_id, rev)
+					models = append(models, libMongo.NewUpdateOneModel().
+						SetFilter(bson.M{
+							"user_id": doc["user_id"],
+							"rev":     doc["rev"],
+						}).
+						SetUpdate(bson.M{"$setOnInsert": doc}).
+						SetUpsert(true))
+				} else if entity == redis.EntityLike {
+					// NL-7 : UPSERT idempotent par (user_id, target_type, target_id)
+					models = append(models, libMongo.NewUpdateOneModel().
+						SetFilter(bson.M{
+							"user_id":     doc["user_id"],
+							"target_type": doc["target_type"],
+							"target_id":   doc["target_id"],
+						}).
+						SetUpdate(bson.M{"$set": doc}).
+						SetUpsert(true))
+				} else if entity == redis.EntitySaved {
+					// NL-7 : UPSERT idempotent par (user_id, post_id)
+					models = append(models, libMongo.NewUpdateOneModel().
+						SetFilter(bson.M{
+							"user_id": doc["user_id"],
+							"post_id": doc["post_id"],
+						}).
+						SetUpdate(bson.M{"$set": doc}).
+						SetUpsert(true))
 				} else {
 					models = append(models, libMongo.NewInsertOneModel().SetDocument(doc))
 				}
@@ -214,9 +244,14 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 					}
 					doc["last_use"] = now
 
+					// NL-11 : garde anti-écrasement monotone — un événement Write-Behind tardif
+					// (revision ou updated_at inférieur) ne peut JAMAIS écraser une copie L2 plus récente.
+					// NL-7 : SetUpsert(true) activé afin qu'un update arrivé après éviction TTL L2 soit recréé proprement.
+					filter := buildMonotonicMongoUpdateFilter(bson.M{"id": e.ID}, doc)
 					models = append(models, libMongo.NewUpdateOneModel().
-						SetFilter(bson.M{"id": e.ID}).
-						SetUpdate(bson.M{"$set": doc}))
+						SetFilter(filter).
+						SetUpdate(bson.M{"$set": doc}).
+						SetUpsert(true))
 				}
 
 			// --- SUPPRESSION ---
@@ -318,6 +353,23 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 							"message_id": doc["message_id"],
 							"user_id":    doc["user_id"],
 						}))
+
+				} else if entity == redis.EntityLike {
+					// NL-7 : Hard Delete par clé métier composite (user_id, target_type, target_id)
+					// car TogglePostLike génère un nouvel ID Snowflake lors du unlike.
+					if dataBytes, errMarshal := bson.Marshal(e.Payload); errMarshal == nil {
+						var doc bson.M
+						if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().
+								SetFilter(bson.M{
+									"user_id":     doc["user_id"],
+									"target_type": doc["target_type"],
+									"target_id":   doc["target_id"],
+								}))
+						}
+					} else {
+						numan_log.Error(ctx).Err(errMarshal).Worker("mongo_batch").Dep(numan_log.DepMongo).Entity(string(entity), e.ID).Action(numan_log.ActionDelete).Msg("mongo_like_bson_marshal_failed")
+					}
 
 				} else if entity == redis.EntitySaved {
 					// Hard Delete (Favoris)
@@ -425,6 +477,19 @@ func flushMongo(ctx context.Context, events []redis.AsyncEvent) {
 						var doc bson.M
 						if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal == nil {
 							models = append(models, libMongo.NewDeleteOneModel().SetFilter(bson.M{"message_id": doc["message_id"], "user_id": doc["user_id"]}))
+						}
+					}
+
+				} else if entity == redis.EntityLike {
+					if dataBytes, errMarshal := bson.Marshal(e.Payload); errMarshal == nil {
+						var doc bson.M
+						if errUnmarshal := bson.Unmarshal(dataBytes, &doc); errUnmarshal == nil {
+							models = append(models, libMongo.NewDeleteOneModel().
+								SetFilter(bson.M{
+									"user_id":     doc["user_id"],
+									"target_type": doc["target_type"],
+									"target_id":   doc["target_id"],
+								}))
 						}
 					}
 
@@ -605,30 +670,54 @@ func updateCountersMongo(ctx context.Context, events []redis.AsyncEvent) {
 
 	now := domain.NowTime()
 
-	// Application des deltas aggrégés
+	// Application des deltas aggrégés (clamp >= 0 côté MongoDB sur décrémentation, symétrique de GREATEST(0, ...) PostgreSQL)
+	buildClampedCounterUpdate := func(field string, delta int) any {
+		if delta >= 0 {
+			return bson.M{"$inc": bson.M{field: delta}, "$set": bson.M{"last_use": now}}
+		}
+		return bson.A{
+			bson.M{"$set": bson.M{
+				field: bson.M{"$max": bson.A{
+					0,
+					bson.M{"$add": bson.A{bson.M{"$ifNull": bson.A{"$" + field, 0}}, delta}},
+				}},
+				"last_use": now,
+			}},
+		}
+	}
 	for id, delta := range postLikeDeltas {
 		if delta != 0 {
-			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"like_count": delta}, "$set": bson.M{"last_use": now}}))
+			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(buildClampedCounterUpdate("like_count", delta)))
 		}
 	}
 	for id, delta := range commentLikeDeltas {
 		if delta != 0 {
-			commentModels = append(commentModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"like_count": delta, "score": delta}, "$set": bson.M{"last_use": now}}))
+			if delta > 0 {
+				commentModels = append(commentModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"like_count": delta, "score": delta}, "$set": bson.M{"last_use": now}}))
+			} else {
+				commentModels = append(commentModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.A{
+					bson.M{"$set": bson.M{
+						"like_count": bson.M{"$max": bson.A{0, bson.M{"$add": bson.A{bson.M{"$ifNull": bson.A{"$like_count", 0}}, delta}}}},
+						"score":      bson.M{"$add": bson.A{bson.M{"$ifNull": bson.A{"$score", 0}}, delta}},
+						"last_use":   now,
+					}},
+				}))
+			}
 		}
 	}
 	for id, delta := range commentDeltas {
 		if delta != 0 {
-			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"comment_count": delta}, "$set": bson.M{"last_use": now}}))
+			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(buildClampedCounterUpdate("comment_count", delta)))
 		}
 	}
 	for id, delta := range viewDeltas {
 		if delta != 0 {
-			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"view_count": delta}, "$set": bson.M{"last_use": now}}))
+			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(buildClampedCounterUpdate("view_count", delta)))
 		}
 	}
 	for id, delta := range repostDeltas {
 		if delta != 0 {
-			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(bson.M{"$inc": bson.M{"repost_count": delta}, "$set": bson.M{"last_use": now}}))
+			postModels = append(postModels, libMongo.NewUpdateOneModel().SetFilter(bson.M{"id": id}).SetUpdate(buildClampedCounterUpdate("repost_count", delta)))
 		}
 	}
 

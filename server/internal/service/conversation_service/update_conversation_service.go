@@ -7,6 +7,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	infraPostgres "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
@@ -15,7 +16,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/community_recommendation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
@@ -133,19 +133,6 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		}
 	}
 
-	// ── ÉTAPE 3 : MISE À JOUR IMMÉDIATE L1 (RAM OBJECT & SPEED CACHE) ───────
-
-	if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
-		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_object_cache_set_failed")
-	}
-
-	if hasTitleChanged || hasDescriptionChanged || hasAvatarChanged || hasSettingsChanged || hasLinkChanged || hasLangChanged {
-		liteConversationRequest := service.ToConvLiteRequest(conversationPayload)
-		if errSetMeta := redis.ConvMeta.SetObject(ctx, conversationPayload.ID, liteConversationRequest); errSetMeta != nil {
-			numan_log.Warn(ctx).Err(errSetMeta).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_meta_cache_set_failed")
-		}
-	}
-
 	// ── ÉTAPE 3B : RÉCONCILIATION REDIS RECOMMANDATION SUR CHANGEMENT DE LANGUE
 	if hasLangChanged {
 		if oldLang != "" {
@@ -192,12 +179,42 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 		}
 	}
 
-	// ── ÉTAPE 4 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
+	// ── ÉTAPES 3, 4 & 6 : COMMIT SYNCHRONE L1 + WRITE-BEHIND + ACTIVITY EN 1 PIPELINE ──
 
-	errQueue := redis.EnqueueDB(ctx, conversationPayload.ID, conversationPayload.ID, redis.EntityConversation, redis.ActionUpdate, conversationPayload, redis.TargetAll)
+	hasMetaChanged := hasTitleChanged || hasDescriptionChanged || hasAvatarChanged || hasSettingsChanged || hasLinkChanged || hasLangChanged
+	var liteConversationRequest lite_models.ConvLiteRequest
+	if hasMetaChanged {
+		liteConversationRequest = service.ToConvLiteRequest(conversationPayload)
+	}
+	latestActivityTimestampMs := domain.NowMillis()
+
+	errSetConv, errSetMeta, errQueue, errActivity := redis.ExecConversationUpdateCommit(
+		ctx,
+		conversationPayload.ID,
+		conversationPayload,
+		hasMetaChanged,
+		liteConversationRequest,
+		conversationPayload.ID,
+		conversationPayload.ID,
+		redis.EntityConversation,
+		redis.ActionUpdate,
+		redis.TargetAll,
+		callerID,
+		latestActivityTimestampMs,
+	)
+	if errSetConv != nil {
+		numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_object_cache_set_failed")
+	}
+	if hasMetaChanged && errSetMeta != nil {
+		numan_log.Warn(ctx).Err(errSetMeta).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("conversation_update_meta_cache_set_failed")
+	}
 	if errQueue != nil {
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		// Error already wrapped by redis.ExecConversationUpdateCommit; propagate it without wrapping again.
 		return conversation_models.UpdateConversationOutput{}, errQueue
+	}
+	if errActivity != nil {
+		numan_log.Warn(ctx).Err(errActivity).Dep(numan_log.DepRedis).TargetUserID(callerID).Msg("inbox_activity_timestamp_update_failed")
+		latestActivityTimestampMs = -1
 	}
 
 	// ── ÉTAPE 5 : DÉLÉGATION WEBSOCKETS ET ROUTINES DE FOND ─────────────────
@@ -205,20 +222,33 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 	go func(payload conversation_models.ConversationPayload, convID int64, adminID int64, dropApproval bool) {
 		backgroundContext := numan_log.DetachContext(ctx)
 
-		// A. Émission Temps Réel (WebSockets)
-		errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, convID, "conversation.updated", payload)
-		if errBroadcast != nil {
-			numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).Msg("conversation_updated_ws_broadcast_failed")
-		}
+		isCommunity := payload.Type == variables.ConversationTypeCommunityPriv || payload.Type == variables.ConversationTypeCommunityPub
+		if isCommunity {
+			// A. Émission Temps Réel (WebSockets - Mode Twitch sans relecture L1 redondante)
+			if errBroadcast := realtime_service.BroadcastToConversationWithTypeAndParticipants(backgroundContext, convID, payload.Type, "conversation.updated", payload, nil); errBroadcast != nil {
+				numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).Msg("conversation_updated_ws_broadcast_failed")
+			}
 
-		// B. SYNC LEDGER (Trigger d'Invalition Mutuelle Global)
-		participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, convID)
-		if errMembers != nil {
-			numan_log.Warn(backgroundContext).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(convID).Msg("conversation_update_participants_read_failed")
-		} else {
-			syncTargetIDs := pkg.ParseInt64List(participantsStringList)
-			if errSync := cache_service.RecordConversationMutation(backgroundContext, convID, syncTargetIDs); errSync != nil {
+			// B. SYNC LEDGER côté serveur (EVALSHA Lua en Standalone/Sentinel, fallback Cluster-safe sinon)
+			if errSync := cache_service.RecordConversationMutationForConversation(backgroundContext, convID); errSync != nil {
 				numan_log.Warn(backgroundContext).Err(errSync).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionSync).Msg("conversation_update_sync_ledger_record_failed")
+			}
+		} else {
+			// Groupes privés : une seule lecture SMEMBERS partagée entre Fan-Out WS et Sync Ledger
+			participantsStringList, errMembers := redis.ConvParticipants.SMembers(backgroundContext, convID)
+			if errMembers != nil {
+				numan_log.Warn(backgroundContext).Err(errMembers).Dep(numan_log.DepRedis).ConversationID(convID).Msg("conversation_update_participants_read_failed")
+				if errBroadcast := realtime_service.BroadcastToConversationWithTypeAndParticipants(backgroundContext, convID, payload.Type, "conversation.updated", payload, nil); errBroadcast != nil {
+					numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).Msg("conversation_updated_ws_broadcast_failed")
+				}
+			} else {
+				syncTargetIDs := pkg.ParseInt64List(participantsStringList)
+				if errBroadcast := realtime_service.BroadcastToConversationWithTypeAndParticipants(backgroundContext, convID, payload.Type, "conversation.updated", payload, syncTargetIDs); errBroadcast != nil {
+					numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(convID).Msg("conversation_updated_ws_broadcast_failed")
+				}
+				if errSync := cache_service.RecordConversationMutation(backgroundContext, convID, syncTargetIDs); errSync != nil {
+					numan_log.Warn(backgroundContext).Err(errSync).Dep(numan_log.DepRedis).ConversationID(convID).Action(numan_log.ActionSync).Msg("conversation_update_sync_ledger_record_failed")
+				}
 			}
 		}
 
@@ -227,10 +257,6 @@ func UpdateConversation(ctx context.Context, callerID int64, conversationID int6
 			acceptAllPendingMembers(backgroundContext, convID, adminID)
 		}
 	}(conversationPayload, conversationPayload.ID, callerID, isApprovalRestrictionDropped)
-
-	// ── ÉTAPE 6 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ──────────────────────────
-
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
 
 	return conversation_models.UpdateConversationOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

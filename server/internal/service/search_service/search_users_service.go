@@ -2,7 +2,6 @@ package search_service
 
 import (
 	"context"
-	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/search_models"
@@ -16,7 +15,7 @@ import (
 // ############################################################################
 
 // searchUsers orchestre la recherche ultrarapide via le Speed Cache Redis (ZSET Lex)
-// et déclenche l'hydratation des avatars à la volée.
+// et déclenche l'hydratation en lot des avatars à la volée.
 func searchUsers(ctx context.Context, callerID int64, input search_models.UserSearchInput) (search_models.UserSearchOutput, error) {
 	if err := input.Validate(); err != nil {
 		// Error already wrapped by search_models.UserSearchInput.Validate; propagate it without wrapping again.
@@ -34,7 +33,6 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 	// Aucun fallback BDD n'est prévu ici pour garantir un temps de réponse < 5ms
 	// indispensable pour l'autocomplétion pendant la frappe utilisateur.
 
-	// AJOUT DE L'OFFSET ICI 👇
 	liteUsersResults, errRedis := cache_service.SearchUserByPrefix(ctx, input.Prefix, input.Offset, input.Limit)
 	if errRedis != nil {
 		// Error already wrapped by cache_service.SearchUserByPrefix; propagate it without wrapping again.
@@ -48,7 +46,7 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 		}, nil
 	}
 
-	// ── ÉTAPE 2 : HYDRATATION VIA LE DOMAINE MÉDIA ──────────────────────────
+	// ── ÉTAPE 2 : HYDRATATION EN LOT VIA PRÉSENCE ET DOMAINE MÉDIA ──────────
 
 	userIDs := make([]int64, len(liteUsersResults))
 	for i, userLite := range liteUsersResults {
@@ -78,21 +76,25 @@ func searchUsers(ctx context.Context, callerID int64, input search_models.UserSe
 			}
 		}
 	} else if avatarCount > 1 {
-		var wg sync.WaitGroup
-		for i, userLite := range liteUsersResults {
-			if userLite.ProfilePictureID <= 0 {
-				continue
+		avatarReqs := make([]media_service.AvatarMediaRequest, 0, avatarCount)
+		for _, userLite := range liteUsersResults {
+			if userLite.ProfilePictureID > 0 {
+				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+					MediaID:  userLite.ProfilePictureID,
+					AuthorID: userLite.ID,
+				})
 			}
-			wg.Add(1)
-			go func(idx int, picID, ownerID int64) {
-				defer wg.Done()
-				// contextID = 0 car l'avatar n'est pas lié contextuellement à un Post/Conversation
-				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, picID, ownerID, 0, callerID); errMedia == nil {
-					hydratedUserViews[idx].Avatar = mediaView
-				}
-			}(i, userLite.ProfilePictureID, userLite.ID)
 		}
-		wg.Wait()
+		avatarViews, avatarErrs := media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		pos := 0
+		for i, userLite := range liteUsersResults {
+			if userLite.ProfilePictureID > 0 {
+				if pos < len(avatarErrs) && avatarErrs[pos] == nil {
+					hydratedUserViews[i].Avatar = avatarViews[pos]
+				}
+				pos++
+			}
+		}
 	}
 
 	return search_models.UserSearchOutput{

@@ -14,6 +14,7 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/realtime_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
@@ -44,12 +45,14 @@ func TestRouter_SanitizesInternalErrors(t *testing.T) {
 		c.respondWithRouteError(context.Background(), "req-1", "message.create", appErr)
 
 		raw := <-c.Send
-		var resp wsResponse
+		var resp realtime_models.WSEnvelope
 		require.NoError(t, json.Unmarshal(raw, &resp))
-		assert.Equal(t, "response", resp.EventType)
+		assert.Equal(t, "command.ack", resp.EventType)
+		assert.Equal(t, realtime_models.WSModeAck, resp.Mode)
+		assert.Equal(t, realtime_models.WSSchemaVersionV1, resp.SchemaVersion)
 		assert.Equal(t, "req-1", resp.RequestID)
-		assert.Equal(t, "error", resp.Status)
-		assert.Equal(t, "Payload invalide.", resp.Error)
+		assert.Equal(t, realtime_models.WSStatusError, resp.Status)
+		assert.Equal(t, "Payload invalide.", resp.ErrorMessage)
 		assert.NotContains(t, string(raw), "password authentication failed")
 		assert.NotContains(t, string(raw), c.DeviceID)
 	})
@@ -60,10 +63,11 @@ func TestRouter_SanitizesInternalErrors(t *testing.T) {
 		c.respondWithRouteError(context.Background(), "req-2", "ping", rawErr)
 
 		raw := <-c.Send
-		var resp wsResponse
+		var resp realtime_models.WSEnvelope
 		require.NoError(t, json.Unmarshal(raw, &resp))
-		assert.Equal(t, "error", resp.Status)
-		assert.Equal(t, numan_error.NewInternal(nil).Message, resp.Error)
+		assert.Equal(t, realtime_models.WSModeAck, resp.Mode)
+		assert.Equal(t, realtime_models.WSStatusError, resp.Status)
+		assert.Equal(t, numan_error.NewInternal(nil).Message, resp.ErrorMessage)
 		assert.NotContains(t, string(raw), "10.0.0.42")
 		assert.NotContains(t, string(raw), "redis tcp")
 	})
@@ -103,10 +107,10 @@ func TestRouter_ZeroTrustHMACAndPing(t *testing.T) {
 		require.NoError(t, err)
 
 		c.route(frame)
-		var resp wsResponse
+		var resp realtime_models.WSEnvelope
 		require.NoError(t, json.Unmarshal(<-c.Send, &resp))
-		assert.Equal(t, "error", resp.Status)
-		assert.Equal(t, "Timestamp invalide", resp.Error)
+		assert.Equal(t, realtime_models.WSStatusError, resp.Status)
+		assert.Equal(t, "Timestamp invalide", resp.ErrorMessage)
 	})
 
 	t.Run("invalid HMAC rejected without leaking secret", func(t *testing.T) {
@@ -122,10 +126,10 @@ func TestRouter_ZeroTrustHMACAndPing(t *testing.T) {
 
 		c.route(frame)
 		raw := <-c.Send
-		var resp wsResponse
+		var resp realtime_models.WSEnvelope
 		require.NoError(t, json.Unmarshal(raw, &resp))
-		assert.Equal(t, "error", resp.Status)
-		assert.Equal(t, "Signature HMAC invalide", resp.Error)
+		assert.Equal(t, realtime_models.WSStatusError, resp.Status)
+		assert.Equal(t, "Signature HMAC invalide", resp.ErrorMessage)
 		assert.NotContains(t, string(raw), secret)
 		assert.NotContains(t, string(raw), deviceID)
 	})
@@ -145,9 +149,10 @@ func TestRouter_ZeroTrustHMACAndPing(t *testing.T) {
 		require.NoError(t, err)
 
 		c.route(frame)
-		var resp wsResponse
+		var resp realtime_models.WSEnvelope
 		require.NoError(t, json.Unmarshal(<-c.Send, &resp))
-		assert.Equal(t, "success", resp.Status)
+		assert.Equal(t, realtime_models.WSStatusOK, resp.Status)
+		assert.Equal(t, realtime_models.WSModeAck, resp.Mode)
 		assert.True(t, cache_service.IsUserOnline(ctx, userID))
 	})
 }

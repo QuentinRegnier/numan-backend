@@ -8,6 +8,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
+	json "github.com/goccy/go-json"
 	"github.com/lib/pq"
 )
 
@@ -43,6 +44,12 @@ func FuncLoadMessagesByIDs(ctx context.Context, messageIDs []int64) ([]message_m
 		var m message_models.MessagePayload
 		var attachBytes []byte
 		if err := rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.MessageType, &m.Visibility, &m.Content, &attachBytes, &m.AllowNewReactions, &m.CreatedAt, &m.UpdatedAt); err == nil {
+			if len(attachBytes) > 0 && string(attachBytes) != "null" {
+				var att map[string]any
+				if errAtt := json.Unmarshal(attachBytes, &att); errAtt == nil {
+					m.Attachments = att
+				}
+			}
 			messages = append(messages, m)
 		}
 	}

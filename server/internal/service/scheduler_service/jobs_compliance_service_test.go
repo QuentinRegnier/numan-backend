@@ -67,7 +67,7 @@ func TestRunComplianceVaultExpirationPurge_SRemSteganoAndRemoveLegalVaultBatch(t
 		case strings.Contains(query, "compliance.func_purge_expired_vault_audit"):
 			return test.NewMockRows([]string{"deleted"}, [][]driver.Value{{int64(4)}}), nil
 		case strings.Contains(query, "moderation.func_purge_expired_stegano_bans"):
-			return test.NewMockRows([]string{"user_id"}, [][]driver.Value{{int64(501)}}), nil
+			return test.NewMockRows([]string{"user_id", "email_hash", "phone_hash"}, [][]driver.Value{{int64(501), "expired-email-hash", "expired-phone-hash"}}), nil
 		case strings.Contains(query, "moderation.func_expire_legal_holds"):
 			return test.NewMockRows([]string{"hold_id", "vault_media_paths"}, [][]driver.Value{{int64(9001), `{"legal-holds/9001/media/10.avif"}`}}), nil
 		default:

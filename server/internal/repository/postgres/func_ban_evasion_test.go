@@ -12,6 +12,61 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFuncCheckSignupBans(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("handles_uninitialized_db", func(t *testing.T) {
+		orig := infradb.PostgresDB
+		infradb.PostgresDB = nil
+		defer func() { infradb.PostgresDB = orig }()
+
+		_, _, err := FuncCheckSignupBans(ctx, "ehash", "phash", "dhash", "firebase_installation_id", 1000)
+		test.AssertDatabaseError_Postgres(t, err)
+	})
+
+	t.Run("returns_false_for_all_empty", func(t *testing.T) {
+		test.SetupMockDB(t, nil, nil)
+		idBanned, devBanned, err := FuncCheckSignupBans(ctx, "", "", "", "firebase_installation_id", 1000)
+		require.NoError(t, err)
+		assert.False(t, idBanned)
+		assert.False(t, devBanned)
+	})
+
+	t.Run("combined_single_query_checks_identity_and_device", func(t *testing.T) {
+		callCount := 0
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			callCount++
+			assert.Contains(t, query, "moderation.func_is_identity_banned")
+			assert.Contains(t, query, "moderation.func_is_device_banned")
+			require.Len(t, args, 5)
+			assert.Equal(t, "email-h", args[0].Value)
+			assert.Equal(t, "phone-h", args[1].Value)
+			assert.Equal(t, int64(5000), args[2].Value)
+			assert.Equal(t, "dev-h", args[3].Value)
+			assert.Equal(t, "firebase_installation_id", args[4].Value)
+			return test.NewMockRows(
+				[]string{"func_is_identity_banned", "func_is_device_banned"},
+				[][]driver.Value{{false, true}},
+			), nil
+		}, nil)
+
+		idBanned, devBanned, err := FuncCheckSignupBans(ctx, "email-h", "phone-h", "dev-h", "firebase_installation_id", 5000)
+		require.NoError(t, err)
+		assert.False(t, idBanned)
+		assert.True(t, devBanned)
+		assert.Equal(t, 1, callCount)
+	})
+
+	t.Run("handles_query_error", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return nil, numan_error.New("db error")
+		}, nil)
+
+		_, _, err := FuncCheckSignupBans(ctx, "email-h", "phone-h", "dev-h", "firebase_installation_id", 5000)
+		test.AssertDatabaseError_Postgres(t, err)
+	})
+}
+
 func TestFuncIsIdentityBanned(t *testing.T) {
 	ctx := context.Background()
 

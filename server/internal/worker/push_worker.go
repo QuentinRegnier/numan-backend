@@ -72,6 +72,11 @@ func startPushNotificationWorker(ctx context.Context) error {
 
 // processFirebaseJob formate et expédie la notification aux serveurs d'Apple/Google.
 func processFirebaseJob(ctx context.Context, job pushJob) {
+	// NL-10 : Ne jamais envoyer de push ni réhydrater de session pour un utilisateur bloqué.
+	if blocked, errBlk := cache_service.IsUserBlockedForWorker(ctx, job.UserID); errBlk == nil && blocked {
+		return
+	}
+
 	// ── ÉTAPE 1 : RÉCUPÉRATION DES IDENTIFIANTS D'APPAREILS (FIDS) ──────────
 	// Cascade L1 -> L2 -> L3 pour récupérer tous les appareils actifs de l'utilisateur.
 	fids, errCache := cache_service.GetFirebaseInstallationIDsCascade(ctx, job.UserID)

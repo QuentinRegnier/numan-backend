@@ -11,7 +11,9 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
 // ############################################################################
@@ -64,6 +66,10 @@ func UpdateComment(ctx context.Context, callerID int64, input comment_models.Upd
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Action(numan_log.ActionUpdate).Msg("comment_update_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
 		return errQueue
+	}
+
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationCommentUpdated, commentPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).CommentID(commentPayload.ID).Msg("comment_update_ws_distribute_failed")
 	}
 
 	return nil

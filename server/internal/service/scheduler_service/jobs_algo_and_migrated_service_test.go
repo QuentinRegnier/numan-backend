@@ -37,9 +37,10 @@ func TestAlgoAndCacheJobsExecution(t *testing.T) {
 	assert.Equal(t, []string{"501"}, members)
 
 	// 2. social_graph_2hop_3hop_suggestions : utilisateur 10 ami avec 20 & 30 qui sont tous deux amis avec 40 -> 40 ajouté dans SpeedAddable(10)
-	require.NoError(t, repoRedis.SpeedRelations.SAdd(ctx, 10, "20", "30"))
-	require.NoError(t, repoRedis.SpeedRelations.SAdd(ctx, 20, "10", "40"))
-	require.NoError(t, repoRedis.SpeedRelations.SAdd(ctx, 30, "10", "40"))
+	// NL-9 : SpeedRelations est un HASH (target_id -> state), jamais un SET.
+	require.NoError(t, repoRedis.SpeedRelations.HSet(ctx, 10, "20", variables.RelationStateFriend, "30", variables.RelationStateFriend))
+	require.NoError(t, repoRedis.SpeedRelations.HSet(ctx, 20, "10", variables.RelationStateFriend, "40", variables.RelationStateFriend))
+	require.NoError(t, repoRedis.SpeedRelations.HSet(ctx, 30, "10", variables.RelationStateFriend, "40", variables.RelationStateFriend))
 
 	st2, err := eng.TriggerJob(ctx, "social_graph_2hop_3hop_suggestions", true)
 	require.NoError(t, err)

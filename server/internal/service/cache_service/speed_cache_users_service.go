@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
@@ -347,23 +348,22 @@ func GetUsersIdentitySlice(ctx context.Context, userIDs []int64) ([]UserIdentity
 	identities := make([]UserIdentity, n)
 	okFlags := make([]bool, n)
 
-	// 1. L1 UsersLite MGET (décodage minimal 3 champs uniquement, sans allouer Bio/FirstName/LastName/Badges)
+	// 1. L1 UsersLite MGET packé (décodage binaire zéro-réflexion 3 champs uniquement, sans allouer Bio/FirstName/LastName/Badges)
 	if redis.UsersLite != nil {
-		if raws, found, err := redis.UsersLite.MGetInt64Strings(ctx, userIDs); err == nil {
-			for i, uid := range userIDs {
-				if !found[i] {
-					continue
-				}
-				var idObj UserIdentity
-				if errUn := redis.UnmarshalMsgPackString(raws[i], &idObj); errUn == nil && (idObj.ID > 0 || idObj.Username != "") {
-					if idObj.ID == 0 {
-						idObj.ID = uid
-					}
-					identities[i] = idObj
-					okFlags[i] = true
-				}
+		_ = redis.UsersLite.MGetInt64Packed(ctx, userIDs, func(i int, raw string, found bool) {
+			if !found {
+				return
 			}
-		}
+			var fast redis.UserIdentityFast
+			if errUn := redis.DecodeUserIdentityFast(raw, &fast); errUn == nil && (fast.ID > 0 || fast.Username != "") {
+				id := fast.ID
+				if id == 0 {
+					id = userIDs[i]
+				}
+				identities[i] = UserIdentity{ID: id, Username: fast.Username, ProfilePictureID: fast.ProfilePictureID}
+				okFlags[i] = true
+			}
+		})
 	}
 
 	var missedIDs []int64
@@ -383,38 +383,39 @@ func GetUsersIdentitySlice(ctx context.Context, userIDs []int64) ([]UserIdentity
 		return identities, okFlags
 	}
 
-	// 2. L1 UsersAuth MGET
+	// 2. L1 UsersAuth MGET packé (extraction directe 3 champs sans décoder PasswordHash/TOTPSecret/Badges)
 	if redis.UsersAuth != nil && redis.UsersAuth.IsReady() {
-		if raws, found, err := redis.UsersAuth.MGetInt64Strings(ctx, missedIDs); err == nil {
-			byID := make(map[int64]UserIdentity, len(missedIDs))
-			for i, uid := range missedIDs {
-				if !found[i] {
-					continue
+		var byID map[int64]UserIdentity
+		_ = redis.UsersAuth.MGetInt64Packed(ctx, missedIDs, func(i int, raw string, found bool) {
+			if !found {
+				return
+			}
+			var fast redis.UserIdentityFast
+			if errUn := redis.DecodeUserIdentityFast(raw, &fast); errUn == nil && fast.ID != 0 {
+				if byID == nil {
+					byID = make(map[int64]UserIdentity, len(missedIDs))
 				}
-				var u auth_models.UserPayload
-				if errUn := redis.UnmarshalMsgPackString(raws[i], &u); errUn == nil && u.ID != 0 {
-					byID[uid] = UserIdentity{ID: u.ID, Username: u.Username, ProfilePictureID: u.ProfilePictureID}
+				byID[missedIDs[i]] = UserIdentity{ID: fast.ID, Username: fast.Username, ProfilePictureID: fast.ProfilePictureID}
+			}
+		})
+		if len(byID) > 0 {
+			for i, uid := range userIDs {
+				if !okFlags[i] {
+					if idObj, ok := byID[uid]; ok {
+						identities[i] = idObj
+						okFlags[i] = true
+					}
 				}
 			}
-			if len(byID) > 0 {
-				for i, uid := range userIDs {
-					if !okFlags[i] {
-						if idObj, ok := byID[uid]; ok {
-							identities[i] = idObj
-							okFlags[i] = true
-						}
-					}
+			remaining := missedIDs[:0]
+			for _, uid := range missedIDs {
+				if _, ok := byID[uid]; !ok {
+					remaining = append(remaining, uid)
 				}
-				remaining := missedIDs[:0]
-				for _, uid := range missedIDs {
-					if _, ok := byID[uid]; !ok {
-						remaining = append(remaining, uid)
-					}
-				}
-				missedIDs = remaining
-				if len(missedIDs) == 0 {
-					return identities, okFlags
-				}
+			}
+			missedIDs = remaining
+			if len(missedIDs) == 0 {
+				return identities, okFlags
 			}
 		}
 	}
@@ -466,62 +467,71 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 	users := make([]lite_models.UserLiteRequest, len(userIDs))
 	okFlags := make([]bool, len(userIDs))
 
-	raws, found, errMGet := redis.UsersLite.MGetInt64Strings(ctx, userIDs)
-	if errMGet == nil {
-		for i := range userIDs {
-			if found[i] {
-				if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &users[i]); errUnmarshal == nil {
-					okFlags[i] = true
-				}
+	_ = redis.UsersLite.MGetInt64Packed(ctx, userIDs, func(i int, raw string, found bool) {
+		if found {
+			if errUnmarshal := redis.UnmarshalMsgPackString(raw, &users[i]); errUnmarshal == nil {
+				okFlags[i] = true
 			}
 		}
-	}
+	})
 
-	var missedIDs []int64
-	var missedIndices []int
+	var firstIdxByID map[int64]int
+	var dupIdxByID map[int64][]int
 	var uniqueMissedIDs []int64
-	var seenMissed map[int64]struct{}
 	for i, uid := range userIDs {
 		if !okFlags[i] && uid > 0 {
-			missedIDs = append(missedIDs, uid)
-			missedIndices = append(missedIndices, i)
-			if seenMissed == nil {
-				seenMissed = make(map[int64]struct{}, len(userIDs)-i)
+			if firstIdxByID == nil {
+				firstIdxByID = make(map[int64]int, len(userIDs)-i)
+				uniqueMissedIDs = make([]int64, 0, len(userIDs)-i)
 			}
-			if _, dup := seenMissed[uid]; !dup {
-				seenMissed[uid] = struct{}{}
+			if _, seen := firstIdxByID[uid]; !seen {
+				firstIdxByID[uid] = i
 				uniqueMissedIDs = append(uniqueMissedIDs, uid)
+			} else {
+				if dupIdxByID == nil {
+					dupIdxByID = make(map[int64][]int, 4)
+				}
+				dupIdxByID[uid] = append(dupIdxByID[uid], i)
 			}
 		}
 	}
-	if len(missedIDs) == 0 {
+	if len(uniqueMissedIDs) == 0 {
 		return users, okFlags
 	}
 
 	// Fast-path 1 seul miss : fallback direct sans allocation batch.
 	if len(uniqueMissedIDs) == 1 {
-		if u, err := getUserLiteSkipL1(ctx, uniqueMissedIDs[0]); err == nil {
-			for _, idx := range missedIndices {
-				users[idx] = u
-				okFlags[idx] = true
+		uid := uniqueMissedIDs[0]
+		if u, err := getUserLiteSkipL1(ctx, uid); err == nil {
+			idx := firstIdxByID[uid]
+			users[idx] = u
+			okFlags[idx] = true
+			for _, di := range dupIdxByID[uid] {
+				users[di] = u
+				okFlags[di] = true
 			}
 		}
 		return users, okFlags
 	}
 
-	resolvedByID := make(map[int64]lite_models.UserLiteRequest, len(uniqueMissedIDs))
 	l1Items := make([]lite_models.UserLiteRequest, 0, len(uniqueMissedIDs))
-	lexMembers := make([]string, 0, len(uniqueMissedIDs))
 	var langBatch map[int64][]int64
 
 	recordResolved := func(lite lite_models.UserLiteRequest, banned, desactivated bool, lang int) {
-		if _, dup := resolvedByID[lite.ID]; dup {
+		idx, ok := firstIdxByID[lite.ID]
+		if !ok || okFlags[idx] {
 			return
 		}
-		resolvedByID[lite.ID] = lite
+		users[idx] = lite
+		okFlags[idx] = true
+		if dups := dupIdxByID[lite.ID]; len(dups) > 0 {
+			for _, di := range dups {
+				users[di] = lite
+				okFlags[di] = true
+			}
+		}
 		l1Items = append(l1Items, lite)
-		lexMembers = append(lexMembers, strings.ToLower(lite.Username)+":"+strconv.FormatInt(lite.ID, 10))
-		if !banned && !desactivated && lang >= 0 {
+		if !banned && !desactivated && lang > 0 {
 			if langBatch == nil {
 				langBatch = make(map[int64][]int64, 4)
 			}
@@ -598,7 +608,7 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 	// ── ÉTAPE 3 : FALLBACK L3 LÉGER (1 SEULE REQUÊTE SQL LEFT JOIN) ─────────
 	var pgIDs []int64
 	for _, uid := range uniqueMissedIDs {
-		if _, ok := resolvedByID[uid]; !ok {
+		if !okFlags[firstIdxByID[uid]] {
 			pgIDs = append(pgIDs, uid)
 		}
 	}
@@ -668,15 +678,8 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 		}
 	}
 
-	for _, idx := range missedIndices {
-		if lite, ok := resolvedByID[userIDs[idx]]; ok {
-			users[idx] = lite
-			okFlags[idx] = true
-		}
-	}
-
 	if len(l1Items) > 0 {
-		go func(items []lite_models.UserLiteRequest, lexes []string, langs map[int64][]int64) {
+		go func(items []lite_models.UserLiteRequest, langs map[int64][]int64) {
 			bgCtx := numan_log.DetachContext(ctx)
 			type sliceSpan struct {
 				id    int64
@@ -688,14 +691,16 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 			enc := msgpack.GetEncoder()
 			enc.Reset(buf)
 			spans := make([]sliceSpan, 0, len(items))
-			for _, u := range items {
+			totalLexBytes := 0
+			for i := range items {
+				totalLexBytes += len(items[i].Username) + 21
 				start := buf.Len()
-				if err := enc.Encode(u); err != nil {
+				if err := enc.Encode(&items[i]); err != nil {
 					buf.Truncate(start)
-					numan_log.Warn(bgCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(u.ID).Msg("user_lite_batch_marshal_failed")
+					numan_log.Warn(bgCtx).Err(err).Dep(numan_log.DepRedis).TargetUserID(items[i].ID).Msg("user_lite_batch_marshal_failed")
 					continue
 				}
-				spans = append(spans, sliceSpan{id: u.ID, start: start, end: buf.Len()})
+				spans = append(spans, sliceSpan{id: items[i].ID, start: start, end: buf.Len()})
 			}
 			msgpack.PutEncoder(enc)
 			if len(spans) > 0 {
@@ -711,7 +716,40 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 			if buf.Cap() <= maxPooledUserLiteBatchCap {
 				userLiteBatchBufPool.Put(buf)
 			}
-			if len(lexes) > 0 {
+			lexSlab := make([]byte, 0, totalLexBytes)
+			lexEnds := make([]int, len(items))
+			for i := range items {
+				un := items[i].Username
+				hasNonASCII := false
+				for j := 0; j < len(un); j++ {
+					if un[j] >= 0x80 {
+						hasNonASCII = true
+						break
+					}
+				}
+				if !hasNonASCII {
+					for j := 0; j < len(un); j++ {
+						c := un[j]
+						if c >= 'A' && c <= 'Z' {
+							c += 'a' - 'A'
+						}
+						lexSlab = append(lexSlab, c)
+					}
+				} else {
+					lexSlab = append(lexSlab, strings.ToLower(un)...)
+				}
+				lexSlab = append(lexSlab, ':')
+				lexSlab = strconv.AppendInt(lexSlab, items[i].ID, 10)
+				lexEnds[i] = len(lexSlab)
+			}
+			if len(lexSlab) > 0 {
+				lexStr := unsafe.String(unsafe.SliceData(lexSlab), len(lexSlab))
+				lexes := make([]string, len(items))
+				prev := 0
+				for i, end := range lexEnds {
+					lexes[i] = lexStr[prev:end]
+					prev = end
+				}
 				if errLex := redis.UsersLex.ZAddManyMembers(bgCtx, variables.LexicographicGlobalKey, 0, lexes); errLex != nil {
 					numan_log.Warn(bgCtx).Err(errLex).Dep(numan_log.DepRedis).Msg("user_lex_index_batch_update_failed")
 				}
@@ -721,7 +759,7 @@ func GetUsersLiteSlice(ctx context.Context, userIDs []int64) ([]lite_models.User
 					numan_log.Warn(bgCtx).Err(errLang).Dep(numan_log.DepRedis).Msg("user_lang_index_batch_update_failed")
 				}
 			}
-		}(l1Items, lexMembers, langBatch)
+		}(l1Items, langBatch)
 	}
 
 	return users, okFlags

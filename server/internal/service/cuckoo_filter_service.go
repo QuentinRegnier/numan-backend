@@ -146,15 +146,17 @@ func WarmUpCuckooFilter(ctx context.Context) error {
 
 	injectionCount := 0
 	for _, identifiers := range identifiersList {
-		if identifiers.Username != nil && *identifiers.Username != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("username:" + *identifiers.Username))
+		var u, e, p string
+		if identifiers.Username != nil {
+			u = *identifiers.Username
 		}
-		if identifiers.Email != nil && *identifiers.Email != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("email:" + *identifiers.Email))
+		if identifiers.Email != nil {
+			e = *identifiers.Email
 		}
-		if identifiers.Phone != nil && *identifiers.Phone != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("phone:" + *identifiers.Phone))
+		if identifiers.Phone != nil {
+			p = *identifiers.Phone
 		}
+		cuckoo.InsertGlobalUserIdentifiers(u, e, p)
 		injectionCount++
 	}
 
@@ -176,15 +178,17 @@ func RebuildCuckooFilterSafe(ctx context.Context) error {
 	}
 	cuckoo.InitCuckooFilter()
 	for _, identifiers := range identifiersList {
-		if identifiers.Username != nil && *identifiers.Username != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("username:" + *identifiers.Username))
+		var u, e, p string
+		if identifiers.Username != nil {
+			u = *identifiers.Username
 		}
-		if identifiers.Email != nil && *identifiers.Email != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("email:" + *identifiers.Email))
+		if identifiers.Email != nil {
+			e = *identifiers.Email
 		}
-		if identifiers.Phone != nil && *identifiers.Phone != "" {
-			cuckoo.GlobalCuckoo.Insert([]byte("phone:" + *identifiers.Phone))
+		if identifiers.Phone != nil {
+			p = *identifiers.Phone
 		}
+		cuckoo.InsertGlobalUserIdentifiers(u, e, p)
 	}
 	return nil
 }

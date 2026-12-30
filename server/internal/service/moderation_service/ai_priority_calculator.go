@@ -254,7 +254,8 @@ func RecordReporterAndComputePriorityBatch(
 
 	nowMs := domain.NowMillis()
 	omega := ComputeReporterExponentialImpulse(reporterTrustScore)
-	toSave := make(map[int64]any, n)
+	toSaveIdx := make(map[int64]int, n)
+	toSaveItems := make([]redis.CompositeInt64Item, 0, n)
 
 	for i, t := range targets {
 		agg := aggs[t.TargetID]
@@ -295,7 +296,12 @@ func RecordReporterAndComputePriorityBatch(
 		agg.ReportCount = len(agg.ReporterWeights)
 
 		aggs[t.TargetID] = agg
-		toSave[t.TargetID] = agg
+		if idx, exists := toSaveIdx[t.TargetID]; exists {
+			toSaveItems[idx].Data = agg
+		} else {
+			toSaveIdx[t.TargetID] = len(toSaveItems)
+			toSaveItems = append(toSaveItems, redis.CompositeInt64Item{ID: t.TargetID, Data: agg})
+		}
 
 		scoringRes := ComputeMasterModerationPriority(MasterScoringInput{
 			TargetType:       targetType,
@@ -314,12 +320,140 @@ func RecordReporterAndComputePriorityBatch(
 	}
 
 	if redis.ReportAggregators != nil {
-		if errSet := redis.ReportAggregators.SetManyCompositeInt64(ctx, int64(targetType), toSave); errSet != nil {
+		if errSet := redis.ReportAggregators.SetManyCompositeInt64Slice(ctx, int64(targetType), toSaveItems); errSet != nil {
 			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Msg("report_aggregator_batch_save_failed")
 		}
 	}
 
 	return results
+}
+
+// ComputeReporterAggregationsPreloaded calcule en RAM les agrégations mises à jour à partir des payloads MsgPack
+// déjà préchargés en Wave 1 (zéro lecture/écriture Redis interne) et retourne les résultats + les items prêts
+// à être persistés dans le pipeline Redis Core unifié de fin de requête.
+func ComputeReporterAggregationsPreloaded(
+	targetType int,
+	targets []ReporterBatchTarget,
+	preloadedRawByTargetID map[int64]string,
+	reporterID int64,
+	reporterTrustScore float64,
+) ([]TargetReportAggregation, []redis.CompositeInt64Item) {
+	n := len(targets)
+	if n == 0 {
+		return nil, nil
+	}
+
+	nowMs := domain.NowMillis()
+	omega := ComputeReporterExponentialImpulse(reporterTrustScore)
+
+	if n == 1 {
+		t := targets[0]
+		var agg TargetReportAggregation
+		if raw, ok := preloadedRawByTargetID[t.TargetID]; ok && raw != "" {
+			_ = redis.UnmarshalMsgPackString(raw, &agg)
+		}
+		if agg.ReportID == 0 {
+			agg = TargetReportAggregation{
+				ReportID:        pkg.GenerateID(),
+				TargetType:      targetType,
+				TargetID:        t.TargetID,
+				TargetOwnerID:   t.TargetOwnerID,
+				ReportOrigin:    variables.ReportOriginUser,
+				IAScoreMax:      t.IAScoreMax,
+				ReporterWeights: make(map[int64]float64, 1),
+				CreatedAt:       nowMs,
+			}
+		} else {
+			if agg.ReportOrigin == variables.ReportOriginAutoAI {
+				agg.ReportOrigin = variables.ReportOriginHybrid
+			}
+			if t.IAScoreMax > agg.IAScoreMax {
+				agg.IAScoreMax = t.IAScoreMax
+			}
+			if agg.ReporterWeights == nil {
+				agg.ReporterWeights = make(map[int64]float64, 1)
+			}
+		}
+		agg.ReporterWeights[reporterID] = omega
+		sumOmega := 0.0
+		maxOmega := 0.0
+		for _, w := range agg.ReporterWeights {
+			sumOmega += w
+			if w > maxOmega {
+				maxOmega = w
+			}
+		}
+		agg.SumOmega = sumOmega
+		agg.MaxOmega = maxOmega
+		agg.ReportCount = len(agg.ReporterWeights)
+
+		return []TargetReportAggregation{agg}, []redis.CompositeInt64Item{{ID: t.TargetID, Data: agg}}
+	}
+
+	aggs := make(map[int64]TargetReportAggregation, n)
+	decoded := make(map[int64]struct{}, n)
+	outAggs := make([]TargetReportAggregation, n)
+	toSaveIdx := make(map[int64]int, n)
+	toSaveItems := make([]redis.CompositeInt64Item, 0, n)
+
+	for i, t := range targets {
+		agg, loaded := aggs[t.TargetID]
+		if !loaded {
+			if _, tried := decoded[t.TargetID]; !tried {
+				decoded[t.TargetID] = struct{}{}
+				if raw, ok := preloadedRawByTargetID[t.TargetID]; ok && raw != "" {
+					_ = redis.UnmarshalMsgPackString(raw, &agg)
+				}
+			}
+		}
+
+		if agg.ReportID == 0 {
+			agg = TargetReportAggregation{
+				ReportID:        pkg.GenerateID(),
+				TargetType:      targetType,
+				TargetID:        t.TargetID,
+				TargetOwnerID:   t.TargetOwnerID,
+				ReportOrigin:    variables.ReportOriginUser,
+				IAScoreMax:      t.IAScoreMax,
+				ReporterWeights: make(map[int64]float64, 1),
+				CreatedAt:       nowMs,
+			}
+		} else {
+			if agg.ReportOrigin == variables.ReportOriginAutoAI {
+				agg.ReportOrigin = variables.ReportOriginHybrid
+			}
+			if t.IAScoreMax > agg.IAScoreMax {
+				agg.IAScoreMax = t.IAScoreMax
+			}
+			if agg.ReporterWeights == nil {
+				agg.ReporterWeights = make(map[int64]float64, 1)
+			}
+		}
+
+		agg.ReporterWeights[reporterID] = omega
+		sumOmega := 0.0
+		maxOmega := 0.0
+		for _, w := range agg.ReporterWeights {
+			sumOmega += w
+			if w > maxOmega {
+				maxOmega = w
+			}
+		}
+		agg.SumOmega = sumOmega
+		agg.MaxOmega = maxOmega
+		agg.ReportCount = len(agg.ReporterWeights)
+
+		aggs[t.TargetID] = agg
+		outAggs[i] = agg
+		if idx, exists := toSaveIdx[t.TargetID]; exists {
+			toSaveItems[idx].Data = agg
+		} else {
+			toSaveIdx[t.TargetID] = len(toSaveItems)
+			toSaveItems = append(toSaveItems, redis.CompositeInt64Item{ID: t.TargetID, Data: agg})
+		}
+	}
+
+	return outAggs, toSaveItems
 }
 
 // EvaluateAndTriggerAutoReport évalue la combinaison (P_ia, T_auteur) lors de la création d'un Post ou d'un Message avec image.

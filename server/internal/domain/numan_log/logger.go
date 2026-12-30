@@ -30,27 +30,38 @@ func enrichFromContext(ctx context.Context, e *zerolog.Event) *zerolog.Event {
 	return e
 }
 
+// noopLogBuilder is a shared zero-allocation sentinel returned when the underlying
+// zerolog.Event is nil (disabled log level or sampled out by BurstSampler).
+var noopLogBuilder = &LogBuilder{}
+
+func newLogBuilder(ctx context.Context, e *zerolog.Event) *LogBuilder {
+	if e == nil {
+		return noopLogBuilder
+	}
+	return &LogBuilder{event: enrichFromContext(ctx, e)}
+}
+
 // Info lance un événement de niveau INFO avec le contexte métier injecté.
 func Info(ctx context.Context) *LogBuilder {
-	return &LogBuilder{event: enrichFromContext(ctx, logger.Log.Info())}
+	return newLogBuilder(ctx, logger.Log.Info())
 }
 
 // Error lance un événement de niveau ERROR avec le contexte métier injecté.
 func Error(ctx context.Context) *LogBuilder {
-	return &LogBuilder{event: enrichFromContext(ctx, logger.Log.Error())}
+	return newLogBuilder(ctx, logger.Log.Error())
 }
 
 // Warn lance un événement de niveau WARN avec le contexte métier injecté.
 func Warn(ctx context.Context) *LogBuilder {
-	return &LogBuilder{event: enrichFromContext(ctx, logger.Log.Warn())}
+	return newLogBuilder(ctx, logger.Log.Warn())
 }
 
 // Debug lance un événement de niveau DEBUG avec le contexte métier injecté.
 func Debug(ctx context.Context) *LogBuilder {
-	return &LogBuilder{event: enrichFromContext(ctx, logger.Log.Debug())}
+	return newLogBuilder(ctx, logger.Log.Debug())
 }
 
 // Fatal lance un événement de niveau FATAL (provoque un os.Exit(1)) avec le contexte métier.
 func Fatal(ctx context.Context) *LogBuilder {
-	return &LogBuilder{event: enrichFromContext(ctx, logger.Log.Fatal())}
+	return newLogBuilder(ctx, logger.Log.Fatal())
 }

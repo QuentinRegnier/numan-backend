@@ -17,6 +17,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -107,6 +108,10 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(postPayload.ID).Action(numan_log.ActionUpdate).Msg("post_update_enqueue_failed")
 		// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
 		return errQueue
+	}
+
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationPostUpdated, postPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).PostID(postPayload.ID).Msg("post_update_ws_distribute_failed")
 	}
 
 	return nil

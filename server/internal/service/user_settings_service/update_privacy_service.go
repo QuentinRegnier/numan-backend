@@ -78,7 +78,8 @@ func UpdatePrivacy(ctx context.Context, userID int64, input user_settings_models
 		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).Msg("user_privacy_speed_cache_update_failed")
 	}
 
-	// ── ÉTAPE 5 : NOTIFICATION TEMPS RÉEL (WEBSOCKET) ───────────────────────
+	// ── ÉTAPE 5 : RÉVISION DE DOMAINE + NOTIFICATION TEMPS RÉEL (NL-11) ─────
+	cache_service.BumpUserDomainRevision(ctx, userID, cache_service.DomainRevSettings, "user")
 	errBroadcast := realtime_service.DistributeToUser(ctx, variables.NotificationSettingsUpdated, userSettingsPayload, userID)
 	if errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("user_privacy_settings_ws_broadcast_failed")

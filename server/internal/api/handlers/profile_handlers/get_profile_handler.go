@@ -21,6 +21,12 @@ var profileJSONBufPool = sync.Pool{
 	},
 }
 
+var profileRespBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 8192))
+	},
+}
+
 func bindProfileJSON(c *gin.Context, dst any) error {
 	if c.Request == nil || c.Request.Body == nil {
 		return io.EOF
@@ -44,12 +50,26 @@ func bindProfileJSON(c *gin.Context, dst any) error {
 }
 
 func writeProfileJSON(c *gin.Context, status int, payload any) {
-	data, err := gojson.Marshal(payload)
+	buf := profileRespBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	err := gojson.NewEncoder(buf).Encode(payload)
 	if err != nil {
+		if buf.Cap() <= 256*1024 {
+			profileRespBufPool.Put(buf)
+		}
 		numan_error.RespondWithError(c, numan_error.NewInternal(err))
 		return
 	}
-	c.Data(status, "application/json; charset=utf-8", data)
+	data := buf.Bytes()
+	if len(data) > 0 && data[len(data)-1] == '\n' {
+		data = data[:len(data)-1]
+	}
+	c.Header("Content-Type", "application/json; charset=utf-8")
+	c.Status(status)
+	_, _ = c.Writer.Write(data)
+	if buf.Cap() <= 256*1024 {
+		profileRespBufPool.Put(buf)
+	}
 }
 
 // GetProfileHandler godoc

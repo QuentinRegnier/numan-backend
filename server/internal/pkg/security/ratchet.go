@@ -56,7 +56,10 @@ func RotateRatchetWithBatch(ctx context.Context, userID int64, firebaseInstallat
 		defer cancel()
 	}
 
-	// 0. BOUCLIER TOMBSTONE (O(1) en RAM)
+	// 0. BOUCLIER NL-10 : VÉRIFICATION FAIL-CLOSED BLOCAGE UTILISATEUR & TOMBSTONE SESSION
+	if errBlock := cache_service.CheckUserBlockedFailClosed(ctx, userID); errBlock != nil {
+		return errBlock
+	}
 	idxKey := strconv.FormatInt(userID, 10) + ":" + firebaseInstallationID
 	isRevoked, err := redis.SessionBlacklist.Exists(ctx, idxKey)
 	if err != nil {
@@ -97,6 +100,9 @@ func RotateRatchetWithBatch(ctx context.Context, userID int64, firebaseInstallat
 				)
 			}
 		}
+	}
+	if sessionRaw.ExpiresAt > 0 && domain.NowMillis() > sessionRaw.ExpiresAt {
+		return numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session expirée.", nil)
 	}
 
 	// 2. VÉRIFICATION DE SYNCHRONISATION

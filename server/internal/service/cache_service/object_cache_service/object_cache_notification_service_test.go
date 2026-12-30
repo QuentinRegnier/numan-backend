@@ -2,6 +2,7 @@ package object_cache_service
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	repoMongo "github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/vmihailenco/msgpack/v5"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
@@ -124,4 +126,51 @@ func TestSetAndGetNotificationsView(t *testing.T) {
 		assertAppError(mt, SetNotificationInObjectCache(ctx, n1), http.StatusInternalServerError, numan_error.CodeCacheError)
 		srv.SetFailCmd("SET", nil)
 	})
+}
+
+func TestNotificationPayloadMsgPackFastRoundTrip(t *testing.T) {
+	cases := []notification_models.NotificationPayload{
+		{ID: 0, UserID: 0, ActorID: 0, Type: "", TargetID: 0, IsRead: false, CreatedAt: 0},
+		{ID: 1, UserID: 127, ActorID: 128, Type: "post_like", TargetID: 256, IsRead: true, CreatedAt: 65536},
+		{ID: 200001, UserID: 1001, ActorID: 1050, Type: "new_follower", TargetID: 50001, IsRead: false, CreatedAt: 1735171200123},
+		{ID: math.MaxInt64, UserID: 1 << 40, ActorID: -1, Type: "custom_long_notification_type_exceeding_31_bytes_🚀", TargetID: math.MinInt32, IsRead: true, CreatedAt: math.MinInt64},
+	}
+
+	for _, tc := range cases {
+		// 1. Standard msgpack.Marshal -> fast decoder
+		stdBytes, err := msgpack.Marshal(tc)
+		if err != nil {
+			t.Fatalf("msgpack.Marshal failed: %v", err)
+		}
+		var gotFast notification_models.NotificationPayload
+		if err := decodeNotificationPayloadMsgPackFast(string(stdBytes), &gotFast); err != nil {
+			t.Fatalf("decodeNotificationPayloadMsgPackFast(std) failed: %v", err)
+		}
+		if gotFast != tc {
+			t.Fatalf("fast decode mismatch for std bytes: want %+v, got %+v", tc, gotFast)
+		}
+
+		// 2. Fast encoder -> standard msgpack.Unmarshal & fast decoder
+		fastBytes := appendNotificationPayloadMsgPack(nil, tc)
+		var gotStd notification_models.NotificationPayload
+		if err := msgpack.Unmarshal(fastBytes, &gotStd); err != nil {
+			t.Fatalf("msgpack.Unmarshal(fast) failed: %v", err)
+		}
+		if gotStd != tc {
+			t.Fatalf("std decode mismatch for fast bytes: want %+v, got %+v", tc, gotStd)
+		}
+		var gotFast2 notification_models.NotificationPayload
+		if err := decodeNotificationPayloadMsgPackFast(string(fastBytes), &gotFast2); err != nil {
+			t.Fatalf("decodeNotificationPayloadMsgPackFast(fast) failed: %v", err)
+		}
+		if gotFast2 != tc {
+			t.Fatalf("fast decode mismatch for fast bytes: want %+v, got %+v", tc, gotFast2)
+		}
+	}
+
+	// 3. Corrupt input falls back and returns error
+	var bad notification_models.NotificationPayload
+	if err := decodeNotificationPayloadMsgPackFast("\xff\xfe\xfdcorrupt", &bad); err == nil {
+		t.Fatalf("expected error for corrupt MsgPack input")
+	}
 }

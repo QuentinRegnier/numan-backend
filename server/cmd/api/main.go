@@ -36,6 +36,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/admin_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/billing_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cluster_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/health_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/infra_telemetry_service"
@@ -74,23 +75,13 @@ func main() {
 		Datacenter(datacenter).
 		Msg("api_server_starting")
 
-	// --- INITIALISATION SNOWFLAKE ---
+	// --- INITIALISATION SNOWFLAKE (NL-11 : unicité multi-instances K8s, zéro défaut silencieux en prod) ---
 
-	// 1. On récupère la variable définie dans le docker-compose / StatefulSet
-	nodeIDStr := os.Getenv("NODE_ID")
-	if nodeIDStr == "" {
-		// Par sécurité, si tu oublies de le mettre, on prévient ou on met 0 par défaut
-		numan_log.Warn(ctx).Msg("snowflake_node_id_defaulting_zero")
-		nodeIDStr = "0"
-	}
-
-	// 2. On convertit le string "1" en int64 1
-	nodeID, err := pkg.ParseInt64Strict(nodeIDStr)
+	nodeID, err := pkg.ResolveNodeIDFromEnv()
 	if err != nil {
-		numan_log.Fatal(ctx).Err(err).Str("node_id_raw", nodeIDStr).Msg("snowflake_node_id_invalid")
+		numan_log.Fatal(ctx).Err(err).Msg("snowflake_node_id_resolution_failed")
 	}
 
-	// 3. On lance le moteur Snowflake
 	err = pkg.InitSnowflake(nodeID)
 	if err != nil {
 		numan_log.Fatal(ctx).Err(err).Int64("node_id", nodeID).Msg("snowflake_init_failed")
@@ -213,6 +204,27 @@ func main() {
 						if errSeedComm := cache_service.SeedCommunityRecommendations(seedCtx); errSeedComm != nil {
 							numan_log.Warn(seedCtx).Err(errSeedComm).Dep(numan_log.DepRedis).Msg("startup_seeding_community_reco_failed")
 						}
+					}
+				}
+
+				// Amorçage dédié du SET global Passkeys (NL-9) s'il n'est pas encore marqué complet
+				if !object_cache_service.IsPasskeyUsersSetReady(seedCtx) {
+					if errPk := cache_service.SeedPasskeyUsersSet(seedCtx); errPk != nil {
+						numan_log.Warn(seedCtx).Err(errPk).Dep(numan_log.DepRedis).Msg("startup_seeding_passkey_users_set_failed")
+					}
+				}
+
+				// Amorçage dédié de SpeedRelations (NL-9) s'il n'est pas encore marqué complet
+				if !cache_service.IsSpeedRelationsReady(seedCtx) {
+					if errRel := cache_service.SeedSpeedRelations(seedCtx); errRel != nil {
+						numan_log.Warn(seedCtx).Err(errRel).Dep(numan_log.DepRedis).Msg("startup_seeding_speed_relations_failed")
+					}
+				}
+
+				// Amorçage autoritaire des blacklists anti-réinscription Tier 1 Core TTL=0 (NL-6)
+				if !cache_service.IsBanEvasionBlacklistReady(seedCtx) {
+					if errBan := cache_service.SeedBanEvasionBlacklists(seedCtx); errBan != nil {
+						numan_log.Warn(seedCtx).Err(errBan).Dep(numan_log.DepRedis).Msg("startup_seeding_ban_evasion_blacklists_failed")
 					}
 				}
 

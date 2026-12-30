@@ -166,4 +166,57 @@ func TestUpdateConversation_CommunityMetadataAndLangMigration(t *testing.T) {
 		require.True(t, numan_error.As(err, &appErr))
 		assert.Equal(t, 403, appErr.HTTPStatus)
 	})
+
+	t.Run("records sync ledger mutation for community and private group participants", func(t *testing.T) {
+		require.NoError(t, redis.ConvParticipants.SAdd(ctx, conv.ID, int64(201), int64(202)))
+
+		out, err := conversation_service.UpdateConversation(ctx, 201, conv.ID, conversation_models.UpdateConversationInput{
+			ConversationID: conv.ID,
+			Title:          "Sync Ledger Community",
+			Description:    "Updated desc",
+			Settings:       conv.Settings,
+		})
+		require.NoError(t, err)
+		assert.Greater(t, out.InboxUpdateAt, int64(0))
+
+		require.Eventually(t, func() bool {
+			ids, errSync := cache_service.GetModifiedConversationIDs(ctx, 202, 0)
+			return errSync == nil && len(ids) > 0 && ids[0] == conv.ID
+		}, 2*time.Second, 10*time.Millisecond)
+
+		group := conversation_models.ConversationPayload{
+			ID:        5003,
+			Type:      variables.ConversationTypeGroup,
+			Title:     "Sync Group",
+			State:     variables.ConversationStateActive,
+			Settings:  conversation_models.DefaultConversationSettings(variables.ConversationTypeGroup),
+			CreatedAt: domain.NowMillis(),
+			UpdatedAt: domain.NowMillis(),
+		}
+		groupOwner := member_models.MemberPayload{
+			ID:             9003,
+			ConversationID: group.ID,
+			UserID:         201,
+			Role:           variables.MemberRoleOwner,
+			Settings:       member_models.DefaultMemberSettings(group.Type),
+			JoinedAt:       domain.NowMillis(),
+			CreatedAt:      domain.NowMillis(),
+			UpdatedAt:      domain.NowMillis(),
+		}
+		require.NoError(t, object_cache_service.SetConversationInObjectCache(ctx, group))
+		require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, groupOwner))
+		require.NoError(t, redis.ConvParticipants.SAdd(ctx, group.ID, int64(201), int64(203)))
+
+		_, err = conversation_service.UpdateConversation(ctx, 201, group.ID, conversation_models.UpdateConversationInput{
+			ConversationID: group.ID,
+			Title:          "Sync Group Renamed",
+			Settings:       group.Settings,
+		})
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			ids, errSync := cache_service.GetModifiedConversationIDs(ctx, 203, 0)
+			return errSync == nil && len(ids) > 0 && ids[0] == group.ID
+		}, 2*time.Second, 10*time.Millisecond)
+	})
 }

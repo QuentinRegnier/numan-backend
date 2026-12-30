@@ -28,7 +28,7 @@ func FuncLoadMediaBatch(ctx context.Context, mediaIDs []int64) (map[int64]media_
 	}
 
 	query := `SELECT id, owner_id, blob_id, storage_path, visibility, ia_score, created_at, updated_at FROM content.func_load_media_batch($1)`
-	rows, err := postgres.ReadDB().QueryContext(ctx, query, pq.Array(mediaIDs))
+	rows, err := postgres.ReadDB().QueryContext(ctx, query, pq.Int64Array(mediaIDs))
 	if err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -43,7 +43,7 @@ func FuncLoadMediaBatch(ctx context.Context, mediaIDs []int64) (map[int64]media_
 		}
 	}()
 
-	out := make(map[int64]media_models.MediaPayload, len(mediaIDs))
+	var out map[int64]media_models.MediaPayload
 	for rows.Next() {
 		var m media_models.MediaPayload
 		if err := rows.Scan(&m.ID, &m.OwnerID, &m.BlobID, &m.StoragePath, &m.Visibility, &m.IAScore, &m.CreatedAt, &m.UpdatedAt); err != nil {
@@ -54,6 +54,9 @@ func FuncLoadMediaBatch(ctx context.Context, mediaIDs []int64) (map[int64]media_
 				err,
 			)
 		}
+		if out == nil {
+			out = make(map[int64]media_models.MediaPayload, len(mediaIDs))
+		}
 		out[m.ID] = m
 	}
 	if err := rows.Err(); err != nil {
@@ -63,6 +66,9 @@ func FuncLoadMediaBatch(ctx context.Context, mediaIDs []int64) (map[int64]media_
 			"Impossible d'itérer sur les médias.",
 			err,
 		)
+	}
+	if out == nil {
+		return map[int64]media_models.MediaPayload{}, nil
 	}
 	return out, nil
 }

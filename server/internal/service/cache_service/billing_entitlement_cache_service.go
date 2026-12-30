@@ -45,6 +45,12 @@ func billingNowMs() int64 {
 	return fn().UTC().UnixMilli()
 }
 
+// BillingNowMs returns the current UTC timestamp in milliseconds using the billing clock
+// (overridable via SetBillingClockForTest for deterministic boundary tests).
+func BillingNowMs() int64 {
+	return billingNowMs()
+}
+
 // GetUserEntitlement resolves a user's billing entitlement following the strict
 // L1 Redis -> L2 Mongo -> L3 PostgreSQL pipeline with version-checked CAS promotion
 // (anti-resurrection) and safe degradation on Redis or Mongo outage.

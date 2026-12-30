@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -83,14 +84,17 @@ func UpdateMemberSettings(ctx context.Context, callerID int64, input member_mode
 
 	// ── ÉTAPE 5 : SYNC LEDGER (TRIGGER D'INVALIDATION LOCAL) ────────────────
 
-	go func(cID int64, uID int64) {
+	go func(cID int64, uID int64, updated member_models.MemberPayload) {
 		bgCtx := numan_log.DetachContext(ctx)
 		// Le changement de paramètre (ex: Mute) n'affecte QUE l'utilisateur appelant,
-		// on ne déclenche donc le signal de mutation que pour lui.
+		// on ne déclenche donc le signal de mutation et la synchro live multi-appareils que pour lui.
 		if errLedger := cache_service.RecordConversationMutation(bgCtx, cID, []int64{uID}); errLedger != nil {
 			numan_log.Warn(bgCtx).Err(errLedger).Dep(numan_log.DepRedis).ConversationID(cID).Action(numan_log.ActionSync).Msg("member_settings_sync_ledger_record_failed")
 		}
-	}(input.ConversationID, callerID)
+		if errWS := realtime_service.DistributeToUser(bgCtx, variables.NotificationMemberSettingsUpdated, updated, uID); errWS != nil {
+			numan_log.Warn(bgCtx).Err(errWS).Dep(numan_log.DepWebSocket).ConversationID(cID).Msg("member_settings_ws_distribute_failed")
+		}
+	}(input.ConversationID, callerID, memberPayload)
 
 	return member_models.UpdateMemberSettingsOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -218,151 +219,371 @@ func GetInboxView(ctx context.Context, userID int64, paginationLimit int64, pagi
 // # OPÉRATIONS D'ÉCRITURE (DÉLÉGATION DEPUIS LES WORKERS)
 // ############################################################################
 
+var speedCacheMemberSlabPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 16*1024)
+		return &b
+	},
+}
+
 // ProcessNewMessageInSpeedCache met à jour les métadonnées, les compteurs non-lus
-// et le classement Inbox, avec Auto-Guérison L2/L3 -> L1.
+// et le classement Inbox, avec Auto-Guérison L1 -> L2 Mongo -> L3 Postgres.
 func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, conversationID int64, senderID int64) ([]int64, error) {
-	var notifiedUserIDs []int64
+	return processNewMessageInSpeedCacheInternal(ctx, messageID, 1, conversationID, senderID, nil)
+}
 
-	// 1. AUTO-GUÉRISON DE LA CONVERSATION (CONVMETA)
-	var convLiteRequest lite_models.ConvLiteRequest
-	errMeta := redis.ConvMeta.GetObject(ctx, conversationID, &convLiteRequest)
+// ProcessNewMessageInSpeedCacheWithConv évite toute relecture redondante de la conversation (L1/L2/L3)
+// lorsque l'appelant dispose déjà de conversationPayload.
+func ProcessNewMessageInSpeedCacheWithConv(
+	ctx context.Context,
+	messageID int64,
+	conversationID int64,
+	senderID int64,
+	preloadedConv *conversation_models.ConversationPayload,
+) ([]int64, error) {
+	return processNewMessageInSpeedCacheInternal(ctx, messageID, 1, conversationID, senderID, preloadedConv)
+}
 
-	if errMeta != nil || convLiteRequest.ID == 0 {
-		// Cache Miss : La conversation a été évincée de la RAM, réhydratation via Mongo (L2)
-		mongoConv, errMongo := mongo.MongoGetConversation(ctx, conversationID)
-		if errMongo != nil {
-			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).ConversationID(conversationID).Msg("conv_meta_l2_fallback_failed")
-		} else if mongoConv.ID != 0 {
-			convLiteRequest = service.ToConvLiteRequest(mongoConv)
-			convLiteRequest.LastMessageID = messageID
-			err := redis.ConvMeta.SetObject(ctx, conversationID, convLiteRequest)
-			if err != nil {
-				return nil, numan_error.NewAppError(
-					http.StatusInternalServerError,
-					numan_error.CodeCacheError,
-					"Impossible de mettre à jour les métadonnées de la conversation dans le cache.",
-					err,
-				)
+// ProcessNewMessagesBatchInSpeedCache applique en une seule passe Speed Cache un lot de unreadDelta
+// messages consécutifs (dernier ID = lastMessageID) dans une conversation.
+func ProcessNewMessagesBatchInSpeedCache(
+	ctx context.Context,
+	lastMessageID int64,
+	unreadDelta int,
+	conversationID int64,
+	senderID int64,
+	preloadedConv *conversation_models.ConversationPayload,
+) ([]int64, error) {
+	if unreadDelta <= 0 {
+		unreadDelta = 1
+	}
+	return processNewMessageInSpeedCacheInternal(ctx, lastMessageID, unreadDelta, conversationID, senderID, preloadedConv)
+}
+
+// UpdatePublicCommunitySystemMessageMetaO1 met à jour en O(1) (sans fan-out UserInbox / UnreadCount /
+// ConvMembers / InboxActivity sur les N membres passifs) les métadonnées L1 ConvMeta.LastMessageID
+// et le ConvMessageLedger pour un ou plusieurs messages système dans une communauté publique (mode Twitch).
+// Le message reste persisté (L1/L2/L3) et diffusé dans le salon via DistributeToCommunity afin de
+// préserver une trace publique immédiate sans déclencher de notifications ni saturer Redis en O(N).
+func UpdatePublicCommunitySystemMessageMetaO1(
+	ctx context.Context,
+	conv *conversation_models.ConversationPayload,
+	messageIDs []int64,
+	nowMs int64,
+) error {
+	if len(messageIDs) == 0 {
+		return nil
+	}
+	if nowMs <= 0 {
+		nowMs = domain.NowMillis()
+	}
+	lastMessageID := messageIDs[len(messageIDs)-1]
+	convID := int64(0)
+	if conv != nil && conv.ID != 0 {
+		convID = conv.ID
+		convLite := service.ToConvLiteRequest(*conv)
+		convLite.LastMessageID = lastMessageID
+		if errSet := redis.ConvMeta.SetObjectInt64(ctx, conv.ID, convLite); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conv.ID).Msg("public_community_sysmsg_conv_meta_update_failed")
+		}
+	}
+	if convID > 0 && redis.ConvMessageLedger != nil && redis.ConvMessageLedger.IsReady() {
+		score := float64(nowMs)
+		for _, mid := range messageIDs {
+			if errZ := redis.ConvMessageLedger.ZAdd(ctx, convID, score, strconv.FormatInt(mid, 10)); errZ != nil {
+				numan_log.Warn(ctx).Err(errZ).Dep(numan_log.DepRedis).ConversationID(convID).MessageID(mid).Msg("public_community_sysmsg_ledger_write_failed")
 			}
+		}
+	}
+	return nil
+}
+
+func processNewMessageInSpeedCacheInternal(
+	ctx context.Context,
+	messageID int64,
+	unreadDelta int,
+	conversationID int64,
+	senderID int64,
+	preloadedConv *conversation_models.ConversationPayload,
+) ([]int64, error) {
+	// 1. MÉTADONNÉES DE LA CONVERSATION (CONVMETA) — encodées pour écriture fusionnée dans le même RTT
+	var convMetaRaw []byte
+	if preloadedConv != nil && preloadedConv.ID != 0 {
+		convLiteRequest := service.ToConvLiteRequest(*preloadedConv)
+		convLiteRequest.LastMessageID = messageID
+		if raw, errEnc := msgpack.Marshal(convLiteRequest); errEnc == nil {
+			convMetaRaw = raw
 		}
 	} else {
-		convLiteRequest.LastMessageID = messageID
-		err := redis.ConvMeta.SetObject(ctx, conversationID, convLiteRequest)
-		if err != nil {
-			return nil, numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de mettre à jour les métadonnées de la conversation dans le cache.",
-				err,
-			)
-		}
-	}
-
-	// 2. RÉCUPÉRATION ET AUTO-GUÉRISON DES PARTICIPANTS
-	participantStringsList, errRedisParts := redis.ConvParticipants.SMembers(ctx, conversationID)
-
-	if errRedisParts != nil || len(participantStringsList) == 0 {
-		postgresParticipantIDs, errPg := postgres.FuncGetConversationParticipantIDs(ctx, conversationID)
-		if errPg != nil {
-			numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_participants_l3_fallback_failed")
-		} else if len(postgresParticipantIDs) > 0 {
-			membersAny := make([]any, len(postgresParticipantIDs))
-			for i, participantID := range postgresParticipantIDs {
-				participantStringsList = append(participantStringsList, strconv.FormatInt(participantID, 10))
-				membersAny[i] = participantID
-			}
-			if err := redis.ConvParticipants.SAdd(ctx, conversationID, membersAny...); err != nil { // Réhydrate le SET L1 en 1 seul RTT
-				return nil, numan_error.NewAppError(
-					http.StatusInternalServerError,
-					numan_error.CodeCacheError,
-					"Impossible d'ajouter les participants dans le cache de la conversation.",
-					err,
-				)
-			}
-		}
-	}
-
-	// 3. INCRÉMENTATION DES "UNREAD" ET MISE À JOUR DE L'INBOX (PIPELINÉ : O(1) RTT)
-	participantIDs := make([]int64, 0, len(participantStringsList))
-	recipientIDs := make([]int64, 0, len(participantStringsList))
-	for _, participantString := range participantStringsList {
-		pid := pkg.ParseInt64(participantString)
-		participantIDs = append(participantIDs, pid)
-		if pid != senderID {
-			recipientIDs = append(recipientIDs, pid)
-		}
-	}
-
-	notifiedUserIDs = recipientIDs
-
-	// A. Lecture batchée L1 de tous les ConvMembers destinataires en 1 RTT
-	updatedMembers := make([]redis.MemberSpeedCacheWrite, 0, len(recipientIDs))
-	if len(recipientIDs) > 0 {
-		raws, found, errMGet := redis.ConvMembers.MGetCompositeInt64(ctx, conversationID, recipientIDs)
-		if errMGet != nil {
-			// Dégradation gracieuse : on tente L3 individuellement si MGET échoue
-			raws = nil
-			found = nil
-		}
-
-		var missingRecipientIDs []int64
-		for i, recipientID := range recipientIDs {
-			var memberLiteRequest lite_models.MemberLiteRequest
-			loadedFromL1 := false
-			if found != nil && found[i] {
-				if errDec := redis.UnmarshalMsgPackString(raws[i], &memberLiteRequest); errDec == nil && memberLiteRequest.ConversationID != 0 {
-					loadedFromL1 = true
+		var convLiteRequest lite_models.ConvLiteRequest
+		errMeta := redis.ConvMeta.GetObjectInt64(ctx, conversationID, &convLiteRequest)
+		if errMeta != nil || convLiteRequest.ID == 0 {
+			// Cache Miss L1 -> L2 Mongo -> L3 Postgres
+			mongoConv, errMongo := mongo.MongoGetConversation(ctx, conversationID)
+			if errMongo != nil {
+				numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).ConversationID(conversationID).Msg("conv_meta_l2_fallback_failed")
+			} else if mongoConv.ID != 0 {
+				convLiteRequest = service.ToConvLiteRequest(mongoConv)
+				convLiteRequest.LastMessageID = messageID
+				if raw, errEnc := msgpack.Marshal(convLiteRequest); errEnc == nil {
+					convMetaRaw = raw
 				}
 			}
-
-			if !loadedFromL1 {
-				missingRecipientIDs = append(missingRecipientIDs, recipientID)
-				continue
+			if len(convMetaRaw) == 0 {
+				if pgConv, errPg := postgres.FuncGetConversation(ctx, conversationID); errPg == nil && pgConv.ID != 0 {
+					convLiteRequest = service.ToConvLiteRequest(pgConv)
+					convLiteRequest.LastMessageID = messageID
+					if raw, errEnc := msgpack.Marshal(convLiteRequest); errEnc == nil {
+						convMetaRaw = raw
+					}
+				}
 			}
-
-			memberLiteRequest.UnreadCount++
-			updatedMembers = append(updatedMembers, redis.MemberSpeedCacheWrite{
-				ConversationID: conversationID,
-				UserID:         recipientID,
-				Data:           memberLiteRequest,
-			})
+		} else {
+			convLiteRequest.LastMessageID = messageID
+			if raw, errEnc := msgpack.Marshal(convLiteRequest); errEnc == nil {
+				convMetaRaw = raw
+			}
 		}
+	}
 
-		// Réhydratation batchée L3 (1 seule requête SQL ANY($2) au lieu d'un N+1 de 500 FuncGetMember)
-		if len(missingRecipientIDs) > 0 {
-			pgMembersByID, errPgBatch := postgres.FuncLoadMembersByIDsBatch(ctx, conversationID, missingRecipientIDs)
+	// Fast-path L1 1 RTT côté serveur (Standalone/Sentinel) : SMEMBERS + ConvMeta + UserInbox + InboxActivity
+	// + incrémentation binaire MsgPack en place de unread_count sans transfert TCP des ConvMembers.
+	nowMsFast := domain.NowMillis()
+	if fastOK, fastRecipients, fastMissing, errFast := redis.ExecSpeedCacheNewMessageL1Fast(
+		ctx, conversationID, senderID, unreadDelta, convMetaRaw, messageID, variables.MaxZsetInbox, nowMsFast,
+	); errFast != nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de mettre à jour le cache de messagerie des participants.",
+			errFast,
+		)
+	} else if fastOK {
+		if len(fastMissing) == 0 {
+			return fastRecipients, nil
+		}
+		// Compléter uniquement les ConvMembers absents en L1 (ConvMeta/UserInbox/InboxActivity déjà écrits).
+		slabPtr := speedCacheMemberSlabPool.Get().(*[]byte)
+		slab := (*slabPtr)[:0]
+		defer func() {
+			if cap(slab) <= 1<<20 {
+				*slabPtr = slab[:0]
+				speedCacheMemberSlabPool.Put(slabPtr)
+			}
+		}()
+		memberUserIDs := make([]int64, 0, len(fastMissing))
+		memberEnds := make([]int, 0, len(fastMissing))
+		var stillMissing []int64
+		mongoMembers, errMongoBatch := mongo.MongoLoadMembersLiteByIDsBatch(ctx, conversationID, fastMissing)
+		if errMongoBatch == nil && len(mongoMembers) > 0 {
+			foundInMongo := make(map[int64]struct{}, len(mongoMembers))
+			for i := range mongoMembers {
+				m := &mongoMembers[i]
+				m.UnreadCount += unreadDelta
+				slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+				memberUserIDs = append(memberUserIDs, m.UserID)
+				memberEnds = append(memberEnds, len(slab))
+				foundInMongo[m.UserID] = struct{}{}
+			}
+			if len(foundInMongo) < len(fastMissing) {
+				stillMissing = make([]int64, 0, len(fastMissing)-len(foundInMongo))
+				for _, rid := range fastMissing {
+					if _, ok := foundInMongo[rid]; !ok {
+						stillMissing = append(stillMissing, rid)
+					}
+				}
+			}
+		} else {
+			stillMissing = fastMissing
+		}
+		if len(stillMissing) > 0 {
+			pgMembers, errPgBatch := postgres.FuncLoadMembersLiteByIDsBatch(ctx, conversationID, stillMissing)
 			if errPgBatch != nil {
 				numan_log.Warn(ctx).Err(errPgBatch).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_members_l3_batch_fallback_failed")
 			} else {
-				for _, recipientID := range missingRecipientIDs {
-					pgMemberRecord, ok := pgMembersByID[recipientID]
-					if !ok || pgMemberRecord.ID == 0 {
-						continue
+				for i := range pgMembers {
+					m := &pgMembers[i]
+					m.UnreadCount += unreadDelta
+					slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+					memberUserIDs = append(memberUserIDs, m.UserID)
+					memberEnds = append(memberEnds, len(slab))
+				}
+			}
+		}
+		if len(memberUserIDs) > 0 {
+			if errPipe := redis.ExecSpeedCacheNewMessageRawBatch(
+				ctx, conversationID, nil, false,
+				nil, messageID, variables.MaxZsetInbox, nowMsFast,
+				memberUserIDs, slab, memberEnds,
+			); errPipe != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeCacheError,
+					"Impossible de mettre à jour le cache de messagerie des participants.",
+					errPipe,
+				)
+			}
+		}
+		return fastRecipients, nil
+	}
+
+	// Slab MsgPack poolé pour encoder tous les ConvMembers mis à jour sans allocations par membre.
+	slabPtr := speedCacheMemberSlabPool.Get().(*[]byte)
+	slab := (*slabPtr)[:0]
+	defer func() {
+		if cap(slab) <= 1<<20 {
+			*slabPtr = slab[:0]
+			speedCacheMemberSlabPool.Put(slabPtr)
+		}
+	}()
+
+	var (
+		participantIDs        []int64
+		recipientIDs          []int64
+		rehydrateParticipants bool
+		memberUserIDs         []int64
+		memberEnds            []int
+	)
+
+	// 2. LECTURE PARTICIPANTS L1 (1 seul bulk string sans churn int64->string->int64)
+	l1Participants, errRedisParts := redis.GetConvParticipantsInt64(ctx, conversationID)
+	if errRedisParts == nil && len(l1Participants) > 0 {
+		participantIDs = l1Participants
+		recipientIDs = make([]int64, 0, len(participantIDs))
+		for _, pid := range participantIDs {
+			if pid != senderID {
+				recipientIDs = append(recipientIDs, pid)
+			}
+		}
+
+		if len(recipientIDs) > 0 {
+			memberUserIDs = make([]int64, 0, len(recipientIDs))
+			memberEnds = make([]int, 0, len(recipientIDs))
+			hitFlags := make([]bool, len(recipientIDs))
+
+			errPacked := redis.ConvMembers.MGetCompositeInt64Packed(ctx, conversationID, recipientIDs, func(idx int, raw []byte) {
+				var m lite_models.MemberLiteRequest
+				if errDec := lite_models.DecodeMemberLiteMsgPack(raw, &m); errDec == nil && m.ConversationID != 0 {
+					m.UnreadCount += unreadDelta
+					slab = lite_models.AppendMemberLiteMsgPack(slab, &m)
+					memberUserIDs = append(memberUserIDs, recipientIDs[idx])
+					memberEnds = append(memberEnds, len(slab))
+					hitFlags[idx] = true
+				}
+			})
+
+			var missingRecipientIDs []int64
+			if errPacked != nil {
+				missingRecipientIDs = recipientIDs
+			} else {
+				for i, rid := range recipientIDs {
+					if !hitFlags[i] {
+						missingRecipientIDs = append(missingRecipientIDs, rid)
 					}
-					memberLiteRequest := lite_models.MemberLiteRequest{
-						ConversationID:    pgMemberRecord.ConversationID,
-						UserID:            pgMemberRecord.UserID,
-						Role:              pgMemberRecord.Role,
-						Settings:          service.ToMemberSettingsLite(pgMemberRecord.Settings),
-						FrozenMessageID:   pgMemberRecord.FrozenMessageID,
-						LastReadMessageID: pgMemberRecord.LastReadMessageID,
-						UnreadCount:       pgMemberRecord.UnreadCount + 1,
-						JoinedAt:          pgMemberRecord.JoinedAt,
+				}
+			}
+
+			// Fallback L2 Mongo puis L3 Postgres uniquement pour les destinataires manquants en L1.
+			if len(missingRecipientIDs) > 0 {
+				var stillMissing []int64
+				mongoMembers, errMongoBatch := mongo.MongoLoadMembersLiteByIDsBatch(ctx, conversationID, missingRecipientIDs)
+				if errMongoBatch == nil && len(mongoMembers) > 0 {
+					foundInMongo := make(map[int64]struct{}, len(mongoMembers))
+					for i := range mongoMembers {
+						m := &mongoMembers[i]
+						m.UnreadCount += unreadDelta
+						slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+						memberUserIDs = append(memberUserIDs, m.UserID)
+						memberEnds = append(memberEnds, len(slab))
+						foundInMongo[m.UserID] = struct{}{}
 					}
-					updatedMembers = append(updatedMembers, redis.MemberSpeedCacheWrite{
-						ConversationID: conversationID,
-						UserID:         recipientID,
-						Data:           memberLiteRequest,
-					})
+					if len(foundInMongo) < len(missingRecipientIDs) {
+						stillMissing = make([]int64, 0, len(missingRecipientIDs)-len(foundInMongo))
+						for _, rid := range missingRecipientIDs {
+							if _, ok := foundInMongo[rid]; !ok {
+								stillMissing = append(stillMissing, rid)
+							}
+						}
+					}
+				} else {
+					stillMissing = missingRecipientIDs
+				}
+
+				if len(stillMissing) > 0 {
+					pgMembers, errPgBatch := postgres.FuncLoadMembersLiteByIDsBatch(ctx, conversationID, stillMissing)
+					if errPgBatch != nil {
+						numan_log.Warn(ctx).Err(errPgBatch).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_members_l3_batch_fallback_failed")
+					} else {
+						for i := range pgMembers {
+							m := &pgMembers[i]
+							m.UnreadCount += unreadDelta
+							slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+							memberUserIDs = append(memberUserIDs, m.UserID)
+							memberEnds = append(memberEnds, len(slab))
+						}
+					}
+				}
+			}
+		}
+	} else {
+		// Cache Miss L1 ConvParticipants -> L2 MongoDB d'abord, puis L3 PostgreSQL.
+		mongoParts, mongoRecipients, errMongoActive := mongo.MongoLoadActiveMembersLiteByConvID(ctx, conversationID, senderID)
+		if errMongoActive == nil && len(mongoParts) > 0 {
+			participantIDs = mongoParts
+			rehydrateParticipants = true
+			recipientIDs = make([]int64, 0, len(mongoRecipients))
+			memberUserIDs = make([]int64, 0, len(mongoRecipients))
+			memberEnds = make([]int, 0, len(mongoRecipients))
+			for i := range mongoRecipients {
+				m := &mongoRecipients[i]
+				recipientIDs = append(recipientIDs, m.UserID)
+				m.UnreadCount += unreadDelta
+				slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+				memberUserIDs = append(memberUserIDs, m.UserID)
+				memberEnds = append(memberEnds, len(slab))
+			}
+		} else {
+			postgresParticipantIDs, errPg := postgres.FuncGetConversationParticipantIDs(ctx, conversationID)
+			if errPg != nil {
+				numan_log.Warn(ctx).Err(errPg).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_participants_l3_fallback_failed")
+			} else if len(postgresParticipantIDs) > 0 {
+				participantIDs = postgresParticipantIDs
+				rehydrateParticipants = true
+				recipientIDs = make([]int64, 0, len(participantIDs))
+				for _, pid := range participantIDs {
+					if pid != senderID {
+						recipientIDs = append(recipientIDs, pid)
+					}
+				}
+				if len(recipientIDs) > 0 {
+					pgMembers, errPgBatch := postgres.FuncLoadMembersLiteByIDsBatch(ctx, conversationID, recipientIDs)
+					if errPgBatch != nil {
+						numan_log.Warn(ctx).Err(errPgBatch).Dep(numan_log.DepPostgres).ConversationID(conversationID).Msg("conv_members_l3_batch_fallback_failed")
+					} else {
+						memberUserIDs = make([]int64, 0, len(pgMembers))
+						memberEnds = make([]int, 0, len(pgMembers))
+						for i := range pgMembers {
+							m := &pgMembers[i]
+							m.UnreadCount += unreadDelta
+							slab = lite_models.AppendMemberLiteMsgPack(slab, m)
+							memberUserIDs = append(memberUserIDs, m.UserID)
+							memberEnds = append(memberEnds, len(slab))
+						}
+					}
 				}
 			}
 		}
 	}
 
-	// B. Écriture batchée L1 en 1 RTT : UserInbox ZAddWithCap + InboxActivity + ConvMembers
-	if len(participantIDs) > 0 || len(updatedMembers) > 0 {
+	// 3. ÉCRITURE BATCHÉE L1 EN 1 RTT (EVALSHA Standalone/Sentinel ou Pipeline Cluster) :
+	//    ConvMeta + ConvParticipants (si réhydraté) + UserInbox ZAddWithCap + InboxActivity + ConvMembers
+	if len(convMetaRaw) > 0 || len(participantIDs) > 0 || len(memberUserIDs) > 0 {
 		nowMs := domain.NowMillis()
-		if errPipe := redis.ExecSpeedCacheNewMessagePipeline(ctx, conversationID, participantIDs, messageID, variables.MaxZsetInbox, nowMs, updatedMembers); errPipe != nil {
+		if errPipe := redis.ExecSpeedCacheNewMessageRawBatch(
+			ctx, conversationID, convMetaRaw, rehydrateParticipants,
+			participantIDs, messageID, variables.MaxZsetInbox, nowMs,
+			memberUserIDs, slab, memberEnds,
+		); errPipe != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeCacheError,
@@ -372,7 +593,122 @@ func ProcessNewMessageInSpeedCache(ctx context.Context, messageID int64, convers
 		}
 	}
 
-	return notifiedUserIDs, nil
+	return recipientIDs, nil
+}
+
+// IndexNewConversationInSpeedCache indexe en 1 RTT L1 une nouvelle conversation (ConvMeta + ConvParticipants
+// + ConvMembers + UserInbox si lastMessageID > 0 + InboxActivity).
+func IndexNewConversationInSpeedCache(
+	ctx context.Context,
+	conv conversation_models.ConversationPayload,
+	members []lite_models.MemberLiteRequest,
+	callerID int64,
+) (int64, error) {
+	convLite := service.ToConvLiteRequest(conv)
+	writes := make([]redis.MemberSpeedCacheWrite, len(members))
+	for i := range members {
+		writes[i] = redis.MemberSpeedCacheWrite{
+			ConversationID: members[i].ConversationID,
+			UserID:         members[i].UserID,
+			Role:           members[i].Role,
+			Data:           members[i],
+		}
+	}
+	nowMs := domain.NowMillis()
+	if err := redis.ExecIndexNewConversationPipeline(ctx, conv.ID, convLite, writes, conv.LastMessageID, variables.MaxZsetInbox, callerID, nowMs); err != nil {
+		return -1, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible d'indexer la nouvelle conversation dans le cache.",
+			err,
+		)
+	}
+	return nowMs, nil
+}
+
+// MemberMutationWriteOpts décrit la mise à jour L1 + Write-Behind d'une mutation de membre
+// regroupée en 1 RTT CoreClient (et ObjectClient si même instance Redis).
+type MemberMutationWriteOpts struct {
+	MemberPayload             member_models.MemberPayload
+	MemberLite                lite_models.MemberLiteRequest
+	UpdateParticipants        bool
+	Active                    bool
+	SpeedCommunityDelta       int // +1 ou -1 si le statut actif a changé
+	RemovePublicComm          bool
+	AddPublicComm             bool
+	InboxActivityUserID       int64
+	TargetInboxActivityUserID int64
+	Enqueue                   *redis.EnqueueItem
+	WorkerQueueKey            string
+	WorkerQueuePayload        []byte
+	WriteObjectMember         bool
+}
+
+// MemberMutationWriteResult regroupe le timestamp InboxActivity et les résultats d'exécution.
+type MemberMutationWriteResult struct {
+	NowMs             int64
+	WroteObjectMember bool
+	EnqueueErr        error
+	SpeedCacheErr     error
+	PublicCommErr     error
+	InboxActivityErr  error
+	ObjectMemberErr   error
+}
+
+// ApplyMemberMutationCoreCacheAndEnqueue exécute en 1 RTT CoreClient la mise à jour Speed Cache du membre,
+// l'index communautaire, InboxActivity, la mise en file Write-Behind EnqueueDB et (si même client)
+// l'Object Cache Members, puis applique le delta SpeedCommunity uniquement si la communauté est en L1.
+func ApplyMemberMutationCoreCacheAndEnqueue(ctx context.Context, opts MemberMutationWriteOpts) (MemberMutationWriteResult, error) {
+	var stackBuf [256]byte
+	memberLiteRaw := lite_models.AppendMemberLiteMsgPack(stackBuf[:0], &opts.MemberLite)
+
+	var objData any
+	if opts.WriteObjectMember {
+		objData = opts.MemberPayload
+	}
+
+	pipeRes, err := redis.ExecMemberUpdateAndEnqueuePipeline(ctx, redis.MemberUpdateAndEnqueueOpts{
+		ConversationID:            opts.MemberLite.ConversationID,
+		UserID:                    opts.MemberLite.UserID,
+		MemberLiteRaw:             memberLiteRaw,
+		UpdateParticipants:        opts.UpdateParticipants,
+		Active:                    opts.Active,
+		InboxActivityUserID:       opts.InboxActivityUserID,
+		TargetInboxActivityUserID: opts.TargetInboxActivityUserID,
+		RemovePublicComm:          opts.RemovePublicComm,
+		AddPublicComm:             opts.AddPublicComm,
+		FetchSpeedCommunity:       opts.SpeedCommunityDelta != 0,
+		Enqueue:                   opts.Enqueue,
+		WorkerQueueKey:            opts.WorkerQueueKey,
+		WorkerQueuePayload:        opts.WorkerQueuePayload,
+		ObjectMemberData:          objData,
+	})
+	if err != nil {
+		return MemberMutationWriteResult{NowMs: pipeRes.NowMs, EnqueueErr: pipeRes.EnqueueErr}, err
+	}
+
+	if opts.SpeedCommunityDelta != 0 && pipeRes.SpeedCommFound && len(pipeRes.SpeedCommRaw) > 0 {
+		var commLite lite_models.CommunityLiteRequest
+		if errUn := redis.UnmarshalMsgPackString(pipeRes.SpeedCommRaw, &commLite); errUn == nil && commLite.ID != 0 {
+			commLite.MemberCount += opts.SpeedCommunityDelta
+			if commLite.MemberCount < 0 {
+				commLite.MemberCount = 0
+			}
+			if errSet := redis.SpeedCommunity.SetObjectInt64(ctx, commLite.ID, commLite); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(opts.MemberLite.ConversationID).Msg("speed_community_member_count_update_failed")
+			}
+		}
+	}
+
+	return MemberMutationWriteResult{
+		NowMs:             pipeRes.NowMs,
+		WroteObjectMember: pipeRes.WroteObjectMember,
+		EnqueueErr:        pipeRes.EnqueueErr,
+		SpeedCacheErr:     pipeRes.SpeedCacheErr,
+		PublicCommErr:     pipeRes.PublicCommErr,
+		InboxActivityErr:  pipeRes.InboxActivityErr,
+		ObjectMemberErr:   pipeRes.ObjectMemberErr,
+	}, nil
 }
 
 // AddMemberToSpeedCache indexe un nouveau membre dans le cache de messagerie L1.
@@ -415,6 +751,7 @@ func AddMembersToSpeedCacheForType(ctx context.Context, convID int64, convType i
 		writes[i] = redis.MemberSpeedCacheWrite{
 			ConversationID: members[i].ConversationID,
 			UserID:         members[i].UserID,
+			Role:           members[i].Role,
 			Data:           members[i],
 		}
 		if members[i].Role >= 0 {
@@ -542,6 +879,7 @@ func RehydrateConversationWithMembersInSpeedCache(ctx context.Context, fullConve
 		writes[i] = redis.MemberSpeedCacheWrite{
 			ConversationID: m.ConversationID,
 			UserID:         m.UserID,
+			Role:           m.Role,
 			Data: lite_models.MemberLiteRequest{
 				ConversationID:    m.ConversationID,
 				UserID:            m.UserID,
@@ -619,26 +957,34 @@ func seedMessagingSpeedCache(ctx context.Context) error {
 				err,
 			)
 		}
-		err = redis.ConvParticipants.SAdd(ctx, activeMemberRecord.Member.ConversationID, activeMemberRecord.Member.UserID)
-		if err != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible d'initialiser les participants dans le cache.",
-				err,
-			)
-		}
-
-		if activeMemberRecord.LastMessageID.Valid && activeMemberRecord.LastMessageID.Int64 > 0 {
-			err = redis.UserInbox.ZAddWithCap(ctx, activeMemberRecord.Member.UserID, float64(activeMemberRecord.LastMessageID.Int64), activeMemberRecord.Member.ConversationID, 100)
+		if activeMemberRecord.Member.Role >= 0 {
+			err = redis.ConvParticipants.SAdd(ctx, activeMemberRecord.Member.ConversationID, activeMemberRecord.Member.UserID)
 			if err != nil {
 				return numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
-					"Impossible d'initialiser l'inbox de l'utilisateur dans le cache.",
+					"Impossible d'initialiser les participants dans le cache.",
 					err,
 				)
 			}
+
+			if activeMemberRecord.LastMessageID.Valid && activeMemberRecord.LastMessageID.Int64 > 0 {
+				err = redis.UserInbox.ZAddWithCap(ctx, activeMemberRecord.Member.UserID, float64(activeMemberRecord.LastMessageID.Int64), activeMemberRecord.Member.ConversationID, 100)
+				if err != nil {
+					return numan_error.NewAppError(
+						http.StatusInternalServerError,
+						numan_error.CodeCacheError,
+						"Impossible d'initialiser l'inbox de l'utilisateur dans le cache.",
+						err,
+					)
+				}
+			}
+		}
+	}
+
+	if redis.SystemReadiness != nil && redis.SystemReadiness.IsReady() {
+		if errReady := redis.SystemReadiness.SetPrimitive(ctx, "conv_participants", "1"); errReady != nil {
+			numan_log.Warn(ctx).Err(errReady).Dep(numan_log.DepRedis).Msg("conv_participants_readiness_mark_failed")
 		}
 	}
 

@@ -69,9 +69,9 @@ func (p *SignUpInput) Validate() error {
 	if !isEightDigits(p.Birthdate) {
 		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format de date de naissance invalide (attendu: JJMMAAAA).", nil)
 	}
-	parsedBirthdate, err := time.Parse("02012006", p.Birthdate)
-	if err != nil {
-		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Date de naissance invalide (attendu: JJMMAAAA).", err)
+	parsedBirthdate, okBirthdate := ParseBirthdateDDMMYYYY(p.Birthdate)
+	if !okBirthdate {
+		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Date de naissance invalide (attendu: JJMMAAAA).", nil)
 	}
 	age := int(domain.NowTime().Sub(parsedBirthdate).Hours() / 24 / 365)
 	if age < 13 || age > 120 {
@@ -148,15 +148,94 @@ func isValidUsername(u string) bool {
 }
 
 func isValidEmail(email string) bool {
-	if email == "" || len(email) > 100 || strings.ContainsAny(email, " \t\r\n<>") {
+	if email == "" || len(email) > 100 {
 		return false
 	}
+	at := -1
+	for i := 0; i < len(email); i++ {
+		c := email[i]
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '<' || c == '>' {
+			return false
+		}
+		if c == '@' {
+			if at >= 0 {
+				return false
+			}
+			at = i
+		}
+	}
+	if at <= 0 || at >= len(email)-1 {
+		return false
+	}
+	local := email[:at]
+	domainPart := email[at+1:]
+	if domainPart[0] == '.' || domainPart[len(domainPart)-1] == '.' || strings.IndexByte(domainPart, '.') < 0 {
+		return false
+	}
+
+	// Fast-path sans allocation pour les adresses ASCII standard (99.9%+ des cas).
+	if isSimpleASCIIEmail(local, domainPart) {
+		return true
+	}
+
 	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email {
+	return err == nil && addr.Address == email
+}
+
+func isSimpleASCIIEmail(local, domainPart string) bool {
+	if local[0] == '.' || local[len(local)-1] == '.' {
 		return false
 	}
-	parts := strings.Split(email, "@")
-	return len(parts) == 2 && parts[0] != "" && strings.Contains(parts[1], ".") && !strings.HasPrefix(parts[1], ".") && !strings.HasSuffix(parts[1], ".")
+	prevDot := false
+	for i := 0; i < len(local); i++ {
+		c := local[i]
+		if c == '.' {
+			if prevDot {
+				return false
+			}
+			prevDot = true
+			continue
+		}
+		prevDot = false
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '-' || c == '+') {
+			return false
+		}
+	}
+	prevDot = false
+	for i := 0; i < len(domainPart); i++ {
+		c := domainPart[i]
+		if c == '.' {
+			if prevDot {
+				return false
+			}
+			prevDot = true
+			continue
+		}
+		prevDot = false
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseBirthdateDDMMYYYY parse une date de naissance au format strict JJMMAAAA en UTC sans allocation.
+func ParseBirthdateDDMMYYYY(s string) (time.Time, bool) {
+	if !isEightDigits(s) {
+		return time.Time{}, false
+	}
+	day := int(s[0]-'0')*10 + int(s[1]-'0')
+	month := int(s[2]-'0')*10 + int(s[3]-'0')
+	year := int(s[4]-'0')*1000 + int(s[5]-'0')*100 + int(s[6]-'0')*10 + int(s[7]-'0')
+	if month < 1 || month > 12 || day < 1 || day > 31 {
+		return time.Time{}, false
+	}
+	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	if t.Year() != year || int(t.Month()) != month || t.Day() != day {
+		return time.Time{}, false
+	}
+	return t, true
 }
 
 func isValidE164(phone string) bool {

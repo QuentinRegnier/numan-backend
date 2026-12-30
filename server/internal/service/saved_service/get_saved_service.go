@@ -2,6 +2,7 @@ package saved_service
 
 import (
 	"context"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
@@ -32,6 +33,8 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 		input.Limit = 50
 	}
 	var targetPostIDs []int64
+	var zsetHealItems []redis.ZAddItem
+	var zsetHealLogMsg string
 
 	// ── ÉTAPE 1 : TENTATIVE L1 (RAM REDIS ZSET) ─────────────────────────────
 
@@ -45,7 +48,7 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 
 		if errMongo == nil && len(savedPayloadsFromMongo) > 0 {
 			targetPostIDs = make([]int64, 0, len(savedPayloadsFromMongo))
-			zsetHealItems := make([]redis.ZAddItem, 0, len(savedPayloadsFromMongo))
+			zsetHealItems = make([]redis.ZAddItem, 0, len(savedPayloadsFromMongo))
 			for _, savedPayload := range savedPayloadsFromMongo {
 				targetPostIDs = append(targetPostIDs, savedPayload.PostID)
 				zsetHealItems = append(zsetHealItems, redis.ZAddItem{
@@ -53,11 +56,7 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 					Member: savedPayload.PostID,
 				})
 			}
-
-			// AUTO-GUÉRISON L1 (ZSET en 1 seul RTT)
-			if errRehydrate := object_cache_service.AddSavedToZSETBatch(ctx, callerID, zsetHealItems); errRehydrate != nil {
-				numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l2_failed")
-			}
+			zsetHealLogMsg = "saved_zset_l1_heal_from_l2_failed"
 		} else {
 
 			// ── ÉTAPE 3 : FALLBACK ABSOLU L3 (POSTGRESQL COLD STORAGE) ──────
@@ -69,7 +68,7 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 
 			if len(savedPayloadsFromPostgres) > 0 {
 				targetPostIDs = make([]int64, 0, len(savedPayloadsFromPostgres))
-				zsetHealItems := make([]redis.ZAddItem, 0, len(savedPayloadsFromPostgres))
+				zsetHealItems = make([]redis.ZAddItem, 0, len(savedPayloadsFromPostgres))
 				l2HealItems := make([]redis.EnqueueItem, 0, len(savedPayloadsFromPostgres))
 				for _, savedPayload := range savedPayloadsFromPostgres {
 					targetPostIDs = append(targetPostIDs, savedPayload.PostID)
@@ -88,11 +87,7 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 						Target:       redis.TargetMongo,
 					})
 				}
-
-				// AUTO-GUÉRISON L1 (Synchrone en RAM en 1 seul RTT)
-				if errRehydrate := object_cache_service.AddSavedToZSETBatch(ctx, callerID, zsetHealItems); errRehydrate != nil {
-					numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg("saved_zset_l1_heal_from_l3_failed")
-				}
+				zsetHealLogMsg = "saved_zset_l1_heal_from_l3_failed"
 
 				// AUTO-GUÉRISON L2 (Asynchrone en un seul batch via Workers)
 				go func(items []redis.EnqueueItem) {
@@ -111,7 +106,21 @@ func GetSavedPosts(ctx context.Context, callerID int64, input saved_models.GetSa
 		return []post_models.GetPostOutput{}, nil
 	}
 
-	// ── ÉTAPE 5 : DÉLÉGATION AU POST_SERVICE POUR HYDRATATION MASSIVE ───────
+	// ── ÉTAPE 5 : DÉLÉGATION AU POST_SERVICE + AUTO-GUÉRISON L1 EN PARALLÈLE ─
+	// post_service.GetPosts ne lit jamais redis.Saved ; on chevauche donc le RTT
+	// AddSavedToZSETBatch avec l'hydratation des posts, tout en joignant healWG
+	// avant le retour HTTP (garantie 100 % synchrone avant réponse, zéro fuite).
+	var healWG sync.WaitGroup
+	if len(zsetHealItems) > 0 {
+		healWG.Add(1)
+		go func(items []redis.ZAddItem, logMsg string) {
+			defer healWG.Done()
+			if errRehydrate := object_cache_service.AddSavedToZSETBatch(ctx, callerID, items); errRehydrate != nil {
+				numan_log.Warn(ctx).Err(errRehydrate).Dep(numan_log.DepRedis).Action(numan_log.ActionHydrate).Msg(logMsg)
+			}
+		}(zsetHealItems, zsetHealLogMsg)
+	}
+	defer healWG.Wait()
 
 	// On passe la liste d'IDs au pipeline unifié GetPosts qui va s'occuper :
 	// - De vérifier les droits d'accès

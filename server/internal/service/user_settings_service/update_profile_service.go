@@ -146,7 +146,8 @@ func UpdateProfile(ctx context.Context, userID int64, input user_settings_models
 		cuckoo.BroadcastCuckooUpdate(cuckoo.ActionDel, "phone", oldPhone)
 	}
 
-	// ── ÉTAPE 7 : ENVOI NOTIFICATION TEMPS RÉEL (WebSockets) ────────────────
+	// ── ÉTAPE 7 : RÉVISION DE DOMAINE + NOTIFICATION TEMPS RÉEL (NL-11) ─────
+	cache_service.BumpUserDomainRevision(ctx, userID, cache_service.DomainRevProfile, "user")
 
 	if errBroadcast := realtime_service.DistributeToUser(ctx, variables.NotificationProfileUpdated, userPayload, userID); errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Msg("profile_update_ws_broadcast_failed")

@@ -197,9 +197,6 @@ func RecordCommunityMessageActivityAt(ctx context.Context, conversationID int64,
 
 	dateBucket := CommunityRecoDateBucket(at)
 	ttl := variables.CommunityRecoTelemetryTTL
-	if ttl <= 0 {
-		ttl = 8 * 24 * time.Hour
-	}
 
 	if err := redis.RecordCommunityMessageActivityPipeline(
 		ctx,
@@ -233,9 +230,6 @@ func RecordCommunityMemberJoinAt(ctx context.Context, conversationID int64, at t
 
 	dateBucket := CommunityRecoDateBucket(at)
 	ttl := variables.CommunityRecoTelemetryTTL
-	if ttl <= 0 {
-		ttl = 8 * 24 * time.Hour
-	}
 
 	if _, err := redis.CommunityRecoGrowth.HIncrByWithExpireNX(
 		ctx,
@@ -1003,27 +997,43 @@ func GetCommunityMemberCountsBatch(ctx context.Context, conversationIDs []int64)
 
 // GetUsersLiteBatch récupère un lot d'objets UserLiteRequest (dont TrustScore) depuis Redis L1 en O(1) RTT.
 func GetUsersLiteBatch(ctx context.Context, userIDs []int64) (map[int64]lite_models.UserLiteRequest, error) {
-	found := make(map[int64]lite_models.UserLiteRequest, len(userIDs))
 	if len(userIDs) == 0 || !redis.IsReady() || redis.UsersLite == nil {
-		return found, nil
+		return make(map[int64]lite_models.UserLiteRequest), nil
 	}
 
+	var found map[int64]lite_models.UserLiteRequest
 	const chunkSize = 500
 	for start := 0; start < len(userIDs); start += chunkSize {
 		end := start + chunkSize
 		if end > len(userIDs) {
 			end = len(userIDs)
 		}
-		res, err := redis.UsersLite.GetMany(ctx, userIDs[start:end])
+		chunk := userIDs[start:end]
+		raws, okFlags, err := redis.UsersLite.MGetInt64Strings(ctx, chunk)
 		if err != nil {
 			return nil, err
 		}
-		for uid, raw := range res.Found {
+		for i, ok := range okFlags {
+			if !ok || len(raws[i]) == 0 {
+				continue
+			}
+			uid := chunk[i]
+			if found != nil {
+				if _, dup := found[uid]; dup {
+					continue
+				}
+			}
 			var u lite_models.UserLiteRequest
-			if msgpack.Unmarshal(raw, &u) == nil {
+			if redis.UnmarshalMsgPackString(raws[i], &u) == nil {
+				if found == nil {
+					found = make(map[int64]lite_models.UserLiteRequest, len(userIDs))
+				}
 				found[uid] = u
 			}
 		}
+	}
+	if found == nil {
+		return make(map[int64]lite_models.UserLiteRequest), nil
 	}
 	return found, nil
 }

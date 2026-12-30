@@ -1,10 +1,10 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — feed_handlers
-  Date: 2026-12-24T15:50:48+01:00
+  Date: 2026-12-27T12:33:46+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetFeedHandler_ForceFullRegen     | POST /feed/get/force           |       21 |     57438553 |    57.4386 |    6366488 |      41493
-BenchmarkGetFeedHandler_BufferHit          | POST /feed/get                 |      151 |      8106231 |     8.1062 |     767842 |       4985
-BenchmarkGetFeedHandler_ScrollExtension    | POST /feed/get (scroll)        |       33 |     50694327 |    50.6943 |    4830536 |      27170
+BenchmarkGetFeedHandler_ForceFullRegen     | POST /feed/get/force           |        6 |     49422347 |    49.4223 |    4867096 |      25691
+BenchmarkGetFeedHandler_BufferHit          | POST /feed/get                 |       85 |      3568950 |     3.5690 |     686056 |       2311
+BenchmarkGetFeedHandler_ScrollExtension    | POST /feed/get (scroll)        |        5 |     57761583 |    57.7616 |    4686052 |      27261
 ====================================================================================================

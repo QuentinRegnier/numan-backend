@@ -1,31 +1,31 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — billing_handlers
-  Date: 2026-12-24T15:42:01+01:00
+  Date: 2026-12-28T03:01:36+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkQuoteHandler                      | POST /billing/quote            |   392240 |         2865 |     0.0029 |       8577 |         36
-BenchmarkCreateCheckoutHandler             | POST /billing/checkout         |   288002 |         4373 |     0.0044 |       9397 |         42
-BenchmarkGetEntitlementHandler             | GET /billing/entitlement       |   604866 |         1888 |     0.0019 |       6780 |         23
-BenchmarkGetSubscriptionHandler            | GET /billing/subscription      |   572924 |         2053 |     0.0021 |       7974 |         24
-BenchmarkCancelSubscriptionHandler         | POST /billing/subscription/cancel |   490662 |         2475 |     0.0025 |       7983 |         34
-BenchmarkListInvoicesHandler               | POST /billing/invoices/list    |   439634 |         3035 |     0.0030 |       9290 |         35
-BenchmarkDownloadInvoiceHandler            | POST /billing/invoices/download |   427014 |         2586 |     0.0026 |       7878 |         38
-BenchmarkAdminOSSExportHandler             | POST /admin/billing/exports/oss |   510813 |         2588 |     0.0026 |       8096 |         34
-BenchmarkAdminEReportingExportHandler      | POST /admin/billing/exports/ereporting |   490136 |         2447 |     0.0024 |       8144 |         34
-BenchmarkAdminRefundHandler                | POST /admin/billing/refund     |   504808 |         2504 |     0.0025 |       7968 |         34
-BenchmarkAdminUpsertVATRateHandler         | POST /admin/billing/vat-rates/set |   466111 |         2535 |     0.0025 |       8048 |         34
-BenchmarkListPublicPricesHandler           | POST /billing/prices/list      |   539659 |         2311 |     0.0023 |       7872 |         34
-BenchmarkListPublicProductsHandler         | POST /billing/products/list    |   525546 |         2241 |     0.0022 |       7824 |         34
-BenchmarkListPaymentsHandler               | POST /billing/payments/list    |   548035 |         2326 |     0.0023 |       7792 |         34
-BenchmarkListUserOrdersHandler             | POST /billing/orders/list      |   536443 |         2255 |     0.0023 |       7792 |         34
-BenchmarkDownloadCreditNoteHandler         | POST /billing/credit-notes/download |   411154 |         2451 |     0.0025 |       7821 |         36
-BenchmarkAdminUpsertProductHandler         | POST /admin/billing/products/set |   477048 |         2596 |     0.0026 |       8209 |         34
-BenchmarkAdminListProductsHandler          | POST /admin/billing/products/list |   524169 |         2241 |     0.0022 |       7824 |         34
-BenchmarkAdminListOrdersHandler            | POST /admin/billing/orders/list |   472024 |         2367 |     0.0024 |       7792 |         34
-BenchmarkAdminCreatePriceHandler           | POST /admin/billing/prices/create |   436353 |         2875 |     0.0029 |       8594 |         34
-BenchmarkAdminGetPriceHandler              | POST /admin/billing/prices/get |   403282 |         2526 |     0.0025 |       8513 |         34
-BenchmarkAdminUpdatePriceHandler           | PUT /admin/billing/prices/update |   448812 |         2866 |     0.0029 |       8626 |         34
-BenchmarkAdminDeactivatePriceHandler       | POST /admin/billing/prices/deactivate |   452346 |         2536 |     0.0025 |       8465 |         34
-BenchmarkAdminListPricesHandler            | POST /admin/billing/prices/list |   551046 |         2283 |     0.0023 |       7784 |         34
+BenchmarkQuoteHandler                      | POST /billing/quote            |   100498 |         2666 |     0.0027 |       8576 |         36
+BenchmarkCreateCheckoutHandler             | POST /billing/checkout         |    75954 |         4275 |     0.0043 |       9396 |         42
+BenchmarkGetEntitlementHandler             | GET /billing/entitlement       |   127153 |         2148 |     0.0021 |       6780 |         23
+BenchmarkGetSubscriptionHandler            | GET /billing/subscription      |   141412 |         2130 |     0.0021 |       7974 |         24
+BenchmarkCancelSubscriptionHandler         | POST /billing/subscription/cancel |   131646 |         2338 |     0.0023 |       7984 |         34
+BenchmarkListInvoicesHandler               | POST /billing/invoices/list    |   113876 |         2749 |     0.0027 |       9290 |         35
+BenchmarkDownloadInvoiceHandler            | POST /billing/invoices/download |   118662 |         2598 |     0.0026 |       7878 |         38
+BenchmarkAdminOSSExportHandler             | POST /admin/billing/exports/oss |   117286 |         2558 |     0.0026 |       8097 |         34
+BenchmarkAdminEReportingExportHandler      | POST /admin/billing/exports/ereporting |   120358 |         2496 |     0.0025 |       8144 |         34
+BenchmarkAdminRefundHandler                | POST /admin/billing/refund     |   113383 |         2735 |     0.0027 |       7969 |         34
+BenchmarkAdminUpsertVATRateHandler         | POST /admin/billing/vat-rates/set |   119084 |         2599 |     0.0026 |       8049 |         34
+BenchmarkListPublicPricesHandler           | POST /billing/prices/list      |   134534 |         2250 |     0.0022 |       7873 |         34
+BenchmarkListPublicProductsHandler         | POST /billing/products/list    |   139784 |         2230 |     0.0022 |       7823 |         34
+BenchmarkListPaymentsHandler               | POST /billing/payments/list    |   133666 |         2227 |     0.0022 |       7793 |         34
+BenchmarkListUserOrdersHandler             | POST /billing/orders/list      |   136766 |         4586 |     0.0046 |       7792 |         34
+BenchmarkDownloadCreditNoteHandler         | POST /billing/credit-notes/download |    10000 |        28293 |     0.0283 |       7822 |         36
+BenchmarkAdminUpsertProductHandler         | POST /admin/billing/products/set |    61002 |         5658 |     0.0057 |       8209 |         34
+BenchmarkAdminListProductsHandler          | POST /admin/billing/products/list |   118252 |         2400 |     0.0024 |       7825 |         34
+BenchmarkAdminListOrdersHandler            | POST /admin/billing/orders/list |   121561 |         2418 |     0.0024 |       7793 |         34
+BenchmarkAdminCreatePriceHandler           | POST /admin/billing/prices/create |   104859 |         3155 |     0.0032 |       8596 |         34
+BenchmarkAdminGetPriceHandler              | POST /admin/billing/prices/get |    99834 |         4809 |     0.0048 |       8514 |         34
+BenchmarkAdminUpdatePriceHandler           | PUT /admin/billing/prices/update |    99272 |         2916 |     0.0029 |       8626 |         34
+BenchmarkAdminDeactivatePriceHandler       | POST /admin/billing/prices/deactivate |    97244 |         3329 |     0.0033 |       8467 |         34
+BenchmarkAdminListPricesHandler            | POST /admin/billing/prices/list |   123591 |         3074 |     0.0031 |       7784 |         34
 ====================================================================================================
