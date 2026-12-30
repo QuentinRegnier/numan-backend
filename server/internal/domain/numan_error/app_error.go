@@ -273,10 +273,7 @@ func Combine(err1, err2 *AppError) *AppError {
 	combinedErr := errors.Join(err1.Err, err2.Err)
 
 	// 4. Détermination du code HTTP le plus restrictif/critique (ex: 500 l'emporte sur 400)
-	status := err1.HTTPStatus
-	if err2.HTTPStatus > err1.HTTPStatus {
-		status = err2.HTTPStatus
-	}
+	status := max(err2.HTTPStatus, err1.HTTPStatus)
 
 	// 5. Création d'un code métier composite
 	combinedCode := fmt.Sprintf("%s_AND_%s", err1.Code, err2.Code)

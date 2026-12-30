@@ -73,7 +73,7 @@ func stressPostBenchmarks() []test.StressBenchEntry {
 
 func buildUserPosts(ds *test.StressDataset, count int) []post_models.PostPayload {
 	posts := make([]post_models.PostPayload, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		p := ds.Posts[i]
 		p.UserID = ds.PrimaryUserID
 		p.CommentCount = 0
@@ -181,13 +181,13 @@ func runStressGetPost(b *testing.B, mode string) {
 	env.SeedRealDataset(b, ctx, ds)
 
 	posts := make([]post_models.PostPayload, stressPostPoolSize)
-	for i := 0; i < stressPostPoolSize; i++ {
+	for i := range stressPostPoolSize {
 		p := ds.Posts[i]
 		p.CommentCount = 0
 		posts[i] = p
 	}
 	ids := make([]int64, stressPostBatchSize)
-	for i := 0; i < stressPostBatchSize; i++ {
+	for i := range stressPostBatchSize {
 		ids[i] = posts[i].ID
 	}
 

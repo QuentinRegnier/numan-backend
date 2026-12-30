@@ -2,7 +2,8 @@ package message_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"

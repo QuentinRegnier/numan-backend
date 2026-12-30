@@ -37,7 +37,7 @@ func PDQHammingDistance(a, b []byte) int {
 		return -1
 	}
 	dist := 0
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		dist += bits.OnesCount8(a[i] ^ b[i])
 	}
 	return dist
@@ -370,7 +370,7 @@ func executeVisualSearchPipeline(
 		}
 		pdqCutoff += 17 // Inclut une bande review_required pour l'examen humain
 		var afterID int64
-		for page := 0; page < maxPDQScanPagesPerSearch; page++ {
+		for range maxPDQScanPagesPerSearch {
 			rows, errPDQ := postgres.FuncListVisualIndexPDQCandidates(ctx, afterID, 1000)
 			if errPDQ != nil {
 				numan_log.Warn(ctx).Err(errPDQ).Dep(numan_log.DepPostgres).Int64("search_id", sess.SearchID).Msg("visual_search_pdq_scan_failed")

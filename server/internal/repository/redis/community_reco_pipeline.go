@@ -2,9 +2,10 @@ package redis
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"reflect"
 	"strconv"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -20,7 +21,7 @@ func CoreClientIdentity() uintptr {
 		return 0
 	}
 	v := reflect.ValueOf(c)
-	if v.Kind() == reflect.Ptr || v.Kind() == reflect.UnsafePointer {
+	if v.Kind() == reflect.Pointer || v.Kind() == reflect.UnsafePointer {
 		return v.Pointer()
 	}
 	return 0

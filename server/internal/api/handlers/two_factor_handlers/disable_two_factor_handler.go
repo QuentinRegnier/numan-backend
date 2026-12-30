@@ -1,8 +1,9 @@
 package two_factor_handlers
 
 import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

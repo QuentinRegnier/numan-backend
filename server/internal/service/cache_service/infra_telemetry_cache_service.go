@@ -3,11 +3,12 @@ package cache_service
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
 	"sort"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/infra_telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

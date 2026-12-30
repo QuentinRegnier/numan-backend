@@ -2,6 +2,7 @@ package post_service
 
 import (
 	"context"
+	"maps"
 	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"
@@ -120,32 +121,24 @@ func hydratePostsFromMap(ctx context.Context, callerID int64, uniquePostIDs []in
 		wg1              sync.WaitGroup
 	)
 	if len(otherAuthorIDs) > 0 {
-		wg1.Add(1)
-		go func() {
-			defer wg1.Done()
+		wg1.Go(func() {
 			relValues = cache_service.RelationValuesBatch(ctx, otherAuthorIDs, callerID)
-		}()
+		})
 	}
 	if len(candidateAuthorIDs) > 0 {
-		wg1.Add(1)
-		go func() {
-			defer wg1.Done()
+		wg1.Go(func() {
 			authorsIdent, authorsOK = cache_service.GetUsersIdentitySlice(ctx, candidateAuthorIDs)
-		}()
+		})
 	}
 	if len(candidatePostIDs) > 0 {
-		wg1.Add(1)
-		go func() {
-			defer wg1.Done()
+		wg1.Go(func() {
 			repostedMap = cache_service.HasUserRepostedBatch(ctx, candidatePostIDs, callerID)
-		}()
+		})
 	}
 	if len(candidateMediaIDs) > 0 {
-		wg1.Add(1)
-		go func() {
-			defer wg1.Done()
+		wg1.Go(func() {
 			preloadedMediaL1 = media_service.PreloadMediaPayloadsL1(ctx, candidateMediaIDs)
-		}()
+		})
 	}
 	wg1.Wait()
 
@@ -254,17 +247,13 @@ func hydratePostsFromMap(ctx context.Context, callerID int64, uniquePostIDs []in
 		avatarErrs     []error
 		wg2            sync.WaitGroup
 	)
-	wg2.Add(1)
-	go func() {
-		defer wg2.Done()
+	wg2.Go(func() {
 		commentsByPost = comment_service.GetCommentsBatchForVisiblePostsWithAuthors(ctx, callerID, visiblePostIDs, int64(variables.MaxPreviewPostComments), authorsMap)
-	}()
+	})
 	if len(avatarReqs) > 0 {
-		wg2.Add(1)
-		go func() {
-			defer wg2.Done()
+		wg2.Go(func() {
 			avatarViews, avatarErrs = media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
-		}()
+		})
 	}
 	wg2.Wait()
 
@@ -297,9 +286,7 @@ func hydratePostsFromMap(ctx context.Context, callerID int64, uniquePostIDs []in
 		if commentsByPost == nil {
 			commentsByPost = fallbackComments
 		} else {
-			for pid, list := range fallbackComments {
-				commentsByPost[pid] = list
-			}
+			maps.Copy(commentsByPost, fallbackComments)
 		}
 	}
 
@@ -378,11 +365,9 @@ func getSinglePostOutput(ctx context.Context, callerID int64, requestedPostID in
 	)
 	wg.Add(3)
 	if !isCallerAuthor {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			relationState = cache_service.RelationValue(ctx, postPayload.UserID, callerID)
-		}()
+		})
 	}
 	go func() {
 		defer wg.Done()
@@ -398,11 +383,9 @@ func getSinglePostOutput(ctx context.Context, callerID int64, requestedPostID in
 		commentsByPost = comment_service.GetCommentsBatchForVisiblePostsWithAuthors(ctx, callerID, singleID[:], int64(variables.MaxPreviewPostComments), nil)
 	}()
 	if len(postPayload.MediaIDs) > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			signedMediaViews = media_service.FormatMediaViewsCascade(ctx, postPayload.MediaIDs, postPayload.UserID, postPayload.ID, callerID)
-		}()
+		})
 	} else {
 		signedMediaViews = []media_models.MediaView{}
 	}

@@ -414,7 +414,7 @@ func TestTicketLifecycleService_PeerReviewAnonymity(t *testing.T) {
 	require.Error(t, errSelfReview)
 	assert.NotContains(t, errSelfReview.Error(), "998877", "Le message d'erreur ne doit jamais divulguer l'ID réel")
 
-	if appErr, ok := errSelfReview.(*numan_error.AppError); ok {
+	if appErr, ok := numan_error.AsAppError(errSelfReview); ok {
 		errBytes, errM := json.Marshal(appErr)
 		require.NoError(t, errM)
 		assert.NotContains(t, string(errBytes), "998877", "Le corps JSON de l'erreur ne doit jamais contenir l'ID réel")

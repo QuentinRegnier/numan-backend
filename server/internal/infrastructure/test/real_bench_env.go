@@ -3,19 +3,20 @@ package test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	infraMongo "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/mongo"
 	infraPostgres "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
 	infraRedis "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
+	"github.com/goccy/go-json"
 	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -237,13 +238,13 @@ func (e *RealBenchEnv) TruncatePostgres(ctx context.Context) error {
 // ResetAll resets Redis 7, MongoDB 7, and PostgreSQL 16 to a clean state.
 func (e *RealBenchEnv) ResetAll(ctx context.Context) error {
 	if err := e.FlushRedis(ctx); err != nil {
-		return fmt.Errorf("flush redis: %w", err)
+		return numan_error.Errorf("flush redis: %w", err)
 	}
 	if err := e.CleanMongo(ctx); err != nil {
-		return fmt.Errorf("clean mongo: %w", err)
+		return numan_error.Errorf("clean mongo: %w", err)
 	}
 	if err := e.TruncatePostgres(ctx); err != nil {
-		return fmt.Errorf("truncate postgres: %w", err)
+		return numan_error.Errorf("truncate postgres: %w", err)
 	}
 	return nil
 }
@@ -443,7 +444,7 @@ func (e *RealBenchEnv) SeedRealMongo(tb testing.TB, ctx context.Context, ds *Str
 	}
 
 	mediaDocs := make([]any, 0, 50)
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		mid := int64(500000 + i)
 		mediaDocs = append(mediaDocs, bson.D{
 			{Key: "id", Value: mid},
@@ -673,7 +674,7 @@ func (e *RealBenchEnv) SeedRealPostgres(tb testing.TB, ctx context.Context, ds *
 		"id", "owner_id", "storage_path", "visibility", "created_at", "updated_at",
 	))
 	require.NoError(tb, err)
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		mid := int64(500000 + i)
 		_, err = stmtMedia.ExecContext(ctx,
 			mid, ds.PrimaryUserID, fmt.Sprintf("posts/%d.avif", mid),
@@ -693,7 +694,7 @@ func (e *RealBenchEnv) SeedRealPostgres(tb testing.TB, ctx context.Context, ds *
 func (e *RealBenchEnv) SeedRealDataset(tb testing.TB, ctx context.Context, ds *StressDataset) {
 	tb.Helper()
 	var err error
-	for attempt := 0; attempt < 10; attempt++ {
+	for range 10 {
 		if err = e.ResetAll(ctx); err == nil {
 			break
 		}

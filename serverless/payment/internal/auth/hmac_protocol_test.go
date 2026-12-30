@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,7 +191,7 @@ func TestNonceStoreCapacityAndTTLEviction(t *testing.T) {
 		t.Fatalf("second insert: %v", err)
 	}
 	// Third distinct active nonce must fail closed when at capacity.
-	if err := ns.CheckAndRecord("k1:"+strings.Repeat("c", 32), now.Add(1*time.Second)); err != ErrNonceStoreFull {
+	if err := ns.CheckAndRecord("k1:"+strings.Repeat("c", 32), now.Add(1*time.Second)); !errors.Is(err, ErrNonceStoreFull) {
 		t.Fatalf("expected ErrNonceStoreFull, got %v", err)
 	}
 	// After TTL elapses, expired entries are evicted and new inserts succeed.
@@ -240,10 +241,8 @@ func TestVerifierConcurrentReplayProtectionAndMultiReplicaModel(t *testing.T) {
 		replayed  atomic.Int32
 		otherErrs atomic.Int32
 	)
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			req := makeClone()
 			<-start
 			_, authErr := replicaA.VerifyRequest(req, body)
@@ -256,7 +255,7 @@ func TestVerifierConcurrentReplayProtectionAndMultiReplicaModel(t *testing.T) {
 				return
 			}
 			otherErrs.Add(1)
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

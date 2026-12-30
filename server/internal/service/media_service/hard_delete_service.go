@@ -118,10 +118,7 @@ func batchDeleteFromClient(
 	failed map[string]error,
 ) {
 	for start := 0; start < len(keys); start += s3BatchDeleteMaxKeys {
-		end := start + s3BatchDeleteMaxKeys
-		if end > len(keys) {
-			end = len(keys)
-		}
+		end := min(start+s3BatchDeleteMaxKeys, len(keys))
 		chunk := keys[start:end]
 
 		objectsCh := make(chan miniogo.ObjectInfo, len(chunk))

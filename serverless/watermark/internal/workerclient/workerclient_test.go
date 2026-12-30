@@ -95,7 +95,7 @@ func TestCoordinator_NonOverlappingHiLoLeasesAndConcurrentCanonicalResolution(t 
 
 	// Allocate 12 candidate IDs across multiple lease blocks -> strictly unique, non-overlapping.
 	seen := make(map[int64]bool)
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		id, errID := coord.NextCandidateID(ctx)
 		require.NoError(t, errID)
 		assert.False(t, seen[id], "duplicate candidate ID %d", id)
@@ -109,7 +109,7 @@ func TestCoordinator_NonOverlappingHiLoLeasesAndConcurrentCanonicalResolution(t 
 	const workers = 16
 	results := make([]int64, workers)
 	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
@@ -152,7 +152,7 @@ func TestCoordinator_ColdStartLeaseSingleFlight(t *testing.T) {
 	const workers = 16
 	ids := make([]int64, workers)
 	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

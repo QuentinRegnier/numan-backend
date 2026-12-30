@@ -2,8 +2,6 @@ package pkg
 
 import (
 	"bytes"
-	"errors"
-	json "github.com/goccy/go-json"
 	"html"
 	"net/http"
 	"os"
@@ -15,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -134,7 +134,7 @@ func ToMap(in any) (map[string]any, error) {
 	out := make(map[string]any)
 	v := reflect.ValueOf(in)
 
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	if v.Kind() != reflect.Struct {
@@ -360,7 +360,7 @@ var jsonReadBufPool = sync.Pool{
 // (la validation métier est assurée par input.Validate()).
 func BindJSONPooled(c *gin.Context, dest any) error {
 	if c == nil || c.Request == nil || c.Request.Body == nil {
-		return errors.New("request body is nil")
+		return numan_error.New("request body is nil")
 	}
 	buf := jsonReadBufPool.Get().(*bytes.Buffer)
 	buf.Reset()

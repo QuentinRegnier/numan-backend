@@ -25,7 +25,7 @@ type POIView struct {
 }
 
 // ToView convertit un POIPayload et ses médias résolus en POIView.
-func (p POIPayload) ToView(media []media_models.MediaView) POIView {
+func (p *POIPayload) ToView(media []media_models.MediaView) POIView {
 	mediaIDs := p.MediaIDs
 	if mediaIDs == nil {
 		mediaIDs = []int64{}

@@ -159,7 +159,7 @@ func parseMediaLogEntries(t *testing.T, logs string) []map[string]any {
 		return nil
 	}
 	var entries []map[string]any
-	for _, line := range strings.Split(trimmed, "\n") {
+	for line := range strings.SplitSeq(trimmed, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

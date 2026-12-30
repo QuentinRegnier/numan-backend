@@ -40,7 +40,7 @@ func mongoGetMemberInternal(ctx context.Context, convID int64, userID int64, rec
 	filter := bson.M{"conversation_id": convID, "user_id": userID}
 	if Members.DB != nil {
 		if err := Members.DB.Collection(Members.Name).FindOne(ctx, filter).Decode(&mem); err != nil {
-			if err == mongo.ErrNoDocuments {
+			if numan_error.Is(err, mongo.ErrNoDocuments) {
 				return mem, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
 					"Membre introuvable (Storage L2).",

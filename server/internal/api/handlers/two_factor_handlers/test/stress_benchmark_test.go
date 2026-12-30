@@ -31,7 +31,7 @@ const stressPasskeysCount = 20
 func buildStressPasskeyPayloads(userID int64, pub ed25519.PublicKey, now time.Time) []two_factor_models.PasskeyPayload {
 	pubWithPrefix := append([]byte{2}, pub...)
 	payloads := make([]two_factor_models.PasskeyPayload, 0, stressPasskeysCount)
-	for i := 0; i < stressPasskeysCount; i++ {
+	for i := range stressPasskeysCount {
 		id := int64(5000 + i)
 		credID := fmt.Sprintf("cred-stress-%d", i)
 		deviceName := fmt.Sprintf("MacBook-%d", i)

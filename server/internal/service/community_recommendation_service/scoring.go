@@ -194,22 +194,10 @@ func ComputeGlobalScoreWithBreakdown(
 	in community_recommendation_models.CommunityScoreInput,
 	cfg community_recommendation_models.ScoringConfig,
 ) community_recommendation_models.GlobalScoreBreakdown {
-	members := in.MemberCount
-	if members < 0 {
-		members = 0
-	}
-	msgs := in.MsgCount7d
-	if msgs < 0 {
-		msgs = 0
-	}
-	authors := in.UniqueAuthors7d
-	if authors < 0 {
-		authors = 0
-	}
-	growth := in.Growth7d
-	if growth < 0 {
-		growth = 0
-	}
+	members := max(in.MemberCount, 0)
+	msgs := max(in.MsgCount7d, 0)
+	authors := max(in.UniqueAuthors7d, 0)
+	growth := max(in.Growth7d, 0)
 
 	sMembers := math.Log1p(float64(members))
 	sDynamism := math.Sqrt(math.Log1p(float64(msgs)) * math.Log1p(float64(authors)))
@@ -492,10 +480,7 @@ func PaginateCandidates(
 	if offset >= len(assembled) {
 		return []community_recommendation_models.PersonalizedCandidate{}, false
 	}
-	end := offset + limit
-	if end > len(assembled) {
-		end = len(assembled)
-	}
+	end := min(offset+limit, len(assembled))
 	hasMore := end < len(assembled)
 	page := make([]community_recommendation_models.PersonalizedCandidate, end-offset)
 	copy(page, assembled[offset:end])

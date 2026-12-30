@@ -51,7 +51,7 @@ func LoadPaymentIngestKeysFromEnv() map[string][]byte {
 	if rawRing == "" {
 		return keys
 	}
-	for _, entry := range strings.Split(rawRing, ",") {
+	for entry := range strings.SplitSeq(rawRing, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue

@@ -29,7 +29,7 @@ func BenchmarkListArticlesHandler(b *testing.B) {
 	require.NoError(b, object_cache_service.SetMediaInObjectCache(ctx, media_models.MediaPayload{
 		ID: 8201, OwnerID: 9001, StoragePath: "articles/doc.md", Visibility: variables.MediaVisibilityPublic, CreatedAt: now, UpdatedAt: now,
 	}))
-	for i := int64(0); i < 10; i++ {
+	for i := range int64(10) {
 		require.NoError(b, object_cache_service.SetArticleInCache(ctx, article_models.ArticlePayload{
 			ID: 8301 + i, Title: "Article Publié", MarkdownMediaID: 8201,
 			Visibility: variables.ArticleVisibilityPublished, CreatedAt: now + i, UpdatedAt: now + i,

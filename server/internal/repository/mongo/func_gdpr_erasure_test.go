@@ -42,7 +42,7 @@ func TestFuncPurgeUserFromAllL2Collections(t *testing.T) {
 
 		// 12 DeleteMany before Messages + 1 UpdateMany for Messages + 2 DeleteMany after = 15 responses
 		responses := make([]bson.D, 0, 15)
-		for i := 0; i < 12; i++ {
+		for range 12 {
 			responses = append(responses, mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}))
 		}
 		// UpdateMany response for messaging.messages
@@ -50,7 +50,7 @@ func TestFuncPurgeUserFromAllL2Collections(t *testing.T) {
 			bson.E{Key: "n", Value: int32(3)},
 			bson.E{Key: "nModified", Value: int32(3)},
 		))
-		for i := 0; i < 2; i++ {
+		for range 2 {
 			responses = append(responses, mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(2)}))
 		}
 		mt.AddMockResponses(responses...)

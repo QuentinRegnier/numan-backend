@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -527,9 +528,7 @@ func TestPriceCatalog_CrashRecoveryOutboxMultiReplicaConvergenceAndAuditRollback
 			audits: append([]billing_models.PriceAuditEvent(nil), s.audits...),
 			outbox: append([]billing_models.PriceCacheOutboxEvent(nil), s.outbox...),
 		}
-		for k, v := range s.prices {
-			cp.prices[k] = v
-		}
+		maps.Copy(cp.prices, s.prices)
 		return cp
 	}
 

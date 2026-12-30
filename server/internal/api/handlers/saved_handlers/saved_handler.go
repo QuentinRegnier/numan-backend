@@ -1,13 +1,14 @@
 package saved_handlers
 
 import (
+	"net/http"
+
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/saved_service"
 	"github.com/gin-gonic/gin"
-	"net/http"
 )
 
 func bindJSONPooled(c *gin.Context, dst any) error {

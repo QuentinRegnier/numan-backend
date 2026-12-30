@@ -10,7 +10,6 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"net/url"
@@ -18,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -90,8 +91,8 @@ func ParseHMACKeyRing(raw string) (map[string][]byte, error) {
 	}
 
 	ring := make(map[string][]byte)
-	entries := strings.Split(trimmed, ",")
-	for _, entry := range entries {
+	entries := strings.SplitSeq(trimmed, ",")
+	for entry := range entries {
 		part := strings.TrimSpace(entry)
 		if part == "" {
 			continue

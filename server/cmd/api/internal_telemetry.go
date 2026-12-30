@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/admin_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

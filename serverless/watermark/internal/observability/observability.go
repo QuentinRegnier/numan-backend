@@ -254,52 +254,52 @@ func (m *Metrics) Handler() http.Handler {
 			if len(parts) != 2 {
 				continue
 			}
-			fmt.Fprintf(&sb, "numan_watermark_http_requests_total{datacenter=%q,route=%q,status=%q} %d\n", dc, escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_watermark_http_requests_total{datacenter=%q,route=%q,status=%q} %d\n", dc, escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_watermark_auth_failures_total Total rejected capability requests by reason.\n")
 		sb.WriteString("# TYPE numan_watermark_auth_failures_total counter\n")
 		for _, kv := range sortedCounters(&m.authFailures) {
-			fmt.Fprintf(&sb, "numan_watermark_auth_failures_total{datacenter=%q,reason=%q} %d\n", dc, escapeLabel(kv.key), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_watermark_auth_failures_total{datacenter=%q,reason=%q} %d\n", dc, escapeLabel(kv.key), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_watermark_worker_errors_total Total worker-ingest errors by operation.\n")
 		sb.WriteString("# TYPE numan_watermark_worker_errors_total counter\n")
 		for _, kv := range sortedCounters(&m.workerErrors) {
-			fmt.Fprintf(&sb, "numan_watermark_worker_errors_total{datacenter=%q,op=%q} %d\n", dc, escapeLabel(kv.key), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_watermark_worker_errors_total{datacenter=%q,op=%q} %d\n", dc, escapeLabel(kv.key), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_watermark_render_duration_ms_sum Cumulative AVIF watermark render duration in milliseconds.\n")
 		sb.WriteString("# TYPE numan_watermark_render_duration_ms_sum counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_render_duration_ms_sum{datacenter=%q} %d\n", dc, m.renderDuration.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_render_duration_ms_sum{datacenter=%q} %d\n", dc, m.renderDuration.Load())
 
 		sb.WriteString("# HELP numan_watermark_render_total Total AVIF watermark renders completed.\n")
 		sb.WriteString("# TYPE numan_watermark_render_total counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_render_total{datacenter=%q} %d\n", dc, m.renderCount.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_render_total{datacenter=%q} %d\n", dc, m.renderCount.Load())
 
 		sb.WriteString("# HELP numan_watermark_hilo_leases_allocated_total Total HiLo ID leases allocated from local worker-ingest.\n")
 		sb.WriteString("# TYPE numan_watermark_hilo_leases_allocated_total counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_hilo_leases_allocated_total{datacenter=%q} %d\n", dc, m.leaseAllocTotal.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_hilo_leases_allocated_total{datacenter=%q} %d\n", dc, m.leaseAllocTotal.Load())
 
 		sb.WriteString("# HELP numan_watermark_hilo_lease_remaining Remaining candidate IDs in active local HiLo lease.\n")
 		sb.WriteString("# TYPE numan_watermark_hilo_lease_remaining gauge\n")
-		fmt.Fprintf(&sb, "numan_watermark_hilo_lease_remaining{datacenter=%q} %d\n", dc, m.leaseRemaining.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_hilo_lease_remaining{datacenter=%q} %d\n", dc, m.leaseRemaining.Load())
 
 		sb.WriteString("# HELP numan_watermark_canonical_cache_hits_total Canonical delivery ID cache hits.\n")
 		sb.WriteString("# TYPE numan_watermark_canonical_cache_hits_total counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_canonical_cache_hits_total{datacenter=%q} %d\n", dc, m.cacheHits.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_canonical_cache_hits_total{datacenter=%q} %d\n", dc, m.cacheHits.Load())
 
 		sb.WriteString("# HELP numan_watermark_canonical_cache_misses_total Canonical delivery ID cache misses.\n")
 		sb.WriteString("# TYPE numan_watermark_canonical_cache_misses_total counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_canonical_cache_misses_total{datacenter=%q} %d\n", dc, m.cacheMisses.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_canonical_cache_misses_total{datacenter=%q} %d\n", dc, m.cacheMisses.Load())
 
 		sb.WriteString("# HELP numan_watermark_async_events_dropped_total Dropped non-critical post-render events due to full buffer.\n")
 		sb.WriteString("# TYPE numan_watermark_async_events_dropped_total counter\n")
-		fmt.Fprintf(&sb, "numan_watermark_async_events_dropped_total{datacenter=%q} %d\n", dc, m.asyncDropped.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_async_events_dropped_total{datacenter=%q} %d\n", dc, m.asyncDropped.Load())
 
 		sb.WriteString("# HELP numan_watermark_in_flight_requests Current in-flight /process requests.\n")
 		sb.WriteString("# TYPE numan_watermark_in_flight_requests gauge\n")
-		fmt.Fprintf(&sb, "numan_watermark_in_flight_requests{datacenter=%q} %d\n", dc, m.inFlight.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_watermark_in_flight_requests{datacenter=%q} %d\n", dc, m.inFlight.Load())
 
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, sb.String())

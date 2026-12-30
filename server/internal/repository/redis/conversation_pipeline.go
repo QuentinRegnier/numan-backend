@@ -841,7 +841,7 @@ func BatchGetMessageReactionsFlat(ctx context.Context, messageIDs []int64, calle
 					userReactions[idx] = uReact
 					if nPairs > 0 {
 						pairs := make([]string, nPairs)
-						for k := 0; k < nPairs; k++ {
+						for k := range nPairs {
 							pairs[k], _ = res[pos+k].(string)
 						}
 						rawPairs[idx] = pairs

@@ -93,11 +93,9 @@ func TestGatewayRegistryConcurrentReadAndSwitchRace(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// 16 concurrent readers
-	for i := 0; i < 16; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 500; j++ {
+	for range 16 {
+		wg.Go(func() {
+			for j := range 500 {
 				gw, err := reg.Active()
 				if err != nil || gw == nil {
 					t.Errorf("Active() failed: %v", err)
@@ -112,15 +110,15 @@ func TestGatewayRegistryConcurrentReadAndSwitchRace(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	// 4 concurrent writers switching active provider and swapping snapshots
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			for j := 0; j < 200; j++ {
+			for j := range 200 {
 				target := providers[(id+j)%len(providers)]
 				if j%10 == 0 {
 					if err := reg.SwapSnapshot(target, map[string]gateway.PaymentGateway{

@@ -88,7 +88,7 @@ func runVisionComputeSHA256(ctx context.Context, cp scheduler_models.JobCheckpoi
 	}
 
 	const maxChunksPerRun = 5
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}
@@ -124,7 +124,7 @@ func runVisionComputePDQ(ctx context.Context, cp scheduler_models.JobCheckpoint,
 	}
 
 	const maxChunksPerRun = 5
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}
@@ -160,7 +160,7 @@ func runVisionExtractORB(ctx context.Context, cp scheduler_models.JobCheckpoint,
 	}
 
 	const maxChunksPerRun = 4
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}
@@ -196,7 +196,7 @@ func runVisionRebuildVisualIndex(ctx context.Context, cp scheduler_models.JobChe
 	}
 
 	const maxChunksPerRun = 10
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}
@@ -229,7 +229,7 @@ func runVisionVerifyBlobIntegrity(ctx context.Context, cp scheduler_models.JobCh
 	}
 
 	const maxChunksPerRun = 5
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}

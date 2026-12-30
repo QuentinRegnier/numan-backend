@@ -388,10 +388,7 @@ func (s *Service) emitRenderEvent(canonicalID int64, claims *auth.CapabilityClai
 		return
 	}
 	now := s.nowFn().UTC()
-	dur := now.Sub(start).Milliseconds()
-	if dur < 0 {
-		dur = 0
-	}
+	dur := max(now.Sub(start).Milliseconds(), 0)
 	s.coordinator.EmitRenderEventAsync(workerclient.RenderEventRequest{
 		WatermarkID:  canonicalID,
 		MediaID:      claims.MediaID,

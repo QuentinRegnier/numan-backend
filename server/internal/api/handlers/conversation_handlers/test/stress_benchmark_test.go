@@ -327,7 +327,7 @@ func benchStressGetConversationsBatch(b *testing.B, mode string) {
 
 	batchSize := min(stressConvBatchSize, len(ds.Conversations))
 	idStrs := make([]string, 0, batchSize)
-	for i := 0; i < batchSize; i++ {
+	for i := range batchSize {
 		c := ds.Conversations[i]
 		idStrs = append(idStrs, strconv.FormatInt(c.ID, 10))
 		if mode == test.StressModeRedis {

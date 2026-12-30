@@ -70,7 +70,7 @@ func DotProductPortable224(a *[VectorDimension]float32, b *[VectorDimension]floa
 		return 0.0
 	}
 	var sum float64
-	for i := 0; i < VectorDimension; i++ {
+	for i := range VectorDimension {
 		sum += float64(a[i]) * float64(b[i])
 	}
 	if math.IsNaN(sum) || math.IsInf(sum, 0) {
@@ -103,7 +103,7 @@ func IsNonZeroVector224(v []float32) (*[VectorDimension]float32, bool) {
 	}
 	var arr [VectorDimension]float32
 	hasNonZero := false
-	for i := 0; i < VectorDimension; i++ {
+	for i := range VectorDimension {
 		val := v[i]
 		if math.IsNaN(float64(val)) || math.IsInf(float64(val), 0) {
 			return nil, false

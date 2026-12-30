@@ -323,10 +323,7 @@ func GetBytesBatchOnCore(ctx context.Context, fullKeys []string) ([][]byte, erro
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(fullKeys) {
-			end = len(fullKeys)
-		}
+		end := min(start+defaultBatchChunkSize, len(fullKeys))
 		chunk := fullKeys[start:end]
 
 		pipe := core.Pipeline()

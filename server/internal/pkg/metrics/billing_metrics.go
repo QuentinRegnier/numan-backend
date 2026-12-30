@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -183,29 +184,17 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 
 	r.billing.mu.RLock()
 	webhooks := make(map[billingWebhookKey]uint64, len(r.billing.webhooks))
-	for k, v := range r.billing.webhooks {
-		webhooks[k] = v
-	}
+	maps.Copy(webhooks, r.billing.webhooks)
 	checkouts := make(map[billingCheckoutKey]uint64, len(r.billing.checkouts))
-	for k, v := range r.billing.checkouts {
-		checkouts[k] = v
-	}
+	maps.Copy(checkouts, r.billing.checkouts)
 	invoices := make(map[billingInvoiceKey]uint64, len(r.billing.invoices))
-	for k, v := range r.billing.invoices {
-		invoices[k] = v
-	}
+	maps.Copy(invoices, r.billing.invoices)
 	entCache := make(map[string]uint64, len(r.billing.entitlementCache))
-	for k, v := range r.billing.entitlementCache {
-		entCache[k] = v
-	}
+	maps.Copy(entCache, r.billing.entitlementCache)
 	recons := make(map[billingReconKey]uint64, len(r.billing.reconciliation))
-	for k, v := range r.billing.reconciliation {
-		recons[k] = v
-	}
+	maps.Copy(recons, r.billing.reconciliation)
 	alerts := make(map[billingOSSAlertKey]uint64, len(r.billing.ossAlerts))
-	for k, v := range r.billing.ossAlerts {
-		alerts[k] = v
-	}
+	maps.Copy(alerts, r.billing.ossAlerts)
 	r.billing.mu.RUnlock()
 
 	if len(webhooks) > 0 {
@@ -225,7 +214,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_webhooks_total Total canonical billing webhooks ingested.\n")
 		b.WriteString("# TYPE numan_billing_webhooks_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_webhooks_total{provider=\"%s\",event_type=\"%s\",outcome=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_webhooks_total{provider=\"%s\",event_type=\"%s\",outcome=\"%s\"} %d\n",
 				escapeLabelValue(k.provider), escapeLabelValue(k.eventType), escapeLabelValue(k.outcome), webhooks[k])
 		}
 	}
@@ -247,7 +236,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_checkouts_total Total billing checkouts processed.\n")
 		b.WriteString("# TYPE numan_billing_checkouts_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_checkouts_total{provider=\"%s\",mode=\"%s\",outcome=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_checkouts_total{provider=\"%s\",mode=\"%s\",outcome=\"%s\"} %d\n",
 				escapeLabelValue(k.provider), escapeLabelValue(k.mode), escapeLabelValue(k.outcome), checkouts[k])
 		}
 	}
@@ -266,7 +255,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_invoices_total Total billing invoices and credit notes issued or archived.\n")
 		b.WriteString("# TYPE numan_billing_invoices_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_invoices_total{doc_kind=\"%s\",archive_status=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_invoices_total{doc_kind=\"%s\",archive_status=\"%s\"} %d\n",
 				escapeLabelValue(k.docKind), escapeLabelValue(k.archiveStatus), invoices[k])
 		}
 	}
@@ -280,7 +269,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_entitlement_cache_total Total billing entitlement L1/L2/L3 cache operations.\n")
 		b.WriteString("# TYPE numan_billing_entitlement_cache_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_entitlement_cache_total{outcome=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_entitlement_cache_total{outcome=\"%s\"} %d\n",
 				escapeLabelValue(k), entCache[k])
 		}
 	}
@@ -299,7 +288,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_reconciliation_total Total billing reconciliation job executions.\n")
 		b.WriteString("# TYPE numan_billing_reconciliation_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_reconciliation_total{job=\"%s\",outcome=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_reconciliation_total{job=\"%s\",outcome=\"%s\"} %d\n",
 				escapeLabelValue(k.job), escapeLabelValue(k.outcome), recons[k])
 		}
 	}
@@ -318,7 +307,7 @@ func (r *Registry) renderBillingMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_billing_oss_alerts_total Total EU OSS or Swiss VAT fiscal threshold alerts.\n")
 		b.WriteString("# TYPE numan_billing_oss_alerts_total counter\n")
 		for _, k := range keys {
-			fmt.Fprintf(b, "numan_billing_oss_alerts_total{jurisdiction=\"%s\",level=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_billing_oss_alerts_total{jurisdiction=\"%s\",level=\"%s\"} %d\n",
 				escapeLabelValue(k.jurisdiction), escapeLabelValue(k.level), alerts[k])
 		}
 	}

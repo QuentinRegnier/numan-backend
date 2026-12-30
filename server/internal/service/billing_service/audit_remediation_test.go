@@ -344,10 +344,8 @@ func TestAuditRemediation_CreateCheckoutReserveBeforePSPClosesDuplicateRace(t *t
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	var okCount, errCount atomic.Int32
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 4 {
+		wg.Go(func() {
 			<-start
 			_, err := h.svc.CreateCheckout(ctx, 888, "FR", "iphash", "uahash", "alice@numan.test", billing_models.CreateCheckoutRequest{
 				IdempotencyKey:  "idem-race-888",
@@ -369,7 +367,7 @@ func TestAuditRemediation_CreateCheckoutReserveBeforePSPClosesDuplicateRace(t *t
 			} else {
 				errCount.Add(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

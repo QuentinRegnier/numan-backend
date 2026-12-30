@@ -44,7 +44,7 @@ func BenchmarkSyncTelemetryStress(b *testing.B) {
 	postIDs := seedTelemetryPostsL1(b, numPosts)
 
 	events := make([]map[string]any, 0, 25)
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		pid := postIDs[i]
 		if i%4 == 0 {
 			events = append(events, map[string]any{"post_id": pid, "dwell_time_ms": 180})

@@ -2,6 +2,7 @@ package message_service
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -160,13 +161,7 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 					uniqueSenderIDs = append(uniqueSenderIDs, sid)
 				}
 			} else {
-				found := false
-				for _, existing := range uniqueSenderIDs {
-					if existing == sid {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(uniqueSenderIDs, sid)
 				if !found {
 					uniqueSenderIDs = append(uniqueSenderIDs, sid)
 					if len(uniqueSenderIDs) > 8 {
@@ -196,18 +191,14 @@ func GetMessages(ctx context.Context, callerID int64, input message_models.GetMe
 		wgHydrate          sync.WaitGroup
 	)
 
-	wgHydrate.Add(1)
-	go func() {
-		defer wgHydrate.Done()
+	wgHydrate.Go(func() {
 		reactionCountsList, userReactionsList = cache_service.GetMessagesReactionsBatch(ctx, filteredMsgIDs, callerID)
-	}()
+	})
 
 	if len(uniqueSenderIDs) > 0 {
-		wgHydrate.Add(1)
-		go func() {
-			defer wgHydrate.Done()
+		wgHydrate.Go(func() {
 			sendersSlice, sendersOK = cache_service.GetUsersIdentitySlice(ctx, uniqueSenderIDs)
-		}()
+		})
 	}
 	wgHydrate.Wait()
 

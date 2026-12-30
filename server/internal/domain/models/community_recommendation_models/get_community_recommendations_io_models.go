@@ -35,15 +35,18 @@ func (in *GetCommunityRecommendationsInput) Validate() error {
 }
 
 // EffectiveLimit retourne la limite effective (par défaut 20 si 0).
-func (in GetCommunityRecommendationsInput) EffectiveLimit() int {
-	if in.Limit == 0 {
+func (in *GetCommunityRecommendationsInput) EffectiveLimit() int {
+	if in == nil || in.Limit == 0 {
 		return variables.CommunityRecoDefaultLimit
 	}
 	return in.Limit
 }
 
 // EffectiveOffset retourne le décalage effectif (par défaut 0).
-func (in GetCommunityRecommendationsInput) EffectiveOffset() int {
+func (in *GetCommunityRecommendationsInput) EffectiveOffset() int {
+	if in == nil {
+		return 0
+	}
 	return in.Offset
 }
 

@@ -167,6 +167,22 @@ data:
   PAYMENT_HTTP_TIMEOUT_MS: "15000"
   PAYMENT_CLOCK_SKEW_SECONDS: "60"
 ---
+# Strictly isolated ConfigMap consumed ONLY by Deployment/numan-vision-worker.
+# Contains ZERO PostgreSQL, MongoDB, Redis, SMTP, or Cold/Legal-Vault endpoints.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: numan-vision-config
+  namespace: numan
+  labels:
+    app.kubernetes.io/name: numan-vision-config
+    app.kubernetes.io/part-of: numan
+    app.kubernetes.io/component: config
+data:
+  MINIO_ENDPOINT: "minio-hot:9000"
+  MINIO_BUCKET_NAME: "${MINIO_HOT_BUCKET}"
+  MINIO_USE_SSL: "false"
+---
 # Settings used ONLY by the MinIO bootstrap Jobs (04-storage/bucket-init-jobs.yaml).
 # Not injected into the application.
 apiVersion: v1

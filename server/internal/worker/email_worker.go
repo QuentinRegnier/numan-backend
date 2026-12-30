@@ -3,11 +3,12 @@ package worker
 import (
 	"bytes"
 	"context"
-	json "github.com/goccy/go-json"
 	"html/template"
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/email_models"

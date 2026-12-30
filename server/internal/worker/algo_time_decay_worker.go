@@ -48,7 +48,7 @@ func startScoreUpdaterCron(ctx context.Context) {
 	numan_log.Info(ctx).Worker("time_decay").Int("workers_cpu", numWorkers).Msg("time_decay_worker_started")
 
 	// ── ÉTAPE 2 : LANCEMENT DU POOL DE WORKERS (CONSOMMATEURS) ──────────────
-	for i := 0; i < numWorkers; i++ {
+	for range numWorkers {
 		go func() {
 			for {
 				select {

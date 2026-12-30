@@ -6,7 +6,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"io"
 	"math"
 	"net"
@@ -17,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -155,10 +156,10 @@ func SetupTestRedisTB(t testing.TB) *FakeRedisServer {
 }
 
 // Get retourne la valeur d'une clé string stockée dans FakeRedisServer.
-func (srv *FakeRedisServer) Get(key string) (string, error) {
-	srv.mu.RLock()
-	defer srv.mu.RUnlock()
-	val, ok := srv.strings[key]
+func (s *FakeRedisServer) Get(key string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	val, ok := s.strings[key]
 	if !ok {
 		return "", goredis.Nil
 	}
@@ -166,10 +167,10 @@ func (srv *FakeRedisServer) Get(key string) (string, error) {
 }
 
 // HGet retourne la valeur d'un champ d'un hash stocké dans FakeRedisServer.
-func (srv *FakeRedisServer) HGet(key, field string) (string, error) {
-	srv.mu.RLock()
-	defer srv.mu.RUnlock()
-	h, ok := srv.hashes[key]
+func (s *FakeRedisServer) HGet(key, field string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	h, ok := s.hashes[key]
 	if !ok {
 		return "", goredis.Nil
 	}
@@ -181,10 +182,10 @@ func (srv *FakeRedisServer) HGet(key, field string) (string, error) {
 }
 
 // ZScore retourne le score d'un membre ZSET stocké dans FakeRedisServer.
-func (srv *FakeRedisServer) ZScore(key, member string) (float64, error) {
-	srv.mu.RLock()
-	defer srv.mu.RUnlock()
-	zs, ok := srv.zsets[key]
+func (s *FakeRedisServer) ZScore(key, member string) (float64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	zs, ok := s.zsets[key]
 	if !ok {
 		return 0, goredis.Nil
 	}
@@ -196,10 +197,10 @@ func (srv *FakeRedisServer) ZScore(key, member string) (float64, error) {
 }
 
 // LRange retourne une tranche d'une liste stockée dans FakeRedisServer.
-func (srv *FakeRedisServer) LRange(key string, start, stop int64) ([]string, error) {
-	srv.mu.RLock()
-	defer srv.mu.RUnlock()
-	lst := srv.lists[key]
+func (s *FakeRedisServer) LRange(key string, start, stop int64) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	lst := s.lists[key]
 	n := int64(len(lst))
 	if n == 0 {
 		return nil, nil
@@ -710,7 +711,7 @@ func readRESPCommand(r *bufio.Reader) ([]string, error) {
 		return nil, err
 	}
 	args := make([]string, 0, count)
-	for i := 0; i < count; i++ {
+	for range count {
 		szLine, err := r.ReadString('\n')
 		if err != nil {
 			return nil, err
@@ -2212,7 +2213,7 @@ func (s *FakeRedisServer) execEval(args []string) string {
 		if maxSize >= 0 && len(s.zsets[key]) > maxSize {
 			asc := s.sortedZSet(key, false)
 			toRemove := len(asc) - maxSize
-			for i := 0; i < toRemove; i++ {
+			for i := range toRemove {
 				delete(s.zsets[key], asc[i].member)
 			}
 		}
@@ -2274,7 +2275,7 @@ func (s *FakeRedisServer) execEval(args []string) string {
 			return respErr("value is not an integer or out of range")
 		}
 		idx := 1
-		for i := 0; i < setCount; i++ {
+		for range setCount {
 			k, v := argv[idx], argv[idx+1]
 			s.hashes[overridesKey][k] = v
 			idx += 2
@@ -2284,7 +2285,7 @@ func (s *FakeRedisServer) execEval(args []string) string {
 			return respErr("value is not an integer or out of range")
 		}
 		idx++
-		for i := 0; i < delCount; i++ {
+		for range delCount {
 			k := argv[idx]
 			delete(s.hashes[overridesKey], k)
 			idx++
@@ -2539,7 +2540,7 @@ func redisClusterSlot(key string) uint16 {
 	var crc uint16
 	for i := 0; i < len(s); i++ {
 		crc ^= uint16(s[i]) << 8
-		for j := 0; j < 8; j++ {
+		for range 8 {
 			if (crc & 0x8000) != 0 {
 				crc = (crc << 1) ^ 0x1021
 			} else {

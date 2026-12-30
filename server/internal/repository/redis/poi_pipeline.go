@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -35,7 +36,7 @@ func PrefetchPOIAndUserReviewID(ctx context.Context, poiID, userID int64, poiDes
 			return false, 0, false, errDec
 		}
 		poiFound = true
-	} else if poiErr != ErrNotFound {
+	} else if !numan_error.Is(poiErr, ErrNotFound) {
 		return false, 0, false, poiErr
 	}
 
@@ -43,7 +44,7 @@ func PrefetchPOIAndUserReviewID(ctx context.Context, poiID, userID int64, poiDes
 	if idxErr == nil {
 		reviewID = idxVal
 		idxFound = true
-	} else if idxErr != ErrNotFound {
+	} else if !numan_error.Is(idxErr, ErrNotFound) {
 		return poiFound, 0, false, idxErr
 	}
 
@@ -73,7 +74,7 @@ func PrefetchPOIAndReviewZSET(ctx context.Context, poiID int64, offset, limit in
 			return false, nil, nil, errDec
 		}
 		poiFound = true
-	} else if poiErr != ErrNotFound {
+	} else if !numan_error.Is(poiErr, ErrNotFound) {
 		return false, nil, nil, poiErr
 	}
 

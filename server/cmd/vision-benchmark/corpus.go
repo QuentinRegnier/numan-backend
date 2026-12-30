@@ -1,12 +1,13 @@
 package main
 
 import (
-	json "github.com/goccy/go-json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 )

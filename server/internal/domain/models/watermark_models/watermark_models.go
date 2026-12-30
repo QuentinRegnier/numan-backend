@@ -177,9 +177,9 @@ func (in *RenderEventInput) Validate() error {
 
 // RenderEventOutput models the response of POST /internal/watermark/v1/render-events.
 type RenderEventOutput struct {
-	Accepted  bool  `json:"accepted"`
-	Duplicate bool  `json:"duplicate,omitempty"`
-	Queued    bool  `json:"queued"`
+	Accepted  bool `json:"accepted"`
+	Duplicate bool `json:"duplicate,omitempty"`
+	Queued    bool `json:"queued"`
 }
 
 // WatermarkDeliveryRenderEventPayload is the explicit versioned payload placed in Redis QueueDB

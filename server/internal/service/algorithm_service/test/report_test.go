@@ -145,11 +145,8 @@ func writeDatabaseSummaryAndMarkovGraph(rw *reportWriter, ctx context.Context, e
 	rw.Writef("  %-4s | %-6s | %-15s | %-18s | %-16s | %-6s | %-15s | %-6s | %-8s | %s\n",
 		"Rang", "PostID", "Thème(s)", "Archétype", "Auteur", "Âge", "L / C / V", "Dwell", "S(p,t)", "Tags")
 	rw.Write("  -----+--------+-----------------+--------------------+------------------+--------+-----------------+--------+----------+---------------------\n")
-	topN := 30
-	if len(rows) < topN {
-		topN = len(rows)
-	}
-	for idx := 0; idx < topN; idx++ {
+	topN := min(len(rows), 30)
+	for idx := range topN {
 		r := rows[idx]
 		p := r.post.Payload
 		thLabel := r.post.Theme
@@ -177,11 +174,8 @@ func writeDatabaseSummaryAndMarkovGraph(rw *reportWriter, ctx context.Context, e
 	}
 	sort.Slice(lb, func(i, j int) bool { return lb[i].score > lb[j].score })
 	rw.Write("\n  [LEADERBOARD HASHTAGS FR — T(h,t) Top 20]\n  ")
-	lbLim := 20
-	if len(lb) < lbLim {
-		lbLim = len(lb)
-	}
-	for i := 0; i < lbLim; i++ {
+	lbLim := min(len(lb), 20)
+	for i := range lbLim {
 		if i > 0 {
 			rw.Write(" | ")
 		}
@@ -223,11 +217,8 @@ func writeDatabaseSummaryAndMarkovGraph(rw *reportWriter, ctx context.Context, e
 	}
 	sort.Slice(crossEdges, func(i, j int) bool { return crossEdges[i].weight > crossEdges[j].weight })
 	rw.Writef("\n  [GRAPHE DE MARKOV — TOP 25 PONTS INTER-THÈMES APPRIS (%d arêtes inter-thèmes détectées)]\n", len(crossEdges))
-	edgeLim := 25
-	if len(crossEdges) < edgeLim {
-		edgeLim = len(crossEdges)
-	}
-	for i := 0; i < edgeLim; i++ {
+	edgeLim := min(len(crossEdges), 25)
+	for i := range edgeLim {
 		e := crossEdges[i]
 		rw.Writef("  • %-12s (%-9s) <---> %-12s (%-9s) | poids Markov W = %.3f\n",
 			e.fromTag, e.fromTheme, e.toTag, e.toTheme, e.weight)

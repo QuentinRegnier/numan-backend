@@ -128,7 +128,7 @@ func TestCreatePost_ServiceBoundaryValidation(t *testing.T) {
 		t.Fatal("Expected CreatePost to reject visibility 3, but got nil error")
 	}
 
-	appErr, ok := err.(*numan_error.AppError)
+	appErr, ok := numan_error.AsAppError(err)
 	if !ok {
 		t.Fatalf("Expected *numan_error.AppError, got %T", err)
 	}
@@ -151,7 +151,7 @@ func TestUpdatePost_ServiceBoundaryValidation(t *testing.T) {
 		t.Fatal("Expected UpdatePost to reject visibility 3, but got nil error")
 	}
 
-	appErr, ok := err.(*numan_error.AppError)
+	appErr, ok := numan_error.AsAppError(err)
 	if !ok {
 		t.Fatalf("Expected *numan_error.AppError, got %T", err)
 	}
@@ -173,7 +173,7 @@ func TestUpdatePrivacy_ServiceBoundaryValidation(t *testing.T) {
 		t.Fatal("Expected UpdatePrivacy to reject PostVisibilityDefault 3, but got nil error")
 	}
 
-	appErr, ok := err.(*numan_error.AppError)
+	appErr, ok := numan_error.AsAppError(err)
 	if !ok {
 		t.Fatalf("Expected *numan_error.AppError, got %T", err)
 	}

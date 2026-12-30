@@ -2,8 +2,9 @@ package variables_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"sync/atomic"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/variables_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

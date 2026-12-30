@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -307,7 +307,7 @@ func TestBenchmark_FeedHandler_EndToEndLatencyBreakdown(t *testing.T) {
 			Totals:     make([]time.Duration, 0, iters),
 			Sum:        &algorithm_service.FeedTimingBreakdown{},
 		}
-		for i := 0; i < iters; i++ {
+		for range iters {
 			if prepare != nil {
 				prepare()
 			}
@@ -389,7 +389,7 @@ func TestBenchmark_FeedHandler_EndToEndLatencyBreakdown(t *testing.T) {
 	for _, sc := range []*scenarioResult{scForce, scHit, scExt} {
 		sorted := make([]time.Duration, len(sc.Totals))
 		copy(sorted, sc.Totals)
-		sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+		slices.Sort(sorted)
 
 		var totalSum time.Duration
 		for _, d := range sorted {
@@ -397,10 +397,7 @@ func TestBenchmark_FeedHandler_EndToEndLatencyBreakdown(t *testing.T) {
 		}
 		avgTotal := totalSum / time.Duration(sc.Iterations)
 		p50 := sorted[len(sorted)/2]
-		p95Idx := int(math.Ceil(float64(len(sorted))*0.95)) - 1
-		if p95Idx < 0 {
-			p95Idx = 0
-		}
+		p95Idx := max(int(math.Ceil(float64(len(sorted))*0.95))-1, 0)
 		p95 := sorted[p95Idx]
 
 		avg := func(d time.Duration) time.Duration { return d / time.Duration(sc.Iterations) }
@@ -415,10 +412,7 @@ func TestBenchmark_FeedHandler_EndToEndLatencyBreakdown(t *testing.T) {
 		prof := avg(sc.Sum.FeedProfileLookup)
 		dist := avg(sc.Sum.DistributorTotal)
 		hydr := avg(sc.Sum.PostHydration)
-		httpOverhead := avgTotal - prof - dist - hydr
-		if httpOverhead < 0 {
-			httpOverhead = 0
-		}
+		httpOverhead := max(avgTotal-prof-dist-hydr, 0)
 
 		clerk := avg(sc.Sum.ClerkCollect)
 		cashier := avg(sc.Sum.CashierTotal)

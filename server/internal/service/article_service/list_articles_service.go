@@ -43,10 +43,7 @@ func ListArticlesService(ctx context.Context, isAdmin bool, input article_models
 	total := len(filtered)
 	var pageSlice []article_models.ArticlePayload
 	if input.Offset < total {
-		end := input.Offset + input.Limit
-		if end > total {
-			end = total
-		}
+		end := min(input.Offset+input.Limit, total)
 		pageSlice = filtered[input.Offset:end]
 	}
 

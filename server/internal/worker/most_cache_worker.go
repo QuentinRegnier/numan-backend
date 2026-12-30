@@ -3,8 +3,10 @@ package worker
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"regexp"
+	"slices"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -241,12 +243,7 @@ func shouldPromoteIndirectTag(ctx context.Context, postID int64, normTag string,
 }
 
 func containsString(list []string, target string) bool {
-	for _, s := range list {
-		if s == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, target)
 }
 
 // ============================================================================

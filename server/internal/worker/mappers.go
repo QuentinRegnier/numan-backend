@@ -2,8 +2,9 @@ package worker
 
 import (
 	"fmt"
-	json "github.com/goccy/go-json"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"

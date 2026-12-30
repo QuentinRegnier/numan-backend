@@ -278,10 +278,7 @@ func GenerateUserRecommendations(ctx context.Context, targetUserID int64) error 
 		return cache_service.PublishUserRecommendationLists(ctx, targetUserID, nil, nil, nil, nil)
 	}
 
-	targetLang := targetSettings.DisplayAndContent.Language
-	if targetLang < 0 {
-		targetLang = 0
-	}
+	targetLang := max(targetSettings.DisplayAndContent.Language, 0)
 
 	// Récupération en lecture seule du vecteur d'intérêt client [224]float32 (Edge Computing)
 	var targetVector *[VectorDimension]float32

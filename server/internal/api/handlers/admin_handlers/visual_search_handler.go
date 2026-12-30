@@ -1,10 +1,11 @@
 package admin_handlers
 
 import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/vision_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

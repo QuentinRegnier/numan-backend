@@ -204,14 +204,14 @@ func TestSimulation_MultiLangAdaptation(t *testing.T) {
 	assert.InDelta(t, expectedOther, weights[variables.LangES], 1e-6)
 
 	// 25 lectures cognitives (>= 1500ms) en Anglais -> la part EN doit monter nettement
-	for i := 0; i < 25; i++ {
+	for range 25 {
 		weights = telemetry_service.UpdateLangWeightsFromEvent(weights, variables.LangFR, variables.LangEN, true, false)
 	}
 	rw.Writef("  [T1 - Après 25 vues cognitives EN]    %s\n", formatLangWeights(variables.LangFR, weights))
 	assert.Greater(t, weights[variables.LangEN], 0.20, "25 vues cognitives EN doivent augmenter la part EN")
 
 	// 20 lectures cognitives en Espagnol -> profil trilingue FR/EN/ES
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		weights = telemetry_service.UpdateLangWeightsFromEvent(weights, variables.LangFR, variables.LangES, true, false)
 	}
 	rw.Writef("  [T2 - Après 20 vues cognitives ES]    %s\n", formatLangWeights(variables.LangFR, weights))
@@ -219,7 +219,7 @@ func TestSimulation_MultiLangAdaptation(t *testing.T) {
 
 	// 15 ghost-scrolls (< 500ms) sur l'Espagnol -> l'espagnol redescend vers la langue principale
 	esBeforeSkip := weights[variables.LangES]
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		weights = telemetry_service.UpdateLangWeightsFromEvent(weights, variables.LangFR, variables.LangES, false, true)
 	}
 	rw.Writef("  [T3 - Après 15 ghost-scrolls ES]      %s\n", formatLangWeights(variables.LangFR, weights))

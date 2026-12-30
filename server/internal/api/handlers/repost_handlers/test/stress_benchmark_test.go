@@ -41,7 +41,7 @@ func newRepostStressRouter(actorID int64) *gin.Engine {
 func buildRepostSet(ds *test.StressDataset, actorID int64, count int) ([]post_models.PostPayload, []repost_models.RepostPayload) {
 	posts := make([]post_models.PostPayload, count)
 	reposts := make([]repost_models.RepostPayload, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		p := ds.Posts[i]
 		p.CommentCount = 0
 		posts[i] = p

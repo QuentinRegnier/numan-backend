@@ -453,10 +453,10 @@ func decodeAWSChunkedPayload(raw []byte) []byte {
 			return raw
 		}
 		header := string(rest[:lineEnd])
-		semi := strings.IndexByte(header, ';')
+		before, _, ok := strings.Cut(header, ";")
 		sizeHex := header
-		if semi >= 0 {
-			sizeHex = header[:semi]
+		if ok {
+			sizeHex = before
 		}
 		chunkSize, err := strconv.ParseInt(strings.TrimSpace(sizeHex), 16, 64)
 		if err != nil {

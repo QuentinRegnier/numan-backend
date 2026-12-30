@@ -565,7 +565,7 @@ func runStressBulkModerateVisualMatches(b *testing.B, mode string) {
 	srcSHA := strings.Repeat("11", 32)
 
 	mediaIDs := make([]int64, 0, stressVisualCandidatesCount)
-	for i := 0; i < stressVisualCandidatesCount; i++ {
+	for i := range stressVisualCandidatesCount {
 		mediaIDs = append(mediaIDs, int64(1001+i))
 	}
 

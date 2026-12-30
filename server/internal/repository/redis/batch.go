@@ -21,7 +21,7 @@ const defaultBatchChunkSize = 500
 //   - Clés absentes : renvoie nil à l'index correspondant.
 //   - Erreur partielle : retourne immédiatement la première erreur non-Nil rencontrée.
 //   - Annulation de contexte : vérifiée avant chaque lot de taille bornée (defaultBatchChunkSize).
-func mgetKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, keys []string) ([]interface{}, error) {
+func mgetKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, keys []string) ([]any, error) {
 	if client == nil {
 		return nil, ErrNotInitialized
 	}
@@ -37,16 +37,13 @@ func mgetKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, ke
 		return client.MGet(ctx, keys...).Result()
 	}
 
-	values := make([]interface{}, len(keys))
+	values := make([]any, len(keys))
 
 	for start := 0; start < len(keys); start += defaultBatchChunkSize {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(keys) {
-			end = len(keys)
-		}
+		end := min(start+defaultBatchChunkSize, len(keys))
 		chunk := keys[start:end]
 
 		if !isCluster || len(chunk) == 1 {
@@ -121,10 +118,7 @@ func delKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, key
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(uniqueKeys) {
-			end = len(uniqueKeys)
-		}
+		end := min(start+defaultBatchChunkSize, len(uniqueKeys))
 		chunk := uniqueKeys[start:end]
 
 		if !isCluster || len(chunk) == 1 {
@@ -166,10 +160,7 @@ func unlinkKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(uniqueKeys) {
-			end = len(uniqueKeys)
-		}
+		end := min(start+defaultBatchChunkSize, len(uniqueKeys))
 		chunk := uniqueKeys[start:end]
 
 		if !isCluster || len(chunk) == 1 {
@@ -197,7 +188,7 @@ func unlinkKeysClusterSafe(ctx context.Context, client goredis.UniversalClient, 
 }
 
 // MGet lit un lot de clés de la collection dans l'ordre exact des `ids` fournis (Cluster-safe).
-func (c *Collection) MGet(ctx context.Context, ids ...any) ([]interface{}, error) {
+func (c *Collection) MGet(ctx context.Context, ids ...any) ([]any, error) {
 	if err := c.checkReady(); err != nil {
 		return nil, err
 	}
@@ -371,10 +362,7 @@ func (c *Collection) SetManyCompositeInt64(ctx context.Context, a int64, items m
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(encoded) {
-			end = len(encoded)
-		}
+		end := min(start+defaultBatchChunkSize, len(encoded))
 		chunk := encoded[start:end]
 
 		pipe := c.client.Pipeline()
@@ -424,10 +412,7 @@ func (c *Collection) SetMany(ctx context.Context, items map[int64]any) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(encoded) {
-			end = len(encoded)
-		}
+		end := min(start+defaultBatchChunkSize, len(encoded))
 		chunk := encoded[start:end]
 
 		pipe := c.client.Pipeline()
@@ -491,10 +476,7 @@ func (c *Collection) SetManyRawWithTTL(ctx context.Context, items []EncodedInt64
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := min(start+defaultBatchChunkSize, len(items))
 		chunk := items[start:end]
 
 		if !isCluster && len(chunk) > 1 {

@@ -104,11 +104,9 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 			}
 		}()
 	} else {
-		wgInit.Add(1)
-		go func() {
-			defer wgInit.Done()
+		wgInit.Go(func() {
 			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
-		}()
+		})
 	}
 	go func() {
 		defer wgInit.Done()
@@ -216,21 +214,17 @@ func GetProfile(ctx context.Context, callerID int64, input profile_models.GetPro
 		profileOutput.Avatar = selfAvatarView
 	} else {
 		var wgContent sync.WaitGroup
-		wgContent.Add(1)
-		go func() {
-			defer wgContent.Done()
+		wgContent.Go(func() {
 			timelinePostsOutput, errTimeline = post_service.GetUserPosts(ctx, callerID, timelineRequestInput)
-		}()
+		})
 		if userPayload.ProfilePictureID > 0 {
-			wgContent.Add(1)
-			go func() {
-				defer wgContent.Done()
+			wgContent.Go(func() {
 				if avatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, userPayload.ProfilePictureID, targetID, 0, callerID); errMedia == nil {
 					profileOutput.Avatar = avatarView
 				} else {
 					numan_log.Warn(ctx).Err(errMedia).MediaID(userPayload.ProfilePictureID).TargetUserID(targetID).Msg("profile_avatar_view_generate_failed")
 				}
-			}()
+			})
 		}
 		wgContent.Wait()
 	}

@@ -182,27 +182,30 @@ func (p *UpdatePOIInput) Validate() error {
 }
 
 // NormalizeItems extrait la liste unifiée des POIs à mettre à jour depuis UpdatePOIInput.
-func (in UpdatePOIInput) NormalizeItems() []UpdatePOIItemInput {
-	if len(in.POIs) > 0 {
-		return in.POIs
+func (p *UpdatePOIInput) NormalizeItems() []UpdatePOIItemInput {
+	if p == nil {
+		return nil
 	}
-	if in.ID != 0 {
+	if len(p.POIs) > 0 {
+		return p.POIs
+	}
+	if p.ID != 0 {
 		return []UpdatePOIItemInput{
 			{
-				ID:             in.ID,
-				Type:           in.Type,
-				Title:          in.Title,
-				Description:    in.Description,
-				Latitude:       in.Latitude,
-				Longitude:      in.Longitude,
-				Address:        in.Address,
-				Phone:          in.Phone,
-				Website:        in.Website,
-				Rating:         in.Rating,
-				CommentCount:   in.CommentCount,
-				MediaIDs:       in.MediaIDs,
-				GoogleMapsLink: in.GoogleMapsLink,
-				AppleMapsLink:  in.AppleMapsLink,
+				ID:             p.ID,
+				Type:           p.Type,
+				Title:          p.Title,
+				Description:    p.Description,
+				Latitude:       p.Latitude,
+				Longitude:      p.Longitude,
+				Address:        p.Address,
+				Phone:          p.Phone,
+				Website:        p.Website,
+				Rating:         p.Rating,
+				CommentCount:   p.CommentCount,
+				MediaIDs:       p.MediaIDs,
+				GoogleMapsLink: p.GoogleMapsLink,
+				AppleMapsLink:  p.AppleMapsLink,
 			},
 		}
 	}

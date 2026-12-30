@@ -2,6 +2,7 @@ package search_service
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,13 +38,7 @@ func AutocompleteTags(ctx context.Context, input search_models.AutocompleteTagIn
 		return search_models.AutocompleteTagOutput{}, errRedis
 	}
 
-	isExactTagMatch := false
-	for _, tag := range lexicographicTags {
-		if tag == sanitizedQuery {
-			isExactTagMatch = true
-			break
-		}
-	}
+	isExactTagMatch := slices.Contains(lexicographicTags, sanitizedQuery)
 
 	// Fast path lossless : hors match exact page 0, les membres ZSET Redis sont déjà uniques et triés.
 	if !isExactTagMatch || input.Offset != 0 {

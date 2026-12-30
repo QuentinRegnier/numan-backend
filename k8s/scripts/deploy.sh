@@ -42,8 +42,9 @@ bash scripts/validate.sh --out "$OUT"
 # 2. the stamps must describe exactly what is on disk
 meta_hash="$(grep '^hash=' "$OUT/.render.meta" | cut -d= -f2)"
 [ "$(grep '^strict=' "$OUT/.render.meta" | cut -d= -f2)" = 1 ] || die "output was not rendered with --strict"
-[ -f "$OUT/.validated" ] && [ "$(cat "$OUT/.validated")" = "$meta_hash" ] && [ "$(render_hash "$OUT")" = "$meta_hash" ] \
-  || die "rendered output is not validated (stamp mismatch)"
+if ! { [ -f "$OUT/.validated" ] && [ "$(cat "$OUT/.validated")" = "$meta_hash" ] && [ "$(render_hash "$OUT")" = "$meta_hash" ]; }; then
+  die "rendered output is not validated (stamp mismatch)"
+fi
 
 # 3. cluster guard: never deploy to a context other than the configured one
 EXPECTED_CONTEXT="$(read_var KUBE_CONTEXT "$OUT")"
@@ -66,25 +67,30 @@ case "$STACK" in
     if [ "$DRY" = 0 ]; then kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS" >/dev/null; fi
     for s in postgres-credentials mongo-credentials mongo-app-credentials mongo-keyfile redis-credentials numan-app-secrets numan-watermark-secrets \
              minio-hot-root minio-hot-users minio-cold-root minio-cold-users backup-credentials; do
-      kubectl -n "$NS" get secret "$s" >/dev/null 2>&1 || { [ "$DRY" = 1 ] && echo "NOTE: Secret $s missing (dry-run continues)" || die "missing Secret $s -> scripts/create-secrets.sh"; }
+      if ! kubectl -n "$NS" get secret "$s" >/dev/null 2>&1; then
+        if [ "$DRY" = 1 ]; then echo "NOTE: Secret $s missing (dry-run continues)"; else die "missing Secret $s -> scripts/create-secrets.sh"; fi
+      fi
     done;;
   postgres-ha)
     kubectl get crd clusters.postgresql.cnpg.io >/dev/null || die "CloudNativePG Cluster CRD missing: run 'make install-cnpg' first"
     SC_PG="$(read_var STORAGE_CLASS_POSTGRES "$OUT")"
     kubectl get storageclass "$SC_PG" >/dev/null || die "StorageClass '$SC_PG' (STORAGE_CLASS_POSTGRES) does not exist in this cluster"
     if [ "$DRY" = 0 ]; then kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS" >/dev/null; fi
-    kubectl -n "$NS" get secret postgres-cnpg-credentials >/dev/null 2>&1 \
-      || { [ "$DRY" = 1 ] && echo "NOTE: Secret postgres-cnpg-credentials missing (dry-run continues)" || die "missing Secret postgres-cnpg-credentials -> scripts/create-secrets.sh"; };;
+    if ! kubectl -n "$NS" get secret postgres-cnpg-credentials >/dev/null 2>&1; then
+      if [ "$DRY" = 1 ]; then echo "NOTE: Secret postgres-cnpg-credentials missing (dry-run continues)"; else die "missing Secret postgres-cnpg-credentials -> scripts/create-secrets.sh"; fi
+    fi;;
   redis-core-cluster|redis-3tier)
     SC_REDIS="$(read_var STORAGE_CLASS_REDIS "$OUT")"
     kubectl get storageclass "$SC_REDIS" >/dev/null || die "StorageClass '$SC_REDIS' (STORAGE_CLASS_REDIS) does not exist in this cluster"
     if [ "$DRY" = 0 ]; then kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS" >/dev/null; fi
-    kubectl -n "$NS" get secret redis-credentials >/dev/null 2>&1 \
-      || { [ "$DRY" = 1 ] && echo "NOTE: Secret redis-credentials missing (dry-run continues)" || die "missing Secret redis-credentials -> scripts/create-secrets.sh"; };;
+    if ! kubectl -n "$NS" get secret redis-credentials >/dev/null 2>&1; then
+      if [ "$DRY" = 1 ]; then echo "NOTE: Secret redis-credentials missing (dry-run continues)"; else die "missing Secret redis-credentials -> scripts/create-secrets.sh"; fi
+    fi;;
   redis-object-pool|redis-pubsub)
     if [ "$DRY" = 0 ]; then kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS" >/dev/null; fi
-    kubectl -n "$NS" get secret redis-credentials >/dev/null 2>&1 \
-      || { [ "$DRY" = 1 ] && echo "NOTE: Secret redis-credentials missing (dry-run continues)" || die "missing Secret redis-credentials -> scripts/create-secrets.sh"; };;
+    if ! kubectl -n "$NS" get secret redis-credentials >/dev/null 2>&1; then
+      if [ "$DRY" = 1 ]; then echo "NOTE: Secret redis-credentials missing (dry-run continues)"; else die "missing Secret redis-credentials -> scripts/create-secrets.sh"; fi
+    fi;;
   tls)     kubectl get crd clusterissuers.cert-manager.io certificates.cert-manager.io >/dev/null || die "cert-manager CRDs missing: install cert-manager first (README)";;
   admin)   for s in pgadmin-credentials mongo-express-credentials redis-commander-credentials; do kubectl -n "$NS" get secret "$s" >/dev/null 2>&1 || die "missing Secret $s (fill the admin variables in secrets.env and run scripts/create-secrets.sh)"; done;;
   admin-ingress)

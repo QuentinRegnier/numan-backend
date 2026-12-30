@@ -85,8 +85,8 @@ func TestService_EndToEndCapabilityWatermarkAndFailClosed(t *testing.T) {
 
 	// Prepare 128x128 textured colored AVIF in memory.
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
-	for y := 0; y < 128; y++ {
-		for x := 0; x < 128; x++ {
+	for y := range 128 {
+		for x := range 128 {
 			src.SetRGBA(x, y, color.RGBA{
 				R: uint8(190 + (x % 20)),
 				G: uint8(60 + (y % 20)),

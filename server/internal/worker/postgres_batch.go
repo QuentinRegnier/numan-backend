@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"
@@ -1073,35 +1074,35 @@ func bulkDeletePostgres(ctx context.Context, entity redis.EntityType, events []r
 		}
 		return nil
 
-	} else if entity == redis.EntityPOI {
+	}
+	if entity == redis.EntityPOI {
 		query = "SELECT content.func_bulk_soft_delete_pois($1)"
 		if _, errExec := postgres.WriteDB().ExecContext(ctx, query, pq.Array(ids)); errExec != nil {
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Soft Delete POIs & Cascades", errExec)
 		}
 		return nil
-
-	} else if entity == redis.EntityArticle {
+	}
+	if entity == redis.EntityArticle {
 		query = "SELECT content.func_bulk_soft_delete_articles($1)"
 		if _, errExec := postgres.WriteDB().ExecContext(ctx, query, pq.Array(ids)); errExec != nil {
 			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Soft Delete Articles", errExec)
 		}
 		return nil
-
-	} else {
-		parts := strings.SplitN(mapper.TableName(), ".", 2)
-		if len(parts) == 2 {
-			query = "SELECT util.func_bulk_hard_delete($1, $2, $3)"
-			if _, errExec := postgres.WriteDB().ExecContext(ctx, query, parts[0], parts[1], pq.Array(ids)); errExec != nil {
-				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
-			}
-		} else {
-			query = "SELECT util.func_bulk_hard_delete('public', $1, $2)"
-			if _, errExec := postgres.WriteDB().ExecContext(ctx, query, parts[0], pq.Array(ids)); errExec != nil {
-				return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
-			}
-		}
-		return nil
 	}
+
+	parts := strings.SplitN(mapper.TableName(), ".", 2)
+	if len(parts) == 2 {
+		query = "SELECT util.func_bulk_hard_delete($1, $2, $3)"
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, query, parts[0], parts[1], pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
+		}
+	} else {
+		query = "SELECT util.func_bulk_hard_delete('public', $1, $2)"
+		if _, errExec := postgres.WriteDB().ExecContext(ctx, query, parts[0], pq.Array(ids)); errExec != nil {
+			return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeDatabaseError, "Échec Hard Delete Générique", errExec)
+		}
+	}
+	return nil
 }
 
 // ============================================================================

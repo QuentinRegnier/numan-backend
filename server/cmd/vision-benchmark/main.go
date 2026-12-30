@@ -6,11 +6,12 @@ import (
 	"encoding/hex"
 	"flag"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/vision_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/vision_service"
@@ -30,7 +31,7 @@ func main() {
 
 	ds, err := LoadCorpusDataset(*corpusDir, *groundTruth)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Erreur chargement corpus: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "Erreur chargement corpus: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -67,7 +68,7 @@ func main() {
 	searchCli := vision_service.ResolveVisualSearchClient()
 
 	if pdqExt == nil || orbExt == nil || searchCli == nil {
-		fmt.Fprintln(os.Stderr, "Worker vision non configuré. Passez -worker-url http://127.0.0.1:8090 -signing-key <secret> ou utilisez -dry-run.")
+		_, _ = fmt.Fprintln(os.Stderr, "Worker vision non configuré. Passez -worker-url http://127.0.0.1:8090 -signing-key <secret> ou utilisez -dry-run.")
 		os.Exit(2)
 	}
 
@@ -84,7 +85,7 @@ func main() {
 	for _, img := range ds.Images {
 		raw, errRead := os.ReadFile(img.AbsPath)
 		if errRead != nil {
-			fmt.Fprintf(os.Stderr, "Impossible de lire %s: %v\n", img.RelPath, errRead)
+			_, _ = fmt.Fprintf(os.Stderr, "Impossible de lire %s: %v\n", img.RelPath, errRead)
 			continue
 		}
 		sum := sha256.Sum256(raw)
@@ -195,7 +196,7 @@ func main() {
 	}
 
 	if errMk := os.MkdirAll(*outDir, 0o755); errMk != nil {
-		fmt.Fprintf(os.Stderr, "Impossible de créer %s: %v\n", *outDir, errMk)
+		_, _ = fmt.Fprintf(os.Stderr, "Impossible de créer %s: %v\n", *outDir, errMk)
 		os.Exit(1)
 	}
 	jsonBytes, _ := json.MarshalIndent(report, "", "  ")

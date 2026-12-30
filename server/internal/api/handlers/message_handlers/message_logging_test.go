@@ -137,7 +137,7 @@ func assertMsgNoSecretLeaks(t *testing.T, logs string, respBody string, secrets 
 func parseMsgLogEntries(t *testing.T, logs string) []map[string]any {
 	t.Helper()
 	var entries []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
 		if line == "" {
 			continue
 		}

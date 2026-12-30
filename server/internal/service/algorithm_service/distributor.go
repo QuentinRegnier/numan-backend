@@ -3,6 +3,7 @@ package algorithm_service
 import (
 	"context"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
@@ -53,13 +54,7 @@ func mergeFeedRepostContexts(dst map[int64]repost_models.RepostContext, src map[
 			continue
 		}
 		for _, aid := range rc.RepostedByUserIDs {
-			found := false
-			for _, cur := range existing.RepostedByUserIDs {
-				if cur == aid {
-					found = true
-					break
-				}
-			}
+			found := slices.Contains(existing.RepostedByUserIDs, aid)
 			if !found {
 				existing.RepostedByUserIDs = append(existing.RepostedByUserIDs, aid)
 			}
@@ -103,9 +98,7 @@ func WaitPendingAsyncWarmups() {
 // après que le tampon A a déjà été sauvegardé et renvoyé au client sur /force.
 func warmupSecondaryBuffersAsync(parentCtx context.Context, opts RefreshOptions, expectedGeneratedAt time.Time, seedB, seedC int64) {
 	bgBase := WithoutFeedTiming(context.WithoutCancel(parentCtx))
-	asyncWarmupWg.Add(1)
-	go func() {
-		defer asyncWarmupWg.Done()
+	asyncWarmupWg.Go(func() {
 		defer func() {
 			if r := recover(); r != nil {
 				numan_log.Error(bgBase).Interface("panic", r).Int64(numan_log.LogKeyUserID, opts.UserID).Msg("feed_secondary_warmup_panic")
@@ -191,7 +184,7 @@ func warmupSecondaryBuffersAsync(parentCtx context.Context, opts RefreshOptions,
 				numan_log.Warn(bgCtx).Err(errSave).Int64(numan_log.LogKeyUserID, opts.UserID).Msg("feed_secondary_warmup_save_failed")
 			}
 		}
-	}()
+	})
 }
 
 // HandlePullToRefresh gère la consommation du flux, la rotation des paniers et l'amnésie algorithmique.
@@ -247,10 +240,7 @@ func HandlePullToRefreshWithContextAndState(ctx context.Context, opts RefreshOpt
 		activeFeedData := feedState.Feeds[feedState.ActiveFeed]
 		var consumedPostIDs []int64
 		if opts.LastSeenIndex > 0 && len(activeFeedData.PostIDs) > 0 {
-			endIndexForSeen := opts.LastSeenIndex
-			if endIndexForSeen > len(activeFeedData.PostIDs) {
-				endIndexForSeen = len(activeFeedData.PostIDs)
-			}
+			endIndexForSeen := min(opts.LastSeenIndex, len(activeFeedData.PostIDs))
 			consumedPostIDs = append(consumedPostIDs, activeFeedData.PostIDs[0:endIndexForSeen]...)
 		}
 
@@ -489,18 +479,14 @@ func HandlePullToRefreshWithContextAndState(ctx context.Context, opts RefreshOpt
 		// On pioche instantanément le haut du nouveau panier
 		rotatedFeedData := feedState.Feeds[feedState.ActiveFeed]
 		rotatedFeedIDs := rotatedFeedData.PostIDs
-		rotatedEndIndex := opts.FetchCount
-		if rotatedEndIndex > len(rotatedFeedIDs) {
-			rotatedEndIndex = len(rotatedFeedIDs)
-		}
+		rotatedEndIndex := min(opts.FetchCount, len(rotatedFeedIDs))
 		return buildFeedCandidateResults(rotatedFeedIDs[0:rotatedEndIndex], rotatedFeedData.RepostContexts), feedState.ActiveFeed, nil
 	}
 
 	// Renvoi classique du bloc paginé
-	finalEndIndex := opts.LastSeenIndex + opts.FetchCount
-	if finalEndIndex > newTotalPostsInActiveFeed {
-		finalEndIndex = newTotalPostsInActiveFeed // Prévention Out-Of-Bounds
-	}
+	finalEndIndex := min(opts.LastSeenIndex+opts.FetchCount,
+		// Prévention Out-Of-Bounds
+		newTotalPostsInActiveFeed)
 
 	return buildFeedCandidateResults(activeFeedData.PostIDs[opts.LastSeenIndex:finalEndIndex], activeFeedData.RepostContexts), feedState.ActiveFeed, nil
 }

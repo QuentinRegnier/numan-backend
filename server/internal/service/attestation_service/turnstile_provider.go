@@ -2,12 +2,13 @@ package attestation_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"

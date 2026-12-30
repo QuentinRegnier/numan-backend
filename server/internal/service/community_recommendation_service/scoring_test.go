@@ -314,7 +314,7 @@ func BenchmarkPersonalizeAndInjectPins(b *testing.B) {
 	for _, n := range []int{100, 1000, 5000} {
 		candidates := make([]community_recommendation_models.RankedCandidate, n)
 		friendCounts := make(map[int64]int, 50)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			id := int64(10000 + i)
 			candidates[i] = community_recommendation_models.RankedCandidate{
 				ConversationID: id,

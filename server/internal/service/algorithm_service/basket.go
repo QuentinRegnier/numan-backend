@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,13 +147,7 @@ func (basket *candidateBasket) mergeRepostContext(postID, repostID, actorID, rep
 		}
 		return
 	}
-	alreadyListed := false
-	for _, uid := range existing.RepostedByUserIDs {
-		if uid == actorID {
-			alreadyListed = true
-			break
-		}
-	}
+	alreadyListed := slices.Contains(existing.RepostedByUserIDs, actorID)
 	if !alreadyListed {
 		existing.RepostedByUserIDs = append(existing.RepostedByUserIDs, actorID)
 	}
@@ -260,12 +255,6 @@ func (basket *candidateBasket) fetchDeterministicallyFromZSET(ctx context.Contex
 	}
 
 	// 2. Génération des Ranks avec l'ADN du panier
-	// On demande +50% au pipeline pour compenser les doublons potentiels (déjà en panier ou vus)
-	fetchBatchSize := int(float64(targetCount) * 1.5)
-	if fetchBatchSize > int(totalElements) {
-		fetchBatchSize = int(totalElements)
-	}
-
 	successfullyAddedCount := 0
 	attemptedRanksMap := make(map[int64]struct{})
 	maxSafetyAttempts := int(totalElements) * 3

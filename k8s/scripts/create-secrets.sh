@@ -132,7 +132,7 @@ make_secret minio-hot-watermark-ro \
   WATERMARK_S3_ACCESS_KEY=MINIO_HOT_WATERMARK_RO_ACCESS_KEY \
   WATERMARK_S3_SECRET_KEY=MINIO_HOT_WATERMARK_RO_SECRET_KEY
 for t in HOT COLD; do
-  l=$(echo "$t" | tr 'A-Z' 'a-z')
+  l=$(echo "$t" | tr '[:upper:]' '[:lower:]')
   make_secret "minio-$l-root" MINIO_ROOT_USER=MINIO_${t}_ROOT_USER MINIO_ROOT_PASSWORD=MINIO_${t}_ROOT_PASSWORD
   make_secret "minio-$l-users" S3_ACCESS_KEY=MINIO_${t}_APP_ACCESS_KEY S3_SECRET_KEY=MINIO_${t}_APP_SECRET_KEY \
     BACKUP_ACCESS_KEY=MINIO_${t}_BACKUP_ACCESS_KEY BACKUP_SECRET_KEY=MINIO_${t}_BACKUP_SECRET_KEY

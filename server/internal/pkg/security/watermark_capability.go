@@ -7,13 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	json "github.com/goccy/go-json"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -190,7 +191,7 @@ func LoadWatermarkSignerConfigFromEnv() (*WatermarkSignerConfig, error) {
 		rawSecret := strings.TrimSpace(os.Getenv("WATERMARK_CAPABILITY_HMAC_SECRET"))
 		if rawSecret == "" {
 			// Also support key-ring lookup by WATERMARK_CAPABILITY_ACTIVE_KEY_ID.
-			for _, item := range strings.Split(os.Getenv("WATERMARK_CAPABILITY_HMAC_KEYS"), ",") {
+			for item := range strings.SplitSeq(os.Getenv("WATERMARK_CAPABILITY_HMAC_KEYS"), ",") {
 				item = strings.TrimSpace(item)
 				idx := strings.IndexByte(item, ':')
 				if idx > 0 && idx < len(item)-1 && strings.TrimSpace(item[:idx]) == kid {

@@ -29,7 +29,7 @@ func MongoGetConversation(ctx context.Context, convID int64) (conversation_model
 
 		var conv conversation_models.ConversationPayload
 		if err := Conversations.DB.Collection(Conversations.Name).FindOne(reqCtx, bson.M{"id": convID}).Decode(&conv); err != nil {
-			if err == mongodrv.ErrNoDocuments {
+			if numan_error.Is(err, mongodrv.ErrNoDocuments) {
 				return conversation_models.ConversationPayload{}, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
 					"Conversation introuvable (Storage L2).",

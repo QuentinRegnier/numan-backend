@@ -2,8 +2,9 @@ package mongo_test
 
 import (
 	"context"
-	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"testing"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"

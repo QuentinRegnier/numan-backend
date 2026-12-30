@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"

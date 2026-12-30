@@ -144,7 +144,7 @@ func processTagListForCanon(ctx context.Context, tags []string, lang int) {
 			continue
 		}
 		sort.Strings(group)
-		for i := 0; i < len(group); i++ {
+		for i := range group {
 			for j := i + 1; j < len(group); j++ {
 				t1 := group[i]
 				t2 := group[j]
@@ -266,10 +266,7 @@ func normalizedLevenshtein(a, b string) float64 {
 	ra, rb := []rune(a), []rune(b)
 	la, lb := len(ra), len(rb)
 
-	maxLen := la
-	if lb > maxLen {
-		maxLen = lb
-	}
+	maxLen := max(lb, la)
 
 	if maxLen == 0 {
 		return 0.0

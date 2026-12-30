@@ -50,7 +50,7 @@ func seedPopulatedRelations(b *testing.B, ownerID int64, state int, count int) {
 	b.Helper()
 	ctx := context.Background()
 	now := domain.NowMillis()
-	for i := 0; i < count; i++ {
+	for i := range count {
 		uid := int64(3000 + i)
 		require.NoError(b, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{
 			ID:         uid,

@@ -3,9 +3,10 @@ package worker
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"math"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
@@ -200,7 +201,7 @@ func drainAndProcessTrustEvents(ctx context.Context) {
 	}
 	var batch []moderation_models.TrustScoreEventPayload
 
-	for i := 0; i < trustScoreBatchMax; i++ {
+	for range trustScoreBatchMax {
 		raw, err := redis.WorkerQueue.LPop(ctx, variables.WorkerQueueTrustScore)
 		if err != nil || raw == "" {
 			break
@@ -316,8 +317,8 @@ func processTrustScoreBatch(ctx context.Context, events []moderation_models.Trus
 	nowMs := domain.TimeToMillis(now)
 
 	for userID, change := range aggregated {
-		var newScore float64 = change.NewTrust
-		var isBanned bool = change.IsMajorBan
+		newScore := change.NewTrust
+		isBanned := change.IsMajorBan
 
 		// 1. Mise à jour atomique dans PostgreSQL (L3 - Source de vérité)
 		if infraPostgres.WriteDB() != nil {

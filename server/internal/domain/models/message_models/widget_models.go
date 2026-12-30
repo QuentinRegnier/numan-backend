@@ -2,10 +2,11 @@ package message_models
 
 import (
 	"fmt"
-	json "github.com/goccy/go-json"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

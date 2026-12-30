@@ -143,8 +143,8 @@ func extractLegacyBitsFromDCT(img image.Image) []int {
 
 func readLegacyBitFromKochZhaoBlock(img image.Image, startX, startY int) int {
 	var f [8][8]float64
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 8; x++ {
+	for y := range 8 {
+		for x := range 8 {
 			r, g, b, _ := img.At(startX+x, startY+y).RGBA()
 			lum := 0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)
 			f[x][y] = lum / 257.0
@@ -160,8 +160,8 @@ func readLegacyBitFromKochZhaoBlock(img image.Image, startX, startY int) int {
 
 func computeLegacyDCTCoeff(f [8][8]float64, u, v int) float64 {
 	sum := 0.0
-	for x := 0; x < 8; x++ {
-		for y := 0; y < 8; y++ {
+	for x := range 8 {
+		for y := range 8 {
 			cosX := math.Cos((float64(2*x+1) * float64(u) * math.Pi) / 16.0)
 			cosY := math.Cos((float64(2*y+1) * float64(v) * math.Pi) / 16.0)
 			sum += f[x][y] * cosX * cosY
@@ -181,7 +181,7 @@ func bitsToString(bits []int) string {
 	var sb strings.Builder
 	for i := 0; i < len(bits)-7; i += 8 {
 		var charCode byte
-		for j := 0; j < 8; j++ {
+		for j := range 8 {
 			charCode = (charCode << 1) | byte(bits[i+j])
 		}
 		if charCode == 0 {

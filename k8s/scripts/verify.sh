@@ -24,7 +24,9 @@ chk "init Job minio-cold-init succeeded" k wait --for=condition=complete job/min
 echo "restarts (informational):"; k get pods -o custom-columns=POD:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount --no-headers | sed 's/^/   /'
 
 echo "== datastores (exec inside the datastore pods)"
+# shellcheck disable=SC2016
 chk "postgres accepts connections" k exec postgres-0 -- sh -c 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# shellcheck disable=SC2016
 chk "postgres authenticated query" k exec postgres-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select 1"'
 chk "mongo ping" k exec mongo-0 -- mongosh --quiet --eval 'db.adminCommand("ping").ok'
 chk "redis requires auth (unauthenticated PING is refused)" sh -c "k exec redis-0 -- sh -c 'REDISCLI_AUTH= redis-cli ping' 2>&1 | grep -qi NOAUTH"
@@ -49,20 +51,22 @@ k get cronjob -o custom-columns=NAME:.metadata.name,SCHEDULE:.spec.schedule,LAST
 
 echo "== external (HOST=${HOST:-unset})"
 if [ -z "$HOST" ]; then sk "set HOST=your.domain for routing/TLS checks"; else
-  code() { curl -s -o /dev/null -w '%{http_code}' $CURL_OPTS --max-time 15 "$@"; }
-  c=$(code -I "http://$HOST/"); [ "$c" = 301 ] && ok "http -> https redirect (301)" || bad "http redirect expected 301, got $c"
+  curl_args=()
+  if [ -n "$CURL_OPTS" ]; then read -r -a curl_args <<< "$CURL_OPTS"; fi
+  code() { curl -s -o /dev/null -w '%{http_code}' "${curl_args[@]}" --max-time 15 "$@"; }
+  c=$(code -I "http://$HOST/"); if [ "$c" = 301 ]; then ok "http -> https redirect (301)"; else bad "http redirect expected 301, got $c"; fi
   chk "HSTS header present" sh -c "curl -sI $CURL_OPTS --max-time 15 https://$HOST/ | grep -qi '^strict-transport-security: max-age=31536000'"
   c=$(code "https://$HOST/"); case "$c" in 404|000|502|503|504) bad "GET / -> $c (Traefik 404/5xx = routing broken)";; *) ok "GET / reaches the app (HTTP $c)";; esac
   c=$(code -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$HOST/ws")
   case "$c" in 101) ok "WebSocket upgrade accepted (101)";; 404|000|502|503|504) bad "/ws -> $c";; *) ok "/ws reaches the API (HTTP $c; app-level rejection without credentials is normal - confirm with a real WS client)";; esac
   c=$(code "https://$HOST/process"); case "$c" in 401|403) ok "GET /process reaches watermark and enforces capability auth (HTTP $c)";; 404|000|502|503|504) bad "GET /process -> $c";; *) ok "GET /process reaches watermark (HTTP $c)";; esac
-  c=$(code -X POST "https://$HOST/process"); [ "$c" = 405 ] && ok "POST /process rejected with 405 Method Not Allowed" || bad "POST /process expected 405, got $c"
-  c=$(head -c 21000000 /dev/zero | code -X POST --data-binary @- "https://$HOST/process"); [ "$c" = 413 ] && ok "21 MB body rejected (413) on /process" || bad "21 MB body on /process expected 413, got $c"
+  c=$(code -X POST "https://$HOST/process"); if [ "$c" = 405 ]; then ok "POST /process rejected with 405 Method Not Allowed"; else bad "POST /process expected 405, got $c"; fi
+  c=$(head -c 21000000 /dev/zero | code -X POST --data-binary @- "https://$HOST/process"); if [ "$c" = 413 ]; then ok "21 MB body rejected (413) on /process"; else bad "21 MB body on /process expected 413, got $c"; fi
   c=$(head -c 21000000 /dev/zero | code -X POST --data-binary @- "https://$HOST/")
   if [ "$c" = 413 ]; then ok "21 MB body on / rejected (413)"; else inf "21 MB body on / -> HTTP $c: no edge limit exists for / any more (no proxy hop); confirm the application enforces its own body limit"; fi
   if command -v openssl >/dev/null; then
     end=$(echo | openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null)
-    [ -n "$end" ] && echo "INFO  certificate $end (issuer: $(echo | openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null))" || bad "could not read TLS certificate"
+    if [ -n "$end" ]; then echo "INFO  certificate $end (issuer: $(echo | openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null))"; else bad "could not read TLS certificate"; fi
     chk "certificate chain verifies (fails for staging/self-signed)" sh -c "echo | openssl s_client -servername $HOST -connect $HOST:443 -verify_return_error 2>&1 | grep -q 'Verify return code: 0'"
   fi
 fi

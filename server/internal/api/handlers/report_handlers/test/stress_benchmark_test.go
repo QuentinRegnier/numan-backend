@@ -36,7 +36,7 @@ func benchStressCreateReportBatch(b *testing.B, mode string) {
 	env.SeedRealDataset(b, ctx, ds)
 
 	ids := make([]string, 0, stressReportBatchSize)
-	for i := 0; i < stressReportBatchSize; i++ {
+	for i := range stressReportBatchSize {
 		ids = append(ids, fmt.Sprintf("%d", ds.Posts[i].ID))
 	}
 	payload := []byte(fmt.Sprintf(`{"target_type":0,"target_ids":[%s],"category":1,"reason":"spam wave"}`, strings.Join(ids, ",")))

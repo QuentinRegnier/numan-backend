@@ -203,7 +203,7 @@ func NewStressDataset(cfg StressDatasetConfig) *StressDataset {
 func normalizedUnitVector(rng *rand.Rand, dim int) []float32 {
 	v := make([]float32, dim)
 	var normSq float64
-	for i := 0; i < dim; i++ {
+	for i := range dim {
 		val := rng.NormFloat64()
 		v[i] = float32(val)
 		normSq += val * val
@@ -216,13 +216,10 @@ func normalizedUnitVector(rng *rand.Rand, dim int) []float32 {
 }
 
 func (ds *StressDataset) generateUsers(rng *rand.Rand) {
-	n := ds.Config.UserCount
-	if n < 10 {
-		n = 10
-	}
+	n := max(ds.Config.UserCount, 10)
 	ds.Users = make([]StressUser, 0, n)
 	langs := []int{variables.LangFR, variables.LangEN, variables.LangES, variables.LangDE}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		uid := ds.PrimaryUserID + int64(i)
 		grade := variables.UserGradeUser
 		trust := 0.72 + rng.Float64()*0.25
@@ -273,7 +270,7 @@ func (ds *StressDataset) generateRelations() {
 	ds.Followers = make([]StressRelation, 0, n)
 	ds.Friends = make([]StressRelation, 0, n)
 	ds.Blocked = make([]StressRelation, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		peerID := ds.PrimaryUserID + 1 + int64(i%max(1, len(ds.Users)-1))
 		ts := ds.NowMs - int64(i*1000)
 		ds.Followers = append(ds.Followers, StressRelation{
@@ -303,7 +300,7 @@ func (ds *StressDataset) generateRelations() {
 func (ds *StressDataset) generatePosts(rng *rand.Rand) {
 	n := ds.Config.PostCount
 	ds.Posts = make([]post_models.PostPayload, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		pid := ds.HotPostID + int64(i)
 		author := ds.Users[i%len(ds.Users)]
 		theme := defaultStressThemes[i%len(defaultStressThemes)]
@@ -373,7 +370,7 @@ func (ds *StressDataset) generateHotCommentsAndLikes(rng *rand.Rand) {
 func (ds *StressDataset) generateConversationsAndMembers(rng *rand.Rand) {
 	n := ds.Config.ConversationCount
 	ds.Conversations = make([]conversation_models.ConversationPayload, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		cid := ds.MegaConvID + int64(i)
 		ts := ds.NowMs - int64(i*5000)
 		convType := variables.ConversationTypeGroup

@@ -148,6 +148,9 @@ func NewLogger(w io.Writer, level string) *Logger {
 						a.Value = slog.StringValue(iban.Redact(v.String()))
 					}
 				}
+			default:
+				// Other slog.Kind variants (numeric, bool, time, duration, group, logvaluer) cannot hold raw IBAN strings directly;
+				// group members are visited recursively by slog.JSONHandler.
 			}
 			return a
 		},
@@ -255,13 +258,13 @@ func (m *Metrics) Handler() http.Handler {
 			if len(parts) != 2 {
 				continue
 			}
-			fmt.Fprintf(&sb, "numan_payment_http_requests_total{route=\"%s\",status=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_payment_http_requests_total{route=\"%s\",status=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_payment_auth_failures_total Total rejected HMAC or webhook signature authentication attempts by reason.\n")
 		sb.WriteString("# TYPE numan_payment_auth_failures_total counter\n")
 		for _, kv := range sortedCounters(&m.authFailures) {
-			fmt.Fprintf(&sb, "numan_payment_auth_failures_total{reason=\"%s\"} %d\n", escapeLabel(kv.key), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_payment_auth_failures_total{reason=\"%s\"} %d\n", escapeLabel(kv.key), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_payment_webhooks_total Total PSP webhooks processed by provider and outcome.\n")
@@ -271,7 +274,7 @@ func (m *Metrics) Handler() http.Handler {
 			if len(parts) != 2 {
 				continue
 			}
-			fmt.Fprintf(&sb, "numan_payment_webhooks_total{provider=\"%s\",outcome=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_payment_webhooks_total{provider=\"%s\",outcome=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_payment_provider_calls_total Total outbound PSP API calls by provider and operation.\n")
@@ -281,7 +284,7 @@ func (m *Metrics) Handler() http.Handler {
 			if len(parts) != 2 {
 				continue
 			}
-			fmt.Fprintf(&sb, "numan_payment_provider_calls_total{provider=\"%s\",operation=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_payment_provider_calls_total{provider=\"%s\",operation=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_payment_provider_errors_total Total outbound PSP API call errors by provider and operation.\n")
@@ -291,12 +294,12 @@ func (m *Metrics) Handler() http.Handler {
 			if len(parts) != 2 {
 				continue
 			}
-			fmt.Fprintf(&sb, "numan_payment_provider_errors_total{provider=\"%s\",operation=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
+			_, _ = fmt.Fprintf(&sb, "numan_payment_provider_errors_total{provider=\"%s\",operation=\"%s\"} %d\n", escapeLabel(parts[0]), escapeLabel(parts[1]), kv.val)
 		}
 
 		sb.WriteString("# HELP numan_payment_in_flight_requests Current in-flight HTTP requests in numan-payment.\n")
 		sb.WriteString("# TYPE numan_payment_in_flight_requests gauge\n")
-		fmt.Fprintf(&sb, "numan_payment_in_flight_requests %d\n", m.inFlight.Load())
+		_, _ = fmt.Fprintf(&sb, "numan_payment_in_flight_requests %d\n", m.inFlight.Load())
 
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, sb.String())

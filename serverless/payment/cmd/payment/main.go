@@ -200,10 +200,7 @@ func buildPaymentServer(cfg *config.Config, logger *observability.Logger, metric
 }
 
 func newHTTPServer(port string, handler http.Handler, upstreamTimeout time.Duration) *http.Server {
-	rwTimeout := upstreamTimeout + 15*time.Second
-	if rwTimeout < 30*time.Second {
-		rwTimeout = 30 * time.Second
-	}
+	rwTimeout := max(upstreamTimeout+15*time.Second, 30*time.Second)
 	return &http.Server{
 		Addr:              ":" + port,
 		Handler:           handler,

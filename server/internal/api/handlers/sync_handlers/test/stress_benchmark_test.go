@@ -254,7 +254,7 @@ func runStressSyncMessages(b *testing.B, mode string) {
 		for _, m := range ds.MegaMessages {
 			require.NoError(b, redis.ConvMessageLedger.ZAdd(ctx, ds.MegaConvID, float64(m.UpdatedAt), strconv.FormatInt(m.ID, 10)))
 		}
-		for i := 0; i < pageSize; i++ {
+		for i := range pageSize {
 			mid := ds.MegaMessages[i].ID
 			require.NoError(b, cache_service.IncrementReactionCount(ctx, mid, "❤️", 2))
 			require.NoError(b, cache_service.SetUserReaction(ctx, mid, ds.PrimaryUserID, "❤️"))

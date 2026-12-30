@@ -1,8 +1,9 @@
 package admin_handlers
 
 import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cluster_service"

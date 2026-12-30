@@ -49,7 +49,7 @@ func runStressSyncTelemetry(b *testing.B, mode string) {
 	userID := u.Lite.ID
 	numPosts := min(stressTelemetryEventCount, len(ds.Posts))
 	postIDs := make([]int64, 0, numPosts)
-	for i := 0; i < numPosts; i++ {
+	for i := range numPosts {
 		postIDs = append(postIDs, ds.Posts[i].ID)
 	}
 

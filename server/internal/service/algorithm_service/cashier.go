@@ -363,10 +363,7 @@ func buildPersonalizedFeed(ctx context.Context, options PersonalizedFeedOptions)
 	// Exécution du Maximal Marginal Relevance en O(K·n) sans construire la matrice n×n G,
 	// sur un pool étendu (3x feedSize) pour que la Vague de Dopamine dispose de tout le spectre (100% -> 0%).
 	tStepFMMR := time.Now()
-	mmrPoolSize := feedSize * 3
-	if mmrPoolSize > len(filteredCandidates) {
-		mmrPoolSize = len(filteredCandidates)
-	}
+	mmrPoolSize := min(feedSize*3, len(filteredCandidates))
 	rankedCandidates := runMMROnDemand(filteredCandidates, variables.TDDLambdaMMR, mmrPoolSize)
 	if tm != nil {
 		elapsed := time.Since(tStepFMMR)

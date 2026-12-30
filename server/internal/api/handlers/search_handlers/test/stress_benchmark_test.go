@@ -74,7 +74,7 @@ func runAutocompleteTagStress(b *testing.B, mode string) {
 				require.NoError(b, cache_service.StoreTagInSpeedCache(ctx, tag))
 			}
 		}
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			require.NoError(b, cache_service.StoreTagInSpeedCache(ctx, fmt.Sprintf("golang_%03d", i)))
 		}
 	case test.StressModePostgres:

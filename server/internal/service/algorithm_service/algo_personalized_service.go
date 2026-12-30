@@ -105,7 +105,7 @@ func computePearsonEngagement(userEngBlock, contentEngBlock []float32) float64 {
 
 	// 1. Calcul des moyennes des deux blocs
 	var meanUser, meanContent float64
-	for i := 0; i < dimension; i++ {
+	for i := range dimension {
 		meanUser += float64(userEngBlock[i])
 		meanContent += float64(contentEngBlock[i])
 	}
@@ -114,7 +114,7 @@ func computePearsonEngagement(userEngBlock, contentEngBlock []float32) float64 {
 
 	// 2. Calcul des écarts (Covariance) et des variances au carré
 	var sumCovariance, sumUserVarianceSq, sumContentVarianceSq float64
-	for i := 0; i < dimension; i++ {
+	for i := range dimension {
 		deltaUser := float64(userEngBlock[i]) - meanUser
 		deltaContent := float64(contentEngBlock[i]) - meanContent
 
@@ -210,7 +210,7 @@ func buildSimilarityMatrix(candidates []postCandidate) ([]float32, int) {
 	// Allocation de la matrice aplatie
 	flattenedMatrix := make([]float32, dimensionSize*dimensionSize)
 
-	for i := 0; i < dimensionSize; i++ {
+	for i := range dimensionSize {
 		// La similarité d'un post avec lui-même est toujours 1.0 (Vecteurs normalisés L2)
 		flattenedMatrix[i*dimensionSize+i] = 1.0
 
@@ -609,13 +609,11 @@ func sprinkleFriendPosts(
 	}
 
 	maxPerAuthor := variables.FeedMaxPostsPerAuthor
-	maxFriendSlots := feedSize / 4 // Plafond 25% de la page (ex: max 12 posts d'amis sur 50)
-	if maxFriendSlots < 2 {
-		maxFriendSlots = 2
-	}
-	if maxFriendSlots > len(feed) {
-		maxFriendSlots = len(feed)
-	}
+	maxFriendSlots := min(
+		// Plafond 25% de la page (ex: max 12 posts d'amis sur 50)
+		max(
+
+			feedSize/4, 2), len(feed))
 
 	// Collecte des candidats d'amis directs (dans l'ordre du panier : Mailbox la plus récente en tête)
 	friendCandidates := make([]postCandidate, 0, maxFriendSlots)
@@ -694,7 +692,7 @@ func sprinkleFriendPosts(
 	if remainingFriends > 0 && targetLen > 10 {
 		span := targetLen - 10
 		step := float64(span) / float64(remainingFriends)
-		for k := 0; k < remainingFriends; k++ {
+		for k := range remainingFriends {
 			pos := 10 + int(float64(k)*step)
 			if rng != nil && step >= 3.0 {
 				pos += rng.Intn(2)

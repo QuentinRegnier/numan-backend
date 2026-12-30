@@ -118,28 +118,28 @@ func (r *Registry) renderOrphanCleanerMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_redis_orphan_scanned_total Total Redis keys scanned by the orphan cleaner.\n")
 		b.WriteString("# TYPE numan_redis_orphan_scanned_total counter\n")
 		for i, k := range keys {
-			fmt.Fprintf(b, "numan_redis_orphan_scanned_total{tier=\"%s\",entity=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_redis_orphan_scanned_total{tier=\"%s\",entity=\"%s\"} %d\n",
 				escapeLabelValue(k.tier), escapeLabelValue(k.entity), scanned[i])
 		}
 
 		b.WriteString("# HELP numan_redis_orphan_skipped_grace_total Total Redis keys skipped due to Snowflake Write-Behind grace window.\n")
 		b.WriteString("# TYPE numan_redis_orphan_skipped_grace_total counter\n")
 		for i, k := range keys {
-			fmt.Fprintf(b, "numan_redis_orphan_skipped_grace_total{tier=\"%s\",entity=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_redis_orphan_skipped_grace_total{tier=\"%s\",entity=\"%s\"} %d\n",
 				escapeLabelValue(k.tier), escapeLabelValue(k.entity), skipped[i])
 		}
 
 		b.WriteString("# HELP numan_redis_orphan_detected_total Total orphan Redis keys verified absent in PostgreSQL L3.\n")
 		b.WriteString("# TYPE numan_redis_orphan_detected_total counter\n")
 		for i, k := range keys {
-			fmt.Fprintf(b, "numan_redis_orphan_detected_total{tier=\"%s\",entity=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_redis_orphan_detected_total{tier=\"%s\",entity=\"%s\"} %d\n",
 				escapeLabelValue(k.tier), escapeLabelValue(k.entity), detected[i])
 		}
 
 		b.WriteString("# HELP numan_redis_orphan_unlinked_total Total orphan Redis keys actually unlinked (0 in dry-run).\n")
 		b.WriteString("# TYPE numan_redis_orphan_unlinked_total counter\n")
 		for i, k := range keys {
-			fmt.Fprintf(b, "numan_redis_orphan_unlinked_total{tier=\"%s\",entity=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_redis_orphan_unlinked_total{tier=\"%s\",entity=\"%s\"} %d\n",
 				escapeLabelValue(k.tier), escapeLabelValue(k.entity), unlinked[i])
 		}
 	}
@@ -148,7 +148,7 @@ func (r *Registry) renderOrphanCleanerMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_redis_orphan_errors_total Total Redis orphan cleaner errors by pipeline stage.\n")
 		b.WriteString("# TYPE numan_redis_orphan_errors_total counter\n")
 		for i, st := range stages {
-			fmt.Fprintf(b, "numan_redis_orphan_errors_total{stage=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_redis_orphan_errors_total{stage=\"%s\"} %d\n",
 				escapeLabelValue(st), stageVals[i])
 		}
 	}
@@ -156,6 +156,6 @@ func (r *Registry) renderOrphanCleanerMetrics(b *strings.Builder) {
 	if hasDur {
 		b.WriteString("# HELP numan_redis_orphan_last_run_duration_seconds Duration in seconds of the last Redis orphan cleaner run.\n")
 		b.WriteString("# TYPE numan_redis_orphan_last_run_duration_seconds gauge\n")
-		fmt.Fprintf(b, "numan_redis_orphan_last_run_duration_seconds %.3f\n", lastDur)
+		_, _ = fmt.Fprintf(b, "numan_redis_orphan_last_run_duration_seconds %.3f\n", lastDur)
 	}
 }

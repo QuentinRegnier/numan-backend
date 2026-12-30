@@ -1,10 +1,11 @@
 package security_handlers
 
 import (
-	json "github.com/goccy/go-json"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"

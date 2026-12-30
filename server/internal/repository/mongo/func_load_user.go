@@ -317,7 +317,7 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 	// Fast-path : décodage BSON direct sans map[string]any ni pkg.ToStruct.
 	if Users.DB != nil {
 		if err := Users.DB.Collection(Users.Name).FindOne(ctx, filter).Decode(&u); err != nil {
-			if err == mongo.ErrNoDocuments {
+			if numan_error.Is(err, mongo.ErrNoDocuments) {
 				return u, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
 					"Utilisateur introuvable (Storage L2).",

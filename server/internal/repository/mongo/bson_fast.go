@@ -46,19 +46,19 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 
 		var vlen int
 		switch typ {
-		case bsontype.Double, bsontype.Int64, bsontype.DateTime, bsontype.Timestamp:
+		case bson.TypeDouble, bson.TypeInt64, bson.TypeDateTime, bson.TypeTimestamp:
 			vlen = 8
-		case bsontype.Int32:
+		case bson.TypeInt32:
 			vlen = 4
-		case bsontype.Boolean:
+		case bson.TypeBoolean:
 			vlen = 1
-		case bsontype.Null, bsontype.Undefined, bsontype.MinKey, bsontype.MaxKey:
+		case bson.TypeNull, bson.TypeUndefined, bson.TypeMinKey, bson.TypeMaxKey:
 			vlen = 0
-		case bsontype.ObjectID:
+		case bson.TypeObjectID:
 			vlen = 12
-		case bsontype.Decimal128:
+		case bson.TypeDecimal128:
 			vlen = 16
-		case bsontype.String, bsontype.JavaScript, bsontype.Symbol:
+		case bson.TypeString, bson.TypeJavaScript, bson.TypeSymbol:
 			if pos+4 > end {
 				return false
 			}
@@ -67,7 +67,7 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 				return false
 			}
 			vlen = 4 + slen
-		case bsontype.EmbeddedDocument, bsontype.Array, bsontype.CodeWithScope:
+		case bson.TypeEmbeddedDocument, bson.TypeArray, bson.TypeCodeWithScope:
 			if pos+4 > end {
 				return false
 			}
@@ -75,7 +75,7 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 			if vlen < 5 {
 				return false
 			}
-		case bsontype.Binary:
+		case bson.TypeBinary:
 			if pos+5 > end {
 				return false
 			}
@@ -84,7 +84,7 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 				return false
 			}
 			vlen = 5 + blen
-		case bsontype.Regex:
+		case bson.TypeRegex:
 			r1 := bytes.IndexByte(raw[pos:end], 0)
 			if r1 < 0 {
 				return false
@@ -94,7 +94,7 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 				return false
 			}
 			vlen = r1 + 1 + r2 + 1
-		case bsontype.DBPointer:
+		case bson.TypeDBPointer:
 			if pos+4 > end {
 				return false
 			}
@@ -120,13 +120,13 @@ func walkBSONRaw(raw []byte, fn func(typ bsontype.Type, key []byte, val []byte) 
 
 func decodeBSONInt64Val(typ bsontype.Type, val []byte) (int64, bool) {
 	switch typ {
-	case bsontype.Int64:
+	case bson.TypeInt64:
 		return int64(binary.LittleEndian.Uint64(val)), true
-	case bsontype.Int32:
+	case bson.TypeInt32:
 		return int64(int32(binary.LittleEndian.Uint32(val))), true
-	case bsontype.Double:
+	case bson.TypeDouble:
 		return int64(math.Float64frombits(binary.LittleEndian.Uint64(val))), true
-	case bsontype.Null:
+	case bson.TypeNull:
 		return 0, true
 	default:
 		return 0, false
@@ -140,13 +140,13 @@ func decodeBSONIntVal(typ bsontype.Type, val []byte) (int, bool) {
 
 func decodeBSONFloat64Val(typ bsontype.Type, val []byte) (float64, bool) {
 	switch typ {
-	case bsontype.Double:
+	case bson.TypeDouble:
 		return math.Float64frombits(binary.LittleEndian.Uint64(val)), true
-	case bsontype.Int64:
+	case bson.TypeInt64:
 		return float64(int64(binary.LittleEndian.Uint64(val))), true
-	case bsontype.Int32:
+	case bson.TypeInt32:
 		return float64(int32(binary.LittleEndian.Uint32(val))), true
-	case bsontype.Null:
+	case bson.TypeNull:
 		return 0, true
 	default:
 		return 0, false
@@ -155,9 +155,9 @@ func decodeBSONFloat64Val(typ bsontype.Type, val []byte) (float64, bool) {
 
 func decodeBSONBoolVal(typ bsontype.Type, val []byte) (bool, bool) {
 	switch typ {
-	case bsontype.Boolean:
+	case bson.TypeBoolean:
 		return val[0] != 0, true
-	case bsontype.Null:
+	case bson.TypeNull:
 		return false, true
 	default:
 		return false, false
@@ -166,12 +166,12 @@ func decodeBSONBoolVal(typ bsontype.Type, val []byte) (bool, bool) {
 
 func decodeBSONStringVal(typ bsontype.Type, val []byte) (string, bool) {
 	switch typ {
-	case bsontype.String:
+	case bson.TypeString:
 		if len(val) <= 5 {
 			return "", true
 		}
 		return string(val[4 : len(val)-1]), true
-	case bsontype.Null:
+	case bson.TypeNull:
 		return "", true
 	default:
 		return "", false
@@ -179,10 +179,10 @@ func decodeBSONStringVal(typ bsontype.Type, val []byte) (string, bool) {
 }
 
 func decodeBSONStringArray(typ bsontype.Type, val []byte) ([]string, bool) {
-	if typ == bsontype.Null {
+	if typ == bson.TypeNull {
 		return nil, true
 	}
-	if typ != bsontype.Array {
+	if typ != bson.TypeArray {
 		return nil, false
 	}
 	if len(val) == 5 {
@@ -204,10 +204,10 @@ func decodeBSONStringArray(typ bsontype.Type, val []byte) ([]string, bool) {
 }
 
 func decodeBSONInt64Array(typ bsontype.Type, val []byte) ([]int64, bool) {
-	if typ == bsontype.Null {
+	if typ == bson.TypeNull {
 		return nil, true
 	}
-	if typ != bsontype.Array {
+	if typ != bson.TypeArray {
 		return nil, false
 	}
 	if len(val) == 5 {
@@ -229,10 +229,10 @@ func decodeBSONInt64Array(typ bsontype.Type, val []byte) ([]int64, bool) {
 }
 
 func decodeBSONFloat32Array(typ bsontype.Type, val []byte) ([]float32, bool) {
-	if typ == bsontype.Null {
+	if typ == bson.TypeNull {
 		return nil, true
 	}
-	if typ != bsontype.Array {
+	if typ != bson.TypeArray {
 		return nil, false
 	}
 	if len(val) == 5 {
@@ -328,10 +328,10 @@ func decodeUserLiteRawFast(raw bson.Raw, out *UserLiteRawDoc) error {
 			out.QuarantinePostsApproved = v
 			return ok
 		case "badges":
-			if typ == bsontype.Null || (typ == bsontype.EmbeddedDocument && len(val) == 5) {
+			if typ == bson.TypeNull || (typ == bson.TypeEmbeddedDocument && len(val) == 5) {
 				return true
 			}
-			if typ == bsontype.EmbeddedDocument {
+			if typ == bson.TypeEmbeddedDocument {
 				return bson.Unmarshal(val, &out.Badges) == nil
 			}
 			return false
@@ -522,7 +522,7 @@ func decodeMediaPayloadFast(raw bson.Raw, out *media_models.MediaPayload) error 
 			out.StoragePath = s
 			return ok
 		case "visibility":
-			if typ == bsontype.Boolean {
+			if typ == bson.TypeBoolean {
 				if val[0] != 0 {
 					out.Visibility = 1
 				} else {
@@ -588,7 +588,7 @@ func decodeCommentPayloadFast(raw bson.Raw, out *comment_models.CommentPayload) 
 			out.Score = v
 			return ok
 		case "via_repost_id", "viarepostid":
-			if typ == bsontype.Null {
+			if typ == bson.TypeNull {
 				return true
 			}
 			v, ok := decodeBSONInt64Val(typ, val)
@@ -625,15 +625,15 @@ func decodeGroupedCommentsFast(raw bson.Raw) (int64, []comment_models.CommentPay
 			postID = v
 			return ok
 		case "comments":
-			if typ == bsontype.Null {
+			if typ == bson.TypeNull {
 				return true
 			}
-			if typ != bsontype.Array {
+			if typ != bson.TypeArray {
 				return false
 			}
 			comments = make([]comment_models.CommentPayload, 0, 10)
 			return walkBSONRaw(val, func(et bsontype.Type, _ []byte, ev []byte) bool {
-				if et != bsontype.EmbeddedDocument {
+				if et != bson.TypeEmbeddedDocument {
 					return false
 				}
 				var c comment_models.CommentPayload

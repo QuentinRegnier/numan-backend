@@ -136,7 +136,7 @@ func (r *Registry) renderWatermarkIngestMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_worker_ingest_requests_total Total internal worker-ingest HTTP requests.\n")
 		b.WriteString("# TYPE numan_worker_ingest_requests_total counter\n")
 		for _, k := range reqs {
-			fmt.Fprintf(b, "numan_worker_ingest_requests_total{path=%q,status=%q} %d\n", k.path, k.status, reqVals[k])
+			_, _ = fmt.Fprintf(b, "numan_worker_ingest_requests_total{path=%q,status=%q} %d\n", k.path, k.status, reqVals[k])
 		}
 	}
 
@@ -145,22 +145,22 @@ func (r *Registry) renderWatermarkIngestMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_worker_ingest_auth_rejections_total Total worker-ingest auth, replay, or datacenter rejections.\n")
 		b.WriteString("# TYPE numan_worker_ingest_auth_rejections_total counter\n")
 		for _, reason := range rejectReasons {
-			fmt.Fprintf(b, "numan_worker_ingest_auth_rejections_total{reason=%q} %d\n", reason, rejectVals[reason])
+			_, _ = fmt.Fprintf(b, "numan_worker_ingest_auth_rejections_total{reason=%q} %d\n", reason, rejectVals[reason])
 		}
 	}
 
 	b.WriteString("# HELP numan_worker_ingest_leases_total Total 61-bit HiLo watermark leases handled.\n")
 	b.WriteString("# TYPE numan_worker_ingest_leases_total counter\n")
-	fmt.Fprintf(b, "numan_worker_ingest_leases_total{outcome=\"allocated\"} %d\n", leasesAllocated)
-	fmt.Fprintf(b, "numan_worker_ingest_leases_total{outcome=\"idempotent_hit\"} %d\n", leaseCacheHits)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_leases_total{outcome=\"allocated\"} %d\n", leasesAllocated)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_leases_total{outcome=\"idempotent_hit\"} %d\n", leaseCacheHits)
 
 	b.WriteString("# HELP numan_worker_ingest_resolve_total Total canonical watermark resolutions handled.\n")
 	b.WriteString("# TYPE numan_worker_ingest_resolve_total counter\n")
-	fmt.Fprintf(b, "numan_worker_ingest_resolve_total{outcome=\"created\"} %d\n", resolveCreated)
-	fmt.Fprintf(b, "numan_worker_ingest_resolve_total{outcome=\"existing\"} %d\n", resolveExisting)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_resolve_total{outcome=\"created\"} %d\n", resolveCreated)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_resolve_total{outcome=\"existing\"} %d\n", resolveExisting)
 
 	b.WriteString("# HELP numan_worker_ingest_render_events_total Total post-render telemetry events handled.\n")
 	b.WriteString("# TYPE numan_worker_ingest_render_events_total counter\n")
-	fmt.Fprintf(b, "numan_worker_ingest_render_events_total{outcome=\"enqueued\"} %d\n", renderEnqueued)
-	fmt.Fprintf(b, "numan_worker_ingest_render_events_total{outcome=\"duplicate\"} %d\n", renderDuplicates)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_render_events_total{outcome=\"enqueued\"} %d\n", renderEnqueued)
+	_, _ = fmt.Fprintf(b, "numan_worker_ingest_render_events_total{outcome=\"duplicate\"} %d\n", renderDuplicates)
 }

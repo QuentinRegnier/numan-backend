@@ -53,11 +53,9 @@ func AutocompleteText(ctx context.Context, callerID int64, input search_models.A
 		errCommunities    error
 		wg                sync.WaitGroup
 	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		communitiesOutput, errCommunities = searchCommunities(ctx, callerID, communitiesSearchInput)
-	}()
+	})
 	usersOutput, errUsers = searchUsers(ctx, callerID, usersSearchInput)
 	wg.Wait()
 

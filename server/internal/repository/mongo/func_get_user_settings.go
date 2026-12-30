@@ -80,7 +80,7 @@ func MongoGetUserSettings(ctx context.Context, userID int64) (user_settings_mode
 
 	var payload user_settings_models.UserSettingsPayload
 	if err := UserSettings.DB.Collection(UserSettings.Name).FindOne(reqCtx, bson.M{"user_id": userID}).Decode(&payload); err != nil {
-		if err == mongodrv.ErrNoDocuments {
+		if numan_error.Is(err, mongodrv.ErrNoDocuments) {
 			return user_settings_models.UserSettingsPayload{}, false, nil
 		}
 		return user_settings_models.UserSettingsPayload{}, false, numan_error.NewAppError(

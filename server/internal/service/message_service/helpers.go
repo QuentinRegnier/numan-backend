@@ -2,7 +2,9 @@ package message_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
+	"maps"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -63,9 +65,7 @@ func HydrateWidgetMedia(ctx context.Context, messagePayload *message_models.Mess
 	// Injection sécurisée et non-destructive de cover_media_view
 	widgetCopy := make(map[string]any)
 	if m, ok := rawWidget.(map[string]any); ok {
-		for k, v := range m {
-			widgetCopy[k] = v
-		}
+		maps.Copy(widgetCopy, m)
 	} else {
 		data, errMarshal := json.Marshal(rawWidget)
 		if errMarshal != nil {
@@ -79,9 +79,7 @@ func HydrateWidgetMedia(ctx context.Context, messagePayload *message_models.Mess
 
 	// Copie superficielle des attachments pour éviter les mutations partagées en mémoire
 	newAttachments := make(map[string]any, len(messagePayload.Attachments))
-	for k, v := range messagePayload.Attachments {
-		newAttachments[k] = v
-	}
+	maps.Copy(newAttachments, messagePayload.Attachments)
 	newAttachments["widget"] = widgetCopy
 	messagePayload.Attachments = newAttachments
 }

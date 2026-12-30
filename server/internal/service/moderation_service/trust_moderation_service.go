@@ -2,8 +2,9 @@ package moderation_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"net/http"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
@@ -63,10 +64,7 @@ func PublishTrustScoreBatchEvent(ctx context.Context, userIDs []int64, eventType
 	nowMs := domain.NowMillis()
 	const maxBatch = 500
 	for start := 0; start < len(userIDs); start += maxBatch {
-		end := start + maxBatch
-		if end > len(userIDs) {
-			end = len(userIDs)
-		}
+		end := min(start+maxBatch, len(userIDs))
 		evt := moderation_models.TrustScoreEventPayload{
 			EventID:      pkg.GenerateID(),
 			UserIDs:      userIDs[start:end],
@@ -365,10 +363,7 @@ func GetModerationQueue(ctx context.Context, callerID int64, input moderation_mo
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	offset := input.Offset
-	if offset < 0 {
-		offset = 0
-	}
+	offset := max(input.Offset, 0)
 
 	quarantinedMedia, errMedia := postgres.FuncLoadQuarantinedMediaPaginated(ctx, limit, offset)
 	if errMedia != nil {

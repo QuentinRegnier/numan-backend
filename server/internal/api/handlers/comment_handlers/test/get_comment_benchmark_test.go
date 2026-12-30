@@ -35,7 +35,7 @@ func BenchmarkGetCommentsHandler(b *testing.B) {
 	require.NoError(b, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
 		ID: 5001, UserID: 1001, Content: "Post parent", Visibility: variables.PostVisibilityAll, CreatedAt: nowMs, UpdatedAt: nowMs,
 	}))
-	for i := int64(0); i < 10; i++ {
+	for i := range int64(10) {
 		cid := int64(6001) + i
 		require.NoError(b, object_cache_service.SetCommentInObjectCache(ctx, comment_models.CommentPayload{
 			ID: cid, PostID: 5001, UserID: 1001, Content: "Commentaire benchmark",

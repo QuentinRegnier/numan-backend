@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers"
-	admin_article_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/article_handlers"
-	admin_gdpr_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/gdpr_handlers"
-	admin_map_handlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/map_handlers"
+	adminArticleHandlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/article_handlers"
+	adminGDPRHandlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/gdpr_handlers"
+	adminMapHandlers "github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/map_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/admin_handlers/variables_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/article_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/auth_handlers"
@@ -301,24 +301,24 @@ func SetupRESTRoutes(r *gin.Engine) {
 	// --- Admin RGPD / Legal Hold (Coffre-Fort Judiciaire & LCEN) ---
 	adminGroup.POST("/gdpr/legal-hold", admin_handlers.CreateLegalHoldHandler)
 	adminGroup.POST("/gdpr/legal-hold/release", admin_handlers.ReleaseLegalHoldHandler)
-	adminGroup.POST("/gdpr/erasure", admin_gdpr_handlers.AdminForceErasureHandler)
-	adminGroup.POST("/gdpr/requisition/export", admin_gdpr_handlers.AdminExportRequisitionHandler)
-	adminGroup.POST("/gdpr/replay-erasures", admin_gdpr_handlers.AdminReplayErasuresHandler)
-	adminGroup.POST("/gdpr/redact-message", admin_gdpr_handlers.AdminRedactMessageHandler)
+	adminGroup.POST("/gdpr/erasure", adminGDPRHandlers.AdminForceErasureHandler)
+	adminGroup.POST("/gdpr/requisition/export", adminGDPRHandlers.AdminExportRequisitionHandler)
+	adminGroup.POST("/gdpr/replay-erasures", adminGDPRHandlers.AdminReplayErasuresHandler)
+	adminGroup.POST("/gdpr/redact-message", adminGDPRHandlers.AdminRedactMessageHandler)
 
 	// --- Admin Discovery Map & Points d'Intérêt (POI) ---
-	adminGroup.POST("/map/poi/import", admin_map_handlers.ImportPOIsHandler)
-	adminGroup.POST("/map/poi/set", admin_map_handlers.SetPOIHandler)
-	adminGroup.PUT("/map/poi/update", admin_map_handlers.UpdatePOIHandler)
-	adminGroup.DELETE("/map/poi/delete", admin_map_handlers.DeletePOIHandler)
+	adminGroup.POST("/map/poi/import", adminMapHandlers.ImportPOIsHandler)
+	adminGroup.POST("/map/poi/set", adminMapHandlers.SetPOIHandler)
+	adminGroup.PUT("/map/poi/update", adminMapHandlers.UpdatePOIHandler)
+	adminGroup.DELETE("/map/poi/delete", adminMapHandlers.DeletePOIHandler)
 
 	// --- Admin Articles Markdown & Public Object Storage ---
-	adminGroup.POST("/articles/media/upload", admin_article_handlers.UploadArticleAssetHandler)
-	adminGroup.POST("/articles/upload", admin_article_handlers.UploadArticleAssetHandler)
-	adminGroup.POST("/articles/create", admin_article_handlers.CreateArticleHandler)
-	adminGroup.POST("/articles/set", admin_article_handlers.CreateArticleHandler)
-	adminGroup.PUT("/articles/update", admin_article_handlers.UpdateArticleHandler)
-	adminGroup.DELETE("/articles/delete", admin_article_handlers.DeleteArticleHandler)
+	adminGroup.POST("/articles/media/upload", adminArticleHandlers.UploadArticleAssetHandler)
+	adminGroup.POST("/articles/upload", adminArticleHandlers.UploadArticleAssetHandler)
+	adminGroup.POST("/articles/create", adminArticleHandlers.CreateArticleHandler)
+	adminGroup.POST("/articles/set", adminArticleHandlers.CreateArticleHandler)
+	adminGroup.PUT("/articles/update", adminArticleHandlers.UpdateArticleHandler)
+	adminGroup.DELETE("/articles/delete", adminArticleHandlers.DeleteArticleHandler)
 	adminGroup.POST("/articles/list", article_handlers.ListArticlesHandler)
 	adminGroup.POST("/articles/get", article_handlers.GetArticleHandler)
 

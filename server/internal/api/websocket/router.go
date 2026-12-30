@@ -3,10 +3,11 @@ package websocket
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"math"
 	"net/http"
 	"strconv"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/websocket/ws_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"

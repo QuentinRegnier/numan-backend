@@ -31,7 +31,7 @@ func MongoGetLatestNotificationCursor(ctx context.Context, userID int64) (int64,
 		SetProjection(bson.D{{Key: "id", Value: 1}, {Key: "created_at", Value: 1}})
 	err := Notifications.DB.Collection(Notifications.Name).FindOne(reqCtx, bson.M{"user_id": userID}, opts).Decode(&doc)
 	if err != nil {
-		if err == mongodrv.ErrNoDocuments {
+		if numan_error.Is(err, mongodrv.ErrNoDocuments) {
 			return 0, 0, false, nil
 		}
 		return 0, 0, false, numan_error.NewAppError(

@@ -87,26 +87,26 @@ func (r *Registry) renderVisionMetrics(b *strings.Builder) {
 	if hasDebt {
 		b.WriteString("# HELP numan_vision_indexing_backlog_tasks Pending visual indexing tasks by family.\n")
 		b.WriteString("# TYPE numan_vision_indexing_backlog_tasks gauge\n")
-		fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"sha256\"} %d\n", debt.SHA256.BacklogCount)
-		fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"pdq\"} %d\n", debt.PDQ.BacklogCount)
-		fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"orb\"} %d\n", debt.ORB.BacklogCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"sha256\"} %d\n", debt.SHA256.BacklogCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"pdq\"} %d\n", debt.PDQ.BacklogCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_backlog_tasks{family=\"orb\"} %d\n", debt.ORB.BacklogCount)
 
 		b.WriteString(
 			"# HELP numan_vision_indexing_backlog_oldest_age_seconds " +
 				"Age in seconds of the oldest pending visual indexing task by family.\n",
 		)
 		b.WriteString("# TYPE numan_vision_indexing_backlog_oldest_age_seconds gauge\n")
-		fmt.Fprintf(
+		_, _ = fmt.Fprintf(
 			b,
 			"numan_vision_indexing_backlog_oldest_age_seconds{family=\"sha256\"} %.3f\n",
 			float64(debt.SHA256.OldestAgeMs)/1000.0,
 		)
-		fmt.Fprintf(
+		_, _ = fmt.Fprintf(
 			b,
 			"numan_vision_indexing_backlog_oldest_age_seconds{family=\"pdq\"} %.3f\n",
 			float64(debt.PDQ.OldestAgeMs)/1000.0,
 		)
-		fmt.Fprintf(
+		_, _ = fmt.Fprintf(
 			b,
 			"numan_vision_indexing_backlog_oldest_age_seconds{family=\"orb\"} %.3f\n",
 			float64(debt.ORB.OldestAgeMs)/1000.0,
@@ -117,15 +117,15 @@ func (r *Registry) renderVisionMetrics(b *strings.Builder) {
 				"Number of blobs quarantined after repeated visual indexing failures.\n",
 		)
 		b.WriteString("# TYPE numan_vision_indexing_quarantined_blobs gauge\n")
-		fmt.Fprintf(b, "numan_vision_indexing_quarantined_blobs %d\n", debt.QuarantinedCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_quarantined_blobs %d\n", debt.QuarantinedCount)
 
 		b.WriteString(
 			"# HELP numan_vision_indexing_indexed_blobs " +
 				"Number of indexed physical blobs by fingerprint family.\n",
 		)
 		b.WriteString("# TYPE numan_vision_indexing_indexed_blobs gauge\n")
-		fmt.Fprintf(b, "numan_vision_indexing_indexed_blobs{family=\"pdq\"} %d\n", debt.IndexedPDQCount)
-		fmt.Fprintf(b, "numan_vision_indexing_indexed_blobs{family=\"orb\"} %d\n", debt.IndexedORBCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_indexed_blobs{family=\"pdq\"} %d\n", debt.IndexedPDQCount)
+		_, _ = fmt.Fprintf(b, "numan_vision_indexing_indexed_blobs{family=\"orb\"} %d\n", debt.IndexedORBCount)
 	}
 
 	if len(counts) > 0 {
@@ -135,7 +135,7 @@ func (r *Registry) renderVisionMetrics(b *strings.Builder) {
 		)
 		b.WriteString("# TYPE numan_vision_jobs_processed_total counter\n")
 		for _, item := range counts {
-			fmt.Fprintf(
+			_, _ = fmt.Fprintf(
 				b,
 				"numan_vision_jobs_processed_total{job=%q,outcome=%q} %d\n",
 				item.key.job,

@@ -133,7 +133,7 @@ func runPGExpiredSessionsPurge(ctx context.Context, cp scheduler_models.JobCheck
 	cutoffMs := variables.CutoffMillis(domain.NowMillis(), variables.ExpiredSessionRetention)
 	const maxChunksPerRun = 20
 
-	for chunk := 0; chunk < maxChunksPerRun; chunk++ {
+	for range maxChunksPerRun {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}

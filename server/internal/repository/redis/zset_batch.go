@@ -2,9 +2,10 @@ package redis
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"strconv"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -62,7 +63,7 @@ func (c *Collection) ZRevRangeBatchInt64(ctx context.Context, ids []int64, start
 				cnt := int(cnt64)
 				if idx >= 0 && idx < len(ids) && cnt > 0 {
 					members := make([]string, cnt)
-					for k := 0; k < cnt; k++ {
+					for k := range cnt {
 						members[k], _ = res[pos+k].(string)
 					}
 					out[idx] = members
@@ -77,10 +78,7 @@ func (c *Collection) ZRevRangeBatchInt64(ctx context.Context, ids []int64, start
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := offset + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(offset+defaultBatchChunkSize, len(ids))
 		chunk := ids[offset:end]
 		keys := buildInt64KeysSlab(c.Prefix, chunk)
 
@@ -121,10 +119,7 @@ func (c *Collection) ZRevRangeBatch(ctx context.Context, ids []any, start, stop 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := offset + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(offset+defaultBatchChunkSize, len(ids))
 		chunk := ids[offset:end]
 
 		pipe := c.client.Pipeline()
@@ -169,10 +164,7 @@ func (c *Collection) ZScores(ctx context.Context, id any, members []string) ([]f
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(members) {
-			end = len(members)
-		}
+		end := min(start+defaultBatchChunkSize, len(members))
 		chunk := members[start:end]
 		for i, m := range chunk {
 			args[2+i] = m
@@ -218,10 +210,7 @@ func (c *Collection) ZAddMultiple(ctx context.Context, ids []int64, score float6
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()
@@ -256,10 +245,7 @@ func (c *Collection) ZAddAndTrimBatch(ctx context.Context, ids []int64, score fl
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()
@@ -339,10 +325,7 @@ func ZAddWithCapBatch(ctx context.Context, items []ZAddWithCapBatchItem) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			end := start + defaultBatchChunkSize
-			if end > len(seg) {
-				end = len(seg)
-			}
+			end := min(start+defaultBatchChunkSize, len(seg))
 			chunk := seg[start:end]
 
 			// Regroupement par clé Redis complète (Cluster-safe : chaque commande reste mono-clé)
@@ -409,10 +392,7 @@ func (c *Collection) ZRemBatch(ctx context.Context, ids []string, member string)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()
@@ -474,10 +454,7 @@ func ZRemMultiBatch(ctx context.Context, items []ZRemBatchItem) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			end := start + defaultBatchChunkSize
-			if end > len(seg) {
-				end = len(seg)
-			}
+			end := min(start+defaultBatchChunkSize, len(seg))
 			chunk := seg[start:end]
 
 			pipe := client.Pipeline()
@@ -708,10 +685,7 @@ func (c *Collection) ZAddWithCapBatch(ctx context.Context, items []ZSetCapBatchI
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := offset + defaultBatchChunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := min(offset+defaultBatchChunkSize, len(items))
 		pipe := c.client.Pipeline()
 		for _, item := range items[offset:end] {
 			if len(item.Members) == 0 {

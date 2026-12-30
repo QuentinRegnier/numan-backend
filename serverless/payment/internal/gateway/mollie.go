@@ -565,7 +565,7 @@ func (m *MollieAdapter) doJSON(ctx context.Context, method, path, idempotencyKey
 	if err != nil {
 		return fmt.Errorf("%w: mollie request failed: %v", ErrProviderTransient, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := readBoundedBody(resp.Body)
 	if err != nil {

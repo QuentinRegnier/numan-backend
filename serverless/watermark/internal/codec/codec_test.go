@@ -73,11 +73,11 @@ func TestBCH5_CorrectsUpTo5BitErrorsAndRejectsBounds(t *testing.T) {
 func TestDCT_EmbedExtractAVIFRoundtripAndRGBPreservation(t *testing.T) {
 	// 128x128 colored image = 256 8x8 blocks = 2 redundant BCH5 tiles.
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
-	for y := 0; y < 128; y++ {
-		for x := 0; x < 128; x++ {
+	for y := range 128 {
+		for x := range 128 {
 			src.SetRGBA(x, y, color.RGBA{
-				R: uint8(190 + (x%20)),
-				G: uint8(60 + (y%20)),
+				R: uint8(190 + (x % 20)),
+				G: uint8(60 + (y % 20)),
 				B: uint8(35 + ((x + y) % 15)),
 				A: 255,
 			})

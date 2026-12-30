@@ -39,13 +39,13 @@ type Config struct {
 	DatacenterID string
 
 	// Capability verification material (Ed25519 public keys by default; optional HMAC fallback).
-	CapabilityAlg         string
-	CapabilityAudience    string
-	CapabilityPublicKeys  map[string]string // kid -> base64/hex Ed25519 public key
-	CapabilityHMACKeys    map[string]string // kid -> secret (only if CapabilityAlg == "hmac-sha256")
-	MaxCapabilityTTLSec   int64
-	MaxClockSkewSec       int64
-	RequireStrictETag     bool
+	CapabilityAlg        string
+	CapabilityAudience   string
+	CapabilityPublicKeys map[string]string // kid -> base64/hex Ed25519 public key
+	CapabilityHMACKeys   map[string]string // kid -> secret (only if CapabilityAlg == "hmac-sha256")
+	MaxCapabilityTTLSec  int64
+	MaxClockSkewSec      int64
+	RequireStrictETag    bool
 
 	// Local datacenter worker-ingest client configuration.
 	WorkerIngestURL     string
@@ -256,7 +256,7 @@ func firstNonEmpty(vals ...string) string {
 // parseKeyRing parses comma-separated "kid:value" pairs (whitespace-trimmed).
 func parseKeyRing(raw string) map[string]string {
 	out := make(map[string]string)
-	for _, item := range strings.Split(raw, ",") {
+	for item := range strings.SplitSeq(raw, ",") {
 		item = strings.TrimSpace(item)
 		if item == "" {
 			continue

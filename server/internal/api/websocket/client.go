@@ -135,7 +135,7 @@ func (c *client) writePump() {
 			}
 
 			n := len(c.Send)
-			for i := 0; i < n; i++ {
+			for range n {
 				_, err = w.Write(<-c.Send)
 				if err != nil {
 					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_write_pump_batch_write_failed")

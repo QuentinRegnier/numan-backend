@@ -3,8 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	json "github.com/goccy/go-json"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -52,7 +53,8 @@ func FuncCreateErasureRequest(ctx context.Context, rec compliance_models.Erasure
 		rec.RequestedBy, rec.Reason, prog, rep, rec.LastError, rec.CreatedAt, rec.UpdatedAt,
 	)
 	if err != nil {
-		if pqErr, ok := err.(*pq.Error); ok && pqErr.Code == "23505" {
+		var pqErr *pq.Error
+		if numan_error.As(err, &pqErr) && pqErr.Code == "23505" {
 			return numan_error.NewConflict(numan_error.CodeErasureAlreadyPending, "Une demande de suppression est déjà en cours pour ce compte.", err)
 		}
 		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique") {
@@ -90,8 +92,8 @@ func FuncGetLatestErasureRequestByUser(ctx context.Context, userID int64) (*comp
 		}
 		return nil, complianceDBError("échec de lecture de la demande d'effacement RGPD", err)
 	}
-	r.ProgressJSON = json.RawMessage(progBytes)
-	r.ReportJSON = json.RawMessage(repBytes)
+	r.ProgressJSON = progBytes
+	r.ReportJSON = repBytes
 	return &r, nil
 }
 
@@ -128,8 +130,8 @@ func FuncCancelErasureRequestInGrace(ctx context.Context, userID int64, nowMs in
 		}
 		return nil, complianceDBError("échec d'annulation de la demande d'effacement RGPD", err)
 	}
-	r.ProgressJSON = json.RawMessage(progBytes)
-	r.ReportJSON = json.RawMessage(repBytes)
+	r.ProgressJSON = progBytes
+	r.ReportJSON = repBytes
 	return &r, nil
 }
 
@@ -156,7 +158,7 @@ func FuncListDueErasureRequests(ctx context.Context, nowMs int64, limit int) ([]
 	if err != nil {
 		return nil, complianceDBError("échec de récupération des demandes d'effacement échues", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []compliance_models.ErasureRequestRecord
 	for rows.Next() {
@@ -279,7 +281,7 @@ func FuncCheckUsersExistPG(ctx context.Context, userIDs []int64) (map[int64]bool
 	if err != nil {
 		return nil, complianceDBError("échec de vérification par lot d'existence utilisateurs", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id int64
 		if errScan := rows.Scan(&id); errScan != nil {
@@ -332,7 +334,7 @@ func FuncListUserMediaForErasure(ctx context.Context, userID int64, purgeDMMedia
 	if err != nil {
 		return nil, complianceDBError("échec de listage des médias utilisateur pour effacement RGPD", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []UserMediaErasureItem
 	for rows.Next() {

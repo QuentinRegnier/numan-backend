@@ -184,9 +184,7 @@ func (e *Engine) Start(parentCtx context.Context) {
 	}
 	e.stopCtx, e.stopFn = context.WithCancel(parentCtx)
 	e.loadCheckpointsFromCache(e.stopCtx)
-	e.loopWG.Add(1)
-	go func() {
-		defer e.loopWG.Done()
+	e.loopWG.Go(func() {
 		ticker := time.NewTicker(e.tickEvery)
 		defer ticker.Stop()
 		for {
@@ -198,7 +196,7 @@ func (e *Engine) Start(parentCtx context.Context) {
 				e.Tick(e.stopCtx)
 			}
 		}
-	}()
+	})
 }
 
 // Stop arrête proprement le Scheduler et attend la sauvegarde des checkpoints en cours (timeout borné).

@@ -101,10 +101,7 @@ func GetConversationMembers(ctx context.Context, callerID int64, input member_mo
 		}, nil
 	}
 
-	endIndex := input.Offset + input.Limit
-	if endIndex > totalMembers {
-		endIndex = totalMembers
-	}
+	endIndex := min(input.Offset+input.Limit, totalMembers)
 	paginatedParticipantIDs := allParticipantIDs[input.Offset:endIndex]
 
 	// ── ÉTAPE 4 : HYDRATATION DU SOUS-ENSEMBLE PAGINÉ (BATCH L1) ───────────

@@ -100,7 +100,7 @@ func StartWriteBehindWorkers(ctx context.Context) error {
 	metrics.SetWorkerConcurrency(concurrency)
 
 	workerWGMux.Lock()
-	for i := 0; i < concurrency; i++ {
+	for i := range concurrency {
 		assigned := assignWorkerShards(i, concurrency, redis.QueueShards)
 		workerWG.Add(1)
 

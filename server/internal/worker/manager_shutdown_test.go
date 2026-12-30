@@ -50,7 +50,7 @@ func TestResolveWorkerConcurrency(t *testing.T) {
 func TestAssignWorkerShards_CoversAll64ShardsAtEveryConcurrency(t *testing.T) {
 	for _, workers := range []int{1, 8, 16, 32, 64, 128, 256} {
 		coverage := make(map[int]int)
-		for w := 0; w < workers; w++ {
+		for w := range workers {
 			shards := assignWorkerShards(w, workers, redis.QueueShards)
 			require.NotEmpty(t, shards)
 			for _, s := range shards {
@@ -61,12 +61,12 @@ func TestAssignWorkerShards_CoversAll64ShardsAtEveryConcurrency(t *testing.T) {
 		}
 		assert.Len(t, coverage, redis.QueueShards, "tous les 64 shards doivent être couverts pour workers=%d", workers)
 		if workers == 256 {
-			for s := 0; s < redis.QueueShards; s++ {
+			for s := range redis.QueueShards {
 				assert.Equal(t, 4, coverage[s], "à 256 workers, chaque shard doit avoir 4 consommateurs parallèles")
 			}
 		}
 		if workers == 16 {
-			for s := 0; s < redis.QueueShards; s++ {
+			for s := range redis.QueueShards {
 				assert.Equal(t, 1, coverage[s], "à 16 workers, chaque shard doit être couvert exactement une fois")
 			}
 		}
@@ -103,11 +103,9 @@ func TestRunWorker_ExitsGracefullyOnContextCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	workerWG.Add(1)
-	go func() {
-		defer workerWG.Done()
+	workerWG.Go(func() {
 		runWorker(ctx, 0)
-	}()
+	})
 
 	// Laisse le worker démarrer puis déclenche SIGTERM simulé (cancel)
 	time.Sleep(50 * time.Millisecond)

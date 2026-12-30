@@ -200,10 +200,7 @@ func TestArchitecture_BillingRoutesMatchSwaggerDocumentation(t *testing.T) {
 
 		idx := strings.Index(swaggerText, pathHeader)
 		if idx >= 0 {
-			end := idx + 400
-			if end > len(swaggerText) {
-				end = len(swaggerText)
-			}
+			end := min(idx+400, len(swaggerText))
 			snippet := swaggerText[idx:end]
 			assert.Contains(t, snippet, "    "+method+":", "HTTP method %s missing under %s in swagger.yaml", method, expectedSwaggerPath)
 		}

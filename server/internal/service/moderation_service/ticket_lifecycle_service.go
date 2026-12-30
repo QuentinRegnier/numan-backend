@@ -3,6 +3,7 @@ package moderation_service
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/moderation_models"
@@ -169,13 +170,7 @@ func ReplyTicketInfoService(ctx context.Context, callerID int64, callerGrade int
 		return nil, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Le ticket n'est pas en attente d'information.", nil)
 	}
 
-	isReporter := false
-	for _, repID := range ticket.ReporterIDs {
-		if repID == callerID {
-			isReporter = true
-			break
-		}
-	}
+	isReporter := slices.Contains(ticket.ReporterIDs, callerID)
 	if !isReporter && callerGrade != variables.UserGradeAdmin {
 		return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Seul le plaignant à l'origine du signalement peut répondre à cette demande.", nil)
 	}

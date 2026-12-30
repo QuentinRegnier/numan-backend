@@ -2,6 +2,7 @@ package post_service
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,13 +48,7 @@ func UpdatePost(ctx context.Context, callerID int64, input post_models.UpdatePos
 	// Préservation obligatoire de l'auto-tag auteur (user_{authorID}) lors de la mise à jour des hashtags
 	updatedHashtags := pkg.SliceUniqueStr(input.Hashtags)
 	authorHashtag := variables.AuthorTagPrefix + strconv.FormatInt(postPayload.UserID, 10)
-	hasAuthorTag := false
-	for _, h := range updatedHashtags {
-		if h == authorHashtag {
-			hasAuthorTag = true
-			break
-		}
-	}
+	hasAuthorTag := slices.Contains(updatedHashtags, authorHashtag)
 	if !hasAuthorTag && postPayload.UserID > 0 {
 		updatedHashtags = append(updatedHashtags, authorHashtag)
 	}

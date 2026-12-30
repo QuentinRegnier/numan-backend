@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -98,9 +99,7 @@ func (r *GatewayRegistry) SwitchActive(provider string) error {
 		return fmt.Errorf("%w: %s", ErrProviderNotRegistered, target)
 	}
 	copied := make(map[string]gateway.PaymentGateway, len(cur.gateways))
-	for k, v := range cur.gateways {
-		copied[k] = v
-	}
+	maps.Copy(copied, cur.gateways)
 	r.snapshot.Store(&registrySnapshot{
 		activeName: target,
 		gateways:   copied,

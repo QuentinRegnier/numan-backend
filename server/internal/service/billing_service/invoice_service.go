@@ -8,12 +8,13 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

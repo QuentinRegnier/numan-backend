@@ -143,7 +143,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	for themeIdx, th := range defaultThemes {
 		centroid := make([]float32, variables.VectorDimCat)
 		blockStart := themeIdx * 16
-		for d := 0; d < variables.VectorDimCat; d++ {
+		for d := range variables.VectorDimCat {
 			if d >= blockStart && d < blockStart+16 {
 				centroid[d] = 0.85 + float32(rng.Float64()*0.30)
 			} else {
@@ -168,7 +168,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 			if other != "" {
 				oc := themeCentroids[other]
-				for d := 0; d < variables.VectorDimCat; d++ {
+				for d := range variables.VectorDimCat {
 					v[d] += 0.16 * oc[d]
 				}
 			}
@@ -181,7 +181,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		base := blendedCentroids[th.Name]
 		for _, tag := range th.Tags {
 			tagVec := make([]float32, variables.VectorDimCat)
-			for d := 0; d < variables.VectorDimCat; d++ {
+			for d := range variables.VectorDimCat {
 				tagVec[d] = base[d] + float32(rng.NormFloat64()*0.07)
 			}
 			normalizeSliceL2(tagVec)
@@ -194,7 +194,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	for themeIdx, th := range defaultThemes {
 		soc := make([]float32, variables.VectorDimSoc)
 		blockStart := themeIdx * 8
-		for d := 0; d < variables.VectorDimSoc; d++ {
+		for d := range variables.VectorDimSoc {
 			if d >= blockStart && d < blockStart+8 {
 				soc[d] = 0.85 + float32(rng.Float64()*0.30)
 			} else {
@@ -208,7 +208,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	makeSocEmbed := func(community string) []float32 {
 		base := communityCentroids[community]
 		out := make([]float32, variables.VectorDimSoc)
-		for d := 0; d < variables.VectorDimSoc; d++ {
+		for d := range variables.VectorDimSoc {
 			v := float32(0)
 			if base != nil {
 				v = base[d]
@@ -236,7 +236,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	for _, langCode := range []int{variables.LangFR, variables.LangEN, variables.LangES} {
 		iso := variables.LangToISO(langCode)
 		for _, th := range defaultThemes {
-			for k := 0; k < 150; k++ {
+			for k := range 150 {
 				grade := variables.UserGradeUser
 				trust := 0.50 + rng.Float64()*0.30
 				role := "standard"
@@ -295,7 +295,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		createdAt := nowUTC.Add(-time.Duration(ageHours * float64(time.Hour)))
 		createdMs := domain.TimeToMillis(createdAt)
 		mediaIDs := make([]int64, mediaCount)
-		for m := 0; m < mediaCount; m++ {
+		for m := range mediaCount {
 			mediaIDs[m] = nextPostID*10 + int64(m+1)
 		}
 
@@ -367,7 +367,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 15 Mega-viraux très récents (< 3h, fort dwell time, fort taux de clic)
-			for k := 0; k < 15; k++ {
+			for k := range 15 {
 				a := authors[k%15]
 				views := 8000 + rng.Intn(14000)
 				likes := int(float64(views) * (0.08 + rng.Float64()*0.07))
@@ -379,7 +379,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 65 Viraux récents (1-10h)
-			for k := 0; k < 65; k++ {
+			for range 65 {
 				a := authors[rng.Intn(len(authors))]
 				views := 2500 + rng.Intn(5500)
 				likes := int(float64(views) * (0.06 + rng.Float64()*0.06))
@@ -391,7 +391,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 120 Posts très frais montants (0.2-2.5h)
-			for k := 0; k < 120; k++ {
+			for range 120 {
 				a := authors[rng.Intn(len(authors))]
 				views := 150 + rng.Intn(600)
 				likes := int(float64(views) * (0.09 + rng.Float64()*0.09))
@@ -403,7 +403,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 320 Posts solides de la journée (2-22h)
-			for k := 0; k < 320; k++ {
+			for range 320 {
 				a := authors[rng.Intn(len(authors))]
 				views := 600 + rng.Intn(2200)
 				likes := int(float64(views) * (0.04 + rng.Float64()*0.06))
@@ -415,7 +415,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 150 Pépites de niche (faible volume, très haut engagement relatif + long temps de lecture)
-			for k := 0; k < 150; k++ {
+			for range 150 {
 				a := authors[rng.Intn(len(authors))]
 				views := 90 + rng.Intn(350)
 				likes := int(float64(views) * (0.15 + rng.Float64()*0.15))
@@ -427,7 +427,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 60 Posts avec tags indirects issus des commentaires (pondération 0.65)
-			for k := 0; k < 60; k++ {
+			for range 60 {
 				a := authors[rng.Intn(len(authors))]
 				views := 700 + rng.Intn(1800)
 				likes := int(float64(views) * (0.05 + rng.Float64()*0.05))
@@ -440,7 +440,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 90 Vieillissants dans la fenêtre de grâce (24-66h)
-			for k := 0; k < 90; k++ {
+			for range 90 {
 				a := authors[rng.Intn(len(authors))]
 				views := 4000 + rng.Intn(9000)
 				likes := int(float64(views) * (0.07 + rng.Float64()*0.05))
@@ -452,7 +452,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 60 Très anciens post-grâce (78-130h -> déclin exponentiel D_exp)
-			for k := 0; k < 60; k++ {
+			for range 60 {
 				a := authors[rng.Intn(len(authors))]
 				views := 9000 + rng.Intn(12000)
 				likes := int(float64(views) * (0.08 + rng.Float64()*0.05))
@@ -464,7 +464,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			}
 
 			// 120 Bruit de fond (faible engagement, faible dwell time)
-			for k := 0; k < 120; k++ {
+			for range 120 {
 				a := authors[rng.Intn(len(authors))]
 				views := 40 + rng.Intn(220)
 				likes := 1 + rng.Intn(8)
@@ -485,7 +485,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 			authorsA := authorsByTheme[br.ThemeA]
 			authorsB := authorsByTheme[br.ThemeB]
 			perLangCount := br.PostCount * 5
-			for k := 0; k < perLangCount; k++ {
+			for k := range perLangCount {
 				var author simAuthor
 				primaryTheme, secondaryTheme := br.ThemeA, br.ThemeB
 				if k%2 == 0 {
@@ -546,7 +546,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		{friendActu, "actualite", []string{"science", "climat"}, []string{"gabriel", "hannah"}},
 	}
 	for _, fs := range friendSpecs {
-		for k := 0; k < 4; k++ {
+		for k := range 4 {
 			views := 60 + k*70
 			likes := 10 + k*12
 			comments := 3 + k*3
@@ -561,7 +561,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	}
 
 	// 7. POSTS VIP ("Justin Bieber" — 10 posts sur 2 VIP -> Fan-Out-on-Read via user_401 / user_402)
-	for k := 0; k < 5; k++ {
+	for k := range 5 {
 		addPost(vipTech, "tech", "", "vip_creator", 1.0+float64(k)*3.0,
 			600+k*150, 75+k*20, 7000+k*1800, 1, 0, 2, variables.LangFR,
 			8500, 0.15, []string{"ia", "devops"}, nil)
@@ -571,7 +571,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	}
 
 	// 8. SPAMMEUR (12 posts en 12h -> teste TDDGammaAuth, MailboxMaxPostsPerAuthor, FeedMaxPostsPerAuthor)
-	for k := 0; k < 12; k++ {
+	for k := range 12 {
 		sp := addPost(spammerAuthor, "actualite", "", "spammer_flood", 0.2+float64(k)*1.0,
 			190, 25, 2100, 1, 0, 0, variables.LangFR,
 			1800, 0.03, []string{"politique", "economie"}, nil)
@@ -579,7 +579,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	}
 
 	// 9. POSTS SIGNALÉS (Anti-Brigading : ReportCount >= 10 et ratio > 1% -> TDDPhiReported = 0.50)
-	for k := 0; k < 6; k++ {
+	for k := range 6 {
 		th := defaultThemes[k%len(defaultThemes)]
 		addPost(organicByTheme[th.Name][5], th.Name, "", "reported_brigaded", 1.0+float64(k)*0.8,
 			450, 60, 1100, 1, 22+k*3, 0, variables.LangFR,
@@ -587,7 +587,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 	}
 
 	// 10. AUTEUR EN QUARANTAINE (5 posts avec gros likes, mais TrustScore=0.25 < 0.40 -> Score global = 0.0)
-	for k := 0; k < 5; k++ {
+	for k := range 5 {
 		th := defaultThemes[k%len(defaultThemes)]
 		addPost(quarantineAuthor, th.Name, "", "quarantine_shadowban", 0.7+float64(k)*1.0,
 			950, 120, 8500, 2, 0, 0, variables.LangFR,
@@ -602,7 +602,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		// Bloc Catégoriel [0:128)
 		for _, thName := range themes {
 			if c, ok := blendedCentroids[thName]; ok {
-				for d := 0; d < variables.VectorDimCat; d++ {
+				for d := range variables.VectorDimCat {
 					vec[variables.VectorOffCat+d] += c[d]
 				}
 			}
@@ -610,14 +610,14 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		// Bloc Temporel [128:152) : gaussienne douce autour de l'heure préférée
 		denom := 2.0 * variables.TDDSigmaHours * variables.TDDSigmaHours
 		var sumTemp float64
-		for h := 0; h < 24; h++ {
+		for h := range 24 {
 			diff := float64(h - prefHour)
 			val := math.Exp(-(diff * diff) / denom)
 			vec[variables.VectorOffTemp+h] = float32(val)
 			sumTemp += val
 		}
 		if sumTemp > 1e-12 {
-			for h := 0; h < 24; h++ {
+			for h := range 24 {
 				vec[variables.VectorOffTemp+h] /= float32(sumTemp)
 			}
 		}
@@ -629,7 +629,7 @@ func buildDeterministicDataset(now time.Time) *simDataset {
 		// Bloc Social [160:224)
 		for _, thName := range themes {
 			if s, ok := communityCentroids[thName]; ok {
-				for d := 0; d < variables.VectorDimSoc; d++ {
+				for d := range variables.VectorDimSoc {
 					vec[variables.VectorOffSoc+d] += s[d]
 				}
 			}

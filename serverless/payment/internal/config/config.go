@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -413,12 +414,7 @@ func (c *Config) validateSecretSeparation() error {
 // IsProviderEnabled returns true if provider is listed in EnabledProviders.
 func (c *Config) IsProviderEnabled(provider string) bool {
 	target := strings.ToLower(strings.TrimSpace(provider))
-	for _, p := range c.EnabledProviders {
-		if p == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.EnabledProviders, target)
 }
 
 // ActiveIngestSecret returns the secret for IngestHMACActiveKeyID.
@@ -534,7 +530,7 @@ func getInt64DefaultStrict(getenv func(string) string, key string, def int64) (i
 func parseCSVLower(raw string) []string {
 	seen := make(map[string]bool)
 	var out []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		p := strings.ToLower(strings.TrimSpace(part))
 		if p == "" || seen[p] {
 			continue
@@ -551,7 +547,7 @@ func parseKeyRingStrict(name, raw string) (map[string]string, error) {
 	if trimmed == "" {
 		return out, nil
 	}
-	for _, item := range strings.Split(trimmed, ",") {
+	for item := range strings.SplitSeq(trimmed, ",") {
 		item = strings.TrimSpace(item)
 		if item == "" {
 			continue

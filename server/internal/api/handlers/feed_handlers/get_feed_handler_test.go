@@ -82,7 +82,7 @@ func TestGetFeedHandler(t *testing.T) {
 	require.NoError(t, cache_service.UpdateUserLiteInSpeedCache(ctx, lite_models.UserLiteRequest{ID: 1, Username: "author_1", Grade: variables.UserGradeUser, TrustScore: 0.85}))
 	require.NoError(t, cache_service.UpdateRelationState(ctx, 1, callerID, variables.RelationStateFriend, nowMs))
 	require.NoError(t, redis.HashtagLeaderboard.ZAdd(ctx, variables.HashtagLeaderboardSubKey(variables.LangFR), 100, "golang"))
-	for i := int64(0); i < 60; i++ {
+	for i := range int64(60) {
 		pid := int64(50001) + i
 		cid := int64(800001) + i
 		post := post_models.PostPayload{

@@ -24,13 +24,13 @@ var cosTable [8][8]float64
 var alphaTable [8]float64
 
 func init() {
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if i == 0 {
 			alphaTable[i] = 1.0 / math.Sqrt(2)
 		} else {
 			alphaTable[i] = 1.0
 		}
-		for u := 0; u < 8; u++ {
+		for u := range 8 {
 			cosTable[i][u] = math.Cos((float64(2*i+1) * float64(u) * math.Pi) / 16.0)
 		}
 	}
@@ -57,10 +57,7 @@ func EmbedWatermarkID(src image.Image, watermarkID int64) (image.Image, error) {
 		return nil, fmt.Errorf("image %dx%d has %d 8x8 blocks; minimum %d blocks required for BCH5 watermark", width, height, totalBlocks, FrameBits)
 	}
 
-	tiles := totalBlocks / FrameBits
-	if tiles > maxTiles {
-		tiles = maxTiles
-	}
+	tiles := min(totalBlocks/FrameBits, maxTiles)
 	totalEmbedBits := tiles * FrameBits
 
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -93,15 +90,11 @@ func ExtractWatermarkID(img image.Image) (*DecodedFrame, error) {
 		return nil, fmt.Errorf("image %dx%d too small for BCH5 watermark extraction", width, height)
 	}
 
-	tiles := totalBlocks / FrameBits
-	if tiles > maxTiles {
-		tiles = maxTiles
-	}
+	tiles := min(totalBlocks/FrameBits, maxTiles)
 	totalReadBlocks := tiles * FrameBits
 
 	var softScores [FrameBits]float64
-	var tileBits [][FrameBits]uint8
-	tileBits = make([][FrameBits]uint8, tiles)
+	tileBits := make([][FrameBits]uint8, tiles)
 
 	blockIdx := 0
 	for by := 0; by < blocksY && blockIdx < totalReadBlocks; by++ {
@@ -121,7 +114,7 @@ func ExtractWatermarkID(img image.Image) (*DecodedFrame, error) {
 
 	// 1. First attempt: soft-combined majority decision across all embedded tiles.
 	var combined [FrameBits]uint8
-	for i := 0; i < FrameBits; i++ {
+	for i := range FrameBits {
 		if softScores[i] > 0 {
 			combined[i] = 1
 		}
@@ -131,7 +124,7 @@ func ExtractWatermarkID(img image.Image) (*DecodedFrame, error) {
 	}
 
 	// 2. Fallback: try each individual tile (handles partial image occlusion/cropping).
-	for t := 0; t < tiles; t++ {
+	for t := range tiles {
 		if decoded, err := DecodeFrameBits(tileBits[t]); err == nil {
 			return decoded, nil
 		}
@@ -152,8 +145,8 @@ func clampUint8(v float64) uint8 {
 
 func injectBitInBlock(img *image.RGBA, startX, startY, bit int) {
 	var f [8][8]float64
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 8; x++ {
+	for y := range 8 {
+		for x := range 8 {
 			c := img.RGBAAt(startX+x, startY+y)
 			f[x][y] = 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
 		}
@@ -171,8 +164,8 @@ func injectBitInBlock(img *image.RGBA, startX, startY, bit int) {
 	}
 
 	fNew := idct2D(F)
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 8; x++ {
+	for y := range 8 {
+		for x := range 8 {
 			c := img.RGBAAt(startX+x, startY+y)
 			diff := fNew[x][y] - f[x][y]
 			img.SetRGBA(startX+x, startY+y, color.RGBA{
@@ -187,8 +180,8 @@ func injectBitInBlock(img *image.RGBA, startX, startY, bit int) {
 
 func readDiffFromBlock(img image.Image, startX, startY int) float64 {
 	var f [8][8]float64
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 8; x++ {
+	for y := range 8 {
+		for x := range 8 {
 			r, g, b, _ := img.At(startX+x, startY+y).RGBA()
 			f[x][y] = (0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)) / 257.0
 		}
@@ -200,9 +193,9 @@ func readDiffFromBlock(img image.Image, startX, startY int) float64 {
 
 func computeDCTCoeff(f [8][8]float64, u, v int) float64 {
 	sum := 0.0
-	for x := 0; x < 8; x++ {
+	for x := range 8 {
 		cx := cosTable[x][u]
-		for y := 0; y < 8; y++ {
+		for y := range 8 {
 			sum += f[x][y] * cx * cosTable[y][v]
 		}
 	}
@@ -211,8 +204,8 @@ func computeDCTCoeff(f [8][8]float64, u, v int) float64 {
 
 func dct2D(f [8][8]float64) [8][8]float64 {
 	var F [8][8]float64
-	for u := 0; u < 8; u++ {
-		for v := 0; v < 8; v++ {
+	for u := range 8 {
+		for v := range 8 {
 			F[u][v] = computeDCTCoeff(f, u, v)
 		}
 	}
@@ -221,12 +214,12 @@ func dct2D(f [8][8]float64) [8][8]float64 {
 
 func idct2D(F [8][8]float64) [8][8]float64 {
 	var f [8][8]float64
-	for x := 0; x < 8; x++ {
-		for y := 0; y < 8; y++ {
+	for x := range 8 {
+		for y := range 8 {
 			sum := 0.0
-			for u := 0; u < 8; u++ {
+			for u := range 8 {
 				au := alphaTable[u] * cosTable[x][u]
-				for v := 0; v < 8; v++ {
+				for v := range 8 {
 					sum += au * alphaTable[v] * F[u][v] * cosTable[y][v]
 				}
 			}

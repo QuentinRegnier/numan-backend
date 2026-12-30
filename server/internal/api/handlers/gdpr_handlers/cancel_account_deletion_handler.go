@@ -1,9 +1,10 @@
 package gdpr_handlers
 
 import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"io"
 	"net/http"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/gdpr_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -621,7 +622,7 @@ func (g *GoCardlessAdapter) doJSON(ctx context.Context, method, path, idempotenc
 	if err != nil {
 		return fmt.Errorf("%w: gocardless request failed: %v", ErrProviderTransient, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := readBoundedBody(resp.Body)
 	if err != nil {
@@ -824,12 +825,8 @@ func isPermanentFailureReason(reason string) bool {
 
 func mergeMetadata(base, extra map[string]string) map[string]string {
 	out := make(map[string]string, len(base)+len(extra))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range extra {
-		out[k] = v
-	}
+	maps.Copy(out, base)
+	maps.Copy(out, extra)
 	return out
 }
 

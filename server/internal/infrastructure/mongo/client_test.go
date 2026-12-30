@@ -16,7 +16,7 @@ func TestEnsureIndexes(t *testing.T) {
 	mt.Run("success_all_collections_including_user_reco_skips", func(mt *mtest.T) {
 		// EnsureIndexes calls CreateMany / CreateOne 32 times across all collections
 		// (including messaging.members and messaging.message_reactions + sliding TTLs)
-		for i := 0; i < 32; i++ {
+		for range 32 {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
@@ -41,7 +41,7 @@ func TestEnsureIndexes(t *testing.T) {
 			Code:    85,
 			Message: "IndexOptionsConflict",
 		}))
-		for i := 0; i < 31; i++ {
+		for range 31 {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
@@ -51,7 +51,7 @@ func TestEnsureIndexes(t *testing.T) {
 
 	mt.Run("propagates_passkeys_and_articles_index_errors", func(mt *mtest.T) {
 		// 15 initial CreateMany/CreateOne calls succeed, then userPasskeys (16th) and articles (17th) fail.
-		for i := 0; i < 15; i++ {
+		for range 15 {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 		mt.AddMockResponses(
@@ -64,7 +64,7 @@ func TestEnsureIndexes(t *testing.T) {
 				Message: "ArticlesIndexConflict",
 			}),
 		)
-		for i := 0; i < 15; i++ {
+		for range 15 {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 

@@ -2,11 +2,12 @@ package worker
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"os"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -147,19 +148,15 @@ func processBatch(ctx context.Context, events []redis.AsyncEvent) {
 	var wg sync.WaitGroup
 
 	if len(mongoEvents) > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			flushMongo(ctx, mongoEvents)
-		}()
+		})
 	}
 
 	if len(pgEvents) > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			flushPostgres(ctx, pgEvents)
-		}()
+		})
 	}
 
 	// ── ÉTAPE 4 : BARRIÈRE DE SYNCHRONISATION ───────────────────────────────

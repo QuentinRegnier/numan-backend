@@ -12,7 +12,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY cmd ./cmd
+COPY ["cmd", "./cmd"]
 COPY internal ./internal
 
 # Dynamic-binary build (CGO_ENABLED=1) so gen2brain/avif loads native libavif.so via purego
@@ -25,7 +25,7 @@ RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-w -s" -o /out/numan-u
 FROM alpine:3.21 AS runtime
 
 RUN apk add --no-cache libavif ca-certificates tzdata \
-    && ln -sf "$(ls /usr/lib/libavif.so.* | head -n1)" /usr/lib/libavif.so \
+    && find /usr/lib -maxdepth 1 -name 'libavif.so.*' -exec ln -sf {} /usr/lib/libavif.so \; \
     && addgroup -g 10001 -S numan \
     && adduser -u 10001 -S -G numan -H -s /sbin/nologin numan
 

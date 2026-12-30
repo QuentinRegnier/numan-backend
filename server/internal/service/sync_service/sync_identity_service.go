@@ -39,11 +39,9 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 	var settingsPayload user_settings_models.UserSettingsPayload
 	var errSettings error
 	var settingsWG sync.WaitGroup
-	settingsWG.Add(1)
-	go func() {
-		defer settingsWG.Done()
+	settingsWG.Go(func() {
 		settingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, callerID)
-	}()
+	})
 
 	// ── ÉTAPE 1 : DELTA SYNC DU PROFIL UTILISATEUR (CASCADE L1 UsersAuth -> L2 -> L3) ──
 

@@ -131,7 +131,7 @@ func runPGMongoOldSoftDeletesPurge(ctx context.Context, cp scheduler_models.JobC
 		batchSize = 100
 	}
 
-	for chunk := 0; chunk < 10; chunk++ {
+	for range 10 {
 		if ctx.Err() != nil {
 			return cp, false, ctx.Err()
 		}

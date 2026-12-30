@@ -2,7 +2,8 @@ package notification_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
@@ -113,7 +114,7 @@ func DispatchNotification(ctx context.Context, targetUserID int64, actorUserID i
 		firebasePushJob := pushJob{
 			UserID:    targetUserID,
 			EventType: eventType,
-			Payload: map[string]interface{}{
+			Payload: map[string]any{
 				"actor_id":  actorUserID,
 				"target_id": targetResourceID,
 			},

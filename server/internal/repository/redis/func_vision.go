@@ -3,10 +3,11 @@ package redis
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/vision_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

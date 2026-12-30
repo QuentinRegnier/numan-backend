@@ -202,7 +202,7 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 			eventsToQueue = append(eventsToQueue, redis.AsyncEvent{
 				Type:   redis.EntityMessage, // Cible = Mise à jour du JSONB du Message parent
 				Action: redis.ActionBuild,   // Code action spécifique pour une modification partielle
-				Payload: map[string]interface{}{
+				Payload: map[string]any{
 					"message_id": msgID,
 					"deltas":     validDeltas,
 				},
@@ -219,7 +219,7 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 			ID:     poiID,
 			Type:   redis.EntityPOICounter,
 			Action: redis.ActionUpdate,
-			Payload: map[string]interface{}{
+			Payload: map[string]any{
 				"poi_id":       poiID,
 				"rating_sum":   d.ratingSum,
 				"review_count": d.reviewCount,
@@ -230,7 +230,7 @@ func processCacheUpdates(ctx context.Context, batch []interaction) {
 
 	// ── ÉTAPE 3 : ENVOI SUR LA FILE REDIS (WRITE-BEHIND) ────────────────────
 	for _, event := range eventsToQueue {
-		payloadMap, ok := event.Payload.(map[string]interface{})
+		payloadMap, ok := event.Payload.(map[string]any)
 		if !ok {
 			continue
 		}

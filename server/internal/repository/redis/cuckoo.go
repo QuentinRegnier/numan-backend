@@ -88,10 +88,7 @@ func (c *Collection) CFAddItems(ctx context.Context, id any, items []any) error 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := min(start+defaultBatchChunkSize, len(items))
 		chunk := items[start:end]
 
 		pipe := c.client.Pipeline()
@@ -131,10 +128,7 @@ func (c *Collection) CFExistsMany(ctx context.Context, id any, items []int64) (m
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := min(start+defaultBatchChunkSize, len(items))
 		chunk := items[start:end]
 		for i, item := range chunk {
 			args[2+i] = item
@@ -174,10 +168,7 @@ func (c *Collection) CFExistsMany(ctx context.Context, id any, items []int64) (m
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(items) {
-			end = len(items)
-		}
+		end := min(start+defaultBatchChunkSize, len(items))
 		chunk := items[start:end]
 
 		pipe := c.client.Pipeline()

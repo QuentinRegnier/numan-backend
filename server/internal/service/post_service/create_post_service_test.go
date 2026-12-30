@@ -298,7 +298,7 @@ func TestOnboarding_FourValidationsStepToExit(t *testing.T) {
 	expectedScores := []float64{0.25, 0.30, 0.35, 0.40}
 
 	// 4 itérations de : Création d'un post -> Quarantaine forcée -> Validation modérateur -> +0.05
-	for step := 0; step < 4; step++ {
+	for step := range 4 {
 		mediaID := int64(10001 + step)
 		mediaPayload := media_models.MediaPayload{
 			ID:          mediaID,

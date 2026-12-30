@@ -2,8 +2,9 @@ package billing_models
 
 import (
 	"bytes"
-	json "github.com/goccy/go-json"
 	"strings"
+
+	"github.com/goccy/go-json"
 )
 
 // Subscription lifecycle states (canonical ACID state machine).

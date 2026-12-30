@@ -644,7 +644,7 @@ func readLimitedBody(w http.ResponseWriter, r io.ReadCloser, maxBytes int64) ([]
 	if r == nil {
 		return nil, false, nil
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	limited := http.MaxBytesReader(w, r, maxBytes)
 	data, err := io.ReadAll(limited)
 	if err != nil {

@@ -3,6 +3,7 @@ package algorithm_service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -426,10 +427,7 @@ func fillBasketMultiLang(ctx context.Context, userID int64, basket *candidateBas
 		if idx == len(allocs)-1 {
 			langCap = totalRemaining - allocated
 		} else {
-			langCap = int(math.Round(float64(totalRemaining) * al.Weight))
-			if langCap > totalRemaining-allocated {
-				langCap = totalRemaining - allocated
-			}
+			langCap = min(int(math.Round(float64(totalRemaining)*al.Weight)), totalRemaining-allocated)
 		}
 		if langCap <= 0 {
 			continue
@@ -557,9 +555,7 @@ func fillBasketForLang(ctx context.Context, userID int64, basket *candidateBaske
 			break
 		}
 
-		for tag, weight := range newDiscoveredTags {
-			workingTagCloud[tag] = weight
-		}
+		maps.Copy(workingTagCloud, newDiscoveredTags)
 		currentGraphDepth++
 	}
 
@@ -739,10 +735,7 @@ func fetchTagCloudPipelinedForLang(
 		}
 
 		// On demande ~1.8x la cible pour absorber les doublons et les posts déjà vus sans 2e RTT
-		budget := int(math.Ceil(float64(targetForTag) * 1.8))
-		if budget < 2 {
-			budget = 2
-		}
+		budget := max(int(math.Ceil(float64(targetForTag)*1.8)), 2)
 
 		var nonEmptyKeys []string
 		for _, k := range wt.keys {
@@ -759,10 +752,7 @@ func fetchTagCloudPipelinedForLang(
 			}
 			requestedKeySet[k] = struct{}{}
 
-			want := budget
-			if want > int(totalElements) {
-				want = int(totalElements)
-			}
+			want := min(budget, int(totalElements))
 
 			ranks := make([]int64, 0, want)
 			attempted := make(map[int64]struct{}, want)

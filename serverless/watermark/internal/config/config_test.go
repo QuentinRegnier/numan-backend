@@ -9,18 +9,18 @@ import (
 
 func validEnvMap() map[string]string {
 	return map[string]string{
-		"PORT":                           "8080",
-		"METRICS_PORT":                   "9090",
-		"DATACENTER_ID":                  "fr-par",
-		"WORKER_INGEST_URL":              "http://worker-ingest-fr-par:8081",
-		"WATERMARK_CAPABILITY_ALG":       "ed25519",
+		"PORT":                             "8080",
+		"METRICS_PORT":                     "9090",
+		"DATACENTER_ID":                    "fr-par",
+		"WORKER_INGEST_URL":                "http://worker-ingest-fr-par:8081",
+		"WATERMARK_CAPABILITY_ALG":         "ed25519",
 		"WATERMARK_CAPABILITY_PUBLIC_KEYS": "wm-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-		"WATERMARK_WORKER_INGEST_KEY_ID": "ingest-v1",
-		"WATERMARK_WORKER_INGEST_KEYS":   "ingest-v1:super-secret-ingest-key-0123456789",
-		"MINIO_ENDPOINT":                 "minio-hot:9000",
-		"MINIO_BUCKET_NAME":              "numan-bucket",
-		"WATERMARK_S3_ACCESS_KEY":        "wm-ro-user",
-		"WATERMARK_S3_SECRET_KEY":        "wm-ro-pass",
+		"WATERMARK_WORKER_INGEST_KEY_ID":   "ingest-v1",
+		"WATERMARK_WORKER_INGEST_KEYS":     "ingest-v1:super-secret-ingest-key-0123456789",
+		"MINIO_ENDPOINT":                   "minio-hot:9000",
+		"MINIO_BUCKET_NAME":                "numan-bucket",
+		"WATERMARK_S3_ACCESS_KEY":          "wm-ro-user",
+		"WATERMARK_S3_SECRET_KEY":          "wm-ro-pass",
 	}
 }
 

@@ -85,7 +85,7 @@ func seedTelemetryPostsL1(b *testing.B, count int) []int64 {
 	now := domain.NowMillis()
 	ids := make([]int64, 0, count)
 	langs := []int{variables.LangFR, variables.LangEN, variables.LangES, variables.LangDE}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		id := int64(50000 + i)
 		vec := make([]float32, variables.VectorDimTotal)
 		vec[i%variables.VectorDimTotal] = 0.8

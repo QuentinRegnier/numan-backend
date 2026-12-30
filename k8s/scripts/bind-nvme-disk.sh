@@ -52,8 +52,8 @@ case "$DISK_PATH" in
 esac
 
 if [ -z "$PV_NAME" ]; then
-  SLUG="$(printf '%s' "$DISK_PATH" | tr '/_' '--' | sed 's/^-*//;s/-*$//' | tr 'A-Z' 'a-z')"
-  NODE_SLUG="$(printf '%s' "$NODE" | tr '._' '--' | tr 'A-Z' 'a-z')"
+  SLUG="$(printf '%s' "$DISK_PATH" | tr '/_' '--' | sed 's/^-*//;s/-*$//' | tr '[:upper:]' '[:lower:]')"
+  NODE_SLUG="$(printf '%s' "$NODE" | tr '._' '--' | tr '[:upper:]' '[:lower:]')"
   PV_NAME="pv-${STORAGE_CLASS}-${NODE_SLUG}-${SLUG}"
 fi
 

@@ -27,7 +27,7 @@ func TestDotProduct224_AccuracyAndEdgeCases(t *testing.T) {
 
 	t.Run("simd_and_portable_match_within_floating_point_tolerance", func(t *testing.T) {
 		var a, b [user_recommendation_service.VectorDimension]float32
-		for i := 0; i < user_recommendation_service.VectorDimension; i++ {
+		for i := range user_recommendation_service.VectorDimension {
 			a[i] = float32(i%17-8) * 0.125
 			b[i] = float32((i*3)%19-9) * 0.25
 		}
@@ -42,7 +42,7 @@ func TestDotProduct224_AccuracyAndEdgeCases(t *testing.T) {
 
 	t.Run("negative_values_and_orthogonal_vectors", func(t *testing.T) {
 		var a, b [user_recommendation_service.VectorDimension]float32
-		for i := 0; i < user_recommendation_service.VectorDimension; i++ {
+		for i := range user_recommendation_service.VectorDimension {
 			a[i] = 1.0
 			b[i] = -0.5
 		}
@@ -94,7 +94,7 @@ func TestDotProductSlice_DimensionValidation(t *testing.T) {
 
 func BenchmarkDotProductSIMD224(b *testing.B) {
 	var v1, v2 [user_recommendation_service.VectorDimension]float32
-	for i := 0; i < user_recommendation_service.VectorDimension; i++ {
+	for i := range user_recommendation_service.VectorDimension {
 		v1[i] = float32(i) * 0.01
 		v2[i] = float32(224-i) * 0.01
 	}
@@ -106,7 +106,7 @@ func BenchmarkDotProductSIMD224(b *testing.B) {
 
 func BenchmarkDotProductPortable224(b *testing.B) {
 	var v1, v2 [user_recommendation_service.VectorDimension]float32
-	for i := 0; i < user_recommendation_service.VectorDimension; i++ {
+	for i := range user_recommendation_service.VectorDimension {
 		v1[i] = float32(i) * 0.01
 		v2[i] = float32(224-i) * 0.01
 	}

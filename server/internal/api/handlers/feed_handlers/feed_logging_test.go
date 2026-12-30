@@ -236,7 +236,7 @@ func seedFeedLoggingFixtures(t *testing.T, callerID int64, withCommentsInL1 bool
 	require.NoError(t, cache_service.UpdateRelationState(ctx, 1, callerID, variables.RelationStateFriend, nowMs))
 	require.NoError(t, redis.HashtagLeaderboard.ZAdd(ctx, variables.HashtagLeaderboardSubKey(variables.LangFR), 100, "golang"))
 
-	for i := int64(0); i < 55; i++ {
+	for i := range int64(55) {
 		pid := int64(70001) + i
 		cid := int64(900001) + i
 		post := post_models.PostPayload{

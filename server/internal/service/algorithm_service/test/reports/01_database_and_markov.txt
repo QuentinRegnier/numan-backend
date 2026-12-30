@@ -23,42 +23,42 @@
   [TOP 30 MONDIAL — SCORE GLOBAL S(p,t) DANS MOST CACHE]
   Rang | PostID | Thème(s)        | Archétype          | Auteur           | Âge    | L / C / V       | Dwell  | S(p,t)   | Tags
   -----+--------+-----------------+--------------------+------------------+--------+-----------------+--------+----------+---------------------
-  #1   | 25005  | actualite       | mega_viral_fresh   | en_actualite_005 |   1.4h | 2329/306/ 17779 | 13.1s |    52.29 | societe,science,politique
-  #2   | 23012  | musique         | mega_viral_fresh   | en_musique_012   |   0.8h | 2877/393/ 21344 | 13.0s |    51.73 | electro,bande_son
-  #3   | 25001  | actualite       | mega_viral_fresh   | en_actualite_001 |   2.1h | 2598/235/ 19968 | 10.5s |    50.33 | societe,climat,actualite
-  #4   | 20005  | voyage          | mega_viral_fresh   | en_voyage_005    |   1.0h | 2426/373/ 19970 | 11.5s |    41.54 | thailande,alpes,photographie
-  #5   | 11004  | sport           | mega_viral_fresh   | fr_sport_004     |   1.9h | 1559/162/ 13370 | 12.4s |    41.18 | velo,fitness
-  #6   | 14003  | gaming          | mega_viral_fresh   | fr_gaming_003    |   0.9h | 2369/303/ 17150 | 13.3s |    40.79 | esport,scifi
-  #7   | 27002  | sport           | mega_viral_fresh   | es_sport_002     |   1.6h | 1511/211/ 18837 | 13.4s |    40.24 | marathon,running,nutrition
-  #8   | 12004  | voyage          | mega_viral_fresh   | fr_voyage_004    |   1.1h | 1546/231/ 15730 | 13.3s |    39.04 | thailande,camping
-  #9   | 25006  | actualite       | mega_viral_fresh   | en_actualite_006 |   1.5h | 2292/257/ 16146 | 10.8s |    37.36 | science,climat,actualite
-  #10  | 11013  | sport           | mega_viral_fresh   | fr_sport_013     |   1.3h | 1524/139/ 18051 |  9.6s |    36.01 | fitness,running
-  #11  | 16001  | cinema          | mega_viral_fresh   | fr_cinema_001    |   0.6h | 1878/298/ 16064 |  9.7s |    34.98 | animation,film
-  #12  | 25012  | actualite       | mega_viral_fresh   | en_actualite_012 |   2.2h | 2178/318/ 16698 | 13.8s |    34.85 | actualite,economie
-  #13  | 33015  | actualite       | mega_viral_fresh   | es_actualite_015 |   1.0h | 1829/154/ 16165 | 13.1s |    34.16 | societe,actualite
-  #14  | 31009  | musique         | mega_viral_fresh   | es_musique_009   |   1.0h | 1853/257/ 13606 | 12.7s |    32.94 | bande_son,guitare,concert
-  #15  | 15004  | musique         | mega_viral_fresh   | fr_musique_004   |   1.9h | 2170/258/ 20365 | 10.6s |    32.48 | electro,bande_son
-  #16  | 11002  | sport           | mega_viral_fresh   | fr_sport_002     |   1.3h | 1564/138/ 12656 | 10.9s |    31.65 | marathon,fitness,running
-  #17  | 32014  | cinema          | mega_viral_fresh   | es_cinema_014    |   2.2h | 2534/348/ 21944 | 10.8s |    31.34 | serie,cinema,film
-  #18  | 12013  | voyage          | mega_viral_fresh   | fr_voyage_013    |   2.2h | 2537/296/ 21974 | 12.7s |    31.06 | voyage,thailande,alpes
-  #19  | 17013  | actualite       | mega_viral_fresh   | fr_actualite_013 |   0.8h | 1980/175/ 17362 | 13.2s |    31.03 | climat,science
-  #20  | 33003  | actualite       | mega_viral_fresh   | es_actualite_003 |   1.7h | 2826/384/ 20925 | 10.5s |    30.91 | science,societe,economie
-  #21  | 19005  | sport           | mega_viral_fresh   | en_sport_005     |   0.6h | 1388/182/ 16869 | 12.5s |    30.65 | nutrition,fitness,velo
-  #22  | 29006  | cuisine         | mega_viral_fresh   | es_cuisine_006   |   1.9h | 1952/276/ 17633 | 12.1s |    29.84 | gastronomie,streetfood,cuisine
-  #23  | 29004  | cuisine         | mega_viral_fresh   | es_cuisine_004   |   0.9h | 2107/314/ 14273 | 10.5s |    29.55 | patisserie,recette,cuisine
-  #24  | 16010  | cinema          | mega_viral_fresh   | fr_cinema_010    |   1.2h | 1560/218/ 15660 | 10.3s |    28.53 | film,cinema,serie
-  #25  | 10012  | tech            | mega_viral_fresh   | fr_tech_012      |   0.7h | 1090/139/  8319 | 12.2s |    28.09 | devops,hardware,backend
-  #26  | 17009  | actualite       | mega_viral_fresh   | fr_actualite_009 |   1.4h | 1653/186/ 19648 | 11.9s |    28.00 | economie,actualite,climat
-  #27  | 11011  | sport           | mega_viral_fresh   | fr_sport_011     |   1.3h | 1627/255/ 14706 | 10.9s |    27.55 | trail,velo,nutrition
-  #28  | 10009  | tech            | mega_viral_fresh   | fr_tech_009      |   0.8h | 1764/163/ 14569 | 11.7s |    27.28 | rust,hardware,ia
-  #29  | 17010  | actualite       | mega_viral_fresh   | fr_actualite_010 |   0.7h | 2134/192/ 17154 | 10.6s |    26.43 | actualite,economie
-  #30  | 13004  | cuisine         | mega_viral_fresh   | fr_cuisine_004   |   0.6h | 1697/154/ 19533 | 13.8s |    26.22 | cuisine,recette
+  #1   | 25005  | actualite       | mega_viral_fresh   | en_actualite_005 |   1.4h | 2329/306/ 17779 | 13.1s |    52.23 | societe,science,politique
+  #2   | 23012  | musique         | mega_viral_fresh   | en_musique_012   |   0.8h | 2877/393/ 21344 | 13.0s |    51.66 | electro,bande_son
+  #3   | 25001  | actualite       | mega_viral_fresh   | en_actualite_001 |   2.1h | 2598/235/ 19968 | 10.5s |    50.29 | societe,climat,actualite
+  #4   | 20005  | voyage          | mega_viral_fresh   | en_voyage_005    |   1.0h | 2426/373/ 19970 | 11.5s |    41.49 | thailande,alpes,photographie
+  #5   | 11004  | sport           | mega_viral_fresh   | fr_sport_004     |   1.9h | 1559/162/ 13370 | 12.4s |    41.14 | velo,fitness
+  #6   | 14003  | gaming          | mega_viral_fresh   | fr_gaming_003    |   0.9h | 2369/303/ 17150 | 13.3s |    40.74 | esport,scifi
+  #7   | 27002  | sport           | mega_viral_fresh   | es_sport_002     |   1.6h | 1511/211/ 18837 | 13.4s |    40.20 | marathon,running,nutrition
+  #8   | 12004  | voyage          | mega_viral_fresh   | fr_voyage_004    |   1.1h | 1546/231/ 15730 | 13.3s |    38.99 | thailande,camping
+  #9   | 25006  | actualite       | mega_viral_fresh   | en_actualite_006 |   1.5h | 2292/257/ 16146 | 10.8s |    37.32 | science,climat,actualite
+  #10  | 11013  | sport           | mega_viral_fresh   | fr_sport_013     |   1.3h | 1524/139/ 18051 |  9.6s |    35.97 | fitness,running
+  #11  | 16001  | cinema          | mega_viral_fresh   | fr_cinema_001    |   0.6h | 1878/298/ 16064 |  9.7s |    34.93 | animation,film
+  #12  | 25012  | actualite       | mega_viral_fresh   | en_actualite_012 |   2.2h | 2178/318/ 16698 | 13.8s |    34.82 | actualite,economie
+  #13  | 33015  | actualite       | mega_viral_fresh   | es_actualite_015 |   1.0h | 1829/154/ 16165 | 13.1s |    34.12 | societe,actualite
+  #14  | 31009  | musique         | mega_viral_fresh   | es_musique_009   |   1.0h | 1853/257/ 13606 | 12.7s |    32.90 | bande_son,guitare,concert
+  #15  | 15004  | musique         | mega_viral_fresh   | fr_musique_004   |   1.9h | 2170/258/ 20365 | 10.6s |    32.45 | electro,bande_son
+  #16  | 11002  | sport           | mega_viral_fresh   | fr_sport_002     |   1.3h | 1564/138/ 12656 | 10.9s |    31.61 | marathon,fitness,running
+  #17  | 32014  | cinema          | mega_viral_fresh   | es_cinema_014    |   2.2h | 2534/348/ 21944 | 10.8s |    31.31 | serie,cinema,film
+  #18  | 12013  | voyage          | mega_viral_fresh   | fr_voyage_013    |   2.2h | 2537/296/ 21974 | 12.7s |    31.03 | voyage,thailande,alpes
+  #19  | 17013  | actualite       | mega_viral_fresh   | fr_actualite_013 |   0.8h | 1980/175/ 17362 | 13.2s |    30.98 | climat,science
+  #20  | 33003  | actualite       | mega_viral_fresh   | es_actualite_003 |   1.7h | 2826/384/ 20925 | 10.5s |    30.88 | science,societe,economie
+  #21  | 19005  | sport           | mega_viral_fresh   | en_sport_005     |   0.6h | 1388/182/ 16869 | 12.5s |    30.61 | nutrition,fitness,velo
+  #22  | 29006  | cuisine         | mega_viral_fresh   | es_cuisine_006   |   1.9h | 1952/276/ 17633 | 12.1s |    29.81 | gastronomie,streetfood,cuisine
+  #23  | 29004  | cuisine         | mega_viral_fresh   | es_cuisine_004   |   0.9h | 2107/314/ 14273 | 10.5s |    29.51 | patisserie,recette,cuisine
+  #24  | 16010  | cinema          | mega_viral_fresh   | fr_cinema_010    |   1.2h | 1560/218/ 15660 | 10.3s |    28.50 | film,cinema,serie
+  #25  | 10012  | tech            | mega_viral_fresh   | fr_tech_012      |   0.7h | 1090/139/  8319 | 12.2s |    28.05 | devops,hardware,backend
+  #26  | 17009  | actualite       | mega_viral_fresh   | fr_actualite_009 |   1.4h | 1653/186/ 19648 | 11.9s |    27.97 | economie,actualite,climat
+  #27  | 11011  | sport           | mega_viral_fresh   | fr_sport_011     |   1.3h | 1627/255/ 14706 | 10.9s |    27.52 | trail,velo,nutrition
+  #28  | 10009  | tech            | mega_viral_fresh   | fr_tech_009      |   0.8h | 1764/163/ 14569 | 11.7s |    27.24 | rust,hardware,ia
+  #29  | 17010  | actualite       | mega_viral_fresh   | fr_actualite_010 |   0.7h | 2134/192/ 17154 | 10.6s |    26.40 | actualite,economie
+  #30  | 13004  | cuisine         | mega_viral_fresh   | fr_cuisine_004   |   0.6h | 1697/154/ 19533 | 13.8s |    26.18 | cuisine,recette
 
   [LEADERBOARD HASHTAGS FR — T(h,t) Top 20]
-  #1 ia(748) | #2 voyage(619) | #3 cuisine(591) | #4 hardware(565) | #5 recette(564) | #6 running(546) | #7 climat(546) | #8 actualite(545) | #9 cinema(540) | #10 economie(513) | #11 fitness(513) | #12 bande_son(492) | #13 scifi(490) | #14 electro(487) | #15 gaming(487) | #16 musique(486) | #17 streaming(483) | #18 velo(479) | #19 film(466) | #20 thailande(463)
+  #1 ia(749) | #2 voyage(621) | #3 cuisine(591) | #4 recette(566) | #5 hardware(565) | #6 climat(549) | #7 actualite(549) | #8 running(548) | #9 cinema(541) | #10 economie(516) | #11 fitness(513) | #12 bande_son(492) | #13 scifi(492) | #14 gaming(489) | #15 electro(489) | #16 musique(489) | #17 streaming(482) | #18 velo(479) | #19 thailande(466) | #20 film(465)
 
   [GRAPHE DE MARKOV — TOP 25 PONTS INTER-THÈMES APPRIS (87 arêtes inter-thèmes détectées)]
-  • hardware     (tech     ) <---> streaming    (gaming   ) | poids Markov W = 0.944
+  • hardware     (tech     ) <---> streaming    (gaming   ) | poids Markov W = 0.943
   • trail        (sport    ) <---> alpes        (voyage   ) | poids Markov W = 0.917
   • fitness      (sport    ) <---> cuisine      (cuisine  ) | poids Markov W = 0.906
   • running      (sport    ) <---> cuisine      (cuisine  ) | poids Markov W = 0.906

@@ -3,9 +3,10 @@ package worker
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"strconv"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/feed_models"

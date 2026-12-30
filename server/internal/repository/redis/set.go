@@ -251,10 +251,7 @@ func (c *Collection) SAddBatch(ctx context.Context, entries map[int64][]int64) e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ops) {
-			end = len(ops)
-		}
+		end := min(start+defaultBatchChunkSize, len(ops))
 		chunk := ops[start:end]
 
 		pipe := c.client.Pipeline()
@@ -291,10 +288,7 @@ func (c *Collection) ForEachSMembersBatch(ctx context.Context, ids []int64, fn f
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()
@@ -344,10 +338,7 @@ func (c *Collection) SMembersBatch(ctx context.Context, ids []int64) (map[int64]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(uniqueIDs) {
-			end = len(uniqueIDs)
-		}
+		end := min(start+defaultBatchChunkSize, len(uniqueIDs))
 		chunk := uniqueIDs[start:end]
 
 		pipe := c.client.Pipeline()
@@ -408,10 +399,7 @@ func (c *Collection) SCardBatch(ctx context.Context, ids []int64) (map[int64]int
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(uniqueIDs) {
-			end = len(uniqueIDs)
-		}
+		end := min(start+defaultBatchChunkSize, len(uniqueIDs))
 		chunk := uniqueIDs[start:end]
 
 		pipe := c.client.Pipeline()

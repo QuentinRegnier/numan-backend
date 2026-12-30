@@ -117,7 +117,7 @@ func TestBuildLogger_NeverSamplesErrorsAndHonorsLevel(t *testing.T) {
 	t.Run("100 percent of ERROR logs are emitted while INFO is burst-sampled", func(t *testing.T) {
 		var errBuf bytes.Buffer
 		errLog := buildLogger(&errBuf, zerolog.InfoLevel, "api_node", "eu-west-1")
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			errLog.Error().Int("i", i).Msg("critical_failure")
 		}
 		errLines := strings.Split(strings.TrimSpace(errBuf.String()), "\n")
@@ -131,7 +131,7 @@ func TestBuildLogger_NeverSamplesErrorsAndHonorsLevel(t *testing.T) {
 
 		var infoBuf bytes.Buffer
 		infoLog := buildLogger(&infoBuf, zerolog.InfoLevel, "", "")
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			infoLog.Info().Int("i", i).Msg("routine_event")
 		}
 		infoLines := strings.Split(strings.TrimSpace(infoBuf.String()), "\n")

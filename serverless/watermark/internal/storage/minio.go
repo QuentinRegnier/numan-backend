@@ -12,9 +12,9 @@ import (
 )
 
 var (
-	ErrObjectNotFound  = errors.New("storage object not found")
-	ErrObjectTooLarge  = errors.New("storage object exceeds memory limit")
-	ErrETagMismatch    = errors.New("storage object ETag mismatch")
+	ErrObjectNotFound = errors.New("storage object not found")
+	ErrObjectTooLarge = errors.New("storage object exceeds memory limit")
+	ErrETagMismatch   = errors.New("storage object ETag mismatch")
 )
 
 // SourceObject holds the in-memory bytes and object version/ETag read from MinIO/S3.
@@ -91,8 +91,8 @@ func (r *MinioReader) GetObject(ctx context.Context, objectKey string, expectedE
 
 	normalizedETag := normalizeETag(stat.ETag)
 	trimmedExpected := strings.TrimSpace(expectedETag)
-	if strings.HasPrefix(trimmedExpected, "etag:") {
-		want := normalizeETag(strings.TrimPrefix(trimmedExpected, "etag:"))
+	if after, ok := strings.CutPrefix(trimmedExpected, "etag:"); ok {
+		want := normalizeETag(after)
 		if want == "" || normalizedETag == "" || !strings.EqualFold(want, normalizedETag) {
 			return nil, ErrETagMismatch
 		}

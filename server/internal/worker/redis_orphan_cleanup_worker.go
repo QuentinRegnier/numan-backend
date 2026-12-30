@@ -148,10 +148,7 @@ func processRedisOrphanCleanup(ctx context.Context, cfg RedisOrphanCleanupConfig
 	summary := RedisOrphanCleanupSummary{DryRun: cfg.DryRun}
 
 	defer func() {
-		summary.Duration = time.Since(wallStart)
-		if summary.Duration < 0 {
-			summary.Duration = 0
-		}
+		summary.Duration = max(time.Since(wallStart), 0)
 		if cfg.MetricsRegistry != nil {
 			cfg.MetricsRegistry.RecordRedisOrphanRunDuration(summary.Duration.Seconds())
 		}
@@ -309,10 +306,7 @@ func cleanOrphanTarget(
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			end := start + cfg.UnlinkBatchSize
-			if end > len(orphanKeys) {
-				end = len(orphanKeys)
-			}
+			end := min(start+cfg.UnlinkBatchSize, len(orphanKeys))
 			chunk := orphanKeys[start:end]
 
 			var errUnlink error

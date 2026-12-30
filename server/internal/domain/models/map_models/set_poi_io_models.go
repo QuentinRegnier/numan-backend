@@ -68,27 +68,30 @@ func (p *SetPOIInput) Validate() error {
 }
 
 // NormalizeItems extrait la liste unifiée des POIs à créer depuis SetPOIInput.
-func (in SetPOIInput) NormalizeItems() []CreatePOIItemInput {
-	if len(in.POIs) > 0 {
-		return in.POIs
+func (p *SetPOIInput) NormalizeItems() []CreatePOIItemInput {
+	if p == nil {
+		return nil
 	}
-	if in.Title != "" || in.ID != 0 || in.Latitude != 0 || in.Longitude != 0 || in.Description != "" || in.Address != "" {
+	if len(p.POIs) > 0 {
+		return p.POIs
+	}
+	if p.Title != "" || p.ID != 0 || p.Latitude != 0 || p.Longitude != 0 || p.Description != "" || p.Address != "" {
 		return []CreatePOIItemInput{
 			{
-				ID:             in.ID,
-				Type:           in.Type,
-				Title:          in.Title,
-				Description:    in.Description,
-				Latitude:       in.Latitude,
-				Longitude:      in.Longitude,
-				Address:        in.Address,
-				Phone:          in.Phone,
-				Website:        in.Website,
-				Rating:         in.Rating,
-				CommentCount:   in.CommentCount,
-				MediaIDs:       in.MediaIDs,
-				GoogleMapsLink: in.GoogleMapsLink,
-				AppleMapsLink:  in.AppleMapsLink,
+				ID:             p.ID,
+				Type:           p.Type,
+				Title:          p.Title,
+				Description:    p.Description,
+				Latitude:       p.Latitude,
+				Longitude:      p.Longitude,
+				Address:        p.Address,
+				Phone:          p.Phone,
+				Website:        p.Website,
+				Rating:         p.Rating,
+				CommentCount:   p.CommentCount,
+				MediaIDs:       p.MediaIDs,
+				GoogleMapsLink: p.GoogleMapsLink,
+				AppleMapsLink:  p.AppleMapsLink,
 			},
 		}
 	}

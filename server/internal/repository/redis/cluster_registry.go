@@ -3,8 +3,9 @@ package redis
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"

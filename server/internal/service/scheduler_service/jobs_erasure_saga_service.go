@@ -21,10 +21,7 @@ func runGDPRAccountErasureSaga(ctx context.Context, cp scheduler_models.JobCheck
 		limit = 250
 	}
 	// Cap number of accounts processed per single scheduler tick to avoid starving other jobs
-	maxAccounts := 25
-	if limit < maxAccounts {
-		maxAccounts = limit
-	}
+	maxAccounts := min(limit, 25)
 	if trickle {
 		maxAccounts = 5
 	}

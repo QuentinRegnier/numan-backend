@@ -191,7 +191,7 @@ func TestService_ConcurrentResolveReturnsSingleCanonicalID(t *testing.T) {
 	const goroutines = 20
 	results := make([]int64, goroutines)
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

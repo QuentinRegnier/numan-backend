@@ -171,10 +171,7 @@ func ResolveMongoConfig() MongoConfig {
 	}
 
 	maxPool := uint64(parsePositiveIntEnv("MONGO_MAX_POOL_SIZE", defaultMongoMaxPoolSize))
-	minPool := uint64(parsePositiveIntEnv("MONGO_MIN_POOL_SIZE", defaultMongoMinPoolSize))
-	if minPool > maxPool {
-		minPool = maxPool
-	}
+	minPool := min(uint64(parsePositiveIntEnv("MONGO_MIN_POOL_SIZE", defaultMongoMinPoolSize)), maxPool)
 
 	return MongoConfig{
 		URI:            uri,

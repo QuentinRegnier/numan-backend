@@ -3,11 +3,12 @@ package billing_service
 import (
 	"context"
 	"database/sql"
-	json "github.com/goccy/go-json"
 	"math"
 	"math/big"
 	"net/http"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/billing_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

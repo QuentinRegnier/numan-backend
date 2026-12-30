@@ -156,10 +156,7 @@ func (r *Registry) SnapshotHTTPStats() (rps float64, inFlight int64, p95Ms float
 
 	if len(samples) > 0 {
 		sort.Float64s(samples)
-		idx := int(math.Ceil(0.95*float64(len(samples)))) - 1
-		if idx < 0 {
-			idx = 0
-		}
+		idx := max(int(math.Ceil(0.95*float64(len(samples))))-1, 0)
 		if idx >= len(samples) {
 			idx = len(samples) - 1
 		}
@@ -183,10 +180,7 @@ func (r *Registry) DecWorkerActive() { r.ext.workerActive.Add(-1) }
 // WorkerSaturation retourne la concurrence configurée, les goroutines actives et le ratio de saturation [0..1].
 func (r *Registry) WorkerSaturation() (configured int64, active int64, ratio float64) {
 	configured = r.ext.workerConcurrency.Load()
-	active = r.ext.workerActive.Load()
-	if active < 0 {
-		active = 0
-	}
+	active = max(r.ext.workerActive.Load(), 0)
 	if configured > 0 {
 		ratio = float64(active) / float64(configured)
 		if ratio > 1 {
@@ -265,13 +259,13 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 		b.WriteString("# HELP numan_http_requests_by_country_total Privacy-safe HTTP requests aggregated by ISO-2 country code.\n")
 		b.WriteString("# TYPE numan_http_requests_by_country_total counter\n")
 		for _, cc := range countries {
-			fmt.Fprintf(b, "numan_http_requests_by_country_total{datacenter=\"%s\",country=\"%s\"} %d\n",
+			_, _ = fmt.Fprintf(b, "numan_http_requests_by_country_total{datacenter=\"%s\",country=\"%s\"} %d\n",
 				dc, escapeLabelValue(cc), geoCounts[cc])
 		}
 		b.WriteString("# HELP numan_http_request_duration_ms_sum_by_country Privacy-safe sum of HTTP request durations in milliseconds by country.\n")
 		b.WriteString("# TYPE numan_http_request_duration_ms_sum_by_country counter\n")
 		for _, cc := range countries {
-			fmt.Fprintf(b, "numan_http_request_duration_ms_sum_by_country{datacenter=\"%s\",country=\"%s\"} %.3f\n",
+			_, _ = fmt.Fprintf(b, "numan_http_request_duration_ms_sum_by_country{datacenter=\"%s\",country=\"%s\"} %.3f\n",
 				dc, escapeLabelValue(cc), geoDurSums[cc])
 		}
 	}
@@ -281,11 +275,11 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 	if configured > 0 {
 		b.WriteString("# HELP numan_worker_concurrency_configured Configured Write-Behind worker concurrency.\n")
 		b.WriteString("# TYPE numan_worker_concurrency_configured gauge\n")
-		fmt.Fprintf(b, "numan_worker_concurrency_configured %d\n", configured)
+		_, _ = fmt.Fprintf(b, "numan_worker_concurrency_configured %d\n", configured)
 
 		b.WriteString("# HELP numan_worker_saturation_ratio Fraction of Write-Behind workers actively flushing batches (0..1).\n")
 		b.WriteString("# TYPE numan_worker_saturation_ratio gauge\n")
-		fmt.Fprintf(b, "numan_worker_saturation_ratio %.4f\n", satRatio)
+		_, _ = fmt.Fprintf(b, "numan_worker_saturation_ratio %.4f\n", satRatio)
 	}
 
 	r.providerMu.RLock()
@@ -308,7 +302,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 		if ok {
 			b.WriteString("# HELP numan_worker_queue_depth_total Total pending Write-Behind events across all 64 shards.\n")
 			b.WriteString("# TYPE numan_worker_queue_depth_total gauge\n")
-			fmt.Fprintf(b, "numan_worker_queue_depth_total %d\n", depth)
+			_, _ = fmt.Fprintf(b, "numan_worker_queue_depth_total %d\n", depth)
 		}
 	}
 
@@ -319,7 +313,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 		if ok {
 			b.WriteString("# HELP numan_worker_queue_oldest_event_age_seconds Age in seconds of the oldest pending Write-Behind event.\n")
 			b.WriteString("# TYPE numan_worker_queue_oldest_event_age_seconds gauge\n")
-			fmt.Fprintf(b, "numan_worker_queue_oldest_event_age_seconds %.3f\n", ageSec)
+			_, _ = fmt.Fprintf(b, "numan_worker_queue_oldest_event_age_seconds %.3f\n", ageSec)
 		}
 	}
 
@@ -330,7 +324,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 		if ok {
 			b.WriteString("# HELP numan_dlq_size Current number of events in the Write-Behind Dead Letter Queue.\n")
 			b.WriteString("# TYPE numan_dlq_size gauge\n")
-			fmt.Fprintf(b, "numan_dlq_size %d\n", dlqSize)
+			_, _ = fmt.Fprintf(b, "numan_dlq_size %d\n", dlqSize)
 		}
 	}
 
@@ -343,14 +337,14 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 			b.WriteString("# HELP numan_redis_tier_mode Active topology mode per Redis tier (1 = active).\n")
 			b.WriteString("# TYPE numan_redis_tier_mode gauge\n")
 			for _, t := range tiers {
-				fmt.Fprintf(b, "numan_redis_tier_mode{tier=\"%s\",mode=\"%s\"} 1\n",
+				_, _ = fmt.Fprintf(b, "numan_redis_tier_mode{tier=\"%s\",mode=\"%s\"} 1\n",
 					escapeLabelValue(t.Tier), escapeLabelValue(t.Mode))
 			}
 
 			b.WriteString("# HELP numan_redis_tier_evicted_keys_total Evicted keys counter per Redis tier.\n")
 			b.WriteString("# TYPE numan_redis_tier_evicted_keys_total counter\n")
 			for _, t := range tiers {
-				fmt.Fprintf(b, "numan_redis_tier_evicted_keys_total{tier=\"%s\"} %d\n",
+				_, _ = fmt.Fprintf(b, "numan_redis_tier_evicted_keys_total{tier=\"%s\"} %d\n",
 					escapeLabelValue(t.Tier), t.EvictedKeys)
 			}
 
@@ -366,7 +360,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 				b.WriteString("# TYPE numan_redis_shard_used_memory_bytes gauge\n")
 				for _, t := range tiers {
 					for _, s := range t.Shards {
-						fmt.Fprintf(b, "numan_redis_shard_used_memory_bytes{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %d\n",
+						_, _ = fmt.Fprintf(b, "numan_redis_shard_used_memory_bytes{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %d\n",
 							escapeLabelValue(t.Tier), escapeLabelValue(s.ShardID), escapeLabelValue(s.Role), escapeLabelValue(s.Node), s.UsedMemoryBytes)
 					}
 				}
@@ -374,7 +368,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 				b.WriteString("# TYPE numan_redis_shard_max_memory_bytes gauge\n")
 				for _, t := range tiers {
 					for _, s := range t.Shards {
-						fmt.Fprintf(b, "numan_redis_shard_max_memory_bytes{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %d\n",
+						_, _ = fmt.Fprintf(b, "numan_redis_shard_max_memory_bytes{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %d\n",
 							escapeLabelValue(t.Tier), escapeLabelValue(s.ShardID), escapeLabelValue(s.Role), escapeLabelValue(s.Node), s.MaxMemoryBytes)
 					}
 				}
@@ -382,7 +376,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 				b.WriteString("# TYPE numan_redis_shard_fill_ratio gauge\n")
 				for _, t := range tiers {
 					for _, s := range t.Shards {
-						fmt.Fprintf(b, "numan_redis_shard_fill_ratio{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %.4f\n",
+						_, _ = fmt.Fprintf(b, "numan_redis_shard_fill_ratio{tier=\"%s\",shard=\"%s\",role=\"%s\",node=\"%s\"} %.4f\n",
 							escapeLabelValue(t.Tier), escapeLabelValue(s.ShardID), escapeLabelValue(s.Role), escapeLabelValue(s.Node), s.FillRatio)
 					}
 				}
@@ -392,11 +386,11 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 				if t.Tier == "pubsub" {
 					b.WriteString("# HELP numan_redis_pubsub_active_channels Active Pub/Sub channels on Tier 3 Redis.\n")
 					b.WriteString("# TYPE numan_redis_pubsub_active_channels gauge\n")
-					fmt.Fprintf(b, "numan_redis_pubsub_active_channels %d\n", t.PubSubChannels)
+					_, _ = fmt.Fprintf(b, "numan_redis_pubsub_active_channels %d\n", t.PubSubChannels)
 
 					b.WriteString("# HELP numan_redis_pubsub_messages_per_sec Estimated Pub/Sub messages per second.\n")
 					b.WriteString("# TYPE numan_redis_pubsub_messages_per_sec gauge\n")
-					fmt.Fprintf(b, "numan_redis_pubsub_messages_per_sec %.2f\n", t.PubSubMsgPerSec)
+					_, _ = fmt.Fprintf(b, "numan_redis_pubsub_messages_per_sec %.2f\n", t.PubSubMsgPerSec)
 				}
 			}
 		}
@@ -416,7 +410,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 				if snap.Regime == reg {
 					val = 1
 				}
-				fmt.Fprintf(b, "numan_scheduler_regime{datacenter=\"%s\",regime=\"%s\"} %d\n", sdc, reg, val)
+				_, _ = fmt.Fprintf(b, "numan_scheduler_regime{datacenter=\"%s\",regime=\"%s\"} %d\n", sdc, reg, val)
 			}
 
 			starvVal := 0
@@ -425,7 +419,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 			}
 			b.WriteString("# HELP numan_scheduler_starvation_alert 1 if no DEEP_IDLE window occurred for >= 48h.\n")
 			b.WriteString("# TYPE numan_scheduler_starvation_alert gauge\n")
-			fmt.Fprintf(b, "numan_scheduler_starvation_alert{datacenter=\"%s\"} %d\n", sdc, starvVal)
+			_, _ = fmt.Fprintf(b, "numan_scheduler_starvation_alert{datacenter=\"%s\"} %d\n", sdc, starvVal)
 
 			if len(snap.Jobs) > 0 {
 				b.WriteString("# HELP numan_scheduler_job_running 1 if the scheduled job is currently running.\n")
@@ -435,13 +429,13 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 					if j.Running {
 						runVal = 1
 					}
-					fmt.Fprintf(b, "numan_scheduler_job_running{job=\"%s\"} %d\n", escapeLabelValue(j.Name), runVal)
+					_, _ = fmt.Fprintf(b, "numan_scheduler_job_running{job=\"%s\"} %d\n", escapeLabelValue(j.Name), runVal)
 				}
 
 				b.WriteString("# HELP numan_scheduler_job_duration_seconds Last execution duration in seconds of each scheduled job.\n")
 				b.WriteString("# TYPE numan_scheduler_job_duration_seconds gauge\n")
 				for _, j := range snap.Jobs {
-					fmt.Fprintf(b, "numan_scheduler_job_duration_seconds{job=\"%s\"} %.3f\n", escapeLabelValue(j.Name), j.LastDurationSec)
+					_, _ = fmt.Fprintf(b, "numan_scheduler_job_duration_seconds{job=\"%s\"} %.3f\n", escapeLabelValue(j.Name), j.LastDurationSec)
 				}
 			}
 		}
@@ -455,7 +449,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 			}
 			b.WriteString("# HELP numan_dc_saturation_ratio Composite datacenter saturation ratio (0..1).\n")
 			b.WriteString("# TYPE numan_dc_saturation_ratio gauge\n")
-			fmt.Fprintf(b, "numan_dc_saturation_ratio{datacenter=\"%s\"} %.4f\n", escapeLabelValue(satDC), sat)
+			_, _ = fmt.Fprintf(b, "numan_dc_saturation_ratio{datacenter=\"%s\"} %.4f\n", escapeLabelValue(satDC), sat)
 		}
 	}
 
@@ -463,7 +457,7 @@ func (r *Registry) renderExtendedMetrics(ctx context.Context, b *strings.Builder
 		if fill, ok := cuckooFn(); ok {
 			b.WriteString("# HELP numan_cuckoo_fill_ratio Cuckoo filter fill ratio (0..1).\n")
 			b.WriteString("# TYPE numan_cuckoo_fill_ratio gauge\n")
-			fmt.Fprintf(b, "numan_cuckoo_fill_ratio %.4f\n", fill)
+			_, _ = fmt.Fprintf(b, "numan_cuckoo_fill_ratio %.4f\n", fill)
 		}
 	}
 }

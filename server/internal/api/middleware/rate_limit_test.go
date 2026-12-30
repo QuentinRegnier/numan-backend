@@ -35,7 +35,7 @@ func TestRateLimiter_Exceeded_PublishesSpamDetectedAuto(t *testing.T) {
 
 	// Exécute 51 requêtes pour dépasser rateLimitMaxRequests (50)
 	var resp *httptest.ResponseRecorder
-	for i := 0; i < 51; i++ {
+	for range 51 {
 		req, errReq := http.NewRequest(http.MethodGet, "/test-ping", nil)
 		require.NoError(t, errReq)
 		req.RemoteAddr = "192.168.1.100:1234"

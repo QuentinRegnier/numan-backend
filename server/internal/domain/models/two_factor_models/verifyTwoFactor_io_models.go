@@ -11,7 +11,7 @@ func isSixDigitOTP(code string) bool {
 	if len(code) != 6 {
 		return false
 	}
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		if code[i] < '0' || code[i] > '9' {
 			return false
 		}

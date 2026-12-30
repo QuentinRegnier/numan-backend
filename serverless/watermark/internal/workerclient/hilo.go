@@ -253,10 +253,7 @@ func (c *Coordinator) shouldPrefetchLocked(now time.Time, rem int64) bool {
 	if c.prefetching || c.standby.valid(now) {
 		return false
 	}
-	threshold := int64(float64(c.blockSize) * c.refillRatio)
-	if threshold < 1 {
-		threshold = 1
-	}
+	threshold := max(int64(float64(c.blockSize)*c.refillRatio), 1)
 	if rem <= threshold {
 		return true
 	}
@@ -342,6 +339,11 @@ func (c *Coordinator) ResolveCanonicalWatermarkID(
 
 	// 2. Single-flight per DeliveryScope to avoid wasting candidate IDs under burst concurrency.
 	c.inflightMu.Lock()
+	if id, ok := c.getCachedCanonical(scope, c.nowFn().UTC()); ok {
+		c.inflightMu.Unlock()
+		c.metrics.IncCanonicalCacheHit()
+		return id, nil
+	}
 	if call, exists := c.inflight[scope]; exists {
 		c.inflightMu.Unlock()
 		select {
@@ -415,7 +417,7 @@ func (c *Coordinator) EmitRenderEventAsync(evt RenderEventRequest) {
 func (c *Coordinator) runAsyncRenderDispatcher() {
 	defer c.asyncWG.Done()
 	sendWithRetry := func(evt RenderEventRequest, perAttempt time.Duration) {
-		for attempt := 0; attempt < 2; attempt++ {
+		for attempt := range 2 {
 			ctx, cancel := context.WithTimeout(context.Background(), perAttempt)
 			err := c.api.SendRenderEvent(ctx, evt)
 			cancel()
@@ -447,10 +449,7 @@ func (c *Coordinator) runAsyncRenderDispatcher() {
 			for time.Now().Before(deadline) {
 				select {
 				case evt := <-c.asyncCh:
-					rem := time.Until(deadline)
-					if rem > 2*time.Second {
-						rem = 2 * time.Second
-					}
+					rem := min(time.Until(deadline), 2*time.Second)
 					ctx, cancel := context.WithTimeout(context.Background(), rem)
 					if err := c.api.SendRenderEvent(ctx, evt); err != nil {
 						c.metrics.IncWorkerError("render_events")

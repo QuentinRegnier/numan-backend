@@ -2,6 +2,7 @@ package comment_service
 
 import (
 	"context"
+	"maps"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
@@ -97,9 +98,7 @@ func preloadAuthorAvatarsBatchForComments(
 	preloadedAvatars map[int64]media_models.MediaView,
 ) map[int64]media_models.MediaView {
 	avatarCache := make(map[int64]media_models.MediaView, len(preloadedAvatars)+len(commentIDs))
-	for aid, view := range preloadedAvatars {
-		avatarCache[aid] = view
-	}
+	maps.Copy(avatarCache, preloadedAvatars)
 	if len(authorsMap) == 0 || len(commentIDs) == 0 {
 		return avatarCache
 	}
@@ -214,9 +213,7 @@ func preloadAuthorsLiteFromMap(ctx context.Context, commentIDs []int64, comments
 	}
 	identities, okFlags := cache_service.GetUsersIdentitySlice(ctx, uniqueIDs)
 	merged := make(map[int64]lite_models.UserLiteRequest, len(existing)+len(uniqueIDs))
-	for k, v := range existing {
-		merged[k] = v
-	}
+	maps.Copy(merged, existing)
 	for i, uid := range uniqueIDs {
 		if okFlags[i] {
 			merged[uid] = lite_models.UserLiteRequest{

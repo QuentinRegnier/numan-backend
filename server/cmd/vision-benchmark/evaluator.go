@@ -192,21 +192,21 @@ func EvaluatePipeline(
 func RenderMarkdownReport(rep BenchmarkReport) string {
 	var b strings.Builder
 	b.WriteString("# Rapport Benchmark Vision — Filiation Visuelle\n\n")
-	fmt.Fprintf(&b, "- **Images totales** : %d (%d originales, %d hard negatives)\n\n",
+	_, _ = fmt.Fprintf(&b, "- **Images totales** : %d (%d originales, %d hard negatives)\n\n",
 		rep.CorpusImagesCount, rep.OriginalsCount, rep.HardNegativesCount)
 
 	b.WriteString("## Comparaison globale des 4 configurations\n\n")
 	b.WriteString("| Pipeline | Recall | Precision | F1 | TP | FP | FN | Hard-Neg FP | Latence moy (ms) | Latence p95 (ms) | Index/img (Ko) |\n")
 	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	for _, p := range rep.Pipelines {
-		fmt.Fprintf(&b, "| `%s` | %.2f%% | %.2f%% | %.4f | %d | %d | %d | %d | %.2f | %.2f | %.2f |\n",
+		_, _ = fmt.Fprintf(&b, "| `%s` | %.2f%% | %.2f%% | %.4f | %d | %d | %d | %d | %.2f | %.2f | %.2f |\n",
 			p.Pipeline, p.Recall*100, p.Precision*100, p.F1Score,
 			p.TruePositives, p.FalsePositives, p.FalseNegatives, p.HardNegativeFP,
 			p.MeanSearchLatencyMs, p.P95SearchLatencyMs, p.IndexBytesPerImage/1024.0)
 	}
 	b.WriteString("\n## Détail du Recall par famille de transformation\n\n")
 	for _, p := range rep.Pipelines {
-		fmt.Fprintf(&b, "### `%s`\n\n", p.Pipeline)
+		_, _ = fmt.Fprintf(&b, "### `%s`\n\n", p.Pipeline)
 		if len(p.ByFamily) == 0 {
 			b.WriteString("_Aucune variante positive évaluée._\n\n")
 			continue
@@ -214,7 +214,7 @@ func RenderMarkdownReport(rep BenchmarkReport) string {
 		b.WriteString("| Famille | Attendus | Retrouvés | Manqués (FN) | Recall |\n")
 		b.WriteString("|---|---:|---:|---:|---:|\n")
 		for _, f := range p.ByFamily {
-			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %.2f%% |\n", f.Family, f.Expected, f.Found, f.Missed, f.Recall*100)
+			_, _ = fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %.2f%% |\n", f.Family, f.Expected, f.Found, f.Missed, f.Recall*100)
 		}
 		b.WriteString("\n")
 	}
@@ -242,10 +242,7 @@ func latencyStats(vals []float64) (float64, float64) {
 	for _, v := range cp {
 		sum += v
 	}
-	p95Idx := int(math.Ceil(0.95*float64(len(cp)))) - 1
-	if p95Idx < 0 {
-		p95Idx = 0
-	}
+	p95Idx := max(int(math.Ceil(0.95*float64(len(cp))))-1, 0)
 	if p95Idx >= len(cp) {
 		p95Idx = len(cp) - 1
 	}

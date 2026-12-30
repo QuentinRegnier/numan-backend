@@ -25,7 +25,7 @@ func MongoGetMediaByID(ctx context.Context, mediaID int64) (media_models.MediaPa
 	if Media.DB != nil {
 		raw, err := Media.DB.Collection(Media.Name).FindOne(ctx, bson.D{{Key: "id", Value: mediaID}}).Raw()
 		if err != nil {
-			if err == mongodrv.ErrNoDocuments {
+			if numan_error.Is(err, mongodrv.ErrNoDocuments) {
 				return media_models.MediaPayload{}, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
 					"Média introuvable (Storage L2).",

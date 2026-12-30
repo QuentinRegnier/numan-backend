@@ -26,7 +26,7 @@ type SignUpInput struct {
 	Location               string                                         `json:"location" binding:"max=100" example:"Paris"`
 	School                 string                                         `json:"school" binding:"max=100" example:"42"`
 	Work                   string                                         `json:"work" binding:"max=100" example:"Developer"`
-	DeviceInfo             map[string]interface{}                         `json:"device_info" swaggertype:"object"`
+	DeviceInfo             map[string]any                                 `json:"device_info" swaggertype:"object"`
 	FirebaseInstallationID string                                         `json:"firebase_installation_id" binding:"required" example:"eyJhbGciOiJIUzI1Ni..."`
 	DisplayAndContent      user_settings_models.DisplayAndContentSettings `json:"display_and_content" binding:"omitempty"`
 	Privacy                user_settings_models.PrivacySettings           `json:"privacy" binding:"omitempty"`
@@ -175,7 +175,7 @@ func isEightDigits(s string) bool {
 	if len(s) != 8 {
 		return false
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}

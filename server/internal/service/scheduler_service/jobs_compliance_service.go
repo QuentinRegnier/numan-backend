@@ -125,10 +125,7 @@ func runComplianceVaultExpirationPurge(ctx context.Context, cp scheduler_models.
 
 	// 2. Archivage probatoire des dossiers de modération clos > DSAModerationActiveRetention & purge des archives expirées
 	activeCutoffMs := variables.CutoffMillis(nowMs, variables.DSAModerationActiveRetention)
-	archiveTTLMs := variables.ModerationProbativeArchiveRetention.Milliseconds()
-	if archiveTTLMs < 0 {
-		archiveTTLMs = 0
-	}
+	archiveTTLMs := max(variables.ModerationProbativeArchiveRetention.Milliseconds(), 0)
 	archivedMod, purgedModArchive, err := repoPostgres.FuncArchiveAndPurgeModeration(ctx, activeCutoffMs, archiveTTLMs, nowMs, limit)
 	if err != nil {
 		return cp, false, err

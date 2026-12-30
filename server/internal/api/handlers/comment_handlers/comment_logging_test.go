@@ -145,7 +145,7 @@ func assertCommentNoSecretLeaks(t *testing.T, logs string, respBody string, secr
 func parseCommentLogEntries(t *testing.T, logs string) []map[string]any {
 	t.Helper()
 	var entries []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

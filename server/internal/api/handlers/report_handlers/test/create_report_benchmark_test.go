@@ -115,7 +115,7 @@ func BenchmarkCreateReportHandler_RedisL1Hit_DistinctPosts(b *testing.B) {
 	seedUserLite(b, 99, "author", 0.55, 0)
 
 	const preseedCount = 5000
-	for i := 0; i < preseedCount; i++ {
+	for i := range preseedCount {
 		seedPost(b, int64(2000+i), 99, 0.15)
 	}
 
@@ -171,7 +171,7 @@ func BenchmarkCreateReportHandler_Batch20Targets_L1Hit(b *testing.B) {
 	seedUserLite(b, 100, "author_b", 0.45, 1)
 
 	var ids []string
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		postID := int64(5000 + i)
 		authorID := int64(99)
 		if i%2 == 1 {

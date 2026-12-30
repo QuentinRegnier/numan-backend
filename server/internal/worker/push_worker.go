@@ -3,7 +3,8 @@ package worker
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
+
+	"github.com/goccy/go-json"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
@@ -95,7 +96,7 @@ func processFirebaseJob(ctx context.Context, job pushJob) {
 	soundIOS := variables.PushWorkerDefaultSound
 	channelAndroid := variables.PushWorkerDefaultChannel
 
-	var payloadMap map[string]interface{}
+	var payloadMap map[string]any
 	if errUnmarshal := json.Unmarshal(payloadBytes, &payloadMap); errUnmarshal != nil {
 		numan_log.Warn(ctx).Err(errUnmarshal).Worker("push_notification").Dep(numan_log.DepFCM).Int64(numan_log.LogKeyUserID, job.UserID).Str("event_type", job.EventType).Msg("push_payload_metadata_decode_failed")
 	}

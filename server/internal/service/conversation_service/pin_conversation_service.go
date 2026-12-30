@@ -79,7 +79,7 @@ func TogglePinConversation(ctx context.Context, callerID int64, input conversati
 	}
 
 	availableSlotIndex := -1
-	for slotIterator := 0; slotIterator < maxPin; slotIterator++ {
+	for slotIterator := range maxPin {
 		if !usedSlots[slotIterator] {
 			availableSlotIndex = slotIterator
 			break

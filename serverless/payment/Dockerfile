@@ -12,7 +12,7 @@ WORKDIR /src
 COPY go.mod ./
 RUN go mod download
 
-COPY ./cmd ./cmd
+COPY ["./cmd", "./cmd"]
 COPY ./internal ./internal
 
 # Pure-Go static binary with zero C runtime libraries and zero database/cache drivers.

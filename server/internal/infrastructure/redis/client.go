@@ -473,10 +473,10 @@ func ParseEvictedKeys(infoStats string) (int64, bool) {
 }
 
 func parseInfoInt64(info, prefix string) (int64, bool) {
-	for _, line := range strings.Split(info, "\n") {
+	for line := range strings.SplitSeq(info, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, prefix) {
-			rawVal := strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		if after, ok := strings.CutPrefix(line, prefix); ok {
+			rawVal := strings.TrimSpace(after)
 			if v, err := strconv.ParseInt(rawVal, 10, 64); err == nil && v >= 0 {
 				return v, true
 			}

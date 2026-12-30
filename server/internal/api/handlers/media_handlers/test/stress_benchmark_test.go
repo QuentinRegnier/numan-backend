@@ -51,7 +51,7 @@ func runStressSignMedia(b *testing.B, mode string) {
 
 	mediaIDs := make([]int64, 0, 10)
 	medias := make([]media_models.MediaPayload, 0, stressMediaPoolSize)
-	for i := 0; i < stressMediaPoolSize; i++ {
+	for i := range stressMediaPoolSize {
 		mid := int64(500000 + i)
 		m := media_models.MediaPayload{
 			ID:          mid,

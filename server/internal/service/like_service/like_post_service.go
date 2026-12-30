@@ -119,11 +119,9 @@ func TogglePostLike(ctx context.Context, callerID int64, input like_models.LikeP
 			}()
 			if postAuthorID != 0 && postAuthorID != callerID {
 				hasCaller = true
-				wgPost.Add(1)
-				go func() {
-					defer wgPost.Done()
+				wgPost.Go(func() {
 					callerLite, errLite = cache_service.GetUserLite(ctx, callerID)
-				}()
+				})
 			}
 			wgPost.Wait()
 		} else {

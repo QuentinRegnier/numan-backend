@@ -347,13 +347,7 @@ func InterleaveGlobalRecommendations(
 		maxGlobal = variables.UserRecoTopK
 	}
 
-	maxLen := len(geoList)
-	if len(affList) > maxLen {
-		maxLen = len(affList)
-	}
-	if len(tasteList) > maxLen {
-		maxLen = len(tasteList)
-	}
+	maxLen := max(len(tasteList), max(len(affList), len(geoList)))
 
 	seen := make(map[int64]struct{}, maxGlobal)
 	orderedIDs := make([]int64, 0, maxGlobal)

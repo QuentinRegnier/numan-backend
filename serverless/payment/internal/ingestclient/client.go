@@ -122,7 +122,7 @@ func (c *Client) ForwardEvent(ctx context.Context, evt contract.CanonicalWebhook
 	if err != nil {
 		return contract.WebhookIngestAck{}, fmt.Errorf("%w: %v", ErrTransientIngest, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxAckBodyBytes))
 	if err != nil {

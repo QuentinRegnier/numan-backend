@@ -2,8 +2,9 @@ package postgres
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"net/http"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

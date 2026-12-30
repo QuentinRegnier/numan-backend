@@ -65,16 +65,19 @@ def _hostname(v):
             return f"invalid DNS label {lab!r}"
     if re.match(r"^[0-9.]+$", v):
         return "IP addresses are not accepted"
+    return None
 
 
 def _email(v):
     if not re.match(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$", v) or len(v) > 254:
         return "not a valid e-mail address"
+    return None
 
 
 def _registry(v):
     if not re.match(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*)*$", v):
         return "expected host[:port][/path], lowercase, no scheme, no trailing slash"
+    return None
 
 
 def _tag(v):
@@ -82,6 +85,7 @@ def _tag(v):
         return "not a valid image tag"
     if v.lower() == "latest":
         return "'latest' is a mutable tag and is rejected"
+    return None
 
 
 def _imageref(v):
@@ -93,6 +97,7 @@ def _imageref(v):
         return "image reference must carry a tag or a sha256 digest"
     if m.group(8) and m.group(8).lower() == "latest" and not m.group(9):
         return "'latest' is a mutable tag and is rejected"
+    return None
 
 
 def _cron(v):
@@ -110,6 +115,7 @@ def _cron(v):
                     return f"cron value {g} outside {lo}-{hi}"
             if m.group(6) is not None and int(m.group(6)) == 0:
                 return "cron step must be > 0"
+    return None
 
 
 def _timezone(v):
@@ -124,7 +130,10 @@ def _timezone(v):
         except Exception:
             pass
     except ImportError:
-        pass
+        zoneinfo = None
+    if zoneinfo is None:
+        return None
+    return None
 
 
 def _cidr(v):
@@ -134,6 +143,7 @@ def _cidr(v):
         ipaddress.ip_network(v, strict=False)
     except ValueError:
         return "not a valid IPv4/IPv6 CIDR network"
+    return None
 
 
 def _host_list(v):
@@ -146,6 +156,7 @@ def _host_list(v):
             return f"invalid hostname {host!r} in host-list"
         if not re.match(r"^[1-9][0-9]{0,4}$", port) or not (1 <= int(port) <= 65535):
             return f"invalid port {port!r} in host-list (must be 1..65535)"
+    return None
 
 
 def _ratio(v):
@@ -154,16 +165,19 @@ def _ratio(v):
     fv = float(v)
     if not (0.0 < fv <= 1.0):
         return "must be strictly > 0.0 and <= 1.0"
+    return None
 
 
 def _redis_memory(v):
     if not re.match(r"^[1-9][0-9]*(mb|gb|m|g|kb|k)$", v):
         return "must be a Redis maxmemory size (e.g. 512mb, 4gb, 16gb)"
+    return None
 
 
 def _pg_memory(v):
     if not re.match(r"^[1-9][0-9]*(kB|MB|GB|TB)$", v):
         return "must be a PostgreSQL memory size (e.g. 16MB, 256MB, 1GB, 16GB)"
+    return None
 
 
 def _mongo_cache_gb(v):
@@ -172,6 +186,7 @@ def _mongo_cache_gb(v):
     val = float(v)
     if not (0.25 <= val <= 256.0):
         return "must be between 0.25 and 256 GB"
+    return None
 
 
 def _provider_list(v):
@@ -186,6 +201,7 @@ def _provider_list(v):
         if p in seen:
             return f"duplicate payment provider {p!r}"
         seen.add(p)
+    return None
 
 
 def check_type(t, v):
@@ -376,18 +392,18 @@ def cmd_lint():
                 e = check_type(v["type"], v.default)
                 if e and not (v.default == "" and v["allow-empty"] == "yes"):
                     errs.append(f"template:{v.line}: default of {v.name} invalid: {e}")
-    E_t = {v.name for v in vars_ if v["scope"] == "template"}
-    E_c = {v.name for v in vars_ if v["scope"] == "cli"}
+    e_t = {v.name for v in vars_ if v["scope"] == "template"}
+    e_c = {v.name for v in vars_ if v["scope"] == "cli"}
 
     tokens, bad, lines_by_file = scan_sources()
     for rel, ln, txt in bad:
         errs.append(f"{rel}:{ln}: {txt} is not a plain deployment variable. Brace form is reserved for deployment variables; "
                     "use $NAME for shell variables and $(NAME) for Kubernetes references")
-    T = set(tokens)
-    for n in sorted(T - E_t):
+    tokens_set = set(tokens)
+    for n in sorted(tokens_set - e_t):
         loc = ", ".join(f"{f}:{l}" for f, l in tokens[n][:3])
         errs.append(f"T\\E: ${{{n}}} is used ({loc}) but not defined (as scope=template) in the template")
-    for n in sorted(E_t - T):
+    for n in sorted(e_t - tokens_set):
         errs.append(f"E\\T: {n} is defined in the template but never used by any manifest")
     # CLI-scope variables must be consumed by the scripts/Makefile
     script_text = ""
@@ -400,18 +416,18 @@ def cmd_lint():
                     script_text += open(p, encoding="utf-8").read()
                 except UnicodeDecodeError:
                     pass
-    for n in sorted(E_c):
+    for n in sorted(e_c):
         if n not in script_text:
             errs.append(f"CLI variable {n} is not referenced by any script or the Makefile")
-        if n in T:
+        if n in tokens_set:
             errs.append(f"CLI variable {n} must not be substituted into manifests")
     # collisions: bare $NAME of an allowlisted variable (envsubst would substitute it)
     for rel, lines in lines_by_file.items():
         for ln, line in enumerate(lines, 1):
             for m in re.finditer(r"\$([A-Za-z_][A-Za-z0-9_]*)", line):
-                if m.group(1) in E_t:
+                if m.group(1) in e_t:
                     errs.append(f"{rel}:{ln}: bare ${m.group(1)} collides with a deployment variable and would be substituted")
-    for n in sorted(runtime_names(lines_by_file) & (E_t | E_c)):
+    for n in sorted(runtime_names(lines_by_file) & (e_t | e_c)):
         errs.append(f"name collision: {n} is both a deployment variable and a runtime (ConfigMap/env/Secret) name")
     # every template must itself be valid YAML (an unquoted placeholder inside a flow mapping, for example, is not)
     try:
@@ -437,7 +453,7 @@ def cmd_lint():
     if errs:
         print("\n".join("LINT ERROR: " + e for e in errs))
         return 1
-    print(f"lint OK: {len(E_t)} template-scope + {len(E_c)} cli-scope variables; T == E ({len(T)} variables used in {len(source_files())} source files)")
+    print(f"lint OK: {len(e_t)} template-scope + {len(e_c)} cli-scope variables; T == E ({len(tokens_set)} variables used in {len(source_files())} source files)")
     return 0
 
 
@@ -479,20 +495,20 @@ def resolve(path, strict=False):
         notes.append(f"{len(defaulted)} variable(s) not set in the env file use the template default")
     if errs:
         return resolved, errs, notes
-    R = resolved
+    r = resolved
     # ---- cross-field rules (only reached when every individual value is valid)
-    def q(n):
-        return parse_quantity(R[n])
-    for n in sorted(R):
+    def q(key):
+        return parse_quantity(r[key])
+    for n in sorted(r):
         if n.endswith("_CPU_REQUEST") or n.endswith("_MEMORY_REQUEST"):
             lim = n.replace("_REQUEST", "_LIMIT")
-            if lim in R and q(n) > q(lim):
-                errs.append(f"{n} ({R[n]}) must be <= {lim} ({R[lim]})")
+            if lim in r and q(n) > q(lim):
+                errs.append(f"{n} ({r[n]}) must be <= {lim} ({r[lim]})")
         if n.endswith("_MIN_REPLICAS"):
             mx = n.replace("_MIN_", "_MAX_")
-            if mx in R and int(R[n]) > int(R[mx]):
-                errs.append(f"{n} ({R[n]}) must be <= {mx} ({R[mx]})")
-            if int(R[n]) < 1:
+            if mx in r and int(r[n]) > int(r[mx]):
+                errs.append(f"{n} ({r[n]}) must be <= {mx} ({r[mx]})")
+            if int(r[n]) < 1:
                 errs.append(f"{n} must be >= 1 (an HPA minimum of 0 is invalid)")
     if q("BACKUP_CPU_LIMIT") < parse_quantity("100m"):
         errs.append("BACKUP_CPU_LIMIT must be >= 100m (the fixed request)")
@@ -500,14 +516,14 @@ def resolve(path, strict=False):
         errs.append("BACKUP_MEMORY_LIMIT must be >= 128Mi (the fixed request)")
     for a, b in (("QUOTA_REQUESTS_CPU", "QUOTA_LIMITS_CPU"), ("QUOTA_REQUESTS_MEMORY", "QUOTA_LIMITS_MEMORY")):
         if q(a) > q(b):
-            errs.append(f"{a} ({R[a]}) must be <= {b} ({R[b]})")
-    pg_standalone = int(R["DB_POSTGRES_STANDALONE_REPLICAS"])
-    pg_cnpg = int(R["DB_POSTGRES_INSTANCES"])
+            errs.append(f"{a} ({r[a]}) must be <= {b} ({r[b]})")
+    pg_standalone = int(r["DB_POSTGRES_STANDALONE_REPLICAS"])
+    pg_cnpg = int(r["DB_POSTGRES_INSTANCES"])
     pg_storage_count = pg_standalone if pg_standalone > 0 else pg_cnpg
-    mongo_replicas = int(R["DB_MONGO_REPLICAS"])
-    redis_replicas = int(R["DB_REDIS_REPLICAS"])
-    redis_core_cluster_replicas = int(R["DB_REDIS_CORE_CLUSTER_REPLICAS"])
-    sentinel_replicas = int(R["DB_REDIS_SENTINEL_REPLICAS"])
+    mongo_replicas = int(r["DB_MONGO_REPLICAS"])
+    redis_replicas = int(r["DB_REDIS_REPLICAS"])
+    redis_core_cluster_replicas = int(r["DB_REDIS_CORE_CLUSTER_REPLICAS"])
+    sentinel_replicas = int(r["DB_REDIS_SENTINEL_REPLICAS"])
 
     total = (
         q("PVC_SIZE_POSTGRES") * pg_storage_count
@@ -521,7 +537,7 @@ def resolve(path, strict=False):
     if total > q("QUOTA_REQUESTS_STORAGE"):
         errs.append(
             f"total PVC storage across replicas ({float(total) / (2**30):.1f}Gi) exceeds "
-            f"QUOTA_REQUESTS_STORAGE ({R['QUOTA_REQUESTS_STORAGE']})"
+            f"QUOTA_REQUESTS_STORAGE ({r['QUOTA_REQUESTS_STORAGE']})"
         )
 
     # ---- Database HA & quorum validation (supports 1=standalone, 2=dev replica test, odd>=3=prod HA)
@@ -543,18 +559,18 @@ def resolve(path, strict=False):
             )
     elif pg_cnpg >= 4 and pg_cnpg % 2 == 0:
         errs.append(f"DB_POSTGRES_INSTANCES={pg_cnpg} is even (>=4); use an odd count (3, 5, 7, 9) for HA quorum")
-    if R["DB_POSTGRES_READ_HOST"] and pg_standalone == 1 and pg_cnpg < 2:
+    if r["DB_POSTGRES_READ_HOST"] and pg_standalone == 1 and pg_cnpg < 2:
         errs.append(
             "DB_POSTGRES_READ_HOST is set while running standalone PostgreSQL (DB_POSTGRES_STANDALONE_REPLICAS=1, "
             "DB_POSTGRES_INSTANCES=1); deploy CloudNativePG with DB_POSTGRES_INSTANCES >= 2 or leave DB_POSTGRES_READ_HOST empty"
         )
-    if pg_standalone == 0 and R["DB_POSTGRES_HOST"] == "postgres":
+    if pg_standalone == 0 and r["DB_POSTGRES_HOST"] == "postgres":
         notes.append("DB_POSTGRES_STANDALONE_REPLICAS=0 with DB_POSTGRES_HOST=postgres: CNPG primary Service is 'postgres-rw'")
 
     if mongo_replicas > 1:
-        if not R["DB_MONGO_REPLICA_SET"]:
+        if not r["DB_MONGO_REPLICA_SET"]:
             errs.append("DB_MONGO_REPLICAS > 1 requires DB_MONGO_REPLICA_SET to be set (e.g. rs0)")
-        if not R["DB_MONGO_HOSTS"]:
+        if not r["DB_MONGO_HOSTS"]:
             errs.append(
                 "DB_MONGO_REPLICAS > 1 requires DB_MONGO_HOSTS (e.g. mongo-0.mongo-headless:27017,mongo-1.mongo-headless:27017,...)"
             )
@@ -577,19 +593,19 @@ def resolve(path, strict=False):
             errs.append(
                 f"DB_REDIS_SENTINEL_REPLICAS={sentinel_replicas} is invalid: Sentinel requires 0 (disabled) or an odd quorum >= 3 (3, 5, 7)"
             )
-        if not R["DB_REDIS_SENTINEL_ADDRS"]:
+        if not r["DB_REDIS_SENTINEL_ADDRS"]:
             errs.append(
                 "DB_REDIS_SENTINEL_REPLICAS > 0 requires DB_REDIS_SENTINEL_ADDRS "
                 "(e.g. redis-sentinel-0.redis-sentinel-headless:26379,...)"
             )
-        quorum = int(R["DB_REDIS_SENTINEL_QUORUM"])
+        quorum = int(r["DB_REDIS_SENTINEL_QUORUM"])
         min_quorum = (sentinel_replicas // 2) + 1
         if quorum > sentinel_replicas or quorum < min_quorum:
             errs.append(
                 f"DB_REDIS_SENTINEL_QUORUM={quorum} must be between {min_quorum} and {sentinel_replicas} "
                 f"for DB_REDIS_SENTINEL_REPLICAS={sentinel_replicas}"
             )
-        if int(R["DB_REDIS_SENTINEL_FAILOVER_TIMEOUT_MS"]) < int(R["DB_REDIS_SENTINEL_DOWN_AFTER_MS"]):
+        if int(r["DB_REDIS_SENTINEL_FAILOVER_TIMEOUT_MS"]) < int(r["DB_REDIS_SENTINEL_DOWN_AFTER_MS"]):
             errs.append("DB_REDIS_SENTINEL_FAILOVER_TIMEOUT_MS must be >= DB_REDIS_SENTINEL_DOWN_AFTER_MS")
     if redis_replicas > 1 and sentinel_replicas == 0:
         if strict or redis_replicas >= 3:
@@ -601,14 +617,14 @@ def resolve(path, strict=False):
                 "DB_REDIS_REPLICAS=2 with DB_REDIS_SENTINEL_REPLICAS=0 (dev/test mode): replication active without "
                 "automatic Sentinel election (enable 3 Sentinels for automatic failover)"
             )
-    if redis_replicas == 0 and redis_core_cluster_replicas == 0 and not R["DB_REDIS_CORE_CLUSTER_ADDRS"]:
+    if redis_replicas == 0 and redis_core_cluster_replicas == 0 and not r["DB_REDIS_CORE_CLUSTER_ADDRS"]:
         errs.append(
             "Both DB_REDIS_REPLICAS=0 and DB_REDIS_CORE_CLUSTER_REPLICAS=0 with empty DB_REDIS_CORE_CLUSTER_ADDRS: "
             "Tier 1 Redis Core must have either standalone/Sentinel (DB_REDIS_REPLICAS >= 1), in-cluster Redis Core "
             "Cluster (DB_REDIS_CORE_CLUSTER_REPLICAS >= 6), or external DB_REDIS_CORE_CLUSTER_ADDRS"
         )
     if redis_core_cluster_replicas > 0:
-        if not R["DB_REDIS_CORE_CLUSTER_ADDRS"]:
+        if not r["DB_REDIS_CORE_CLUSTER_ADDRS"]:
             errs.append(
                 "DB_REDIS_CORE_CLUSTER_REPLICAS > 0 requires DB_REDIS_CORE_CLUSTER_ADDRS "
                 "(e.g. redis-core-cluster-0.redis-core-cluster-headless:6379,...)"
@@ -631,65 +647,65 @@ def resolve(path, strict=False):
                 "Both DB_REDIS_REPLICAS > 0 and DB_REDIS_CORE_CLUSTER_REPLICAS > 0 (migration overlap): set DB_REDIS_REPLICAS=0 after Redis Core Cluster cutover"
             )
 
-    lock, mode, days = R["MINIO_COLD_OBJECT_LOCK"], R["MINIO_COLD_RETENTION_MODE"], R["MINIO_COLD_RETENTION_DAYS"]
+    lock, mode, days = r["MINIO_COLD_OBJECT_LOCK"], r["MINIO_COLD_RETENTION_MODE"], r["MINIO_COLD_RETENTION_DAYS"]
     if (mode or days) and lock != "true":
         errs.append("MINIO_COLD_RETENTION_MODE/DAYS require MINIO_COLD_OBJECT_LOCK=true")
     if bool(mode) != bool(days):
         errs.append("MINIO_COLD_RETENTION_MODE and MINIO_COLD_RETENTION_DAYS must be set together (or both empty)")
-    if lock == "true" and R["MINIO_COLD_VERSIONING"] != "true":
+    if lock == "true" and r["MINIO_COLD_VERSIONING"] != "true":
         errs.append("MINIO_COLD_OBJECT_LOCK=true requires MINIO_COLD_VERSIONING=true")
     lv_lock, lv_mode, lv_days = (
-        R["MINIO_LEGAL_VAULT_OBJECT_LOCK"],
-        R["MINIO_LEGAL_VAULT_RETENTION_MODE"],
-        R["MINIO_LEGAL_VAULT_RETENTION_DAYS"],
+        r["MINIO_LEGAL_VAULT_OBJECT_LOCK"],
+        r["MINIO_LEGAL_VAULT_RETENTION_MODE"],
+        r["MINIO_LEGAL_VAULT_RETENTION_DAYS"],
     )
     if (lv_mode or lv_days) and lv_lock != "true":
         errs.append("MINIO_LEGAL_VAULT_RETENTION_MODE/DAYS require MINIO_LEGAL_VAULT_OBJECT_LOCK=true")
     if bool(lv_mode) != bool(lv_days):
         errs.append("MINIO_LEGAL_VAULT_RETENTION_MODE and MINIO_LEGAL_VAULT_RETENTION_DAYS must be set together (or both empty)")
-    if lv_lock == "true" and R["MINIO_LEGAL_VAULT_VERSIONING"] != "true":
+    if lv_lock == "true" and r["MINIO_LEGAL_VAULT_VERSIONING"] != "true":
         errs.append("MINIO_LEGAL_VAULT_OBJECT_LOCK=true requires MINIO_LEGAL_VAULT_VERSIONING=true")
     bv_lock, bv_mode, bv_days = (
-        R["MINIO_BILLING_VAULT_OBJECT_LOCK"],
-        R["MINIO_BILLING_VAULT_RETENTION_MODE"],
-        R["MINIO_BILLING_VAULT_RETENTION_DAYS"],
+        r["MINIO_BILLING_VAULT_OBJECT_LOCK"],
+        r["MINIO_BILLING_VAULT_RETENTION_MODE"],
+        r["MINIO_BILLING_VAULT_RETENTION_DAYS"],
     )
     if (bv_mode or bv_days) and bv_lock != "true":
         errs.append("MINIO_BILLING_VAULT_RETENTION_MODE/DAYS require MINIO_BILLING_VAULT_OBJECT_LOCK=true")
     if bool(bv_mode) != bool(bv_days):
         errs.append("MINIO_BILLING_VAULT_RETENTION_MODE and MINIO_BILLING_VAULT_RETENTION_DAYS must be set together (or both empty)")
-    if bv_lock == "true" and R["MINIO_BILLING_VAULT_VERSIONING"] != "true":
+    if bv_lock == "true" and r["MINIO_BILLING_VAULT_VERSIONING"] != "true":
         errs.append("MINIO_BILLING_VAULT_OBJECT_LOCK=true requires MINIO_BILLING_VAULT_VERSIONING=true")
-    enabled_providers = [p.strip() for p in R["BILLING_PROVIDERS_ENABLED"].split(",") if p.strip()]
-    if R["BILLING_ACTIVE_PROVIDER"] not in enabled_providers:
+    enabled_providers = [p.strip() for p in r["BILLING_PROVIDERS_ENABLED"].split(",") if p.strip()]
+    if r["BILLING_ACTIVE_PROVIDER"] not in enabled_providers:
         errs.append(
-            f"BILLING_ACTIVE_PROVIDER ({R['BILLING_ACTIVE_PROVIDER']}) must be included in BILLING_PROVIDERS_ENABLED ({R['BILLING_PROVIDERS_ENABLED']})"
+            f"BILLING_ACTIVE_PROVIDER ({r['BILLING_ACTIVE_PROVIDER']}) must be included in BILLING_PROVIDERS_ENABLED ({r['BILLING_PROVIDERS_ENABLED']})"
         )
     if strict:
-        if R["BILLING_ACTIVE_PROVIDER"] == "mock" or "mock" in enabled_providers:
+        if r["BILLING_ACTIVE_PROVIDER"] == "mock" or "mock" in enabled_providers:
             errs.append("BILLING_ACTIVE_PROVIDER / BILLING_PROVIDERS_ENABLED must not include 'mock' in --strict-deploy")
         if bv_lock != "true" or bv_mode != "COMPLIANCE":
             notes.append(
                 f"MINIO_BILLING_VAULT_OBJECT_LOCK={bv_lock}, MINIO_BILLING_VAULT_RETENTION_MODE={bv_mode!r}: "
                 "production 10-year fiscal invoice immutability (Code de commerce Art. L123-22) recommends OBJECT_LOCK=true and RETENTION_MODE=COMPLIANCE"
             )
-    dc_index = int(R["DC_INDEX"])
+    dc_index = int(r["DC_INDEX"])
     dc_min, dc_max = dc_index * 128, dc_index * 128 + 127
     ranges = []
 
-    api_start = int(R["API_NODE_ID_START"])
-    api_end = api_start + int(R["API_MAX_REPLICAS"]) - 1
+    api_start = int(r["API_NODE_ID_START"])
+    api_end = api_start + int(r["API_MAX_REPLICAS"]) - 1
     ranges.append(("API", api_start, api_end))
 
-    ws_replicas = int(R["WS_REPLICAS"])
+    ws_replicas = int(r["WS_REPLICAS"])
     if ws_replicas > 0:
-        ws_start = int(R["WS_NODE_ID_START"])
+        ws_start = int(r["WS_NODE_ID_START"])
         ws_end = ws_start + ws_replicas - 1
         ranges.append(("WebSocket", ws_start, ws_end))
 
-    worker_replicas = int(R["WORKER_REPLICAS"])
+    worker_replicas = int(r["WORKER_REPLICAS"])
     if worker_replicas > 0:
-        w_start = int(R["WORKER_NODE_ID_START"])
+        w_start = int(r["WORKER_NODE_ID_START"])
         w_end = w_start + worker_replicas - 1
         ranges.append(("Worker", w_start, w_end))
 
@@ -709,34 +725,34 @@ def resolve(path, strict=False):
             if s1 <= e2 and s2 <= e1:
                 errs.append(f"{l1} NODE_ID range ({s1}..{e1}) overlaps {l2} NODE_ID range ({s2}..{e2})")
 
-    if R["WS_BACKEND_SERVICE"] == "websocket" and ws_replicas < 1:
+    if r["WS_BACKEND_SERVICE"] == "websocket" and ws_replicas < 1:
         errs.append("WS_BACKEND_SERVICE=websocket requires WS_REPLICAS >= 1")
-    if R["API_SERVER_ROLE"] == "api_node" and R["WS_BACKEND_SERVICE"] == "api":
+    if r["API_SERVER_ROLE"] == "api_node" and r["WS_BACKEND_SERVICE"] == "api":
         errs.append("API_SERVER_ROLE=api_node does not expose /ws; set WS_BACKEND_SERVICE=websocket and WS_REPLICAS >= 1")
-    if R["API_SERVER_ROLE"] == "monolith" and R["API_WORKER_INGEST_CAPABLE"] != "true":
+    if r["API_SERVER_ROLE"] == "monolith" and r["API_WORKER_INGEST_CAPABLE"] != "true":
         errs.append("API_SERVER_ROLE=monolith requires API_WORKER_INGEST_CAPABLE=true so worker-ingest has endpoints in all-in-one mode")
-    if R["API_SERVER_ROLE"] == "api_node" and R["API_WORKER_INGEST_CAPABLE"] != "false":
+    if r["API_SERVER_ROLE"] == "api_node" and r["API_WORKER_INGEST_CAPABLE"] != "false":
         errs.append("API_SERVER_ROLE=api_node must set API_WORKER_INGEST_CAPABLE=false so worker-ingest targets dedicated worker pods only")
-    if R["API_SERVER_ROLE"] == "api_node" and worker_replicas < 1:
-        if int(R["WATERMARK_MIN_REPLICAS"]) >= 1 or int(R["PAYMENT_MIN_REPLICAS"]) >= 1:
+    if r["API_SERVER_ROLE"] == "api_node" and worker_replicas < 1:
+        if int(r["WATERMARK_MIN_REPLICAS"]) >= 1 or int(r["PAYMENT_MIN_REPLICAS"]) >= 1:
             errs.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0 leaves Service/worker-ingest and Service/payment-ingest with zero endpoints while watermark/payment are enabled")
         else:
             notes.append("API_SERVER_ROLE=api_node with WORKER_REPLICAS=0: no Write-Behind workers will run in this cluster")
     if strict:
         for n in ("NUMAN_DOMAIN", "IMAGE_REGISTRY"):
-            host = R[n].split("/")[0].split(":")[0]
+            host = r[n].split("/")[0].split(":")[0]
             if PLACEHOLDER_HOST_RE.search(host):
-                errs.append(f"{n}: {R[n]!r} is a reserved/placeholder domain; refusing to deploy")
-        dom = R["ACME_EMAIL"].split("@")[1]
+                errs.append(f"{n}: {r[n]!r} is a reserved/placeholder domain; refusing to deploy")
+        dom = r["ACME_EMAIL"].split("@")[1]
         if PLACEHOLDER_HOST_RE.search(dom):
             errs.append(f"ACME_EMAIL: domain {dom!r} is a reserved/placeholder domain; refusing to deploy")
-        if R["TLS_ISSUER"] == "letsencrypt-staging":
+        if r["TLS_ISSUER"] == "letsencrypt-staging":
             notes.append("TLS_ISSUER=letsencrypt-staging: certificates will NOT be trusted by browsers")
-    return R, errs, notes
+    return r, errs, notes
 
 
 def cmd_check(path, strict):
-    R, errs, notes = resolve(path, strict)
+    _resolved, errs, notes = resolve(path, strict)
     for n in notes:
         print("note:", n, file=sys.stderr)
     if errs:
@@ -747,14 +763,14 @@ def cmd_check(path, strict):
 
 
 def cmd_emit(path):
-    R, errs, _ = resolve(path)
+    resolved_map, errs, _ = resolve(path)
     if errs:
         print("\n".join("ENV ERROR: " + e for e in errs), file=sys.stderr)
         return 1
     vars_, _ = parse_template()
     for v in vars_:
         if v["scope"] == "template":
-            sys.stdout.write(f"{v.name}={R[v.name]}\0")
+            sys.stdout.write(f"{v.name}={resolved_map[v.name]}\0")
     return 0
 
 
@@ -765,12 +781,12 @@ def cmd_allowlist():
 
 
 def cmd_resolved(path):
-    R, errs, _ = resolve(path)
+    resolved_map, errs, _ = resolve(path)
     if errs:
         print("\n".join("ENV ERROR: " + e for e in errs), file=sys.stderr)
         return 1
-    for n in sorted(R):
-        print(f"{n}={R[n]}")
+    for n in sorted(resolved_map):
+        print(f"{n}={resolved_map[n]}")
     return 0
 
 

@@ -2,6 +2,7 @@ package post_service
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -125,13 +126,7 @@ func CreatePost(ctx context.Context, callerID int64, input post_models.CreatePos
 
 	// ── ÉTAPE 4 : OPTIMISATION ALGORITHMIQUE (AUTO-TAG AUTEUR) ──────────────
 	authorHashtag := variables.AuthorTagPrefix + strconv.FormatInt(callerID, 10)
-	isAuthorAlreadyTagged := false
-	for _, hashtag := range input.Hashtags {
-		if hashtag == authorHashtag {
-			isAuthorAlreadyTagged = true
-			break
-		}
-	}
+	isAuthorAlreadyTagged := slices.Contains(input.Hashtags, authorHashtag)
 	finalHashtagsList := input.Hashtags
 	if !isAuthorAlreadyTagged {
 		finalHashtagsList = append(finalHashtagsList, authorHashtag)

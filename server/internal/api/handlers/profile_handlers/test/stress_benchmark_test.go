@@ -51,7 +51,7 @@ func runStressGetProfile(b *testing.B, mode string) {
 	nowMs := ds.NowMs
 
 	posts := make([]post_models.PostPayload, stressProfilePostPool)
-	for i := 0; i < stressProfilePostPool; i++ {
+	for i := range stressProfilePostPool {
 		p := ds.Posts[i]
 		p.UserID = userID
 		p.CommentCount = 1

@@ -68,10 +68,7 @@ func (c *Collection) HSetMapBatch(ctx context.Context, entries map[any]map[strin
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ops) {
-			end = len(ops)
-		}
+		end := min(start+defaultBatchChunkSize, len(ops))
 		chunk := ops[start:end]
 
 		pipe := c.client.Pipeline()
@@ -152,10 +149,7 @@ func (c *Collection) HMGetBatch(ctx context.Context, ids []any, fields []string)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()

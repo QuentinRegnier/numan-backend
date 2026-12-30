@@ -40,7 +40,7 @@ func BenchmarkGetCommunityRecommendationsHandler(b *testing.B) {
 	ranked := make([]cache_service.RankedCommunityEntry, 0, numCommunities)
 	convMetas := make(map[int64]any, numCommunities)
 	speedComms := make(map[int64]any, numCommunities)
-	for i := 0; i < numCommunities; i++ {
+	for i := range numCommunities {
 		convID := baseConvID + int64(i)
 		title := fmt.Sprintf("Communauté Go FR #%d", i+1)
 		desc := "Communauté publique active pour benchmark réaliste"
@@ -83,7 +83,7 @@ func BenchmarkGetCommunityRecommendationsHandler(b *testing.B) {
 	// 3. Peupler 50 amis directs (25 in:2, 25 out:2) membres chacun de 5 communautés publiques
 	inKey := fmt.Sprintf("in:%d:%d", variables.RelationStateFriend, callerID)
 	outKey := fmt.Sprintf("out:%d:%d", variables.RelationStateFriend, callerID)
-	for i := 0; i < numFriends; i++ {
+	for i := range numFriends {
 		friendID := baseFriendID + int64(i)
 		friendStr := strconv.FormatInt(friendID, 10)
 		if i < numFriends/2 {
@@ -92,7 +92,7 @@ func BenchmarkGetCommunityRecommendationsHandler(b *testing.B) {
 			require.NoError(b, redis.SpeedRelationsIndex.ZAdd(ctx, outKey, float64(1000+i), friendStr))
 		}
 		members := make([]any, 5)
-		for k := 0; k < 5; k++ {
+		for k := range 5 {
 			targetConvID := baseConvID + int64((i*3+k*17)%numCommunities)
 			members[k] = strconv.FormatInt(targetConvID, 10)
 		}

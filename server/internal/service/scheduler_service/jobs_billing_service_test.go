@@ -236,12 +236,10 @@ func TestBillingJobs_GlobalSQLLockPreventsConcurrentReplicaExecution(t *testing.
 	scheduler_service.RegisterBillingJobs(engReplica2)
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, err := engReplica1.TriggerJob(ctx, scheduler_service.JobBillingReconcilePendingSettlements, true)
 		assert.NoError(t, err)
-	}()
+	})
 
 	// Wait until Replica 1 holds the distributed lock and is actively executing.
 	select {

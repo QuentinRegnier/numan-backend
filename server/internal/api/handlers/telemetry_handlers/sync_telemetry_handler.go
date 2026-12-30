@@ -2,9 +2,10 @@ package telemetry_handlers
 
 import (
 	"bytes"
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 	"sync"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -12,7 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/telemetry_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
-	json "github.com/goccy/go-json"
+	"github.com/goccy/go-json"
 )
 
 const (

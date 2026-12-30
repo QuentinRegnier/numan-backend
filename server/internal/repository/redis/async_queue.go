@@ -15,7 +15,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	redisgo "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/redis"
-	json "github.com/goccy/go-json"
+	"github.com/goccy/go-json"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -108,7 +108,7 @@ var (
 )
 
 func init() {
-	for i := 0; i < QueueShards; i++ {
+	for i := range QueueShards {
 		idx := strconv.Itoa(i)
 		precomputedQueueShardKeys[i] = queueBasePrefix + "{" + idx + "}"
 		precomputedLegacyQueueShardKeys[i] = queueBasePrefix + idx
@@ -151,7 +151,7 @@ type EnqueueItem struct {
 	PartitionKey int64
 	Entity       EntityType
 	Action       ActionType
-	Data         interface{}
+	Data         any
 	Target       DBTarget
 }
 
@@ -322,7 +322,7 @@ func marshalAsyncEvent(event AsyncEvent) (*asyncEventEncoder, []byte, error) {
 // EnqueueDB : Ajout du paramètre partitionKey (int64)
 // Si partitionKey est 0, on utilise l'ID de l'objet pour choisir la file.
 // Si partitionKey est fourni (ex: ID du User), on utilise ça pour forcer la file.
-func EnqueueDB(ctx context.Context, id int64, partitionKey int64, entity EntityType, action ActionType, data interface{}, target DBTarget) error {
+func EnqueueDB(ctx context.Context, id int64, partitionKey int64, entity EntityType, action ActionType, data any, target DBTarget) error {
 	client := redisgo.CoreClient()
 	if client == nil {
 		return numan_error.NewInternal(numan_error.New("redis core client not initialized"))
@@ -376,7 +376,7 @@ func EnqueueDBWithZRemInt64(
 	partitionKey int64,
 	entity EntityType,
 	action ActionType,
-	data interface{},
+	data any,
 	target DBTarget,
 	zremID int64,
 	zremMember string,
@@ -555,10 +555,7 @@ func popClusterMultiShardAdaptive(ctx context.Context, client redis.UniversalCli
 			if errCmd != nil || val == "" {
 				continue
 			}
-			remainingBudget := batchSize - int64(len(collected))
-			if remainingBudget < 1 {
-				remainingBudget = 1
-			}
+			remainingBudget := max(batchSize-int64(len(collected)), 1)
 			batch := drainRemainingAndDecode(ctx, client, keys[i], val, remainingBudget)
 			collected = append(collected, batch...)
 			if int64(len(collected)) >= batchSize {
@@ -690,7 +687,7 @@ func TotalQueueDepth(ctx context.Context) (int64, error) {
 	}
 	pipe := client.Pipeline()
 	cmds := make([]*redis.IntCmd, 0, QueueShards*2)
-	for i := 0; i < QueueShards; i++ {
+	for i := range QueueShards {
 		cmds = append(cmds, pipe.LLen(ctx, QueueShardKey(i)), pipe.LLen(ctx, LegacyQueueShardKey(i)))
 	}
 	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {
@@ -749,7 +746,7 @@ func OldestQueueEventAgeSeconds(ctx context.Context) (float64, error) {
 	}
 	pipe := client.Pipeline()
 	cmds := make([]*redis.StringCmd, 0, QueueShards*2)
-	for i := 0; i < QueueShards; i++ {
+	for i := range QueueShards {
 		cmds = append(cmds, pipe.HGet(ctx, StatsShardKey(i), "ts"), pipe.HGet(ctx, fmt.Sprintf("%s%d", statsBasePrefix, i), "ts"))
 	}
 	if _, err := pipe.Exec(ctx); err != nil && !numan_error.Is(err, redis.Nil) {

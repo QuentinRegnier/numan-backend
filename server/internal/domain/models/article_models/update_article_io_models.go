@@ -26,7 +26,10 @@ type UpdateArticleInput struct {
 }
 
 // ResolvedID retourne l'identifiant de l'article (`article_id` ou alias `id`).
-func (in UpdateArticleInput) ResolvedID() int64 {
+func (in *UpdateArticleInput) ResolvedID() int64 {
+	if in == nil {
+		return 0
+	}
 	if in.ArticleID > 0 {
 		return in.ArticleID
 	}

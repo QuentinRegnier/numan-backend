@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	json "github.com/goccy/go-json"
 	"net/http"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
@@ -122,7 +121,7 @@ func FuncPurgeExpiredSteganoBans(ctx context.Context, nowMs int64, limit int) ([
 	if err != nil {
 		return nil, complianceDBError("échec de purge des bannissements stéganographiques expirés", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var userIDs []int64
 	for rows.Next() {
@@ -149,7 +148,7 @@ func FuncExpireLegalHolds(ctx context.Context, nowMs int64, limit int) ([]Expire
 	if err != nil {
 		return nil, complianceDBError("échec d'expiration des gels judiciaires", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []ExpiredLegalHoldItem
 	for rows.Next() {
@@ -158,7 +157,7 @@ func FuncExpireLegalHolds(ctx context.Context, nowMs int64, limit int) ([]Expire
 		if scanErr := rows.Scan(&item.HoldID, &paths); scanErr != nil {
 			return nil, complianceDBError("erreur scan legal_holds expirés", scanErr)
 		}
-		item.VaultMediaPaths = []string(paths)
+		item.VaultMediaPaths = paths
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -177,7 +176,7 @@ func FuncPurgeOrphanConversations(ctx context.Context, cutoffMs int64, limit int
 	if err != nil {
 		return nil, complianceDBError("échec de purge des conversations orphelines", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []OrphanConversationPurgeItem
 	for rows.Next() {
@@ -186,7 +185,7 @@ func FuncPurgeOrphanConversations(ctx context.Context, cutoffMs int64, limit int
 		if scanErr := rows.Scan(&item.ConversationID, &mediaIDs); scanErr != nil {
 			return nil, complianceDBError("erreur scan conversations orphelines", scanErr)
 		}
-		item.MediaIDs = []int64(mediaIDs)
+		item.MediaIDs = mediaIDs
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -294,7 +293,7 @@ func FuncQueryLCENActivityLogs(ctx context.Context, userID int64, fromMs, toMs i
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des logs LCEN", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var logs []compliance_models.LCENActivityLogPayload
 	for rows.Next() {
@@ -320,7 +319,7 @@ func FuncListCompletedErasuresSince(ctx context.Context, sinceMs int64) ([]Compl
 	if err != nil {
 		return nil, complianceDBError("échec de récupération des effacements complétés", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []CompletedErasureSummary
 	for rows.Next() {
@@ -390,7 +389,7 @@ func FuncReleaseLegalHold(ctx context.Context, holdID int64, releasedAtMs int64)
 		}
 		return nil, false, complianceDBError("échec de levée du gel judiciaire", err)
 	}
-	return []string(paths), true, nil
+	return paths, true, nil
 }
 
 // FuncListActiveLegalHoldsForUser returns active legal holds targeting a user or their content.
@@ -418,7 +417,7 @@ func FuncListActiveLegalHoldsForUser(ctx context.Context, userID int64) ([]compl
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des gels judiciaires actifs", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var holds []compliance_models.LegalHoldRecord
 	for rows.Next() {
@@ -431,8 +430,8 @@ func FuncListActiveLegalHoldsForUser(ctx context.Context, userID int64) ([]compl
 		); scanErr != nil {
 			return nil, complianceDBError("erreur scan legal_hold", scanErr)
 		}
-		h.SnapshotJSON = json.RawMessage(snapBytes)
-		h.VaultMediaPaths = []string(paths)
+		h.SnapshotJSON = snapBytes
+		h.VaultMediaPaths = paths
 		holds = append(holds, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -461,7 +460,7 @@ func FuncListActiveLegalHoldsByTarget(ctx context.Context, targetType int16, tar
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des gels judiciaires actifs pour la cible", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var holds []compliance_models.LegalHoldRecord
 	for rows.Next() {
@@ -474,8 +473,8 @@ func FuncListActiveLegalHoldsByTarget(ctx context.Context, targetType int16, tar
 		); scanErr != nil {
 			return nil, complianceDBError("erreur scan legal_hold cible", scanErr)
 		}
-		h.SnapshotJSON = json.RawMessage(snapBytes)
-		h.VaultMediaPaths = []string(paths)
+		h.SnapshotJSON = snapBytes
+		h.VaultMediaPaths = paths
 		holds = append(holds, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -507,7 +506,7 @@ func FuncFilterUnreferencedVaultPaths(ctx context.Context, paths []string) ([]st
 	if err != nil {
 		return nil, complianceDBError("échec de vérification des références actives du Legal Vault", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var unreferenced []string
 	for rows.Next() {

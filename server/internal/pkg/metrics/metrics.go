@@ -194,20 +194,20 @@ func (r *Registry) Render(ctx context.Context) string {
 
 	b.WriteString("# HELP numan_process_uptime_seconds Process uptime in seconds.\n")
 	b.WriteString("# TYPE numan_process_uptime_seconds gauge\n")
-	fmt.Fprintf(&b, "numan_process_uptime_seconds %.3f\n", uptime)
+	_, _ = fmt.Fprintf(&b, "numan_process_uptime_seconds %.3f\n", uptime)
 
 	b.WriteString("# HELP numan_go_goroutines Number of active goroutines.\n")
 	b.WriteString("# TYPE numan_go_goroutines gauge\n")
-	fmt.Fprintf(&b, "numan_go_goroutines %d\n", runtime.NumGoroutine())
+	_, _ = fmt.Fprintf(&b, "numan_go_goroutines %d\n", runtime.NumGoroutine())
 
 	b.WriteString("# HELP numan_go_mem_alloc_bytes Bytes of allocated heap objects.\n")
 	b.WriteString("# TYPE numan_go_mem_alloc_bytes gauge\n")
-	fmt.Fprintf(&b, "numan_go_mem_alloc_bytes %d\n", mem.Alloc)
+	_, _ = fmt.Fprintf(&b, "numan_go_mem_alloc_bytes %d\n", mem.Alloc)
 
 	// --- HTTP ---
 	b.WriteString("# HELP numan_http_requests_in_flight Current number of in-flight HTTP requests.\n")
 	b.WriteString("# TYPE numan_http_requests_in_flight gauge\n")
-	fmt.Fprintf(&b, "numan_http_requests_in_flight %d\n", r.httpInFlight.Load())
+	_, _ = fmt.Fprintf(&b, "numan_http_requests_in_flight %d\n", r.httpInFlight.Load())
 
 	r.httpMu.RLock()
 	keys := make([]httpMetricKey, 0, len(r.httpCounters))
@@ -231,18 +231,18 @@ func (r *Registry) Render(ctx context.Context) string {
 	b.WriteString("# HELP numan_http_requests_total Total number of HTTP requests processed.\n")
 	b.WriteString("# TYPE numan_http_requests_total counter\n")
 	for _, k := range keys {
-		fmt.Fprintf(&b, "numan_http_requests_total{method=\"%s\",path=\"%s\",status=\"%s\"} %d\n",
+		_, _ = fmt.Fprintf(&b, "numan_http_requests_total{method=\"%s\",path=\"%s\",status=\"%s\"} %d\n",
 			escapeLabelValue(k.method), escapeLabelValue(k.path), escapeLabelValue(k.status), vals[k])
 	}
 
 	// --- Write-Behind Workers ---
 	b.WriteString("# HELP numan_worker_batches_processed_total Total number of Write-Behind batches flushed.\n")
 	b.WriteString("# TYPE numan_worker_batches_processed_total counter\n")
-	fmt.Fprintf(&b, "numan_worker_batches_processed_total %d\n", r.workerBatches.Load())
+	_, _ = fmt.Fprintf(&b, "numan_worker_batches_processed_total %d\n", r.workerBatches.Load())
 
 	b.WriteString("# HELP numan_worker_events_processed_total Total number of Write-Behind events flushed.\n")
 	b.WriteString("# TYPE numan_worker_events_processed_total counter\n")
-	fmt.Fprintf(&b, "numan_worker_events_processed_total %d\n", r.workerEvents.Load())
+	_, _ = fmt.Fprintf(&b, "numan_worker_events_processed_total %d\n", r.workerEvents.Load())
 
 	r.providerMu.RLock()
 	wsFn := r.wsStatsFn
@@ -259,7 +259,7 @@ func (r *Registry) Render(ctx context.Context) string {
 		if ok {
 			b.WriteString("# HELP numan_worker_redis_queue_depth Total pending events across all Redis Write-Behind shards.\n")
 			b.WriteString("# TYPE numan_worker_redis_queue_depth gauge\n")
-			fmt.Fprintf(&b, "numan_worker_redis_queue_depth %d\n", depth)
+			_, _ = fmt.Fprintf(&b, "numan_worker_redis_queue_depth %d\n", depth)
 		}
 	}
 
@@ -270,7 +270,7 @@ func (r *Registry) Render(ctx context.Context) string {
 		if ok {
 			b.WriteString("# HELP numan_redis_evicted_keys_total Total number of evicted Redis keys (monitor volatile-lfu Tombstone pressure).\n")
 			b.WriteString("# TYPE numan_redis_evicted_keys_total counter\n")
-			fmt.Fprintf(&b, "numan_redis_evicted_keys_total %d\n", evicted)
+			_, _ = fmt.Fprintf(&b, "numan_redis_evicted_keys_total %d\n", evicted)
 		}
 	}
 
@@ -279,11 +279,11 @@ func (r *Registry) Render(ctx context.Context) string {
 		users, conns := wsFn()
 		b.WriteString("# HELP numan_websocket_users_active Number of unique connected WebSocket users.\n")
 		b.WriteString("# TYPE numan_websocket_users_active gauge\n")
-		fmt.Fprintf(&b, "numan_websocket_users_active %d\n", users)
+		_, _ = fmt.Fprintf(&b, "numan_websocket_users_active %d\n", users)
 
 		b.WriteString("# HELP numan_websocket_connections_active Number of active WebSocket connections.\n")
 		b.WriteString("# TYPE numan_websocket_connections_active gauge\n")
-		fmt.Fprintf(&b, "numan_websocket_connections_active %d\n", conns)
+		_, _ = fmt.Fprintf(&b, "numan_websocket_connections_active %d\n", conns)
 	}
 
 	// --- PostgreSQL Connection Pool (Primary / Write) ---
@@ -291,23 +291,23 @@ func (r *Registry) Render(ctx context.Context) string {
 		if stats, ok := pgFn(); ok {
 			b.WriteString("# HELP numan_db_postgres_open_connections Number of established PostgreSQL Primary connections.\n")
 			b.WriteString("# TYPE numan_db_postgres_open_connections gauge\n")
-			fmt.Fprintf(&b, "numan_db_postgres_open_connections %d\n", stats.OpenConnections)
+			_, _ = fmt.Fprintf(&b, "numan_db_postgres_open_connections %d\n", stats.OpenConnections)
 
 			b.WriteString("# HELP numan_db_postgres_in_use Number of PostgreSQL Primary connections currently in use.\n")
 			b.WriteString("# TYPE numan_db_postgres_in_use gauge\n")
-			fmt.Fprintf(&b, "numan_db_postgres_in_use %d\n", stats.InUse)
+			_, _ = fmt.Fprintf(&b, "numan_db_postgres_in_use %d\n", stats.InUse)
 
 			b.WriteString("# HELP numan_db_postgres_idle Number of idle PostgreSQL Primary connections.\n")
 			b.WriteString("# TYPE numan_db_postgres_idle gauge\n")
-			fmt.Fprintf(&b, "numan_db_postgres_idle %d\n", stats.Idle)
+			_, _ = fmt.Fprintf(&b, "numan_db_postgres_idle %d\n", stats.Idle)
 
 			b.WriteString("# HELP numan_db_postgres_wait_count_total Total number of PostgreSQL Primary connections waited for.\n")
 			b.WriteString("# TYPE numan_db_postgres_wait_count_total counter\n")
-			fmt.Fprintf(&b, "numan_db_postgres_wait_count_total %d\n", stats.WaitCount)
+			_, _ = fmt.Fprintf(&b, "numan_db_postgres_wait_count_total %d\n", stats.WaitCount)
 
 			b.WriteString("# HELP numan_postgres_write_open_connections Number of established PostgreSQL Primary (Write) pool connections.\n")
 			b.WriteString("# TYPE numan_postgres_write_open_connections gauge\n")
-			fmt.Fprintf(&b, "numan_postgres_write_open_connections %d\n", stats.OpenConnections)
+			_, _ = fmt.Fprintf(&b, "numan_postgres_write_open_connections %d\n", stats.OpenConnections)
 		}
 	}
 
@@ -316,19 +316,19 @@ func (r *Registry) Render(ctx context.Context) string {
 		if stats, ok := pgReadFn(); ok {
 			b.WriteString("# HELP numan_postgres_read_open_connections Number of established PostgreSQL Read Replica pool connections.\n")
 			b.WriteString("# TYPE numan_postgres_read_open_connections gauge\n")
-			fmt.Fprintf(&b, "numan_postgres_read_open_connections %d\n", stats.OpenConnections)
+			_, _ = fmt.Fprintf(&b, "numan_postgres_read_open_connections %d\n", stats.OpenConnections)
 
 			b.WriteString("# HELP numan_postgres_read_in_use Number of PostgreSQL Read Replica connections currently in use.\n")
 			b.WriteString("# TYPE numan_postgres_read_in_use gauge\n")
-			fmt.Fprintf(&b, "numan_postgres_read_in_use %d\n", stats.InUse)
+			_, _ = fmt.Fprintf(&b, "numan_postgres_read_in_use %d\n", stats.InUse)
 
 			b.WriteString("# HELP numan_postgres_read_idle Number of idle PostgreSQL Read Replica connections.\n")
 			b.WriteString("# TYPE numan_postgres_read_idle gauge\n")
-			fmt.Fprintf(&b, "numan_postgres_read_idle %d\n", stats.Idle)
+			_, _ = fmt.Fprintf(&b, "numan_postgres_read_idle %d\n", stats.Idle)
 
 			b.WriteString("# HELP numan_postgres_read_wait_count_total Total number of PostgreSQL Read Replica connections waited for.\n")
 			b.WriteString("# TYPE numan_postgres_read_wait_count_total counter\n")
-			fmt.Fprintf(&b, "numan_postgres_read_wait_count_total %d\n", stats.WaitCount)
+			_, _ = fmt.Fprintf(&b, "numan_postgres_read_wait_count_total %d\n", stats.WaitCount)
 		}
 	}
 

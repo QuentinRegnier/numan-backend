@@ -371,7 +371,7 @@ func TestArticleHandlers_ErrorEnvelopesAndStructuredLogging(t *testing.T) {
 		assertNoSecretLeaks(t, logs, w.Body.String(), secrets)
 
 		var sawErrorLog bool
-		for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
 			if line == "" {
 				continue
 			}

@@ -2,8 +2,9 @@ package worker
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/article_models"

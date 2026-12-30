@@ -34,8 +34,8 @@ import (
 func buildTestPNG(t *testing.T, w, h int) *bytes.Reader {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, color.RGBA{R: 120, G: 180, B: 220, A: 255})
 		}
 	}
@@ -47,8 +47,8 @@ func buildTestPNG(t *testing.T, w, h int) *bytes.Reader {
 func buildTestJPEG(t *testing.T, w, h int) *bytes.Reader {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, color.RGBA{R: 200, G: 100, B: 50, A: 255})
 		}
 	}

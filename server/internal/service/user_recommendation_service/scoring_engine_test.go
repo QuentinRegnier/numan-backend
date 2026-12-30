@@ -41,7 +41,7 @@ func TestComputeCommunityMultiplier_TFIDF(t *testing.T) {
 
 func TestComputeTasteAndAffinityScores(t *testing.T) {
 	var v1, v2 [user_recommendation_service.VectorDimension]float32
-	for i := 0; i < user_recommendation_service.VectorDimension; i++ {
+	for i := range user_recommendation_service.VectorDimension {
 		v1[i] = 0.5
 		v2[i] = 0.5
 	}

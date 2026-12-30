@@ -145,15 +145,13 @@ func execCommunityAdminSyncParallel(
 	}
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for _, convObj := range objUpdates {
 			if errObjSet := object_cache_service.SetConversationInObjectCache(ctx, convObj); errObjSet != nil {
 				numan_log.Warn(ctx).Err(errObjSet).Dep(numan_log.DepRedis).ConversationID(convObj.ID).Msg("community_admin_object_cache_update_failed")
 			}
 		}
-	}()
+	})
 
 	syncRes := redis.ExecAdminCommunityCoreSync(ctx, coreOps)
 	wg.Wait()

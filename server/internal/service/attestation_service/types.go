@@ -1,6 +1,9 @@
 package attestation_service
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // AttestationRequest regroupe les preuves d'attestation matérielle fournies lors d'une inscription mobile.
 type AttestationRequest struct {
@@ -45,12 +48,7 @@ func (v PlayIntegrityVerdict) MeetsDeviceIntegrity() bool {
 
 // MeetsStrongIntegrity indique si l'appareil satisfait MEETS_STRONG_INTEGRITY (Hardware-backed Keystore).
 func (v PlayIntegrityVerdict) MeetsStrongIntegrity() bool {
-	for _, verdict := range v.DeviceRecognitionVerdicts {
-		if verdict == "MEETS_STRONG_INTEGRITY" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(v.DeviceRecognitionVerdicts, "MEETS_STRONG_INTEGRITY")
 }
 
 // AppleAppAttestVerifier vérifie l'objet d'attestation Apple App Attest (intégrité binaire & appareil iOS).

@@ -76,10 +76,7 @@ func (c *Collection) PFCountBatch(ctx context.Context, idGroups [][]any) ([]int6
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		end := start + groupChunkSize
-		if end > len(idGroups) {
-			end = len(idGroups)
-		}
+		end := min(start+groupChunkSize, len(idGroups))
 		chunk := idGroups[start:end]
 
 		if !isCluster {

@@ -110,7 +110,7 @@ func (m *stressPriceCatalogFacade) AdminListPrices(_ context.Context, _ int64, _
 
 func buildStressInvoices(count int) []billing_models.InvoiceRecord {
 	out := make([]billing_models.InvoiceRecord, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		out = append(out, billing_models.InvoiceRecord{
 			ID:               int64(500 + i),
 			InvoiceNumber:    fmt.Sprintf("FAC-2026-%06d", i+1),
@@ -125,7 +125,7 @@ func buildStressCommerceData(count int, userID int64) ([]billing_models.ProductR
 	products := make([]billing_models.ProductRecord, 0, count)
 	orders := make([]billing_models.OrderRecord, 0, count)
 	payments := make([]billing_models.UserPaymentHistoryItem, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		uid := userID
 		products = append(products, billing_models.ProductRecord{
 			ID:     fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1),
@@ -153,7 +153,7 @@ func buildStressCommerceData(count int, userID int64) ([]billing_models.ProductR
 
 func buildStressPrices(count int, actorID int64) []billing_models.PriceRecord {
 	out := make([]billing_models.PriceRecord, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		out = append(out, billing_models.PriceRecord{
 			ID:              fmt.Sprintf("11111111-1111-1111-1111-%012d", i+1),
 			Name:            fmt.Sprintf("Price Tier #%d", i+1),

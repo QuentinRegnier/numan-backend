@@ -13,7 +13,7 @@ import (
 // ============================================================================
 
 // ZAdd ajoute un membre scoré dans un ZSET brut sur Tier 1 Redis Core (fail-fast: ErrNotInitialized si non initialisé).
-func ZAdd(ctx context.Context, key string, score float64, member interface{}) error {
+func ZAdd(ctx context.Context, key string, score float64, member any) error {
 	core := redisgo.CoreClient()
 	if core == nil {
 		return ErrNotInitialized

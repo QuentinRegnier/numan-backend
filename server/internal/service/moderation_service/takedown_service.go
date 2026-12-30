@@ -3,9 +3,10 @@ package moderation_service
 import (
 	"context"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"strconv"
 	"strings"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/comment_models"

@@ -27,7 +27,7 @@ import (
 const stressSessionsCount = 50
 
 func seedStressSessionsL1(ctx context.Context, userID int64, count int, now, exp int64) {
-	for i := 0; i < count; i++ {
+	for i := range count {
 		_ = cache_service.SetSessionInCache(ctx, auth_models.SessionsPayload{
 			ID:                     int64(5500 + i),
 			UserID:                 userID,
@@ -42,7 +42,7 @@ func seedStressSessionsL1(ctx context.Context, userID int64, count int, now, exp
 func seedStressSessionsMongo(b *testing.B, ctx context.Context, env *test.RealBenchEnv, userID int64, count int, now, exp int64) {
 	b.Helper()
 	docs := make([]any, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		docs = append(docs, bson.D{
 			{Key: "id", Value: int64(5500 + i)},
 			{Key: "user_id", Value: userID},
@@ -64,7 +64,7 @@ func seedStressSessionsPostgres(b *testing.B, ctx context.Context, env *test.Rea
 	b.Helper()
 	_, err := env.Postgres.ExecContext(ctx, `DELETE FROM auth.sessions WHERE user_id = $1`, userID)
 	require.NoError(b, err)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		_, err = env.Postgres.ExecContext(ctx, `
 			INSERT INTO auth.sessions (id, user_id, master_token, firebase_installation_id, device_info, ip_history, created_at, expires_at)
 			VALUES ($1, $2, $3, $4, $5::jsonb, $6::inet[], $7, $8)

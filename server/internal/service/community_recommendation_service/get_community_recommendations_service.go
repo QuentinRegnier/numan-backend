@@ -138,10 +138,7 @@ func GetCommunityRecommendations(
 			Communities: []community_recommendation_models.CommunityRecommendationItem{},
 		}, nil
 	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
+	end := min(offset+limit, total)
 	hasMore := end < total
 	page := assembled[offset:end]
 

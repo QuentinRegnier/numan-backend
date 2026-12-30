@@ -2,10 +2,11 @@ package gdpr_service
 
 import (
 	"context"
-	json "github.com/goccy/go-json"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
@@ -143,10 +144,7 @@ func RequestAccountDeletionService(
 		}
 	}
 
-	revokedTotal := int(revokedPG)
-	if len(sessionIDs) > revokedTotal {
-		revokedTotal = len(sessionIDs)
-	}
+	revokedTotal := max(len(sessionIDs), int(revokedPG))
 
 	numan_log.Info(ctx).
 		Entity("erasure_request", reqID).
@@ -327,7 +325,7 @@ func AdminForceErasureService(
 		return gdpr_models.AdminForceErasureOutput{}, errCreate
 	}
 
-	deactivateRevokeAndPurgeAccount(ctx, input.UserID, userPayload.Username, nowMs, sessionIDs, firebaseIDs, "admin_gdpr_erasure", "gdpr_admin_erasure")
+	_, _ = deactivateRevokeAndPurgeAccount(ctx, input.UserID, userPayload.Username, nowMs, sessionIDs, firebaseIDs, "admin_gdpr_erasure", "gdpr_admin_erasure")
 	compliance_service.RecordLCENEvent(ctx, adminID, 0, compliance_models.LCENActionAccountClose, compliance_models.LCENEntityUser, input.UserID)
 
 	return gdpr_models.AdminForceErasureOutput{
@@ -535,7 +533,7 @@ func AdminReplayErasuresService(
 					return out, errIns
 				}
 			}
-			deactivateRevokeAndPurgeAccount(ctx, item.UserID, "", nowMs, nil, nil, "dr_erasure_replay", "gdpr_replay_erasure")
+			_, _ = deactivateRevokeAndPurgeAccount(ctx, item.UserID, "", nowMs, nil, nil, "dr_erasure_replay", "gdpr_replay_erasure")
 		}
 	}
 

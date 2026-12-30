@@ -123,7 +123,7 @@ func seedCommunityRecoL1(b *testing.B, ctx context.Context, ds *test.StressDatas
 			require.NoError(b, redis.SpeedRelationsIndex.ZAdd(ctx, outKey, float64(1000+i), friendStr))
 		}
 		members := make([]any, 5)
-		for k := 0; k < 5; k++ {
+		for k := range 5 {
 			targetConvID := ds.Conversations[(i*3+k*17)%n].ID
 			members[k] = strconv.FormatInt(targetConvID, 10)
 		}

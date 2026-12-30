@@ -1,8 +1,9 @@
 package health_service
 
 import (
-	json "github.com/goccy/go-json"
 	"sync/atomic"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/health_models"
 )

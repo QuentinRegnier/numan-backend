@@ -71,7 +71,6 @@
 
     /* --- VUE DOCUMENTATION (Layout 2 colonnes) --- */
     #docs-container {
-      display: none; /* Masqué par défaut */
       height: 100%;
       display: flex; /* Flex pour Sidebar + Contenu */
     }
@@ -169,7 +168,7 @@
       
       <div id="docs-sidebar">
         <div class="search-box">
-          <input type="text" id="doc-search" placeholder="Rechercher un article...">
+          <input type="text" id="doc-search" aria-label="Rechercher un article" placeholder="Rechercher un article...">
         </div>
         <ul id="article-list">
           </ul>
@@ -265,7 +264,10 @@
 
       try {
         const response = await fetch(`/docs/html/${filename}`);
-        if (!response.ok) throw new Error("Article introuvable");
+        if (!response.ok) {
+          contentArea.innerHTML = `<h2 style="color:#ef4444">Erreur</h2><p>Article introuvable</p>`;
+          return;
+        }
         const html = await response.text();
         
         // 3. MISE EN CACHE

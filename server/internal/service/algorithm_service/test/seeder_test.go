@@ -3,6 +3,7 @@ package algorithm_simulation_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand"
 	"sort"
 	"strconv"
@@ -120,15 +121,12 @@ func seedSimulationEnvironment(t *testing.T, ctx context.Context, ds *simDataset
 	}
 	var authorWg sync.WaitGroup
 	authorChunk := (len(authorList) + numWorkers - 1) / numWorkers
-	for w := 0; w < numWorkers; w++ {
+	for w := range numWorkers {
 		start := w * authorChunk
 		if start >= len(authorList) {
 			break
 		}
-		end := start + authorChunk
-		if end > len(authorList) {
-			end = len(authorList)
-		}
+		end := min(start+authorChunk, len(authorList))
 		authorWg.Add(1)
 		go func(slice []simAuthor) {
 			defer authorWg.Done()
@@ -162,7 +160,7 @@ func seedSimulationEnvironment(t *testing.T, ctx context.Context, ds *simDataset
 	var vecMu sync.Mutex
 	var postWg sync.WaitGroup
 
-	for w := 0; w < numWorkers; w++ {
+	for w := range numWorkers {
 		postWg.Add(1)
 		go func(workerIdx int, shard []simPost) {
 			defer postWg.Done()
@@ -212,9 +210,7 @@ func seedSimulationEnvironment(t *testing.T, ctx context.Context, ds *simDataset
 			}
 
 			vecMu.Lock()
-			for pid, v := range localVecs {
-				env.ContentVectors[pid] = v
-			}
+			maps.Copy(env.ContentVectors, localVecs)
 			vecMu.Unlock()
 		}(w, shards[w])
 	}
@@ -241,10 +237,7 @@ func seedSimulationEnvironment(t *testing.T, ctx context.Context, ds *simDataset
 	for bk, list := range postsByBucket {
 		subKey := variables.TrendGlobalDailySubKey(bk.lang, bk.dateStr)
 		for start := 0; start < len(list); start += zscoreChunk {
-			end := start + zscoreChunk
-			if end > len(list) {
-				end = len(list)
-			}
+			end := min(start+zscoreChunk, len(list))
 			batch := list[start:end]
 			members := make([]string, len(batch))
 			for i, sp := range batch {

@@ -10,13 +10,14 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"io"
 	"math/big"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

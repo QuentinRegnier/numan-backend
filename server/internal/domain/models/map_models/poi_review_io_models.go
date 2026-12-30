@@ -56,7 +56,7 @@ type POIReviewView struct {
 }
 
 // ToView convertit un POIReviewPayload et les informations d'auteur en POIReviewView.
-func (r POIReviewPayload) ToView(authorUsername string, authorAvatar media_models.MediaView) POIReviewView {
+func (r *POIReviewPayload) ToView(authorUsername string, authorAvatar media_models.MediaView) POIReviewView {
 	return POIReviewView{
 		ID:             r.ID,
 		POIID:          r.POIID,

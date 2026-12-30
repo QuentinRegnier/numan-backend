@@ -39,16 +39,14 @@ func BatchVerif(offset, limit int64) (int64, numan_error.Error, int64, numan_err
 func batchVerifOffset(offset int64) (int64, numan_error.Error) {
 	if offset < 0 {
 		return offset, numan_error.NewForbidden(numan_error.CodeForbidden, "L'offset est invalide.", nil)
-	} else {
-		return 0, nil
 	}
+	return 0, nil
 }
 
 // batchVerifLimit vérifie et ajuste la limite pour la pagination.
 func batchVerifLimit(limit int64) (int64, numan_error.Error) {
 	if limit > 0 && limit <= 100 {
 		return limit, numan_error.NewForbidden(numan_error.CodeForbidden, "La limite est invalide.", nil)
-	} else {
-		return 50, nil
 	}
+	return 50, nil
 }

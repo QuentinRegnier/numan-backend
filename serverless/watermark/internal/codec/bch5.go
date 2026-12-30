@@ -18,19 +18,19 @@ import (
 // Algebraic capability: corrects ANY combination of up to 5 bit errors per 127-bit codeword
 // using Berlekamp-Massey + Chien search, plus CRC-8 false-positive rejection.
 const (
-	FrameMagic           = uint16(0x4E57) // "NW"
-	FrameVersionV2       = uint8(0x2)
-	FrameBits            = 128
-	FrameBytes           = 16
-	MaxWatermarkID       = int64((1 << 61) - 1) // 2^61 - 1 = 2305843009213693951
-	bchM                 = 7
-	bchN                 = 127 // 2^7 - 1
-	bchK                 = 92
-	bchParityBits        = 35 // bchN - bchK
-	bchT                 = 5
-	bchPrimPoly          = 0x89               // x^7 + x^3 + 1
-	bchGenPolyLow        = uint64(0x4a76024d7) // g(x) without x^35 term (full g_mask = 0xca76024d7)
-	crc8Poly             = uint8(0x07)
+	FrameMagic     = uint16(0x4E57) // "NW"
+	FrameVersionV2 = uint8(0x2)
+	FrameBits      = 128
+	FrameBytes     = 16
+	MaxWatermarkID = int64((1 << 61) - 1) // 2^61 - 1 = 2305843009213693951
+	bchM           = 7
+	bchN           = 127 // 2^7 - 1
+	bchK           = 92
+	bchParityBits  = 35 // bchN - bchK
+	bchT           = 5
+	bchPrimPoly    = 0x89                // x^7 + x^3 + 1
+	bchGenPolyLow  = uint64(0x4a76024d7) // g(x) without x^35 term (full g_mask = 0xca76024d7)
+	crc8Poly       = uint8(0x07)
 )
 
 var (
@@ -41,7 +41,7 @@ var (
 func init() {
 	x := uint8(1)
 	gfLog[0] = -1
-	for i := 0; i < bchN; i++ {
+	for i := range bchN {
 		gfExp[i] = x
 		gfExp[i+bchN] = x
 		gfLog[x] = i
@@ -66,10 +66,10 @@ func gfInv(a uint8) uint8 {
 
 // DecodedFrame represents a successfully decoded and verified v2 watermark frame.
 type DecodedFrame struct {
-	Version        uint8
-	Flags          uint8
-	WatermarkID    int64
-	CorrectedBits  int
+	Version       uint8
+	Flags         uint8
+	WatermarkID   int64
+	CorrectedBits int
 }
 
 // EncodeFrame packs a 61-bit canonical watermark ID into a 128-bit (16-byte) BCH(127, 92, t=5) frame.
@@ -83,7 +83,7 @@ func EncodeFrame(watermarkID int64) ([FrameBytes]byte, error) {
 	if err != nil {
 		return out, err
 	}
-	for i := 0; i < FrameBits; i++ {
+	for i := range FrameBits {
 		if bits[i] != 0 {
 			out[i>>3] |= 1 << uint(7-(i&7))
 		}
@@ -99,23 +99,23 @@ func EncodeFrameBits(watermarkID int64) ([FrameBits]uint8, error) {
 	}
 
 	var data [bchK]uint8
-	header := (uint32(FrameMagic) << 7) | (uint32(FrameVersionV2) << 3) | 0
-	for i := 0; i < 23; i++ {
+	header := (uint32(FrameMagic) << 7) | (uint32(FrameVersionV2) << 3)
+	for i := range 23 {
 		data[i] = uint8((header >> uint(22-i)) & 1)
 	}
 	uid := uint64(watermarkID)
-	for i := 0; i < 61; i++ {
+	for i := range 61 {
 		data[23+i] = uint8((uid >> uint(60-i)) & 1)
 	}
 
 	crc := computeCRC8Bits(data[:84])
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		data[84+i] = (crc >> uint(7-i)) & 1
 	}
 
 	cw := bchEncode(data)
 	paritySum := uint8(0)
-	for i := 0; i < bchN; i++ {
+	for i := range bchN {
 		frame[i] = cw[i]
 		paritySum ^= cw[i]
 	}
@@ -126,7 +126,7 @@ func EncodeFrameBits(watermarkID int64) ([FrameBits]uint8, error) {
 // DecodeFrame decodes a 16-byte BCH(127, 92, t=5) frame and validates magic, version, CRC-8, and ID bounds.
 func DecodeFrame(raw [FrameBytes]byte) (*DecodedFrame, error) {
 	var bits [FrameBits]uint8
-	for i := 0; i < FrameBits; i++ {
+	for i := range FrameBits {
 		bits[i] = (raw[i>>3] >> uint(7-(i&7))) & 1
 	}
 	return DecodeFrameBits(bits)
@@ -135,7 +135,7 @@ func DecodeFrame(raw [FrameBytes]byte) (*DecodedFrame, error) {
 // DecodeFrameBits decodes 128 individual bits using BCH(127, 92, t=5) error correction and CRC-8 validation.
 func DecodeFrameBits(bits [FrameBits]uint8) (*DecodedFrame, error) {
 	var recv [bchN]uint8
-	for i := 0; i < bchN; i++ {
+	for i := range bchN {
 		recv[i] = bits[i] & 1
 	}
 
@@ -147,7 +147,7 @@ func DecodeFrameBits(bits [FrameBits]uint8) (*DecodedFrame, error) {
 	// Verify CRC-8 over bits 0..83.
 	expectedCRC := computeCRC8Bits(data[:84])
 	var gotCRC uint8
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		gotCRC = (gotCRC << 1) | data[84+i]
 	}
 	if gotCRC != expectedCRC {
@@ -155,7 +155,7 @@ func DecodeFrameBits(bits [FrameBits]uint8) (*DecodedFrame, error) {
 	}
 
 	var header uint32
-	for i := 0; i < 23; i++ {
+	for i := range 23 {
 		header = (header << 1) | uint32(data[i])
 	}
 	magic := uint16(header >> 7)
@@ -173,7 +173,7 @@ func DecodeFrameBits(bits [FrameBits]uint8) (*DecodedFrame, error) {
 	}
 
 	var uid uint64
-	for i := 0; i < 61; i++ {
+	for i := range 61 {
 		uid = (uid << 1) | uint64(data[23+i])
 	}
 	wid := int64(uid)
@@ -204,7 +204,7 @@ func computeCRC8Bits(bits []uint8) uint8 {
 func bchEncode(data [bchK]uint8) [bchN]uint8 {
 	var rem uint64
 	const mask35 = (uint64(1) << bchParityBits) - 1
-	for i := 0; i < bchK; i++ {
+	for i := range bchK {
 		fb := ((rem >> (bchParityBits - 1)) & 1) ^ uint64(data[i]&1)
 		rem = (rem << 1) & mask35
 		if fb != 0 {
@@ -213,7 +213,7 @@ func bchEncode(data [bchK]uint8) [bchN]uint8 {
 	}
 	var cw [bchN]uint8
 	copy(cw[:bchK], data[:])
-	for i := 0; i < bchParityBits; i++ {
+	for i := range bchParityBits {
 		cw[bchK+i] = uint8((rem >> uint(bchParityBits-1-i)) & 1)
 	}
 	return cw
@@ -226,7 +226,7 @@ func bchDecode(recv [bchN]uint8) ([bchK]uint8, int, error) {
 
 	for j := 1; j <= 2*bchT; j++ {
 		var s uint8
-		for idx := 0; idx < bchN; idx++ {
+		for idx := range bchN {
 			if recv[idx] != 0 {
 				power := ((bchN - 1 - idx) * j) % bchN
 				s ^= gfExp[power]
@@ -264,7 +264,7 @@ func bchDecode(recv [bchN]uint8) ([bchK]uint8, int, error) {
 		var T [2*bchT + 1]uint8
 		copy(T[:], C[:])
 		coef := gfMul(d, gfInv(bVal))
-		for i := 0; i < len(B); i++ {
+		for i := range len(B) {
 			if i+m < len(C) && B[i] != 0 {
 				C[i+m] ^= gfMul(coef, B[i])
 			}
@@ -285,7 +285,7 @@ func bchDecode(recv [bchN]uint8) ([bchK]uint8, int, error) {
 
 	// Chien search
 	errPositions := make([]int, 0, L)
-	for p := 0; p < bchN; p++ {
+	for p := range bchN {
 		xVal := gfExp[(bchN-p)%bchN]
 		var eval uint8
 		xp := uint8(1)
@@ -312,7 +312,7 @@ func bchDecode(recv [bchN]uint8) ([bchK]uint8, int, error) {
 	// Verify all syndromes are zero after correction.
 	for j := 1; j <= 2*bchT; j++ {
 		var s uint8
-		for idx := 0; idx < bchN; idx++ {
+		for idx := range bchN {
 			if corrected[idx] != 0 {
 				power := ((bchN - 1 - idx) * j) % bchN
 				s ^= gfExp[power]

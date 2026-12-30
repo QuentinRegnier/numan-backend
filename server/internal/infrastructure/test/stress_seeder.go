@@ -3,7 +3,6 @@ package test
 import (
 	"context"
 	"database/sql/driver"
-	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/goccy/go-json"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"

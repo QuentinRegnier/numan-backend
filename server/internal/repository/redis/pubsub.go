@@ -222,10 +222,7 @@ func (c *Collection) PublishMultiple(ctx context.Context, ids []int64, message a
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		end := start + defaultBatchChunkSize
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+defaultBatchChunkSize, len(ids))
 		chunk := ids[start:end]
 
 		pipe := c.client.Pipeline()

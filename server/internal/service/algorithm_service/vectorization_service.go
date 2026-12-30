@@ -66,7 +66,7 @@ func decodeContentVectorBinary(raw []byte, vecDst []float32) (authorID int64, pr
 	priorityLevel = int(int32(binary.LittleEndian.Uint32(raw[12:16])))
 	lshHash = binary.LittleEndian.Uint32(raw[16:20])
 	off := contentVectorBinHeader
-	for i := 0; i < variables.VectorDimTotal; i++ {
+	for i := range variables.VectorDimTotal {
 		vecDst[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[off : off+4]))
 		off += 4
 	}
@@ -211,7 +211,7 @@ func computeCategoricalBlock(ctx context.Context, hashtags []string, embeddings 
 			continue
 		}
 
-		for k := 0; k < variables.VectorDimCat; k++ {
+		for k := range variables.VectorDimCat {
 			targetBlock[k] += embeddingVector[k]
 		}
 	}
@@ -230,7 +230,7 @@ func computeTemporalBlock(publicationHour int, targetBlock []float32) {
 	varianceDenominator := 2.0 * variables.TDDSigmaHours * variables.TDDSigmaHours
 
 	var sumProbabilities float64
-	for hourIndex := 0; hourIndex < 24; hourIndex++ {
+	for hourIndex := range 24 {
 		difference := float64(hourIndex - publicationHour)
 		gaussianValue := math.Exp(-(difference * difference) / varianceDenominator)
 		targetBlock[hourIndex] = float32(gaussianValue)
@@ -239,7 +239,7 @@ func computeTemporalBlock(publicationHour int, targetBlock []float32) {
 
 	if sumProbabilities > 1e-12 {
 		inverseProbabilitySum := float32(1.0 / sumProbabilities)
-		for hourIndex := 0; hourIndex < 24; hourIndex++ {
+		for hourIndex := range 24 {
 			targetBlock[hourIndex] *= inverseProbabilitySum
 		}
 	}
@@ -274,10 +274,7 @@ func computeEngagementBlock(post post_models.PostPayload, targetBlock []float32)
 
 // computeSocialBlock copie l'embedding social de l'auteur.
 func computeSocialBlock(authorSocialEmbedding []float32, targetBlock []float32) {
-	dimensionSize := variables.VectorDimSoc
-	if len(authorSocialEmbedding) < dimensionSize {
-		dimensionSize = len(authorSocialEmbedding)
-	}
+	dimensionSize := min(len(authorSocialEmbedding), variables.VectorDimSoc)
 	copy(targetBlock[:dimensionSize], authorSocialEmbedding[:dimensionSize])
 }
 

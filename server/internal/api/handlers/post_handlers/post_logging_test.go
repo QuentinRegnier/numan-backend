@@ -183,7 +183,7 @@ func parsePostLogEntries(t *testing.T, raw string) []map[string]any {
 		return nil
 	}
 	var entries []map[string]any
-	for _, line := range strings.Split(trimmed, "\n") {
+	for line := range strings.SplitSeq(trimmed, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

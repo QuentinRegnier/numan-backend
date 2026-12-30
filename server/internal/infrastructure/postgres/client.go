@@ -131,10 +131,7 @@ func ResolvePostgresConfig() PostgresConfig {
 	}
 
 	maxOpen := parsePositiveIntEnv("POSTGRES_MAX_OPEN_CONNS", defaultPostgresMaxOpenConns)
-	maxIdle := parsePositiveIntEnv("POSTGRES_MAX_IDLE_CONNS", defaultPostgresMaxIdleConns)
-	if maxIdle > maxOpen {
-		maxIdle = maxOpen
-	}
+	maxIdle := min(parsePositiveIntEnv("POSTGRES_MAX_IDLE_CONNS", defaultPostgresMaxIdleConns), maxOpen)
 
 	return PostgresConfig{
 		DSN:             dsn,
@@ -173,10 +170,7 @@ func ResolvePostgresReadConfig() (PostgresConfig, bool) {
 	}
 
 	maxOpen := parsePositiveIntEnv("POSTGRES_READ_MAX_OPEN_CONNS", primaryCfg.MaxOpenConns)
-	maxIdle := parsePositiveIntEnv("POSTGRES_READ_MAX_IDLE_CONNS", primaryCfg.MaxIdleConns)
-	if maxIdle > maxOpen {
-		maxIdle = maxOpen
-	}
+	maxIdle := min(parsePositiveIntEnv("POSTGRES_READ_MAX_IDLE_CONNS", primaryCfg.MaxIdleConns), maxOpen)
 
 	return PostgresConfig{
 		DSN:             readDSN,

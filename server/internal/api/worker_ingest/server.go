@@ -8,13 +8,14 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/watermark_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -68,7 +69,7 @@ func ResolveIngestPort() string {
 func LoadIngestKeysFromEnv() map[string][]byte {
 	keys := make(map[string][]byte)
 	rawRing := strings.TrimSpace(os.Getenv("WATERMARK_WORKER_INGEST_KEYS"))
-	for _, entry := range strings.Split(rawRing, ",") {
+	for entry := range strings.SplitSeq(rawRing, ",") {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue

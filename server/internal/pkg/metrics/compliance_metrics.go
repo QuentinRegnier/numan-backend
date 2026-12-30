@@ -158,10 +158,7 @@ func (r *Registry) AddActiveLegalHolds(delta int64) {
 	}
 	for {
 		cur := r.compliance.activeLegalHolds.Load()
-		next := cur + delta
-		if next < 0 {
-			next = 0
-		}
+		next := max(cur+delta, 0)
 		if r.compliance.activeLegalHolds.CompareAndSwap(cur, next) {
 			return
 		}
@@ -247,7 +244,7 @@ func (r *Registry) renderComplianceMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_hard_delete_total Total hard-delete operations by entity, storage layer, and status.\n")
 		b.WriteString("# TYPE numan_hard_delete_total counter\n")
 		for i, k := range hdKeys {
-			fmt.Fprintf(b, "numan_hard_delete_total{entity=%q,layer=%q,status=%q} %d\n", k.entity, k.layer, k.status, hdVals[i])
+			_, _ = fmt.Fprintf(b, "numan_hard_delete_total{entity=%q,layer=%q,status=%q} %d\n", k.entity, k.layer, k.status, hdVals[i])
 		}
 	}
 
@@ -255,7 +252,7 @@ func (r *Registry) renderComplianceMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_s3_purge_failures_total Total physical S3/MinIO deletion failures by pool.\n")
 		b.WriteString("# TYPE numan_s3_purge_failures_total counter\n")
 		for i, p := range s3Pools {
-			fmt.Fprintf(b, "numan_s3_purge_failures_total{pool=%q} %d\n", p, s3Vals[i])
+			_, _ = fmt.Fprintf(b, "numan_s3_purge_failures_total{pool=%q} %d\n", p, s3Vals[i])
 		}
 	}
 
@@ -263,7 +260,7 @@ func (r *Registry) renderComplianceMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_erasure_saga_runs_total Total GDPR Account Erasure Saga stage transitions by stage and status.\n")
 		b.WriteString("# TYPE numan_erasure_saga_runs_total counter\n")
 		for i, k := range sagaKeys {
-			fmt.Fprintf(b, "numan_erasure_saga_runs_total{stage=%q,status=%q} %d\n", k.stage, k.status, sagaVals[i])
+			_, _ = fmt.Fprintf(b, "numan_erasure_saga_runs_total{stage=%q,status=%q} %d\n", k.stage, k.status, sagaVals[i])
 		}
 	}
 
@@ -271,18 +268,18 @@ func (r *Registry) renderComplianceMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_erasure_saga_duration_seconds Execution duration of GDPR Account Erasure Saga runs in seconds.\n")
 		b.WriteString("# TYPE numan_erasure_saga_duration_seconds histogram\n")
 		for i, bound := range erasureSagaDurationBuckets {
-			fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_bucket{le=\"%g\"} %d\n", bound, bucketCounts[i])
+			_, _ = fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_bucket{le=\"%g\"} %d\n", bound, bucketCounts[i])
 		}
-		fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_bucket{le=\"+Inf\"} %d\n", bucketCounts[len(erasureSagaDurationBuckets)])
-		fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_sum %.6f\n", durSum)
-		fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_count %d\n", durCount)
+		_, _ = fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_bucket{le=\"+Inf\"} %d\n", bucketCounts[len(erasureSagaDurationBuckets)])
+		_, _ = fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_sum %.6f\n", durSum)
+		_, _ = fmt.Fprintf(b, "numan_erasure_saga_duration_seconds_count %d\n", durCount)
 	}
 
 	if len(lcenActions) > 0 {
 		b.WriteString("# HELP numan_lcen_logs_ingested_total Total LCEN technical activity logs queued/ingested by action.\n")
 		b.WriteString("# TYPE numan_lcen_logs_ingested_total counter\n")
 		for i, a := range lcenActions {
-			fmt.Fprintf(b, "numan_lcen_logs_ingested_total{action=%q} %d\n", a, lcenVals[i])
+			_, _ = fmt.Fprintf(b, "numan_lcen_logs_ingested_total{action=%q} %d\n", a, lcenVals[i])
 		}
 	}
 
@@ -290,11 +287,11 @@ func (r *Registry) renderComplianceMetrics(b *strings.Builder) {
 		b.WriteString("# HELP numan_compliance_vault_expirations_total Total expired compliance vault records purged by vault table.\n")
 		b.WriteString("# TYPE numan_compliance_vault_expirations_total counter\n")
 		for i, vt := range vaultTables {
-			fmt.Fprintf(b, "numan_compliance_vault_expirations_total{vault_table=%q} %d\n", vt, vaultVals[i])
+			_, _ = fmt.Fprintf(b, "numan_compliance_vault_expirations_total{vault_table=%q} %d\n", vt, vaultVals[i])
 		}
 	}
 
 	b.WriteString("# HELP numan_legal_holds_active Current number of active judicial legal holds.\n")
 	b.WriteString("# TYPE numan_legal_holds_active gauge\n")
-	fmt.Fprintf(b, "numan_legal_holds_active %d\n", r.compliance.activeLegalHolds.Load())
+	_, _ = fmt.Fprintf(b, "numan_legal_holds_active %d\n", r.compliance.activeLegalHolds.Load())
 }

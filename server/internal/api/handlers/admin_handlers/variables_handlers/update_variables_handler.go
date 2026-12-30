@@ -2,10 +2,11 @@ package variables_handlers
 
 import (
 	"bytes"
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
-	json "github.com/goccy/go-json"
 	"io"
 	"net/http"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
+	"github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/variables_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"

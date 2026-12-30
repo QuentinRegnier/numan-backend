@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -1146,49 +1147,37 @@ func newBillingTestHarness(t *testing.T) *billingTestHarness {
 
 func cloneStringMap(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
 func cloneRefundMap(in map[int64]billing_models.RefundRecord) map[int64]billing_models.RefundRecord {
 	out := make(map[int64]billing_models.RefundRecord, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
 func cloneSubMap(in map[int64]billing_models.SubscriptionRecord) map[int64]billing_models.SubscriptionRecord {
 	out := make(map[int64]billing_models.SubscriptionRecord, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
 func clonePayMap(in map[int64]billing_models.PaymentRecord) map[int64]billing_models.PaymentRecord {
 	out := make(map[int64]billing_models.PaymentRecord, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
 func cloneInvMap(in map[int64]billing_models.InvoiceRecord) map[int64]billing_models.InvoiceRecord {
 	out := make(map[int64]billing_models.InvoiceRecord, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
 func cloneCNMap(in map[int64]billing_models.CreditNoteRecord) map[int64]billing_models.CreditNoteRecord {
 	out := make(map[int64]billing_models.CreditNoteRecord, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 
@@ -1577,10 +1566,8 @@ func TestBillingService_ConcurrentWebhookProcessing_NoDuplicateInvoices(t *testi
 		processed int
 		dups      int
 	)
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			ack, err := h.svc.ProcessCanonicalWebhook(ctx, billing_models.CanonicalWebhookEvent{
 				Version:       billing_models.ContractVersionV1,
 				EventID:       "ev_same_concurrent",
@@ -1600,7 +1587,7 @@ func TestBillingService_ConcurrentWebhookProcessing_NoDuplicateInvoices(t *testi
 			case "duplicate":
 				dups++
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -1968,7 +1955,7 @@ func TestBillingService_M3_PartialRefunds_OverRefund_Idempotency_And_Concurrency
 		succeeded atomic.Int32
 		rejected  atomic.Int32
 	)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
