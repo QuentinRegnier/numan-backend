@@ -82,7 +82,7 @@ func SyncMessagesHandler(c *gin.Context) {
 
 	// 2. Parsage du JSON plat
 	var input sync_models.SyncMessagesInput
-	if err := bindJSONFast(c, &input); err != nil {
+	if err := bindSyncMessagesInputFast(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}
@@ -95,5 +95,5 @@ func SyncMessagesHandler(c *gin.Context) {
 	}
 
 	// 4. Renvoi du résultat
-	writeJSONFast(c, http.StatusOK, output)
+	writeSyncMessagesOutputFast(c, http.StatusOK, output)
 }

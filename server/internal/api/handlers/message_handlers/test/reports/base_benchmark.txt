@@ -1,9 +1,9 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — message_handlers
-  Date: 2026-12-25T22:43:10+01:00
+  Date: 2026-12-27T12:40:08+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetMessageReactionsHandler        | POST /messages/reactions/list  |      506 |       620834 |     0.6208 |      18204 |        144
-BenchmarkGetMessagesHandler                | POST /messages/get             |      540 |       487668 |     0.4877 |      10574 |         92
+BenchmarkGetMessageReactionsHandler        | POST /messages/reactions/list  |      502 |       591541 |     0.5915 |      18214 |        144
+BenchmarkGetMessagesHandler                | POST /messages/get             |      583 |       557701 |     0.5577 |      10575 |         92
 ====================================================================================================

@@ -199,11 +199,26 @@ func purifyBatch(ctx context.Context, events []redis.AsyncEvent) []redis.AsyncEv
 	validEvents := make([]redis.AsyncEvent, 0, len(events))
 
 	for _, e := range events {
-		// Les événements HARD_DELETE (purges RGPD, modération, réconciliation) traversent
-		// le pare-feu sans blocage, y compris lorsque la cible est déjà en soft-delete (visibility == -1).
-		if e.Action == redis.ActionHardDelete {
+		// Les suppressions (ActionDelete et ActionHardDelete : utilisateur, RGPD, modération)
+		// et les entités de conformité / signalement traversent toujours le pare-feu afin de ne jamais
+		// perdre une décrémentation de compteur ou une obligation légale.
+		if e.Action == redis.ActionHardDelete || e.Action == redis.ActionDelete ||
+			e.Type == redis.EntityLCENLog || e.Type == redis.EntityLegalHold ||
+			e.Type == redis.EntityErasureRequest || e.Type == redis.EntityReport {
 			validEvents = append(validEvents, e)
 			continue
+		}
+
+		// NL-10 : Pare-feu utilisateurs bloqués sur les mutations asynchrones initiées par l'utilisateur
+		// (empêche un compte bloqué de continuer à muter du contenu ou ressusciter une session via Write-Behind).
+		if isUserInitiatedEntity(e.Type) {
+			actorID := extractEventActorUserID(e)
+			if actorID > 0 {
+				if blocked, errBlk := cache_service.IsUserBlockedForWorker(ctx, actorID); errBlk == nil && blocked {
+					numan_log.Info(ctx).Worker("write_behind").Entity(string(e.Type), e.ID).TargetUserID(actorID).Msg("write_behind_event_dropped_user_blocked")
+					continue
+				}
+			}
 		}
 
 		// On inspecte exclusivement les événements d'interactions (vulnérables au brigading)
@@ -270,4 +285,64 @@ func purifyBatch(ctx context.Context, events []redis.AsyncEvent) []redis.AsyncEv
 	}
 
 	return validEvents
+}
+
+func isUserInitiatedEntity(t redis.EntityType) bool {
+	switch t {
+	case redis.EntityPost, redis.EntityComment, redis.EntityLike, redis.EntityView,
+		redis.EntityMessage, redis.EntityMessageReaction, redis.EntityRelation,
+		redis.EntityRepost, redis.EntitySaved, redis.EntityPOIReview, redis.EntitySession:
+		return true
+	default:
+		return false
+	}
+}
+
+func extractEventActorUserID(e redis.AsyncEvent) int64 {
+	if m, ok := e.Payload.(map[string]any); ok {
+		for _, k := range []string{"user_id", "sender_id", "primary_id", "author_id"} {
+			if raw, exists := m[k]; exists {
+				switch v := raw.(type) {
+				case float64:
+					if v > 0 {
+						return int64(v)
+					}
+				case int64:
+					if v > 0 {
+						return v
+					}
+				case int:
+					if v > 0 {
+						return int64(v)
+					}
+				}
+			}
+		}
+		return 0
+	}
+	rawBytes, err := json.Marshal(e.Payload)
+	if err != nil {
+		return 0
+	}
+	var ids struct {
+		UserID    int64 `json:"user_id"`
+		SenderID  int64 `json:"sender_id"`
+		PrimaryID int64 `json:"primary_id"`
+		AuthorID  int64 `json:"author_id"`
+	}
+	if err := json.Unmarshal(rawBytes, &ids); err != nil {
+		return 0
+	}
+	switch {
+	case ids.UserID > 0:
+		return ids.UserID
+	case ids.SenderID > 0:
+		return ids.SenderID
+	case ids.PrimaryID > 0:
+		return ids.PrimaryID
+	case ids.AuthorID > 0:
+		return ids.AuthorID
+	default:
+		return 0
+	}
 }

@@ -531,6 +531,9 @@ func TestAuthHandlers_ErrorPaths_StructuredLogsAndZeroSecretLeaks(t *testing.T) 
 		assert.Equal(t, numan_error.CodeNotFound, resp404.Code)
 		assert.Equal(t, "trace-auth-404-409", resp404.TraceID)
 
+		// Evict any cached UsersAuth entry from earlier subtests so GetUserAuthCascade loads the mocked badge row
+		_ = cache_service.InvalidateUserAuthCache(context.Background(), int64(3001))
+
 		now := domain.NowTime()
 		futureExp := now.Add(24 * time.Hour)
 		badgesJSON, err := json.Marshal(auth_models.UserBadges{

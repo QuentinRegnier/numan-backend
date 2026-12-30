@@ -11,8 +11,11 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
+	"github.com/golang-jwt/jwt/v5"
+	cuckoolib "github.com/seiflotfy/cuckoofilter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,6 +56,55 @@ func TestSignUpHandler(t *testing.T) {
 		assert.Greater(t, out.UserID, int64(0))
 		assert.NotEmpty(t, out.JWT)
 		assert.NotEmpty(t, out.MasterToken)
+
+		// Verify generated JWT is RFC 7519 compatible with golang-jwt/jwt/v5 parser
+		parsed, errParse := jwt.Parse(out.JWT, func(tok *jwt.Token) (any, error) {
+			assert.Equal(t, jwt.SigningMethodHS256.Alg(), tok.Method.Alg())
+			return []byte("test-jwt-secret-key-for-signup-handler"), nil
+		})
+		require.NoError(t, errParse)
+		require.True(t, parsed.Valid)
+		claims, ok := parsed.Claims.(jwt.MapClaims)
+		require.True(t, ok)
+		assert.Equal(t, "fb-signup-clean-1", claims["dev"])
+	})
+
+	t.Run("200 OK short-circuits uniqueness via GlobalCuckoo without querying unique SQL", func(t *testing.T) {
+		prev := cuckoo.GlobalCuckoo
+		cuckoo.GlobalCuckoo = cuckoolib.NewFilter(1024)
+		t.Cleanup(func() { cuckoo.GlobalCuckoo = prev })
+
+		uniqueQueries := 0
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			q := strings.ToLower(query)
+			if strings.Contains(q, "unique") {
+				uniqueQueries++
+			}
+			return test.NewMockRows([]string{"identity_banned", "device_banned"}, [][]driver.Value{{false, false}}), nil
+		}, nil)
+
+		r := setupAuthTestRouter(nil, "")
+		body, _ := json.Marshal(auth_models.SignUpInput{
+			Username:               "CuckooFast2026",
+			Email:                  "cuckoo.fast@numan.app",
+			Phone:                  "+33611998877",
+			PasswordHash:           "SuperSecretPass123",
+			FirstName:              "Fast",
+			LastName:               "Cuckoo",
+			Birthdate:              "15051995",
+			Gender:                 1,
+			FirebaseInstallationID: "fb-signup-cuckoo-1",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/signup", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
+		assert.Equal(t, 0, uniqueQueries, "GlobalCuckoo must short-circuit uniqueness checks")
+		found, active := cuckoo.LookupGlobal("username", "CuckooFast2026")
+		assert.True(t, active)
+		assert.True(t, found)
 	})
 
 	t.Run("409 Conflict when username already exists", func(t *testing.T) {

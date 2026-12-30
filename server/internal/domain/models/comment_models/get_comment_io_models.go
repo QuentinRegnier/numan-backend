@@ -7,7 +7,7 @@ import (
 
 type GetCommentsInput struct {
 	PostID         int64   `form:"post_id" json:"post_id" binding:"required"`
-	Limit          int64   `form:"limit,default=50" json:"limit"`
+	Limit          int64   `form:"limit,default=20" json:"limit"`
 	Offset         int64   `form:"offset,default=0" json:"offset"`
 	AfterScore     *int    `form:"after_score" json:"after_score"`
 	AfterCreatedAt *string `form:"after_created_at" json:"after_created_at"`

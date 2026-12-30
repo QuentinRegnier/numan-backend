@@ -453,21 +453,6 @@ type EncodedInt64Item struct {
 	Data []byte
 }
 
-var setManyRawScript = goredis.NewScript(`
-local prefix = ARGV[1]
-local ttlMs = tonumber(ARGV[2])
-if ttlMs > 0 then
-	for i = 3, #ARGV, 2 do
-		redis.call('SET', prefix .. ':' .. ARGV[i], ARGV[i+1], 'PX', ttlMs)
-	end
-else
-	for i = 3, #ARGV, 2 do
-		redis.call('SET', prefix .. ':' .. ARGV[i], ARGV[i+1])
-	end
-end
-return 1
-`)
-
 // SetManyRaw enregistre un lot de payloads déjà sérialisés en MsgPack avec le TTL par défaut de la collection.
 // Utilise EVALSHA en 1 commande sur Standalone/Sentinel et un pipeline Cluster-safe sinon.
 func (c *Collection) SetManyRaw(ctx context.Context, items []EncodedInt64Item) error {
@@ -475,7 +460,8 @@ func (c *Collection) SetManyRaw(ctx context.Context, items []EncodedInt64Item) e
 }
 
 // SetManyRawWithTTL enregistre un lot de payloads bruts avec un TTL explicite.
-// Utilise EVALSHA en 1 commande sur Standalone/Sentinel et un pipeline Cluster-safe sinon.
+// Privilégie EVALSHA packé (3 args fixes, 0 boxing interface{}) sur Standalone/Sentinel
+// et bascule sur un pipeline Cluster-safe sinon.
 func (c *Collection) SetManyRawWithTTL(ctx context.Context, items []EncodedInt64Item, ttl time.Duration) error {
 	if err := c.checkReady(); err != nil {
 		return err
@@ -483,10 +469,13 @@ func (c *Collection) SetManyRawWithTTL(ctx context.Context, items []EncodedInt64
 	if len(items) == 0 {
 		return nil
 	}
+	if len(items) > 1 && !redisgo.IsClusterClient(c.client) {
+		return c.setManyRawWithTTLPackedOrFallback(ctx, items, ttl)
+	}
+	return c.setManyRawWithTTLDirect(ctx, items, ttl)
+}
 
-	isCluster := redisgo.IsClusterClient(c.client)
-	ttlMs := ttl.Milliseconds()
-
+func (c *Collection) setManyRawWithTTLDirect(ctx context.Context, items []EncodedInt64Item, ttl time.Duration) error {
 	for start := 0; start < len(items); start += defaultBatchChunkSize {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -496,23 +485,6 @@ func (c *Collection) SetManyRawWithTTL(ctx context.Context, items []EncodedInt64
 			end = len(items)
 		}
 		chunk := items[start:end]
-
-		if !isCluster && len(chunk) > 1 {
-			args := make([]any, 2+len(chunk)*2)
-			args[0] = c.Prefix
-			args[1] = ttlMs
-			for i, item := range chunk {
-				args[2+i*2] = item.ID
-				args[3+i*2] = unsafe.String(unsafe.SliceData(item.Data), len(item.Data))
-			}
-			errLua := setManyRawScript.Run(ctx, c.client, nil, args...).Err()
-			if errLua == nil {
-				continue
-			}
-			if !numan_error.Is(errLua, goredis.Nil) {
-				return errLua
-			}
-		}
 
 		pipe := c.client.Pipeline()
 		cmds := make([]*goredis.StatusCmd, len(chunk))

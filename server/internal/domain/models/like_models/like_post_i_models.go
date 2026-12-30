@@ -4,9 +4,10 @@ import "github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_err
 
 // LikePostInput centralise toute la donnée de l'action.
 type LikePostInput struct {
-	PostID      int64  `json:"post_id" binding:"required"`
-	Action      string `json:"action" binding:"required,oneof=like unlike"`
-	ViaRepostID *int64 `json:"via_repost_id,omitempty"`
+	PostID           int64  `json:"post_id" binding:"required"`
+	Action           string `json:"action" binding:"required,oneof=like unlike"`
+	ViaRepostID      *int64 `json:"via_repost_id,omitempty"`
+	ClientMutationID string `json:"client_mutation_id,omitempty"`
 }
 
 // Validate vérifie l'identifiant du post, l'action demandée et l'éventuel via_repost_id.

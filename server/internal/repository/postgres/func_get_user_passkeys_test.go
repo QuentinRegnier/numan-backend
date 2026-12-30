@@ -52,6 +52,33 @@ func TestFuncGetUserPasskeys(t *testing.T) {
 		assert.Equal(t, "cred2", passkeys[1].CredentialID)
 	})
 
+	t.Run("handles_byte_wire_format_nulls_empty_and_quoted_transports", func(t *testing.T) {
+		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			return test.NewMockRows(cols, [][]driver.Value{
+				{int64(10), int64(10), "cred-wire", []byte("pub10"), []byte("packed"), nil, int64(1), "Key1", []byte("{internal,hybrid}"), now, now},
+				{int64(11), int64(10), "cred-empty", []byte("pub11"), []byte("none"), []byte{}, int64(2), "Key2", []byte("{}"), now, now},
+				{int64(12), int64(10), "cred-quoted", []byte("pub12"), "direct", []byte("aa"), int64(3), "Key3", []byte(`{"custom,transport","usb"}`), now, now},
+				{int64(13), int64(10), "cred-null", []byte("pub13"), "none", nil, int64(4), "Key4", nil, now, now},
+			}), nil
+		}, nil)
+
+		passkeys, err := FuncGetUserPasskeys(ctx, 10)
+		require.NoError(t, err)
+		require.Len(t, passkeys, 4)
+
+		assert.Equal(t, []byte("pub10"), passkeys[0].PublicKey)
+		assert.Equal(t, "packed", passkeys[0].AttestationType)
+		assert.Nil(t, passkeys[0].AAGUID)
+		assert.Equal(t, []string{"internal", "hybrid"}, passkeys[0].Transports)
+
+		assert.Equal(t, []byte{}, passkeys[1].AAGUID)
+		assert.Empty(t, passkeys[1].Transports)
+		assert.NotNil(t, passkeys[1].Transports)
+
+		assert.Equal(t, []string{"custom,transport", "usb"}, passkeys[2].Transports)
+		assert.Nil(t, passkeys[3].Transports)
+	})
+
 	t.Run("handles_empty_passkeys", func(t *testing.T) {
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows(cols, [][]driver.Value{}), nil

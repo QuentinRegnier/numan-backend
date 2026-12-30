@@ -47,21 +47,265 @@ func CreateSystemMessageAsync(ctx context.Context, senderID int64, conversationI
 // CreateSystemMessageAsyncPreloaded évite de relire le membre expéditeur et évite le double TouchInboxActivity
 // lorsque l'appelant (ex: BanMember) l'a déjà effectué.
 func CreateSystemMessageAsyncPreloaded(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, preloadedSender member_models.MemberPayload) {
+	CreateSystemMessagePreloadedWithConvType(ctx, senderID, conversationID, input, preloadedSender, nil, nil, true)
+}
+
+// CreateSystemMessagePreloadedWithConvType publie un message système en arrière-plan en réutilisant
+// les données déjà chargées par l'appelant (membre expéditeur, conversation et identité expéditeur)
+// afin d'éliminer toute relecture L1/L2/L3 redondante.
+func CreateSystemMessagePreloadedWithConvType(
+	ctx context.Context,
+	senderID int64,
+	conversationID int64,
+	input message_models.CreateMessageInput,
+	preloadedSender member_models.MemberPayload,
+	preloadedConv *conversation_models.ConversationPayload,
+	preloadedIdentity *cache_service.UserIdentity,
+	skipTouchInboxActivity bool,
+) {
 	bgCtx := numan_log.DetachContext(ctx)
+	var convCopy conversation_models.ConversationPayload
+	var convPtr *conversation_models.ConversationPayload
+	if preloadedConv != nil && preloadedConv.ID != 0 {
+		convCopy = *preloadedConv
+		convPtr = &convCopy
+	}
+	var idCopy cache_service.UserIdentity
+	var idPtr *cache_service.UserIdentity
+	if preloadedIdentity != nil && (preloadedIdentity.ID != 0 || preloadedIdentity.Username != "") {
+		idCopy = *preloadedIdentity
+		idPtr = &idCopy
+	}
 	go func() {
-		if _, err := createMessageInternal(bgCtx, senderID, conversationID, input, true, preloadedSender, true); err != nil {
+		if _, err := createMessageInternal(bgCtx, senderID, conversationID, input, true, preloadedSender, convPtr, idPtr, skipTouchInboxActivity); err != nil {
 			numan_log.Warn(bgCtx).Err(err).ConversationID(conversationID).Msg("system_message_async_create_failed")
 		}
 	}()
 }
 
+// CreateSystemMessagesBatchAsync publie un lot de messages système dans une même conversation
+// en une seule passe Speed Cache (O(1) fan-out au lieu de K×N) et un seul EnqueueDBBatch.
+func CreateSystemMessagesBatchAsync(
+	ctx context.Context,
+	senderID int64,
+	conversationID int64,
+	inputs []message_models.CreateMessageInput,
+	preloadedSender member_models.MemberPayload,
+	preloadedConv *conversation_models.ConversationPayload,
+	preloadedIdentity *cache_service.UserIdentity,
+) {
+	if len(inputs) == 0 {
+		return
+	}
+	if len(inputs) == 1 {
+		CreateSystemMessagePreloadedWithConvType(ctx, senderID, conversationID, inputs[0], preloadedSender, preloadedConv, preloadedIdentity, true)
+		return
+	}
+	bgCtx := numan_log.DetachContext(ctx)
+	inputsCopy := make([]message_models.CreateMessageInput, len(inputs))
+	copy(inputsCopy, inputs)
+	var convCopy conversation_models.ConversationPayload
+	var convPtr *conversation_models.ConversationPayload
+	if preloadedConv != nil && preloadedConv.ID != 0 {
+		convCopy = *preloadedConv
+		convPtr = &convCopy
+	}
+	var idCopy cache_service.UserIdentity
+	var idPtr *cache_service.UserIdentity
+	if preloadedIdentity != nil && (preloadedIdentity.ID != 0 || preloadedIdentity.Username != "") {
+		idCopy = *preloadedIdentity
+		idPtr = &idCopy
+	}
+
+	go func() {
+		if err := createSystemMessagesBatchInternal(bgCtx, senderID, conversationID, inputsCopy, preloadedSender, convPtr, idPtr); err != nil {
+			numan_log.Warn(bgCtx).Err(err).ConversationID(conversationID).Msg("system_messages_batch_async_create_failed")
+		}
+	}()
+}
+
+func createSystemMessagesBatchInternal(
+	ctx context.Context,
+	senderID int64,
+	conversationID int64,
+	inputs []message_models.CreateMessageInput,
+	preloadedSender member_models.MemberPayload,
+	preloadedConv *conversation_models.ConversationPayload,
+	preloadedIdentity *cache_service.UserIdentity,
+) error {
+	if senderID <= 0 || conversationID <= 0 || len(inputs) == 0 {
+		return nil
+	}
+
+	senderMember := preloadedSender
+	if senderMember.ID == 0 {
+		var errSec error
+		senderMember, errSec = security_service.LeftMember(ctx, conversationID, senderID)
+		if errSec != nil {
+			return errSec
+		}
+	}
+	if senderMember.Role < variables.MemberRoleNormal {
+		return numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé : Vous êtes banni ou vous ne faites plus partie de cette conversation.", nil)
+	}
+
+	var conv conversation_models.ConversationPayload
+	if preloadedConv != nil && preloadedConv.ID != 0 {
+		conv = *preloadedConv
+	} else if c, errC := object_cache_service.GetConversationFromObjectCache(ctx, conversationID); errC == nil && c.ID != 0 {
+		conv = c
+	} else if c, errM := mongo.MongoGetConversation(ctx, conversationID); errM == nil && c.ID != 0 {
+		conv = c
+		_ = object_cache_service.SetConversationInObjectCache(ctx, conv)
+	} else {
+		cPg, errPg := postgres.FuncGetConversation(ctx, conversationID)
+		if errPg != nil {
+			return errPg
+		}
+		if cPg.ID == 0 {
+			return numan_error.NewNotFound(numan_error.CodeNotFound, "La conversation ciblée est introuvable.", nil)
+		}
+		conv = cPg
+		_ = object_cache_service.SetConversationInObjectCache(ctx, conv)
+	}
+
+	nowMs := domain.NowMillis()
+	payloads := make([]message_models.MessagePayload, 0, len(inputs))
+	enqueueItems := make([]redis.EnqueueItem, 0, len(inputs))
+	for i := range inputs {
+		inp := inputs[i]
+		if inp.ConversationID == 0 {
+			inp.ConversationID = conversationID
+		}
+		if err := inp.Validate(); err != nil {
+			return err
+		}
+		msgID := inp.PreGeneratedMessageID
+		if msgID <= 0 {
+			msgID = pkg.GenerateID()
+		}
+		atts := inp.Attachments
+		if atts == nil {
+			atts = make(map[string]any)
+		}
+		mp := message_models.MessagePayload{
+			ID:                msgID,
+			ConversationID:    conversationID,
+			SenderID:          senderID,
+			MessageType:       inp.MessageType,
+			Visibility:        true,
+			Content:           pkg.CleanStr(inp.Content),
+			Attachments:       atts,
+			AllowNewReactions: variables.ShouldAllowNewReactions(inp.MessageType),
+			CreatedAt:         nowMs,
+			UpdatedAt:         nowMs,
+		}
+		if err := mp.Validate(); err != nil {
+			return err
+		}
+		payloads = append(payloads, mp)
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           msgID,
+			PartitionKey: conversationID,
+			Entity:       redis.EntityMessage,
+			Action:       redis.ActionCreate,
+			Data:         mp,
+			Target:       redis.TargetAll,
+		})
+	}
+	if errSet := object_cache_service.SetMessagesInObjectCacheBatch(ctx, payloads); errSet != nil {
+		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationID).Action(numan_log.ActionCreate).Msg("message_object_cache_batch_set_failed")
+	}
+
+	lastMsgID := payloads[len(payloads)-1].ID
+	isPublicCommSystem := conv.Type == variables.ConversationTypeCommunityPub
+	if isPublicCommSystem {
+		for i := range payloads {
+			if payloads[i].MessageType != variables.MessageTypeSystem {
+				isPublicCommSystem = false
+				break
+			}
+		}
+	}
+
+	var recipientUserIDsList []int64
+	if isPublicCommSystem {
+		// NL-1 (Mode Twitch) : trace publique immédiate (L1/L2/L3 + WS salon) en O(1),
+		// sans fan-out UserInbox / UnreadCount / ConvMembers sur les N membres passifs.
+		msgIDs := make([]int64, len(payloads))
+		for i := range payloads {
+			msgIDs[i] = payloads[i].ID
+		}
+		_ = cache_service.UpdatePublicCommunitySystemMessageMetaO1(ctx, &conv, msgIDs, nowMs)
+	} else {
+		var errSpeed error
+		recipientUserIDsList, errSpeed = cache_service.ProcessNewMessagesBatchInSpeedCache(ctx, lastMsgID, len(payloads), conversationID, senderID, &conv)
+		if errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).MessageID(lastMsgID).ConversationID(conversationID).Action(numan_log.ActionFanOut).Msg("message_speed_cache_update_failed")
+		}
+	}
+
+	var senderIdent cache_service.UserIdentity
+	var hasIdent bool
+	if preloadedIdentity != nil && (preloadedIdentity.ID != 0 || preloadedIdentity.Username != "") {
+		senderIdent = *preloadedIdentity
+		hasIdent = true
+	} else {
+		idents, flags := cache_service.GetUsersIdentitySlice(ctx, []int64{senderID})
+		if len(flags) == 1 && flags[0] {
+			senderIdent = idents[0]
+			hasIdent = true
+		}
+	}
+
+	isCommunity := conv.Type == variables.ConversationTypeCommunityPriv || conv.Type == variables.ConversationTypeCommunityPub
+	for i := range payloads {
+		view := message_models.MessageView{MessagePayload: payloads[i]}
+		if hasIdent {
+			view.SenderUsername = senderIdent.Username
+			if isCommunity {
+				view.SenderAvatarCommunityID = senderIdent.ProfilePictureID
+			} else if senderIdent.ProfilePictureID > 0 {
+				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, senderIdent.ProfilePictureID, senderID, 0, senderID); errMedia == nil {
+					view.SenderAvatar = mediaView
+				}
+			}
+		}
+		if isCommunity {
+			if errDist := realtime_service.DistributeToCommunity(ctx, variables.NotificationMessageCreated, view, conversationID); errDist != nil {
+				numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(payloads[i].ID).Msg("message_community_ws_distribute_failed")
+			}
+		} else {
+			wsRecipients := appendSenderForLiveSync(recipientUserIDsList, senderID)
+			if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, view, wsRecipients); errDist != nil {
+				numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(payloads[i].ID).Msg("message_users_ws_distribute_failed")
+			}
+		}
+		if !isPublicCommSystem {
+			worker.RegisterUnreadBatch(conversationID, recipientUserIDsList)
+		}
+	}
+
+	return redis.EnqueueDBBatch(ctx, enqueueItems)
+}
+
 // CreateMessage construit le message, vérifie les droits d'écriture, active les
 // médias orphelins, distribue l'événement en WebSocket et en Push FCM.
 func CreateMessage(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, isInternalCall bool) (message_models.CreateMessageOutput, error) {
-	return createMessageInternal(ctx, senderID, conversationID, input, isInternalCall, member_models.MemberPayload{}, false)
+	return createMessageInternal(ctx, senderID, conversationID, input, isInternalCall, member_models.MemberPayload{}, nil, nil, false)
 }
 
-func createMessageInternal(ctx context.Context, senderID int64, conversationID int64, input message_models.CreateMessageInput, isInternalCall bool, preloadedSender member_models.MemberPayload, skipTouchInboxActivity bool) (message_models.CreateMessageOutput, error) {
+func createMessageInternal(
+	ctx context.Context,
+	senderID int64,
+	conversationID int64,
+	input message_models.CreateMessageInput,
+	isInternalCall bool,
+	preloadedSender member_models.MemberPayload,
+	preloadedConv *conversation_models.ConversationPayload,
+	preloadedIdentity *cache_service.UserIdentity,
+	skipTouchInboxActivity bool,
+) (message_models.CreateMessageOutput, error) {
 	if senderID <= 0 {
 		return message_models.CreateMessageOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'expéditeur est invalide.", nil)
 	}
@@ -102,9 +346,19 @@ func createMessageInternal(ctx context.Context, senderID int64, conversationID i
 	if preloadedSender.ID != 0 {
 		senderMemberPayload = preloadedSender
 		memberOK = true
-		if conv, errConv := object_cache_service.GetConversationFromObjectCache(ctx, conversationID); errConv == nil && conv.ID != 0 {
+		if preloadedConv != nil && preloadedConv.ID != 0 {
+			conversationPayload = *preloadedConv
+			convOK = true
+		} else if conv, errConv := object_cache_service.GetConversationFromObjectCache(ctx, conversationID); errConv == nil && conv.ID != 0 {
 			conversationPayload = conv
 			convOK = true
+		}
+	} else if preloadedConv != nil && preloadedConv.ID != 0 {
+		conversationPayload = *preloadedConv
+		convOK = true
+		if mem, errMem := object_cache_service.GetMemberFromObjectCache(ctx, conversationID, senderID); errMem == nil && mem.ID != 0 {
+			senderMemberPayload = mem
+			memberOK = true
 		}
 	} else {
 		senderMemberPayload, memberOK, conversationPayload, convOK = object_cache_service.GetMemberAndConversationL1(ctx, conversationID, senderID)
@@ -359,11 +613,21 @@ func createMessageInternal(ctx context.Context, senderID int64, conversationID i
 		numan_log.Warn(ctx).Err(errSetMsg).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionCreate).Msg("message_object_cache_set_failed")
 	}
 
-	// Cette fonction met à jour les non-lus, remonte la conversation dans les Inboxes de tous les participants,
-	// et retourne la liste des destinataires valides pour l'envoi WS et Push.
-	recipientUserIDsList, errSpeed := cache_service.ProcessNewMessageInSpeedCache(ctx, newMessageID, conversationID, senderID)
-	if errSpeed != nil {
-		numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionFanOut).Msg("message_speed_cache_update_failed")
+	isPublicCommSystem := conversationPayload.Type == variables.ConversationTypeCommunityPub && messagePayload.MessageType == variables.MessageTypeSystem
+	var recipientUserIDsList []int64
+	if isPublicCommSystem {
+		// NL-1 (Mode Twitch) : trace publique immédiate (L1/L2/L3 + WS salon) en O(1),
+		// sans fan-out UserInbox / UnreadCount / ConvMembers sur les N membres passifs.
+		singleMsgID := [1]int64{newMessageID}
+		_ = cache_service.UpdatePublicCommunitySystemMessageMetaO1(ctx, &conversationPayload, singleMsgID[:], messagePayload.CreatedAt)
+	} else {
+		// Cette fonction met à jour les non-lus, remonte la conversation dans les Inboxes de tous les participants,
+		// et retourne la liste des destinataires valides pour l'envoi WS et Push.
+		var errSpeed error
+		recipientUserIDsList, errSpeed = cache_service.ProcessNewMessageInSpeedCacheWithConv(ctx, newMessageID, conversationID, senderID, &conversationPayload)
+		if errSpeed != nil {
+			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).MessageID(newMessageID).ConversationID(conversationID).Action(numan_log.ActionFanOut).Msg("message_speed_cache_update_failed")
+		}
 	}
 
 	// ── ÉTAPE 6 : DISTRIBUTION TEMPS RÉEL (WEBSOCKETS) ──────────────────────
@@ -372,19 +636,35 @@ func createMessageInternal(ctx context.Context, senderID int64, conversationID i
 		MessagePayload: messagePayload,
 	}
 
-	if !hasSenderLite {
-		if senderLite, errLite := cache_service.GetUserLite(ctx, senderID); errLite == nil {
-			cachedSenderLite = senderLite
-			hasSenderLite = true
+	var (
+		senderUsername  string
+		senderAvatarID  int64
+		hasSenderHeader bool
+	)
+	if hasSenderLite {
+		senderUsername = cachedSenderLite.Username
+		senderAvatarID = cachedSenderLite.ProfilePictureID
+		hasSenderHeader = true
+	} else if preloadedIdentity != nil && (preloadedIdentity.ID != 0 || preloadedIdentity.Username != "") {
+		senderUsername = preloadedIdentity.Username
+		senderAvatarID = preloadedIdentity.ProfilePictureID
+		hasSenderHeader = true
+	} else {
+		var singleID [1]int64
+		singleID[0] = senderID
+		if idents, okFlags := cache_service.GetUsersIdentitySlice(ctx, singleID[:]); len(okFlags) == 1 && okFlags[0] {
+			senderUsername = idents[0].Username
+			senderAvatarID = idents[0].ProfilePictureID
+			hasSenderHeader = true
 		}
 	}
-	if hasSenderLite {
-		messageViewDto.SenderUsername = cachedSenderLite.Username
+	if hasSenderHeader {
+		messageViewDto.SenderUsername = senderUsername
 
 		if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
-			messageViewDto.SenderAvatarCommunityID = cachedSenderLite.ProfilePictureID // Mode Twitch sans signatures pour scaler
-		} else if cachedSenderLite.ProfilePictureID > 0 {
-			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, cachedSenderLite.ProfilePictureID, senderID, 0, senderID); errMedia == nil {
+			messageViewDto.SenderAvatarCommunityID = senderAvatarID // Mode Twitch sans signatures pour scaler
+		} else if senderAvatarID > 0 {
+			if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, senderAvatarID, senderID, 0, senderID); errMedia == nil {
 				messageViewDto.SenderAvatar = mediaView
 			}
 		}
@@ -395,18 +675,19 @@ func createMessageInternal(ctx context.Context, senderID int64, conversationID i
 			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(newMessageID).Msg("message_community_ws_distribute_failed")
 		}
 	} else {
-		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, messageViewDto, recipientUserIDsList); errDist != nil {
+		wsRecipients := appendSenderForLiveSync(recipientUserIDsList, senderID)
+		if errDist := realtime_service.DistributeToUsers(ctx, variables.NotificationMessageCreated, messageViewDto, wsRecipients); errDist != nil {
 			numan_log.Warn(ctx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(conversationID).MessageID(newMessageID).Msg("message_users_ws_distribute_failed")
 		}
 	}
 
 	// ── ÉTAPE 7 : DÉLÉGATION FCM (PUSH NOTIFICATIONS) ET WORKERS ────────────
 
-	dispatchPushNotifications(messageViewDto, recipientUserIDsList, validatedMentionUserIDs)
+	if !isPublicCommSystem {
+		dispatchPushNotifications(messageViewDto, recipientUserIDsList, validatedMentionUserIDs)
 
-	// Envoi des instructions d'incrémentations au compteur asynchrone pour ne pas ralentir le serveur HTTP.
-	for _, recipientID := range recipientUserIDsList {
-		worker.RegisterUnread(conversationID, recipientID)
+		// Envoi des instructions d'incrémentations au compteur asynchrone pour ne pas ralentir le serveur HTTP.
+		worker.RegisterUnreadBatch(conversationID, recipientUserIDsList)
 	}
 
 	errQueue := redis.EnqueueDB(ctx, newMessageID, conversationID, redis.EntityMessage, redis.ActionCreate, messagePayload, redis.TargetAll)
@@ -436,4 +717,22 @@ func createMessageInternal(ctx context.Context, senderID int64, conversationID i
 		MessageID:     newMessageID,
 		InboxUpdateAt: latestActivityTimestampMs,
 	}, nil
+}
+
+// appendSenderForLiveSync inclut l'expéditeur dans la liste des destinataires WebSocket
+// (afin de synchroniser ses autres appareils connectés) sans modifier recipientUserIDsList
+// qui reste strictement réservée aux compteurs non-lus et aux notifications push FCM.
+func appendSenderForLiveSync(recipients []int64, senderID int64) []int64 {
+	if senderID <= 0 {
+		return recipients
+	}
+	for _, id := range recipients {
+		if id == senderID {
+			return recipients
+		}
+	}
+	out := make([]int64, len(recipients)+1)
+	copy(out, recipients)
+	out[len(recipients)] = senderID
+	return out
 }

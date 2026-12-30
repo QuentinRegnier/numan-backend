@@ -14,9 +14,9 @@ func TestEnsureIndexes(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 
 	mt.Run("success_all_collections_including_user_reco_skips", func(mt *mtest.T) {
-		// EnsureIndexes calls CreateMany / CreateOne 32 times across all collections
-		// (including messaging.members and messaging.message_reactions + sliding TTLs)
-		for i := 0; i < 32; i++ {
+		// EnsureIndexes calls CreateMany / CreateOne 37 times across all collections
+		// (20 search/unique/strict-TTL calls including content.saved + 17 sliding TTL calls)
+		for i := 0; i < 37; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
@@ -34,6 +34,7 @@ func TestEnsureIndexes(t *testing.T) {
 		assert.Equal(mt, 0, seenColls["messaging.conversation_members"], "legacy misspelled collection name must not be indexed")
 		assert.GreaterOrEqual(mt, seenColls["messaging.members"], 2, "messaging.members must have search + sliding TTL indexes")
 		assert.GreaterOrEqual(mt, seenColls["messaging.message_reactions"], 2, "messaging.message_reactions must have search + sliding TTL indexes")
+		assert.GreaterOrEqual(mt, seenColls["content.saved"], 2, "content.saved must have (user_id, created_at) + sliding TTL indexes")
 	})
 
 	mt.Run("propagates_index_creation_errors", func(mt *mtest.T) {
@@ -41,7 +42,7 @@ func TestEnsureIndexes(t *testing.T) {
 			Code:    85,
 			Message: "IndexOptionsConflict",
 		}))
-		for i := 0; i < 31; i++ {
+		for i := 0; i < 36; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 
@@ -64,7 +65,7 @@ func TestEnsureIndexes(t *testing.T) {
 				Message: "ArticlesIndexConflict",
 			}),
 		)
-		for i := 0; i < 15; i++ {
+		for i := 0; i < 20; i++ {
 			mt.AddMockResponses(mtest.CreateSuccessResponse())
 		}
 

@@ -5,10 +5,12 @@ import (
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/saved_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/sync_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -18,27 +20,46 @@ import (
 // ############################################################################
 
 // ToggleSaved gère l'ajout et le retrait d'un post aux favoris de l'utilisateur.
-// Utilise le cache L1 pour bloquer instantanément les fantômes.
 func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedAction string) error {
+	_, err := ToggleSavedWithResult(ctx, userID, postID, requestedAction, "")
+	return err
+}
+
+// ToggleSavedWithResult exécute l'ajout/retrait de favori avec journal FIFO atomique,
+// idempotence client_mutation_id et diffusion live WSEnvelope (NL-7).
+func ToggleSavedWithResult(ctx context.Context, userID int64, postID int64, requestedAction string, clientMutationID string) (sync_models.InteractionMutationResponse, error) {
 
 	// ── ÉTAPE 0 : VALIDATION DU PAYLOAD ET DES PARAMÈTRES D'ENTRÉE ──────────
 	if userID <= 0 {
-		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
+		return sync_models.InteractionMutationResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant de l'utilisateur doit être strictement positif.", nil)
 	}
-	saveInput := saved_models.SaveActionInput{PostID: postID}
+	saveInput := saved_models.SaveActionInput{PostID: postID, ClientMutationID: clientMutationID}
 	if err := saveInput.Validate(); err != nil {
-		// Error already wrapped by saved_models.SaveActionInput.Validate; propagate it without wrapping again.
-		return err
+		return sync_models.InteractionMutationResponse{}, err
 	}
 	if requestedAction != variables.SavedActionSave && requestedAction != variables.SavedActionUnsave {
-		return numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Action de sauvegarde non reconnue.", nil)
+		return sync_models.InteractionMutationResponse{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Action de sauvegarde non reconnue.", nil)
 	}
 
 	// ── ÉTAPE 1 : VÉRIFICATION D'INTÉGRITÉ DU POST ──────────────────────────
 
 	// On vérifie que le post existe bien en L1 pour éviter de sauvegarder un post fantôme
 	if !object_cache_service.IsPostInObjectCache(ctx, postID) {
-		return numan_error.NewNotFound(numan_error.CodeNotFound, "La publication est introuvable ou indisponible.", nil)
+		return sync_models.InteractionMutationResponse{}, numan_error.NewNotFound(numan_error.CodeNotFound, "La publication est introuvable ou indisponible.", nil)
+	}
+
+	opCode := variables.InteractionOpSaveAdd
+	if requestedAction == variables.SavedActionUnsave {
+		opCode = variables.InteractionOpSaveRemove
+	}
+
+	// ── ÉTAPE 1B : JOURNAL FIFO ATOMIQUE & IDEMPOTENCE CLIENT_MUTATION_ID (NL-7) ──
+	mutResp, errJournal := cache_service.RecordInteractionEventAndBroadcast(ctx, userID, opCode, postID, clientMutationID)
+	if errJournal != nil {
+		return sync_models.InteractionMutationResponse{}, errJournal
+	}
+	if mutResp.Replayed {
+		return mutResp, nil
 	}
 
 	currentTime := domain.NowTime()
@@ -49,8 +70,7 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 		CreatedAt: domain.TimeToMillis(currentTime),
 	}
 	if err := savedRecordPayload.Validate(); err != nil {
-		// Error already wrapped by saved_models.SavedPayload.Validate; propagate it without wrapping again.
-		return err
+		return sync_models.InteractionMutationResponse{}, err
 	}
 
 	var redisActionType redis.ActionType
@@ -76,9 +96,8 @@ func ToggleSaved(ctx context.Context, userID int64, postID int64, requestedActio
 	errQueue := redis.EnqueueDB(ctx, savedRecordPayload.ID, userID, redis.EntitySaved, redisActionType, savedRecordPayload, redis.TargetAll)
 	if errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).PostID(postID).Msg("saved_toggle_enqueue_failed")
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-		return errQueue
+		return sync_models.InteractionMutationResponse{}, errQueue
 	}
 
-	return nil
+	return mutResp, nil
 }

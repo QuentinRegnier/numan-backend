@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/telemetry_handlers"
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/middleware"
@@ -28,6 +29,7 @@ import (
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/telemetry_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
@@ -293,11 +295,18 @@ func TestSyncTelemetryHandler_NominalPaths_StructuredLoggingAndWriteBehind(t *te
 		assert.InDelta(t, 0.75, out.ServerTrustScore, 0.0001)
 		assert.Equal(t, 2, out.TrustTier)
 
-		// L1 telemetry profile updated
+		// L1 telemetry profile updated synchronously
 		profile, errProfile := cache_service.GetTelemetryProfile(ctx, callerID)
 		require.NoError(t, errProfile)
 		assert.Len(t, profile.Vector, variables.VectorDimTotal)
 		assert.Equal(t, []string{"golang", "distributed"}, profile.TopTags)
+
+		// NL-5: HTTP path offloaded view batch onto persistent WorkerQueueTelemetryViews -> execute worker consumer
+		rawJob, errPop := repoRedis.WorkerQueue.BLPop(ctx, variables.WorkerQueueTelemetryViews, time.Second)
+		require.NoError(t, errPop, "expected TelemetryViewJobPayload in WorkerQueueTelemetryViews")
+		var viewJob telemetry_models.TelemetryViewJobPayload
+		require.NoError(t, json.Unmarshal([]byte(rawJob), &viewJob))
+		require.NoError(t, telemetry_service.ProcessTelemetryViewJob(ctx, viewJob))
 
 		// Cognitive read incremented ViewCount, ghost scroll did not
 		updatedPost, errPost := object_cache_service.GetPostFromObjectCache(ctx, postID)

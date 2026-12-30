@@ -1,12 +1,12 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — sync_handlers
-  Date: 2026-12-25T04:48:45+01:00
+  Date: 2026-12-28T03:08:39+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetDeltasHandler                  | POST /sync/deltas              |     2332 |       122202 |     0.1222 |       7616 |         41
-BenchmarkSyncActivityHandler               | POST /sync/activity            |     2530 |       127099 |     0.1271 |       7367 |         37
-BenchmarkSyncIdentityHandler               | POST /sync/identity            |      364 |       822356 |     0.8224 |      22688 |        207
-BenchmarkSyncInboxHandler                  | POST /sync/inbox               |     2460 |       124989 |     0.1250 |       7239 |         35
-BenchmarkSyncMessagesHandler               | POST /sync/messages            |     1210 |       248581 |     0.2486 |       8212 |         52
+BenchmarkGetDeltasHandler                  | POST /sync/deltas              |     2325 |       141445 |     0.1414 |       7614 |         41
+BenchmarkSyncActivityHandler               | POST /sync/activity            |     2416 |       139165 |     0.1392 |       7366 |         37
+BenchmarkSyncIdentityHandler               | POST /sync/identity            |      406 |       706495 |     0.7065 |      15166 |        112
+BenchmarkSyncInboxHandler                  | POST /sync/inbox               |     2400 |       123468 |     0.1235 |       7238 |         35
+BenchmarkSyncMessagesHandler               | POST /sync/messages            |     1922 |       158088 |     0.1581 |       9530 |         64
 ====================================================================================================

@@ -1,19 +1,19 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — comment_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-25T22:41:35+01:00
+  Date: 2026-12-27T12:31:15+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressCreateComment_Redis           | POST /comment/set            | redis    | 200 comments |      121 |      2951690 |     2.9517 |      97958 |       1084
-BenchmarkStressCreateComment_Mongo           | POST /comment/set            | mongo    | 200 comments |      824 |       388288 |     0.3883 |       9939 |         89
-BenchmarkStressCreateComment_Postgres        | POST /comment/set            | postgres | 200 comments |      751 |       397427 |     0.3974 |       9925 |         89
-BenchmarkStressDeleteComment_Redis           | DELETE /comment/delete       | redis    | 200 comments |       97 |      2943615 |     2.9436 |      98718 |       1090
-BenchmarkStressDeleteComment_Mongo           | DELETE /comment/delete       | mongo    | 200 comments |      314 |       904672 |     0.9047 |      19003 |        218
-BenchmarkStressDeleteComment_Postgres        | DELETE /comment/delete       | postgres | 200 comments |      220 |      1253181 |     1.2532 |      21709 |        285
-BenchmarkStressGetComments_Redis             | POST /comment/get            | redis    | 50/200 comments |      307 |       945399 |     0.9454 |     160628 |        974
-BenchmarkStressGetComments_Mongo             | POST /comment/get            | mongo    | 50/200 comments |      108 |      2800451 |     2.8005 |     236351 |       1397
-BenchmarkStressGetComments_Postgres          | POST /comment/get            | postgres | 50/200 comments |       93 |      3322107 |     3.3221 |     273605 |       2100
-BenchmarkStressUpdateComment_Redis           | PUT /comment/update          | redis    | 200 comments |      789 |       378678 |     0.3787 |       9369 |         83
-BenchmarkStressUpdateComment_Mongo           | PUT /comment/update          | mongo    | 200 comments |      420 |       766587 |     0.7666 |      18299 |        194
-BenchmarkStressUpdateComment_Postgres        | PUT /comment/update          | postgres | 200 comments |      295 |      1011006 |     1.0110 |      20946 |        261
+BenchmarkStressCreateComment_Redis           | POST /comment/set            | redis    | 200 comments |       98 |      2831564 |     2.8316 |      41078 |        754
+BenchmarkStressCreateComment_Mongo           | POST /comment/set            | mongo    | 200 comments |      495 |       643731 |     0.6437 |      10990 |        120
+BenchmarkStressCreateComment_Postgres        | POST /comment/set            | postgres | 200 comments |      462 |       650171 |     0.6502 |      10926 |        120
+BenchmarkStressDeleteComment_Redis           | DELETE /comment/delete       | redis    | 200 comments |       99 |      3006906 |     3.0069 |      41670 |        760
+BenchmarkStressDeleteComment_Mongo           | DELETE /comment/delete       | mongo    | 200 comments |      319 |       939644 |     0.9396 |      19116 |        218
+BenchmarkStressDeleteComment_Postgres        | DELETE /comment/delete       | postgres | 200 comments |      234 |      1256282 |     1.2563 |      21683 |        285
+BenchmarkStressGetComments_Redis             | POST /comment/get            | redis    | 50/200 comments |      256 |      1141562 |     1.1416 |     138312 |        485
+BenchmarkStressGetComments_Mongo             | POST /comment/get            | mongo    | 50/200 comments |       90 |      2919156 |     2.9192 |     203812 |        947
+BenchmarkStressGetComments_Postgres          | POST /comment/get            | postgres | 50/200 comments |       92 |      3273400 |     3.2734 |     249621 |       1653
+BenchmarkStressUpdateComment_Redis           | PUT /comment/update          | redis    | 200 comments |      793 |       395145 |     0.3951 |       9335 |         83
+BenchmarkStressUpdateComment_Mongo           | PUT /comment/update          | mongo    | 200 comments |      427 |       686497 |     0.6865 |      18370 |        194
+BenchmarkStressUpdateComment_Postgres        | PUT /comment/update          | postgres | 200 comments |      283 |      1004444 |     1.0044 |      20922 |        261
 ========================================================================================================================

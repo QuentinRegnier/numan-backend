@@ -127,14 +127,21 @@ func RefuseCommunityRequest(ctx context.Context, callerID int64, input member_mo
 	go func() {
 		bgCtx := numan_log.DetachContext(ctx)
 		// Notification invisible pour le frontend, permet simplement la mise à jour de l'UI (ex: bouton "Demande envoyée" -> "Refusée")
+		// et la synchronisation des autres appareils de l'administrateur.
 		socketPayload := struct {
 			ConversationID int64 `json:"conversation_id"`
+			TargetUserID   int64 `json:"target_user_id"`
 			Role           int   `json:"role"`
 		}{
 			ConversationID: input.ConversationID,
+			TargetUserID:   input.TargetUserID,
 			Role:           variables.MemberRolePendingApproval,
 		}
-		if errDist := realtime_service.DistributeToUsers(bgCtx, variables.NotificationCommunityRequestRefused, socketPayload, []int64{input.TargetUserID}); errDist != nil {
+		targets := []int64{input.TargetUserID}
+		if callerID > 0 && callerID != input.TargetUserID {
+			targets = append(targets, callerID)
+		}
+		if errDist := realtime_service.DistributeToUsers(bgCtx, variables.NotificationCommunityRequestRefused, socketPayload, targets); errDist != nil {
 			numan_log.Warn(bgCtx).Err(errDist).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).TargetUserID(input.TargetUserID).Str("event_type", variables.NotificationCommunityRequestRefused).Msg("member_refuse_ws_distribute_failed")
 		}
 	}()

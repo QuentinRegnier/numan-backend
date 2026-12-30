@@ -1,9 +1,11 @@
 package object_cache_service
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strconv"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/map_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -13,6 +15,41 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	"github.com/vmihailenco/msgpack/v5"
 )
+
+func encodePOIReviewsSlab(reviews []map_models.POIReviewPayload) ([]redis.EncodedInt64Item, error) {
+	if len(reviews) == 0 {
+		return nil, nil
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, len(reviews)*160))
+	ends := make([]int, len(reviews))
+	enc := msgpack.GetEncoder()
+	enc.Reset(buf)
+	for i := range reviews {
+		if errMarshal := enc.Encode(&reviews[i]); errMarshal != nil {
+			msgpack.PutEncoder(enc)
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeCacheError,
+				"Impossible de sérialiser l'avis POI pour l'Object Cache.",
+				errMarshal,
+			)
+		}
+		ends[i] = buf.Len()
+	}
+	msgpack.PutEncoder(enc)
+
+	slab := buf.Bytes()
+	encoded := make([]redis.EncodedInt64Item, len(reviews))
+	start := 0
+	for i, end := range ends {
+		encoded[i] = redis.EncodedInt64Item{
+			ID:   reviews[i].ID,
+			Data: slab[start:end],
+		}
+		start = end
+	}
+	return encoded, nil
+}
 
 // ############################################################################
 // # SERVICE : OBJECT & ZSET CACHE (AVIS & NOTES DE POI)
@@ -51,7 +88,7 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 		return found, nil, nil
 	}
 
-	res, err := redis.POIReviews.GetMany(ctx, reviewIDs)
+	raws, okFlags, err := redis.POIReviews.MGetInt64Strings(ctx, reviewIDs)
 	if err != nil {
 		return nil, reviewIDs, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -62,14 +99,13 @@ func GetPOIReviewsBatchFromObjectCache(ctx context.Context, reviewIDs []int64) (
 	}
 
 	var missingIDs []int64
-	for _, id := range reviewIDs {
-		rawBytes, ok := res.Found[id]
-		if !ok || len(rawBytes) == 0 {
+	for i, id := range reviewIDs {
+		if !okFlags[i] || len(raws[i]) == 0 {
 			missingIDs = append(missingIDs, id)
 			continue
 		}
 		var review map_models.POIReviewPayload
-		if errUnmarshal := redis.UnmarshalMsgPackBytes(rawBytes, &review); errUnmarshal != nil {
+		if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &review); errUnmarshal != nil {
 			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi_review", id).Msg("poi_review_l1_unmarshal_failed")
 			missingIDs = append(missingIDs, id)
 			continue
@@ -99,21 +135,9 @@ func SetPOIReviewsBatchInObjectCache(ctx context.Context, reviews []map_models.P
 		return nil
 	}
 
-	encoded := make([]redis.EncodedInt64Item, 0, len(reviews))
-	for i := range reviews {
-		raw, errMarshal := msgpack.Marshal(&reviews[i])
-		if errMarshal != nil {
-			return numan_error.NewAppError(
-				http.StatusInternalServerError,
-				numan_error.CodeCacheError,
-				"Impossible de sérialiser l'avis POI pour l'Object Cache.",
-				errMarshal,
-			)
-		}
-		encoded = append(encoded, redis.EncodedInt64Item{
-			ID:   reviews[i].ID,
-			Data: raw,
-		})
+	encoded, errEnc := encodePOIReviewsSlab(reviews)
+	if errEnc != nil {
+		return errEnc
 	}
 
 	if err := redis.POIReviews.SetManyRaw(ctx, encoded); err != nil {
@@ -308,6 +332,113 @@ func SavePOIReviewL1Pipeline(ctx context.Context, review map_models.POIReviewPay
 			http.StatusInternalServerError,
 			numan_error.CodeCacheError,
 			"Impossible de sauvegarder l'avis POI en pipeline dans Redis L1.",
+			err,
+		)
+	}
+	return nil
+}
+
+// PrefetchPOIAndReviewsL1 récupère en 1 seul RTT L1 le POI, les IDs paginés du ZSET d'avis textuels
+// et les payloads d'avis déjà présents en Object Cache sans allouer de map intermédiaire sur le hit path.
+func PrefetchPOIAndReviewsL1(
+	ctx context.Context,
+	poiID int64,
+	offset, limit int,
+) (map_models.POIPayload, bool, []int64, []map_models.POIReviewPayload, []bool, []int64, error) {
+	var poi map_models.POIPayload
+	poiFound, reviewIDs, rawReviews, foundFlags, err := redis.PrefetchPOIAndReviewsL1(ctx, poiID, offset, limit, &poi)
+	if err != nil {
+		return map_models.POIPayload{}, false, nil, nil, nil, nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de précharger le POI et ses avis depuis Redis L1.",
+			err,
+		)
+	}
+	if len(reviewIDs) == 0 {
+		return poi, poiFound, nil, nil, nil, nil, nil
+	}
+
+	reviews := make([]map_models.POIReviewPayload, len(reviewIDs))
+	present := make([]bool, len(reviewIDs))
+	var missingIDs []int64
+	for i, id := range reviewIDs {
+		if i >= len(foundFlags) || !foundFlags[i] || len(rawReviews[i]) == 0 {
+			missingIDs = append(missingIDs, id)
+			continue
+		}
+		if errUnmarshal := redis.UnmarshalMsgPackString(rawReviews[i], &reviews[i]); errUnmarshal != nil {
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).Entity("poi_review", id).Msg("poi_review_l1_unmarshal_failed")
+			missingIDs = append(missingIDs, id)
+			continue
+		}
+		present[i] = true
+	}
+
+	return poi, poiFound, reviewIDs, reviews, present, missingIDs, nil
+}
+
+// RehydratePOIAndReviewsL1 réhydrate en 1 seule passe Redis L1 le POI parent (optionnel),
+// le lot d'avis actifs (Object Cache) et le ZSET des avis textuels (ZADD multi-membres + cap + TTL).
+func RehydratePOIAndReviewsL1(
+	ctx context.Context,
+	poiID int64,
+	poi *map_models.POIPayload,
+	liveReviews []map_models.POIReviewPayload,
+	zsetReviews []map_models.POIReviewPayload,
+) error {
+	if poi == nil && len(liveReviews) == 0 && len(zsetReviews) == 0 {
+		return nil
+	}
+
+	encoded, errEnc := encodePOIReviewsSlab(liveReviews)
+	if errEnc != nil {
+		return errEnc
+	}
+
+	var zsetMembers []redis.ZSetScoreMember
+	if len(zsetReviews) > 0 {
+		zsetMembers = make([]redis.ZSetScoreMember, len(zsetReviews))
+		buf := make([]byte, 0, len(zsetReviews)*20)
+		ends := make([]int, len(zsetReviews))
+		for i := range zsetReviews {
+			buf = strconv.AppendInt(buf, zsetReviews[i].ID, 10)
+			ends[i] = len(buf)
+		}
+		slab := unsafe.String(unsafe.SliceData(buf), len(buf))
+		start := 0
+		for i, end := range ends {
+			zsetMembers[i] = redis.ZSetScoreMember{
+				Score:  float64(zsetReviews[i].CreatedAt),
+				Member: slab[start:end],
+			}
+			start = end
+		}
+	}
+
+	var poiLon, poiLat float64
+	hasPOI := poi != nil
+	if hasPOI {
+		poiLon = poi.Longitude
+		poiLat = poi.Latitude
+	}
+
+	if err := redis.RehydratePOIAndReviewsL1Pipeline(
+		ctx,
+		poiID,
+		poi,
+		poiLon,
+		poiLat,
+		hasPOI,
+		GlobalPOIGeoIndexKey,
+		encoded,
+		zsetMembers,
+		variables.MaxZsetPOIReview,
+	); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible de réhydrater le POI et ses avis dans Redis L1.",
 			err,
 		)
 	}

@@ -50,6 +50,10 @@ func (c *client) readPump() {
 	}
 
 	c.Conn.SetPongHandler(func(string) error {
+		if errBlock := cache_service.CheckUserBlockedFailClosed(ctx, c.UserID); errBlock != nil {
+			_ = c.Conn.Close()
+			return errBlock
+		}
 		if errDeadline := c.Conn.SetReadDeadline(domain.NowTime().Add(pongWait)); errDeadline != nil {
 			numan_log.Warn(ctx).Err(errDeadline).Dep(numan_log.DepWebSocket).Msg("ws_read_pump_pong_deadline_failed")
 			return errDeadline
@@ -66,11 +70,7 @@ func (c *client) readPump() {
 			break // Déconnexion naturelle ou Timeout
 		}
 
-		err = cache_service.MarkUserOnline(ctx, c.UserID)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("ws_message_mark_user_online_failed")
-		}
-
+		// NL-10 : MarkUserOnline n'est exécuté qu'après validation blocage + session + HMAC dans c.route().
 		c.route(message)
 	}
 }
@@ -124,27 +124,24 @@ func (c *client) writePump() {
 				return
 			}
 
-			w, err := c.Conn.NextWriter(websocket.TextMessage)
-			if err != nil {
-				return
-			}
-			_, err = w.Write(message)
-			if err != nil {
+			// NL-11 : Chaque WSEnvelope DOIT être émise dans sa propre trame WebSocket distincte.
+			// Ne jamais concaténer plusieurs objets JSON dans une même trame (`}{` casserait le décodeur unique client).
+			if err := c.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				numan_log.Warn(ctx).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_write_pump_write_failed")
 				return
 			}
 
 			n := len(c.Send)
 			for i := 0; i < n; i++ {
-				_, err = w.Write(<-c.Send)
-				if err != nil {
+				nextMsg, stillOpen := <-c.Send
+				if !stillOpen {
+					_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+					return
+				}
+				if err := c.Conn.WriteMessage(websocket.TextMessage, nextMsg); err != nil {
 					numan_log.Warn(ctx).Err(err).Dep(numan_log.DepWebSocket).Msg("ws_write_pump_batch_write_failed")
 					return
 				}
-			}
-
-			if err := w.Close(); err != nil {
-				return
 			}
 
 		case <-ticker.C:

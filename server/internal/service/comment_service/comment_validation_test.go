@@ -206,17 +206,32 @@ func TestCommentServices_ErrorPropagationNoDoubleWrap(t *testing.T) {
 	assert.Nil(t, nestedDel)
 	assert.False(t, innerDel, "DeleteComment must not double-wrap EnqueueDB AppError")
 
-	// 4. GetComments propagates L3 Postgres CodeDatabaseError without double-wrapping
+	// 4. GetComments short-circuits on CommentCount == 0 without hitting L2/L3 (NL-2),
+	// and propagates L3 Postgres CodeDatabaseError without double-wrapping when CommentCount > 0.
 	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
-		ID:         8020,
-		UserID:     201,
-		Content:    "Post without cached comments",
-		Visibility: variables.PostVisibilityAll,
+		ID:           8019,
+		UserID:       201,
+		Content:      "Post with zero comments",
+		Visibility:   variables.PostVisibilityAll,
+		CommentCount: 0,
+	}))
+	require.NoError(t, object_cache_service.SetPostInObjectCache(ctx, post_models.PostPayload{
+		ID:           8020,
+		UserID:       201,
+		Content:      "Post without cached comments",
+		Visibility:   variables.PostVisibilityAll,
+		CommentCount: 3,
 	}))
 	_, cleanupDB := test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 		return nil, numan_error.New("postgres down")
 	}, nil)
 	defer cleanupDB()
+	zeroOut, errZero := comment_service.GetComments(ctx, 202, comment_models.GetCommentsInput{
+		PostID: 8019,
+		Limit:  10,
+	})
+	require.NoError(t, errZero, "GetComments must short-circuit cleanly when post.CommentCount == 0")
+	assert.Empty(t, zeroOut)
 	_, errL3 := comment_service.GetComments(ctx, 202, comment_models.GetCommentsInput{
 		PostID: 8020,
 		Limit:  10,

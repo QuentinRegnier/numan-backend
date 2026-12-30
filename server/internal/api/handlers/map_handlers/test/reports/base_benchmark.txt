@@ -1,11 +1,11 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — map_handlers
-  Date: 2026-12-24T16:01:45+01:00
+  Date: 2026-12-27T00:38:17+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetPOIsInBBoxHandler              | POST /map/poi/get              |     3994 |       298652 |     0.2987 |      25688 |        151
-BenchmarkSetPOIReviewHandler               | POST /map/poi/review/set       |     1866 |       655717 |     0.6557 |      14503 |        182
-BenchmarkGetPOIReviewsHandler              | POST /map/poi/review/get       |     3907 |       376237 |     0.3762 |      11206 |         85
-BenchmarkDeletePOIReviewHandler            | DELETE /map/poi/review/delete  |     2290 |       527433 |     0.5274 |      12554 |        157
+BenchmarkGetPOIsInBBoxHandler              | POST /map/poi/get              |      799 |       313403 |     0.3134 |      25686 |        151
+BenchmarkSetPOIReviewHandler               | POST /map/poi/review/set       |      390 |       681067 |     0.6811 |      13343 |        151
+BenchmarkGetPOIReviewsHandler              | POST /map/poi/review/get       |     1082 |       274026 |     0.2740 |      10132 |         78
+BenchmarkDeletePOIReviewHandler            | DELETE /map/poi/review/delete  |      559 |       533384 |     0.5334 |      11168 |        126
 ====================================================================================================

@@ -37,7 +37,13 @@ func FuncLoadSavedPostsKeyset(ctx context.Context, userID int64, beforeCreatedAt
 		}
 	}()
 
-	saveds := make([]saved_models.SavedPayload, 0)
+	capLimit := int(limit)
+	if capLimit < 0 {
+		capLimit = 0
+	} else if capLimit > 100 {
+		capLimit = 100
+	}
+	saveds := make([]saved_models.SavedPayload, 0, capLimit)
 	for rows.Next() {
 		var s saved_models.SavedPayload
 		if err := rows.Scan(&s.ID, &s.UserID, &s.PostID, &s.CreatedAt); err != nil {

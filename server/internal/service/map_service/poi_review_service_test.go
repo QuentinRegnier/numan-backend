@@ -2,9 +2,14 @@ package map_service_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/map_models"
@@ -175,4 +180,85 @@ func TestPOIReviewService_PropagatesCacheErrorWithoutDoubleWrapping(t *testing.T
 	nestedErr, nested := numan_error.AsAppError(appErr.Unwrap())
 	assert.False(t, nested, "cache AppError must not be double-wrapped")
 	assert.Nil(t, nestedErr)
+}
+
+func TestGetPOIReviewsService_L3FallbackRehydrateAndPartialSelfHeal(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+	now := domain.NowMillis()
+
+	require.NoError(t, redis.UsersLite.SetObject(ctx, int64(1001), lite_models.UserLiteRequest{ID: 1001, Username: "alice"}))
+	require.NoError(t, redis.UsersLite.SetObject(ctx, int64(1002), lite_models.UserLiteRequest{ID: 1002, Username: "bob"}))
+
+	poiCols := []string{
+		"id", "type", "title", "description", "latitude", "longitude", "address",
+		"phone", "website", "rating", "comment_count", "media_ids",
+		"google_maps_link", "apple_maps_link", "visibility", "created_at", "updated_at",
+	}
+	revCols := []string{
+		"id", "poi_id", "user_id", "rating", "content", "visibility", "created_at", "updated_at",
+	}
+
+	var pgCalls atomic.Int32
+	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		pgCalls.Add(1)
+		if strings.Contains(query, "content.func_get_pois_by_ids") {
+			return test.NewMockRows(poiCols, [][]driver.Value{
+				{
+					int64(7001), int64(1), "Tour Montparnasse", "Vue panoramique", 48.8421, 2.3219, "Paris",
+					nil, nil, 4.5, int64(2), "{}", nil, nil, int64(0), now, now,
+				},
+			}), nil
+		}
+		if strings.Contains(query, "content.func_get_poi_reviews_paginated") {
+			return test.NewMockRows(revCols, [][]driver.Value{
+				{int64(9002), int64(7001), int64(1002), int64(4), "Vue superbe !", int64(0), now, now},
+				{int64(9001), int64(7001), int64(1001), int64(5), "Très agréable", int64(0), now - 1000, now - 1000},
+			}), nil
+		}
+		if strings.Contains(query, "content.func_get_poi_reviews_by_ids") {
+			return test.NewMockRows(revCols, [][]driver.Value{
+				{int64(9001), int64(7001), int64(1001), int64(5), "Très agréable", int64(0), now - 1000, now - 1000},
+			}), nil
+		}
+		return test.NewMockRows(revCols, nil), nil
+	}, nil)
+
+	// 1. Cold L1 -> parallel L3 POI + Reviews fetch -> single-pass L1 rehydration
+	out1, err := map_service.GetPOIReviewsService(ctx, 1001, map_models.GetPOIReviewsInput{POIID: 7001, Limit: 20, Offset: 0})
+	require.NoError(t, err)
+	require.Len(t, out1.Reviews, 2)
+	assert.Equal(t, int64(9002), out1.Reviews[0].ID)
+	assert.Equal(t, "bob", out1.Reviews[0].AuthorUsername)
+	assert.Equal(t, int64(9001), out1.Reviews[1].ID)
+	assert.Equal(t, "alice", out1.Reviews[1].AuthorUsername)
+	assert.Equal(t, int32(2), pgCalls.Load())
+
+	// 2. Second call hits L1 completely (0 PG calls!)
+	out2, err := map_service.GetPOIReviewsService(ctx, 1001, map_models.GetPOIReviewsInput{POIID: 7001, Limit: 20, Offset: 0})
+	require.NoError(t, err)
+	require.Len(t, out2.Reviews, 2)
+	assert.Equal(t, int32(2), pgCalls.Load())
+
+	// 3. Partial L1 object miss self-heals via FuncGetPOIReviewsByIDs preserving exact ZSET order
+	require.NoError(t, object_cache_service.DeletePOIReviewFromObjectCache(ctx, 9001))
+	out3, err := map_service.GetPOIReviewsService(ctx, 1001, map_models.GetPOIReviewsInput{POIID: 7001, Limit: 20, Offset: 0})
+	require.NoError(t, err)
+	require.Len(t, out3.Reviews, 2)
+	assert.Equal(t, int64(9002), out3.Reviews[0].ID)
+	assert.Equal(t, int64(9001), out3.Reviews[1].ID)
+	assert.Equal(t, int32(3), pgCalls.Load())
+
+	// 4. Cold L1 for non-existent POI -> 404 NotFound
+	test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
+		if strings.Contains(query, "content.func_get_pois_by_ids") {
+			return test.NewMockRows(poiCols, nil), nil
+		}
+		return test.NewMockRows(revCols, nil), nil
+	}, nil)
+	_, errMissing := map_service.GetPOIReviewsService(ctx, 1001, map_models.GetPOIReviewsInput{POIID: 7999, Limit: 20, Offset: 0})
+	var appErr *numan_error.AppError
+	require.ErrorAs(t, errMissing, &appErr)
+	assert.Equal(t, http.StatusNotFound, appErr.HTTPStatus)
 }

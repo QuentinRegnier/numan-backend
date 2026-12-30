@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/member_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/message_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -14,6 +17,86 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/vmihailenco/msgpack/v5"
 )
+
+// SyncMessagesInitL1 regroupe les résultats L1 d'initialisation de SyncMessages en 1 RTT.
+type SyncMessagesInitL1 struct {
+	Member             member_models.MemberPayload
+	MemberOK           bool
+	Conversation       conversation_models.ConversationPayload
+	ConvOK             bool
+	ConvErr            error
+	ModifiedMessageIDs []int64
+	LedgerEntries      []redis.SyncLedgerEntry
+	HasMore            bool
+	LedgerErr          error
+}
+
+// GetSyncMessagesInitPaginatedL1 lit en 1 RTT le membre L1, les métadonnées conversation L1
+// et une page déterministe de messages mutés (curseur composé ts+id, défaut 50, max 100) (NL-11).
+func GetSyncMessagesInitPaginatedL1(
+	ctx context.Context,
+	conversationID, callerID, sinceMs, cursorTsMs, cursorMsgID int64,
+	hasCursor bool,
+	limit int,
+) SyncMessagesInitL1 {
+	raw := redis.BatchGetSyncMessagesInitPaginated(ctx, conversationID, callerID, sinceMs, cursorTsMs, cursorMsgID, hasCursor, limit)
+	ids := make([]int64, len(raw.Entries))
+	for i, e := range raw.Entries {
+		ids[i] = e.MessageID
+	}
+	out := SyncMessagesInitL1{
+		ConvErr:            raw.ConvErr,
+		ModifiedMessageIDs: ids,
+		LedgerEntries:      raw.Entries,
+		HasMore:            raw.HasMore,
+		LedgerErr:          raw.LedgerErr,
+	}
+	if raw.MemberFound {
+		if errUn := redis.UnmarshalMsgPackString(raw.MemberRaw, &out.Member); errUn == nil && out.Member.ID != 0 {
+			out.MemberOK = true
+		}
+	}
+	if raw.ConvFound {
+		if errUn := redis.UnmarshalMsgPackString(raw.ConvRaw, &out.Conversation); errUn == nil && out.Conversation.ID != 0 {
+			out.ConvOK = true
+			out.ConvErr = nil
+		} else if errUn != nil {
+			out.ConvErr = errUn
+		}
+	}
+	return out
+}
+
+// GetSyncMessagesInitL1 lit en 1 RTT (Pipeline ou parallèle multi-tier) le membre L1,
+// les métadonnées de conversation L1 et les IDs de messages mutés depuis sinceMs.
+func GetSyncMessagesInitL1(ctx context.Context, conversationID, callerID, sinceMs int64) SyncMessagesInitL1 {
+	var stack [24]byte
+	stack[0] = '('
+	minScore := string(strconv.AppendInt(stack[:1], sinceMs, 10))
+
+	raw := redis.BatchGetSyncMessagesInit(ctx, conversationID, callerID, minScore, "+inf", 1000)
+	out := SyncMessagesInitL1{
+		ConvErr:            raw.ConvErr,
+		ModifiedMessageIDs: raw.ModifiedMessageIDs,
+		LedgerErr:          raw.LedgerErr,
+	}
+
+	if raw.MemberFound {
+		if errUn := redis.UnmarshalMsgPackString(raw.MemberRaw, &out.Member); errUn == nil && out.Member.ID != 0 {
+			out.MemberOK = true
+		}
+	}
+	if raw.ConvFound {
+		if errUn := redis.UnmarshalMsgPackString(raw.ConvRaw, &out.Conversation); errUn == nil && out.Conversation.ID != 0 {
+			out.ConvOK = true
+			out.ConvErr = nil
+		} else if errUn != nil {
+			out.ConvErr = errUn
+		}
+	}
+
+	return out
+}
 
 var messageBatchBufPool = sync.Pool{
 	New: func() any {
@@ -25,7 +108,7 @@ var messageBatchBufPool = sync.Pool{
 // # SERVICE : OBJECT CACHE (MESSAGES LFU & PIPELINE D'HYDRATATION)
 // ############################################################################
 
-// GetMessagesFromObjectCacheBatchAligned lit un lot de messages depuis l'Object Cache L1 en 1 seul RTT (MGET)
+// GetMessagesFromObjectCacheBatchAligned lit un lot de messages depuis l'Object Cache L1 en 1 seul RTT
 // SANS filtrer visibility = false (préserve les soft deletes) et SANS allocation de map.
 // Retourne des slices alignées 1:1 avec `messageIDs` (payloads, found) et la liste des IDs manquants.
 func GetMessagesFromObjectCacheBatchAligned(ctx context.Context, messageIDs []int64) ([]message_models.MessagePayload, []bool, []int64) {
@@ -35,30 +118,30 @@ func GetMessagesFromObjectCacheBatchAligned(ctx context.Context, messageIDs []in
 	}
 	payloads := make([]message_models.MessagePayload, n)
 	found := make([]bool, n)
-
-	raws, hits, errMGet := redis.Messages.MGetInt64Strings(ctx, messageIDs)
-	if errMGet != nil {
-		numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("messages_l1_batch_mget_failed")
-		return payloads, found, messageIDs
-	}
-
 	var missing []int64
-	for i, messageID := range messageIDs {
-		if !hits[i] {
+
+	errMGet := redis.Messages.MGetInt64Packed(ctx, messageIDs, func(i int, raw string, hit bool) {
+		messageID := messageIDs[i]
+		if !hit {
 			missing = append(missing, messageID)
-			continue
+			return
 		}
-		if errDecode := redis.UnmarshalMsgPackString(raws[i], &payloads[i]); errDecode != nil {
+		if errDecode := redis.DecodeMessagePayloadFast(raw, &payloads[i]); errDecode != nil {
 			numan_log.Warn(ctx).Err(errDecode).Dep(numan_log.DepRedis).MessageID(messageID).Msg("message_l1_batch_unmarshal_failed")
 			missing = append(missing, messageID)
-			continue
+			return
 		}
 		if payloads[i].ID != 0 {
 			found[i] = true
 		} else {
 			missing = append(missing, messageID)
 		}
+	})
+	if errMGet != nil {
+		numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("messages_l1_batch_mget_failed")
+		return payloads, found, messageIDs
 	}
+
 	return payloads, found, missing
 }
 
@@ -229,7 +312,7 @@ func GetMessagesView(ctx context.Context, targetMessageIDs []int64) ([]message_m
 				continue
 			}
 			var msg message_models.MessagePayload
-			if errDecode := redis.UnmarshalMsgPackString(raws[i], &msg); errDecode != nil {
+			if errDecode := redis.DecodeMessagePayloadFast(raws[i], &msg); errDecode != nil {
 				numan_log.Warn(ctx).Err(errDecode).Dep(numan_log.DepRedis).MessageID(targetID).Msg("message_l1_unmarshal_failed")
 				found[i] = false
 				allHit = false

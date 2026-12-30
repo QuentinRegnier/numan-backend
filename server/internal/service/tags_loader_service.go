@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -15,9 +16,23 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+var asciiTranslitPool = sync.Pool{
+	New: func() any {
+		return transform.Chain(
+			norm.NFD,
+			runes.Remove(runes.In(unicode.Mn)),
+			norm.NFC,
+		)
+	},
+}
+
 // ############################################################################
 // # NORMALISATION ET CANONICALISATION DES HASHTAGS
 // ############################################################################
+
+func isASCIIAlnumOrUnderscore(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
 
 // NormalizeHashtag applique la normalisation lexicale stricte.
 // Opérations:
@@ -25,6 +40,59 @@ import (
 // 2. Translittération des caractères accentués vers l'ASCII le plus proche
 // 3. Conversion en minuscules
 func NormalizeHashtag(ctx context.Context, rawHashtag string) string {
+	if rawHashtag == "" {
+		return ""
+	}
+
+	// Fast-path ASCII pur (95%+ des hashtags) : 0 allocation pour les tags déjà minuscules,
+	// aucune instanciation de transform.Chain(norm.NFD, ..., norm.NFC).
+	isASCII := true
+	for i := 0; i < len(rawHashtag); i++ {
+		if rawHashtag[i] >= 0x80 {
+			isASCII = false
+			break
+		}
+	}
+	if isASCII {
+		start := 0
+		end := len(rawHashtag)
+		for start < end && !isASCIIAlnumOrUnderscore(rawHashtag[start]) {
+			start++
+		}
+		for end > start && !isASCIIAlnumOrUnderscore(rawHashtag[end-1]) {
+			end--
+		}
+		if start == end {
+			return ""
+		}
+		trimmed := rawHashtag[start:end]
+		hasUpper := false
+		for i := 0; i < len(trimmed); i++ {
+			if trimmed[i] >= 'A' && trimmed[i] <= 'Z' {
+				hasUpper = true
+				break
+			}
+		}
+		if !hasUpper {
+			return trimmed
+		}
+		var stack [64]byte
+		var buf []byte
+		if len(trimmed) <= len(stack) {
+			buf = stack[:len(trimmed)]
+		} else {
+			buf = make([]byte, len(trimmed))
+		}
+		for i := 0; i < len(trimmed); i++ {
+			b := trimmed[i]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			buf[i] = b
+		}
+		return string(buf)
+	}
+
 	// Étape 1 : Nettoyage des bordures (Trim)
 	trimmedHashtag := strings.TrimFunc(rawHashtag, func(char rune) bool {
 		return !unicode.IsLetter(char) && !unicode.IsDigit(char) && char != '_'
@@ -44,12 +112,10 @@ func NormalizeHashtag(ctx context.Context, rawHashtag string) string {
 // transliterateToASCII convertit les caractères accentués vers leurs équivalents ASCII purs.
 // Méthode : Décomposition NFD -> Suppression des diacritiques (Catégorie Unicode Mn) -> Recomposition NFC.
 func transliterateToASCII(c context.Context, inputString string) string {
-	transformerChain := transform.Chain(
-		norm.NFD,
-		runes.Remove(runes.In(unicode.Mn)),
-		norm.NFC,
-	)
-	cleanString, _, err := transform.String(transformerChain, inputString)
+	tr := asciiTranslitPool.Get().(transform.Transformer)
+	tr.Reset()
+	cleanString, _, err := transform.String(tr, inputString)
+	asciiTranslitPool.Put(tr)
 	if err != nil {
 		numan_log.Warn(c).Err(err).Str("input", inputString).Msg("hashtag_transliteration_failed")
 		return inputString
@@ -135,8 +201,8 @@ func GetTagFromKeywordWithLang(ctx context.Context, userInput string, lang int, 
 		}
 	}
 
-	// 3. Quarantaine Cold-Start si contributorID > 0 et seuil > 1
-	if contributorID > 0 && variables.TagQuarantineMinAuthors > 1 && redis.TagQuarantine.IsReady() {
+	// 3. Quarantaine Cold-Start si contributorID > 0 (seuil TagQuarantineMinAuthors > 1)
+	if contributorID > 0 && redis.TagQuarantine.IsReady() {
 		quarantineSubKey := fmt.Sprintf("%d:%s", normLang, cleanInput)
 		if errAdd := redis.TagQuarantine.SAdd(ctx, quarantineSubKey, contributorID); errAdd != nil {
 			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Str("tag", cleanInput).Int(numan_log.LogKeyLang, normLang).Int64("contributor_id", contributorID).Msg("tag_quarantine_add_failed")
@@ -171,4 +237,55 @@ func GetTagFromKeywordWithLang(ctx context.Context, userInput string, lang int, 
 	}
 
 	return cleanInput, true
+}
+
+// NormalizeTagForBatch normalise un hashtag brut pour la résolution en lot (contributorID == 0).
+// Retourne isAutoTag=true pour les auto-tags ("user_", "user:") qui ne nécessitent aucun appel Redis.
+func NormalizeTagForBatch(ctx context.Context, userInput string) (cleanInput string, isAutoTag bool, ok bool) {
+	cleanInput = NormalizeHashtag(ctx, userInput)
+	if cleanInput == "" {
+		return "", false, false
+	}
+	if strings.HasPrefix(cleanInput, variables.AuthorTagPrefix) || strings.HasPrefix(cleanInput, variables.VIPRepostTagPrefix) {
+		return cleanInput, true, true
+	}
+	return cleanInput, false, true
+}
+
+// ResolveTagFromPreloaded applique la précédence exacte de GetTagFromKeywordWithLang (contributorID == 0)
+// à partir d'un TagLookupResult préchargé en pipeline.
+func ResolveTagFromPreloaded(cleanInput string, res redis.TagLookupResult) (slug string, needPromote bool) {
+	if res.CanonLang != "" {
+		return res.CanonLang, false
+	}
+	if res.CanonGlobal != "" {
+		return res.CanonGlobal, false
+	}
+	if res.IsActive {
+		return cleanInput, false
+	}
+	return cleanInput, true
+}
+
+// ResolveTagsFromKeywordsBatch résout en 1 seul pipeline Redis (+ 1 pipeline de promotion si nécessaire)
+// un lot de couples uniques (langue normalisée, tag normalisé) avec la sémantique exacte de
+// GetTagFromKeywordWithLang(ctx, tag, lang, 0).
+func ResolveTagsFromKeywordsBatch(ctx context.Context, reqs []redis.TagLookupRequest) map[redis.TagLookupRequest]string {
+	resolved := make(map[redis.TagLookupRequest]string, len(reqs))
+	if len(reqs) == 0 {
+		return resolved
+	}
+	results := redis.BatchLookupTags(ctx, reqs)
+	var promotions []redis.TagLookupRequest
+	for i, req := range reqs {
+		slug, needPromote := ResolveTagFromPreloaded(req.CleanTag, results[i])
+		resolved[req] = slug
+		if needPromote {
+			promotions = append(promotions, req)
+		}
+	}
+	if len(promotions) > 0 {
+		redis.BatchPromoteActiveTags(ctx, promotions)
+	}
+	return resolved
 }

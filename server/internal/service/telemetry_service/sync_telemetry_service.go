@@ -1,28 +1,47 @@
 package telemetry_service
 
 import (
+	"bytes"
 	"context"
 	"math"
+	"strconv"
+	"sync"
+
+	json "github.com/goccy/go-json"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
-	"github.com/QuentinRegnier/numan-backend/server/internal/service/algorithm_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
+
+const telemetryMaxPatchSlabCap = 1 << 20 // 1 MiB
+
+var telemetryPostPatchBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 64*1024))
+	},
+}
 
 // ############################################################################
 // # SERVICE : SYNCHRONISATION DE LA TÉLÉMÉTRIE & TRUST SCORE (EDGE TO CLOUD)
 // ############################################################################
 
 // ProcessSyncTelemetry orchestre la synchronisation bidirectionnelle du vecteur
-// comportemental, du Trust Score (ConfidenceScore serveur) et l'envoi asynchrone des Analytics aux Workers.
+// comportemental et du Trust Score (ConfidenceScore serveur) sur le chemin HTTP chaud,
+// puis déporte l'évaluation des vues (patch L1 view_count, LangWeights, réévaluation MOST Cache
+// et Write-Behind SQL/Mongo) vers le worker persistant WorkerQueueTelemetryViews (NL-5).
+// Pipeline en 2 RTT Redis légers :
+//   - RTT #1 : Bootstrap (UsersLite + TelemetryProfile + FeedSchedule + UserSettings, 0 Posts MGET)
+//   - RTT #2 : Commit Core/Object (TelemetryProfile + UserSettings + InvalidateFeed + Enqueue UserSettings + RPUSH WorkerQueueTelemetryViews)
 func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_models.SyncTelemetryInput) (telemetry_models.SyncTelemetryOutput, error) {
 	if callerID <= 0 {
 		return telemetry_models.SyncTelemetryOutput{}, numan_error.NewUnauthorized(numan_error.CodeUserIsNotIdentified, "Utilisateur non identifié.", nil)
@@ -32,15 +51,26 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		return telemetry_models.SyncTelemetryOutput{}, err
 	}
 
-	// Résolution en O(1) RAM du Trust Score faisant autorité côté serveur
-	authoritativeTrustScore := variables.TrustScoreInitial
-	if callerLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil && callerLite.TrustScore > 0 {
-		authoritativeTrustScore = callerLite.TrustScore
+	// ── RTT #1 : BOOTSTRAP PIPELINE (Core + Object fusionnés / parallèles, sans Posts MGET) ──
+	boot := redis.FetchTelemetrySyncBootstrap(ctx, callerID, float64(domain.NowMillis()+1200000), nil)
+
+	if boot.FeedScheduleErr != nil {
+		numan_log.Warn(ctx).Err(boot.FeedScheduleErr).Dep(numan_log.DepRedis).Msg("telemetry_feed_warmup_schedule_failed")
 	}
 
-	// Enregistrement dans la file de Warm-up L1 (prochaine vérification dans 20 min)
-	if errSchedule := redis.FeedSchedule.ZAdd(ctx, "global", float64(domain.NowMillis()+1200000), callerID); errSchedule != nil {
-		numan_log.Warn(ctx).Err(errSchedule).Dep(numan_log.DepRedis).Msg("telemetry_feed_warmup_schedule_failed")
+	// Résolution du Trust Score faisant autorité côté serveur (L1 déjà préchargé -> fallback cascade si miss)
+	authoritativeTrustScore := variables.TrustScoreInitial
+	if boot.UserLiteFound {
+		var callerLite lite_models.UserLiteRequest
+		if errDec := redis.UnmarshalMsgPackBytes(boot.UserLiteRaw, &callerLite); errDec == nil {
+			if callerLite.TrustScore > 0 {
+				authoritativeTrustScore = callerLite.TrustScore
+			}
+		} else if fallbackLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil && fallbackLite.TrustScore > 0 {
+			authoritativeTrustScore = fallbackLite.TrustScore
+		}
+	} else if callerLite, errLite := cache_service.GetUserLite(ctx, callerID); errLite == nil && callerLite.TrustScore > 0 {
+		authoritativeTrustScore = callerLite.TrustScore
 	}
 
 	syncOutput := telemetry_models.SyncTelemetryOutput{
@@ -55,37 +85,75 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		syncOutput.NeedUpdate = true
 	}
 
-	// ── ÉTAPE 1 : EXTRACTION DES TIMESTAMPS DE VERSIONNING ──────────────────
-	clientTelemetryTimestamp := input.Payload.Meta.ClientUpdatedAt
-	profile, errProfile := cache_service.GetTelemetryProfileWithTrustScore(ctx, callerID, authoritativeTrustScore)
-	if errProfile != nil {
-		if appErr, ok := numan_error.AsAppError(errProfile); !ok || appErr.Code != numan_error.CodeTelemetrySyncRequired {
-			numan_log.Warn(ctx).Err(errProfile).Dep(numan_log.DepRedis).Msg("telemetry_profile_read_failed")
+	// ── ÉTAPE 1 : CHARGEMENT DÉDUPLIQUÉ UserSettings + TelemetryProfile ─────
+	var userSettingsPayload user_settings_models.UserSettingsPayload
+	var errSettings error
+	hasUserSettings := false
+	if boot.SettingsFound {
+		if errDec := redis.UnmarshalMsgPackBytes(boot.SettingsRaw, &userSettingsPayload); errDec == nil && userSettingsPayload.ID != 0 {
+			if userSettingsPayload.Privacy.PostVisibilityDefault < variables.PostVisibilityAll || userSettingsPayload.Privacy.PostVisibilityDefault > variables.PostVisibilityFriend {
+				userSettingsPayload.Privacy.PostVisibilityDefault = variables.PostVisibilityFriend
+			}
+			hasUserSettings = true
+		} else {
+			userSettingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, callerID)
+			hasUserSettings = errSettings == nil && userSettingsPayload.ID != 0
+		}
+	} else {
+		userSettingsPayload, errSettings = object_cache_service.GetUserSettingsCascade(ctx, callerID)
+		hasUserSettings = errSettings == nil && userSettingsPayload.ID != 0
+	}
+
+	var profile lite_models.TelemetryProfileLite
+	profileDirty := false
+	profileLogMsg := "telemetry_profile_cache_set_failed"
+	if boot.ProfileFound {
+		if errDec := redis.UnmarshalMsgPackBytes(boot.ProfileRaw, &profile); errDec != nil {
+			numan_log.Warn(ctx).Err(errDec).Dep(numan_log.DepRedis).Msg("telemetry_profile_read_failed")
+			if hasUserSettings {
+				profile = cache_service.BuildTelemetryProfileFromSettings(userSettingsPayload, authoritativeTrustScore)
+				profileDirty = true
+			}
+		}
+	} else {
+		if boot.ProfileErr != nil {
+			numan_log.Warn(ctx).Err(boot.ProfileErr).Dep(numan_log.DepRedis).Msg("telemetry_profile_read_failed")
+		}
+		// Déduplication L2/L3 : si TelemetryProfiles a manqué en L1, on dérive directement le profil
+		// depuis le UserSettingsPayload déjà chargé (même table/collection user_settings, 0 requête Mongo/PG en double).
+		if hasUserSettings {
+			profile = cache_service.BuildTelemetryProfileFromSettings(userSettingsPayload, authoritativeTrustScore)
+			if userSettingsPayload.TelemetryTimestamp > 0 || len(userSettingsPayload.TelemetryVector) > 0 {
+				profileDirty = true
+			}
 		}
 	}
+
+	clientTelemetryTimestamp := input.Payload.Meta.ClientUpdatedAt
 	serverTelemetryTimestamp := profile.TimestampMs
 
-	// Chargement unique de UserSettings (L1 -> L2 -> L3) réutilisé pour :
-	// - la langue principale (Cold Start & adaptation multi-langues)
-	// - la sauvegarde Write-Behind en étapes 2 et 3 (un seul SetUserSettings + EnqueueDB)
-	userSettingsPayload, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID)
-	hasUserSettings := errSettings == nil && userSettingsPayload.ID != 0
 	primaryLang := variables.DefaultContentLanguage
-	if errSettings == nil && variables.IsSupportedLanguage(userSettingsPayload.DisplayAndContent.Language) {
+	if hasUserSettings && variables.IsSupportedLanguage(userSettingsPayload.DisplayAndContent.Language) {
 		primaryLang = userSettingsPayload.DisplayAndContent.Language
 	}
-	normPrimaryLang := variables.NormalizeLangForCache(primaryLang)
 	userSettingsDirty := false
 	userSettingsLogMsg := "telemetry_vector_enqueue_failed"
+	invalidateFeed := false
 
 	// ── ÉTAPE 2 : RÉSOLUTION DES CONFLITS (VECTEUR ET TAGS LSH) ─────────────
 	if clientTelemetryTimestamp >= serverTelemetryTimestamp {
 		// -> LE CLIENT EST L'AUTORITÉ POUR LE VECTEUR (Mais le serveur reste l'autorité pour ConfidenceScore / TrustScore)
 		if len(input.Payload.Vector.Values) == variables.VectorDimTotal {
 			oldVectorValues := profile.Vector
-			if len(oldVectorValues) > 0 {
-				// Invalidation ciblée si les clusters sémantiques changent radicalement
-				algorithm_service.InvalidatePersonalizedFeedCache(ctx, callerID, oldVectorValues, input.Payload.Vector.Values)
+			if len(oldVectorValues) == variables.VectorDimTotal {
+				var sumOfSquares float64
+				for i, newVelocity := range input.Payload.Vector.Values {
+					diff := float64(newVelocity - oldVectorValues[i])
+					sumOfSquares += diff * diff
+				}
+				if math.Sqrt(sumOfSquares) > variables.TDDDeltaInvalid {
+					invalidateFeed = true
+				}
 			}
 
 			langWeights := profile.LangWeights
@@ -105,15 +173,12 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 				// Error already wrapped by TelemetryProfileLite.Validate; propagate it without wrapping again.
 				return telemetry_models.SyncTelemetryOutput{}, err
 			}
-			if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, newProfile); errSetProfile != nil {
-				numan_log.Warn(ctx).Err(errSetProfile).Dep(numan_log.DepRedis).Msg("telemetry_profile_cache_set_failed")
-			}
 			profile = newProfile
+			profileDirty = true
 		}
 
 		// SAUVEGARDE ASYNCHRONE DE L'ADN (EDGE-TO-CLOUD BACKUP)
 		if hasUserSettings {
-			// Injection de l'ADN algorithmique sur l'objet
 			userSettingsPayload.TelemetryVector = input.Payload.Vector.Values
 			userSettingsPayload.TelemetryTags = input.Payload.TopTags
 			userSettingsPayload.TelemetryTimestamp = clientTelemetryTimestamp
@@ -132,10 +197,8 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		} else {
 			numan_log.Warn(ctx).Err(errSettings).Msg("telemetry_settings_load_failed")
 		}
-
 	} else {
 		// -> LE SERVEUR EST L'AUTORITÉ (Le client a du retard, il doit se mettre à jour)
-
 		syncOutput.NeedUpdate = true
 		syncOutput.Status = "server_newer"
 		syncOutput.ServerUpdated = serverTelemetryTimestamp
@@ -144,34 +207,199 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		syncOutput.ServerTags = profile.TopTags
 	}
 
-	// ── ÉTAPE 3 : THUNDERING HERD PROTECTOR (BATCH MGET + PIPELINE) ─────────
-	langWeightsChanged := false
-	langWeightsCloned := false
+	// Encodage unique de UserSettings (buffer poolé) si dirty
+	var userSettingsBytes []byte
+	var releaseUserSettingsBuf func()
+	if userSettingsDirty {
+		var errEnc error
+		userSettingsBytes, releaseUserSettingsBuf, errEnc = redis.MarshalMsgPackPooledBytes(userSettingsPayload)
+		if errEnc != nil {
+			numan_log.Warn(ctx).Err(errEnc).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
+			userSettingsBytes = nil
+		} else {
+			defer releaseUserSettingsBuf()
+		}
+	}
 
-	// Pré-chargement unique de tous les posts distincts du batch via 1 seul MGET Redis (0 N+1)
-	var postsByID map[int64]post_models.PostPayload
-	var enqueueItems []redis.EnqueueItem
-	var updatedPostIDs []int64
-	var updatedPostSeen map[int64]struct{}
-
+	// ── ÉTAPE 3 (NL-5) : DÉPORT ASYNCHRONE PERSISTANT DES VUES & RE-SCORING MOST ──
+	// Les événements de vues ne changent jamais la réponse HTTP (NeedUpdate/ServerVector/TrustScore).
+	// Ils sont poussés de manière atomique dans le même pipeline Core vers WorkerQueueTelemetryViews.
+	var viewJobQueueKey string
+	var viewJobPayload []byte
 	if len(input.Payload.Telemetry) > 0 {
-		seenIDs := make(map[int64]struct{}, len(input.Payload.Telemetry))
-		uniquePostIDs := make([]int64, 0, len(input.Payload.Telemetry))
-		for _, ev := range input.Payload.Telemetry {
-			if _, ok := seenIDs[ev.PostID]; !ok {
-				seenIDs[ev.PostID] = struct{}{}
-				uniquePostIDs = append(uniquePostIDs, ev.PostID)
+		job := telemetry_models.TelemetryViewJobPayload{
+			CallerID:    callerID,
+			PrimaryLang: primaryLang,
+			Events:      input.Payload.Telemetry,
+			QueuedAtMs:  domain.NowMillis(),
+		}
+		var errMarshal error
+		viewJobPayload, errMarshal = json.Marshal(job)
+		if errMarshal != nil {
+			return syncOutput, numan_error.NewInternal(errMarshal)
+		}
+		viewJobQueueKey = variables.WorkerQueueTelemetryViews
+	}
+
+	// ── RTT #2 : COMMIT FINAL PIPELINÉ (Profile + UserSettings + InvalidateFeed + WorkerQueueTelemetryViews) ──
+	commitReq := redis.TelemetryCommitRequest{
+		CallerID:              callerID,
+		SaveProfile:           profileDirty,
+		Profile:               profile,
+		SaveUserSettings:      userSettingsDirty && userSettingsBytes != nil,
+		UserSettingsBytes:     userSettingsBytes,
+		InvalidateFeed:        invalidateFeed,
+		EnqueueUserSettings:   userSettingsDirty,
+		UserSettingsEnqueueID: userSettingsPayload.ID,
+		UserSettingsPayload:   userSettingsPayload,
+		ViewJobQueueKey:       viewJobQueueKey,
+		ViewJobPayload:        viewJobPayload,
+	}
+
+	commitRes := redis.ExecuteTelemetryCommit(ctx, commitReq)
+	if commitRes.ProfileErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.ProfileErr).Dep(numan_log.DepRedis).Msg(profileLogMsg)
+	}
+	if commitRes.SettingsCacheErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.SettingsCacheErr).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
+	}
+	if commitRes.InvalidateFeedErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.InvalidateFeedErr).Dep(numan_log.DepRedis).Msg("personalized_feed_cache_invalidate_failed")
+	}
+	if commitRes.UserSettingsEnqueueErr != nil {
+		numan_log.Error(ctx).Err(commitRes.UserSettingsEnqueueErr).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg(userSettingsLogMsg)
+	}
+	if commitRes.ViewJobQueueErr != nil {
+		logEvt := numan_log.Error(ctx).Err(commitRes.ViewJobQueueErr).Dep(numan_log.DepRedis).Action(numan_log.ActionCreate)
+		if len(input.Payload.Telemetry) == 1 {
+			logEvt = logEvt.PostID(input.Payload.Telemetry[0].PostID)
+		} else {
+			logEvt = logEvt.Int("batch_size", len(input.Payload.Telemetry))
+		}
+		logEvt.Msg("telemetry_event_enqueue_failed")
+		return syncOutput, commitRes.ViewJobQueueErr
+	}
+
+	return syncOutput, nil
+}
+
+// ProcessTelemetryViewJob exécute hors du chemin HTTP chaud (depuis telemetry_view_worker)
+// l'intégralité du traitement analytique et de réévaluation MOST Cache d'un lot de vues :
+//   - Chargement batch des Posts L1 + TelemetryProfile + UserSettings (1 RTT)
+//   - Filtrage anti-bruit (ghost scroll), mise à jour LangWeights, incrément cognitif view_count
+//   - Patch MsgPack en place des Posts L1 + préchargement AuthorPostWindows / HashtagCanon / UsersLite
+//   - Recalcul & commit MOST Cache ZSET + promotions hashtags + enfilage Write-Behind SQL/Mongo
+func ProcessTelemetryViewJob(ctx context.Context, job telemetry_models.TelemetryViewJobPayload) error {
+	if err := job.Validate(); err != nil {
+		return err
+	}
+	if len(job.Events) == 0 {
+		return nil
+	}
+
+	callerID := job.CallerID
+	primaryLang := job.PrimaryLang
+	if !variables.IsSupportedLanguage(primaryLang) {
+		primaryLang = variables.DefaultContentLanguage
+	}
+	normPrimaryLang := variables.NormalizeLangForCache(primaryLang)
+
+	// Déduplication unique des PostIDs du lot
+	postIdxByID := make(map[int64]int, len(job.Events))
+	uniquePostIDs := make([]int64, 0, len(job.Events))
+	for i := range job.Events {
+		pid := job.Events[i].PostID
+		if _, ok := postIdxByID[pid]; !ok {
+			postIdxByID[pid] = len(uniquePostIDs)
+			uniquePostIDs = append(uniquePostIDs, pid)
+		}
+	}
+
+	// ── RTT #1 : BOOTSTRAP WORKER (Posts MGET + TelemetryProfile + UserSettings) ──
+	boot := redis.FetchTelemetryViewJobBootstrap(ctx, callerID, uniquePostIDs)
+
+	var userSettingsPayload user_settings_models.UserSettingsPayload
+	hasUserSettings := false
+	if boot.SettingsFound {
+		if errDec := redis.UnmarshalMsgPackBytes(boot.SettingsRaw, &userSettingsPayload); errDec == nil && userSettingsPayload.ID != 0 {
+			if userSettingsPayload.Privacy.PostVisibilityDefault < variables.PostVisibilityAll || userSettingsPayload.Privacy.PostVisibilityDefault > variables.PostVisibilityFriend {
+				userSettingsPayload.Privacy.PostVisibilityDefault = variables.PostVisibilityFriend
+			}
+			hasUserSettings = true
+		}
+	}
+	if !hasUserSettings {
+		if loaded, errSettings := object_cache_service.GetUserSettingsCascade(ctx, callerID); errSettings == nil && loaded.ID != 0 {
+			userSettingsPayload = loaded
+			hasUserSettings = true
+		}
+	}
+	if hasUserSettings && variables.IsSupportedLanguage(userSettingsPayload.DisplayAndContent.Language) {
+		primaryLang = userSettingsPayload.DisplayAndContent.Language
+		normPrimaryLang = variables.NormalizeLangForCache(primaryLang)
+	}
+
+	var profile lite_models.TelemetryProfileLite
+	if boot.ProfileFound {
+		if errDec := redis.UnmarshalMsgPackBytes(boot.ProfileRaw, &profile); errDec != nil {
+			numan_log.Warn(ctx).Err(errDec).Dep(numan_log.DepRedis).Msg("telemetry_profile_read_failed")
+		}
+	} else if hasUserSettings {
+		profile = cache_service.BuildTelemetryProfileFromSettings(userSettingsPayload, variables.TrustScoreInitial)
+	}
+
+	// ── SCAN MSGPACK ZERO-VECTOR + TRAITEMENT EN MÉMOIRE ────────────────────
+	nUnique := len(uniquePostIDs)
+	postsMeta := make([]redis.TelemetryPostMeta, nUnique)
+	postsMetaOK := make([]bool, nUnique)
+	var fallbackPosts map[int]post_models.PostPayload
+
+	if boot.PostsErr == nil && len(boot.PostsRawByIdx) == nUnique {
+		for idx, raw := range boot.PostsRawByIdx {
+			if len(raw) == 0 {
+				continue
+			}
+			if meta, ok := redis.ScanTelemetryPostMeta(raw); ok {
+				if meta.ID == 0 {
+					meta.ID = uniquePostIDs[idx]
+				}
+				postsMeta[idx] = meta
+				postsMetaOK[idx] = true
+			} else {
+				var full post_models.PostPayload
+				if errDec := redis.UnmarshalMsgPackBytes(raw, &full); errDec == nil {
+					postsMeta[idx] = redis.TelemetryPostMeta{
+						ID:               full.ID,
+						UserID:           full.UserID,
+						Visibility:       full.Visibility,
+						PriorityLevel:    full.PriorityLevel,
+						LikeCount:        full.LikeCount,
+						CommentCount:     full.CommentCount,
+						ViewCount:        full.ViewCount,
+						ReportCount:      full.ReportCount,
+						MediaCount:       len(full.MediaIDs),
+						Lang:             full.Lang,
+						CreatedAt:        full.CreatedAt,
+						Hashtags:         full.Hashtags,
+						IndirectHashtags: full.IndirectHashtags,
+						Raw:              raw,
+						ViewValStart:     -1,
+					}
+					postsMetaOK[idx] = true
+					if fallbackPosts == nil {
+						fallbackPosts = make(map[int]post_models.PostPayload, 4)
+					}
+					fallbackPosts[idx] = full
+				}
 			}
 		}
-		if loaded, errBatch := object_cache_service.GetPostsFromObjectCacheBatch(ctx, uniquePostIDs); errBatch == nil {
-			postsByID = loaded
-		} else {
-			postsByID = make(map[int64]post_models.PostPayload)
-		}
-		enqueueItems = make([]redis.EnqueueItem, 0, len(input.Payload.Telemetry)+1)
-		updatedPostSeen = make(map[int64]struct{}, len(uniquePostIDs))
-		updatedPostIDs = make([]int64, 0, len(uniquePostIDs))
 	}
+
+	postUpdated := make([]bool, nUnique)
+	updatedIdxs := make([]int, 0, nUnique)
+	telemetryEventsToEnqueue := make([]telemetry_models.TelemetryEvent, 0, len(job.Events))
+	langWeightsChanged := false
+	langWeightsCloned := false
 
 	cloneLangWeights := func() {
 		if langWeightsCloned {
@@ -191,103 +419,273 @@ func ProcessSyncTelemetry(ctx context.Context, callerID int64, input telemetry_m
 		langWeightsCloned = true
 	}
 
-	// Traitement du batch des logs de lecture (Dwell time, Clicks, etc.) en mémoire
-	for _, telemetryEvent := range input.Payload.Telemetry {
-		isGhostScroll := telemetryEvent.DwellTimeMs < variables.MaxGhostScrollTime && !telemetryEvent.IsClicked && !telemetryEvent.ProfileVisit && !telemetryEvent.DeepScroll
-		isCognitive := telemetryEvent.DwellTimeMs >= variables.MinCognitiveReadTime || telemetryEvent.IsClicked || telemetryEvent.DeepScroll || telemetryEvent.ProfileVisit
+	for i := range job.Events {
+		ev := job.Events[i]
+		isGhostScroll := ev.DwellTimeMs < variables.MaxGhostScrollTime && !ev.IsClicked && !ev.ProfileVisit && !ev.DeepScroll
+		isCognitive := ev.DwellTimeMs >= variables.MinCognitiveReadTime || ev.IsClicked || ev.DeepScroll || ev.ProfileVisit
 
-		// A. Filtre Anti-Bruit (Ghost Scroll) : Si < 500ms sans interaction, léger malus langue secondaire puis ignore
 		if isGhostScroll {
-			if targetPostPayload, exists := postsByID[telemetryEvent.PostID]; exists && variables.IsSupportedLanguage(targetPostPayload.Lang) && targetPostPayload.Lang != primaryLang {
+			idx := postIdxByID[ev.PostID]
+			if postsMetaOK[idx] && variables.IsSupportedLanguage(postsMeta[idx].Lang) && postsMeta[idx].Lang != primaryLang {
 				cloneLangWeights()
-				profile.LangWeights = applyLangWeightEventInPlace(profile.LangWeights, normPrimaryLang, targetPostPayload.Lang, false, true)
+				profile.LangWeights = applyLangWeightEventInPlace(profile.LangWeights, normPrimaryLang, postsMeta[idx].Lang, false, true)
 				langWeightsChanged = true
 			}
 			continue
 		}
 
-		// B. Détection Qualitative de la Vue (Action ou > 1.5s de lecture cognitive)
 		if isCognitive {
-			if targetPostPayload, exists := postsByID[telemetryEvent.PostID]; exists {
-				targetPostPayload.ViewCount += 1
-				postsByID[telemetryEvent.PostID] = targetPostPayload
-				if _, already := updatedPostSeen[telemetryEvent.PostID]; !already {
-					updatedPostSeen[telemetryEvent.PostID] = struct{}{}
-					updatedPostIDs = append(updatedPostIDs, telemetryEvent.PostID)
+			idx := postIdxByID[ev.PostID]
+			if postsMetaOK[idx] {
+				postsMeta[idx].ViewCount++
+				if !postUpdated[idx] {
+					postUpdated[idx] = true
+					updatedIdxs = append(updatedIdxs, idx)
 				}
-
-				// Apprentissage adaptatif de la jauge linguistique (+alpha sur la langue lue)
-				if variables.IsSupportedLanguage(targetPostPayload.Lang) {
+				if variables.IsSupportedLanguage(postsMeta[idx].Lang) {
 					cloneLangWeights()
-					profile.LangWeights = applyLangWeightEventInPlace(profile.LangWeights, normPrimaryLang, targetPostPayload.Lang, true, false)
+					profile.LangWeights = applyLangWeightEventInPlace(profile.LangWeights, normPrimaryLang, postsMeta[idx].Lang, true, false)
 					langWeightsChanged = true
 				}
 			}
 		}
 
-		// C. Accumulateur Write-Behind SQL (envoyé en un seul pipeline via EnqueueDBBatch)
-		enqueueItems = append(enqueueItems, redis.EnqueueItem{
-			ID:           telemetryEvent.PostID,
-			PartitionKey: callerID,
-			Entity:       redis.EntityTelemetry,
-			Action:       redis.ActionCreate,
-			Data:         telemetryEvent,
-			Target:       redis.TargetAll,
-		})
+		telemetryEventsToEnqueue = append(telemetryEventsToEnqueue, ev)
 	}
 
-	// Écriture groupée des posts mis à jour (1 seul pipeline SetMany) + réévaluation groupée (1 GetUsersLiteBatch + 1 ZAddWithCapBatch)
-	if len(updatedPostIDs) > 0 {
-		updatedPosts := make([]post_models.PostPayload, 0, len(updatedPostIDs))
-		for _, pid := range updatedPostIDs {
-			updatedPosts = append(updatedPosts, postsByID[pid])
-		}
-		if errSetPosts := object_cache_service.SetPostsInObjectCacheBatch(ctx, updatedPosts); errSetPosts != nil {
-			numan_log.Warn(ctx).Err(errSetPosts).Dep(numan_log.DepRedis).Msg("telemetry_post_views_cache_update_failed")
-		}
-		cache_service.EvaluatePostsAfterViewBatch(ctx, updatedPosts)
-	}
-
+	profileDirty := false
+	userSettingsDirty := false
 	if langWeightsChanged && len(profile.LangWeights) > 0 {
-		if errSetProfile := cache_service.SetTelemetryProfile(ctx, callerID, profile); errSetProfile != nil {
-			numan_log.Warn(ctx).Err(errSetProfile).Dep(numan_log.DepRedis).Msg("telemetry_lang_weights_cache_set_failed")
-		}
+		profileDirty = true
 		if hasUserSettings {
 			userSettingsPayload.TelemetryLangWeights = profile.LangWeights
 			userSettingsPayload.UpdatedAt = domain.NowMillis()
-			if !userSettingsDirty {
-				userSettingsLogMsg = "telemetry_lang_weights_enqueue_failed"
-			}
 			if errVal := userSettingsPayload.Validate(); errVal == nil {
 				userSettingsDirty = true
 			}
 		}
 	}
 
-	// Persistance fusionnée L1 Object Cache + Write-Behind L2 MongoDB / L3 PostgreSQL (un seul EnqueueDBBatch)
+	var userSettingsBytes []byte
+	var releaseUserSettingsBuf func()
 	if userSettingsDirty {
-		if errSetSettings := object_cache_service.SetUserSettings(ctx, userSettingsPayload); errSetSettings != nil {
-			numan_log.Warn(ctx).Err(errSetSettings).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
-		}
-		if errQueue := redis.EnqueueDB(ctx, userSettingsPayload.ID, callerID, redis.EntityUserSettings, redis.ActionUpdate, userSettingsPayload, redis.TargetAll); errQueue != nil {
-			numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg(userSettingsLogMsg)
-			// Non bloquant : la donnée est saine en RAM, le Worker tentera de survivre.
+		var errEnc error
+		userSettingsBytes, releaseUserSettingsBuf, errEnc = redis.MarshalMsgPackPooledBytes(userSettingsPayload)
+		if errEnc != nil {
+			numan_log.Warn(ctx).Err(errEnc).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
+			userSettingsBytes = nil
+		} else {
+			defer releaseUserSettingsBuf()
 		}
 	}
 
-	if len(enqueueItems) > 0 {
-		if errTelemetryQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errTelemetryQueue != nil {
-			logEvt := numan_log.Error(ctx).Err(errTelemetryQueue).Dep(numan_log.DepRedis).Action(numan_log.ActionCreate)
-			if len(enqueueItems) == 1 {
-				logEvt = logEvt.PostID(enqueueItems[0].ID)
-			} else {
-				logEvt = logEvt.Int("batch_size", len(enqueueItems))
+	// ── RTT #2 : PATCH IN-PLACE POSTS + PRELOAD CORE (Auteurs + Fenêtres + Tags) ──
+	var rankingOps []redis.TelemetryZAddItem
+	var promoteTags []redis.TagLookupRequest
+	settingsWrittenInPhase2 := false
+
+	if len(updatedIdxs) > 0 {
+		patchBuf := telemetryPostPatchBufPool.Get().(*bytes.Buffer)
+		patchBuf.Reset()
+		defer func() {
+			if patchBuf.Cap() <= telemetryMaxPatchSlabCap {
+				telemetryPostPatchBufPool.Put(patchBuf)
 			}
-			logEvt.Msg("telemetry_event_enqueue_failed")
-			// Error already wrapped by redis.EnqueueDBBatch; propagate it without wrapping again.
-			return syncOutput, errTelemetryQueue
+		}()
+
+		totalPatchBytes := 0
+		for _, idx := range updatedIdxs {
+			totalPatchBytes += len(postsMeta[idx].Raw) + 8
+		}
+		patchBuf.Grow(totalPatchBytes)
+
+		offsets := make([]int, len(updatedIdxs))
+		encodedItems := make([]redis.EncodedInt64Item, len(updatedIdxs))
+		encodedIDs := make([]int64, len(updatedIdxs))
+
+		publicMetas := make([]redis.TelemetryPostMeta, 0, len(updatedIdxs))
+		authorSeen := make(map[int64]struct{}, min(len(updatedIdxs), 16))
+		authorIDs := make([]int64, 0, min(len(updatedIdxs), 16))
+		var tagSeen map[redis.TagLookupRequest]struct{}
+		var tagLookups []redis.TagLookupRequest
+
+		for i, idx := range updatedIdxs {
+			meta := &postsMeta[idx]
+			start := patchBuf.Len()
+			patched, ok := redis.AppendPatchedPostViewMsgPack(patchBuf.AvailableBuffer(), meta, meta.ViewCount)
+			if ok {
+				_, _ = patchBuf.Write(patched)
+			} else {
+				var full post_models.PostPayload
+				if fb, exists := fallbackPosts[idx]; exists {
+					full = fb
+				} else {
+					_ = redis.UnmarshalMsgPackBytes(meta.Raw, &full)
+				}
+				full.ViewCount = meta.ViewCount
+				rawFull, releaseFull, errFull := redis.MarshalMsgPackPooledBytes(full)
+				if errFull == nil {
+					_, _ = patchBuf.Write(rawFull)
+					releaseFull()
+				}
+			}
+			offsets[i] = start
+			encodedIDs[i] = meta.ID
+
+			if meta.Visibility != variables.PostVisibilityAll {
+				var full post_models.PostPayload
+				if fb, exists := fallbackPosts[idx]; exists {
+					full = fb
+				} else {
+					_ = redis.UnmarshalMsgPackBytes(meta.Raw, &full)
+				}
+				full.ViewCount = meta.ViewCount
+				cache_service.EvictPostFromPublicTrends(ctx, full)
+				continue
+			}
+
+			publicMetas = append(publicMetas, *meta)
+			if meta.UserID > 0 {
+				if _, seen := authorSeen[meta.UserID]; !seen {
+					authorSeen[meta.UserID] = struct{}{}
+					authorIDs = append(authorIDs, meta.UserID)
+				}
+			}
+			if len(meta.Hashtags) > 0 || len(meta.IndirectHashtags) > 0 {
+				normLang := variables.NormalizeLangForCache(meta.Lang)
+				if tagSeen == nil {
+					tagSeen = make(map[redis.TagLookupRequest]struct{}, 32)
+				}
+				collectTags := func(list []string) {
+					for _, rawTag := range list {
+						clean, isAuto, okTag := service.NormalizeTagForBatch(ctx, rawTag)
+						if !okTag || isAuto {
+							continue
+						}
+						lk := redis.TagLookupRequest{Lang: normLang, CleanTag: clean}
+						if _, dup := tagSeen[lk]; !dup {
+							tagSeen[lk] = struct{}{}
+							tagLookups = append(tagLookups, lk)
+						}
+					}
+				}
+				collectTags(meta.Hashtags)
+				collectTags(meta.IndirectHashtags)
+			}
+		}
+
+		allBytes := patchBuf.Bytes()
+		for i := range updatedIdxs {
+			end := len(allBytes)
+			if i+1 < len(updatedIdxs) {
+				end = offsets[i+1]
+			}
+			encodedItems[i] = redis.EncodedInt64Item{
+				ID:   encodedIDs[i],
+				Data: allBytes[offsets[i]:end],
+			}
+		}
+
+		now := domain.NowTime()
+		cutoffMs := domain.TimeToMillis(now.Add(-variables.AuthorPostWindowTTL))
+		postIDStrs := make([]string, len(publicMetas))
+		var winItems []redis.ZWindowTrackAndCountItem
+		if len(publicMetas) > 0 {
+			winItems = make([]redis.ZWindowTrackAndCountItem, len(publicMetas))
+			for i := range publicMetas {
+				p := &publicMetas[i]
+				idStr := strconv.FormatInt(p.ID, 10)
+				postIDStrs[i] = idStr
+				winItems[i] = redis.ZWindowTrackAndCountItem{
+					ID:        p.UserID,
+					CutoffMs:  cutoffMs,
+					CreatedMs: p.CreatedAt,
+					Member:    idStr,
+					TTL:       variables.AuthorPostWindowTTL,
+				}
+			}
+		}
+
+		phase2Req := redis.TelemetryPhase2Request{
+			UpdatedPosts:      encodedItems,
+			UpdatedPostIDs:    encodedIDs,
+			SaveUserSettings:  userSettingsDirty && userSettingsBytes != nil,
+			UserSettingsID:    callerID,
+			UserSettingsBytes: userSettingsBytes,
+			CallerID:          callerID,
+			AuthorIDs:         authorIDs,
+			WindowItems:       winItems,
+			WindowCutoffMs:    cutoffMs,
+			TagLookups:        tagLookups,
+		}
+		if phase2Req.SaveUserSettings {
+			settingsWrittenInPhase2 = true
+		}
+
+		phase2Res := redis.ExecuteTelemetryPhase2(ctx, phase2Req)
+		if phase2Res.PostsWriteErr != nil {
+			numan_log.Warn(ctx).Err(phase2Res.PostsWriteErr).Dep(numan_log.DepRedis).Msg("telemetry_post_views_cache_update_failed")
+		}
+		if phase2Res.SettingsWriteErr != nil {
+			numan_log.Warn(ctx).Err(phase2Res.SettingsWriteErr).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
+		}
+
+		if len(publicMetas) > 0 {
+			var resolvedTags map[redis.TagLookupRequest]string
+			if len(tagLookups) > 0 && len(phase2Res.TagResults) == len(tagLookups) {
+				resolvedTags = make(map[redis.TagLookupRequest]string, len(tagLookups))
+				for i, lk := range tagLookups {
+					slug, needPromote := service.ResolveTagFromPreloaded(lk.CleanTag, phase2Res.TagResults[i])
+					resolvedTags[lk] = slug
+					if needPromote {
+						promoteTags = append(promoteTags, lk)
+					}
+				}
+			}
+			rankingOps = cache_service.BuildTelemetryRankingOpsFromPreloaded(
+				ctx, now, publicMetas, postIDStrs, phase2Res.AuthorsByID, phase2Res.WindowCounts, resolvedTags,
+			)
 		}
 	}
 
-	return syncOutput, nil
+	// ── RTT #3 : COMMIT WORKER (LangWeights + MOST Rankings + Write-Behind Telemetry) ──
+	commitReq := redis.TelemetryCommitRequest{
+		CallerID:              callerID,
+		SaveProfile:           profileDirty,
+		Profile:               profile,
+		SaveUserSettings:      userSettingsDirty && !settingsWrittenInPhase2 && userSettingsBytes != nil,
+		UserSettingsBytes:     userSettingsBytes,
+		PromoteTags:           promoteTags,
+		RankingOps:            rankingOps,
+		EnqueueUserSettings:   userSettingsDirty,
+		UserSettingsEnqueueID: userSettingsPayload.ID,
+		UserSettingsPayload:   userSettingsPayload,
+		TelemetryEvents:       telemetryEventsToEnqueue,
+	}
+
+	commitRes := redis.ExecuteTelemetryCommit(ctx, commitReq)
+	if commitRes.ProfileErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.ProfileErr).Dep(numan_log.DepRedis).Msg("telemetry_lang_weights_cache_set_failed")
+	}
+	if commitRes.SettingsCacheErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.SettingsCacheErr).Dep(numan_log.DepRedis).Msg("telemetry_settings_cache_set_failed")
+	}
+	if commitRes.RankingErr != nil {
+		numan_log.Warn(ctx).Err(commitRes.RankingErr).Dep(numan_log.DepRedis).Msg("batch_post_views_ranking_update_failed")
+	}
+	if commitRes.UserSettingsEnqueueErr != nil {
+		numan_log.Error(ctx).Err(commitRes.UserSettingsEnqueueErr).Dep(numan_log.DepRedis).Action(numan_log.ActionUpdate).Msg("telemetry_lang_weights_enqueue_failed")
+	}
+	if commitRes.TelemetryEnqueueErr != nil {
+		logEvt := numan_log.Error(ctx).Err(commitRes.TelemetryEnqueueErr).Dep(numan_log.DepRedis).Action(numan_log.ActionCreate)
+		if len(telemetryEventsToEnqueue) == 1 {
+			logEvt = logEvt.PostID(telemetryEventsToEnqueue[0].PostID)
+		} else {
+			logEvt = logEvt.Int("batch_size", len(telemetryEventsToEnqueue))
+		}
+		logEvt.Msg("telemetry_event_enqueue_failed")
+		return commitRes.TelemetryEnqueueErr
+	}
+
+	return nil
 }

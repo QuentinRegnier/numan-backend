@@ -12,6 +12,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -133,6 +134,10 @@ func createRepostValidated(ctx context.Context, callerID int64, input repost_mod
 		_ = incrementPostRepostCountL1(ctx, updatedPost, -1)
 		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).PostID(rootPostID).Int64("repost_id", repostID).Int64("actor_id", callerID).Msg("repost_create_enqueue_failed")
 		return repost_models.CreateRepostOutput{}, errQ
+	}
+
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationRepostCreated, payload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).PostID(rootPostID).Int64("repost_id", repostID).Msg("repost_create_ws_distribute_failed")
 	}
 
 	numan_log.Info(ctx).

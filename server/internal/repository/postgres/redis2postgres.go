@@ -43,6 +43,8 @@ func redis2Postgres(entity redis.EntityType) (postgresTarget, error) {
 		return postgresTarget{Schema: "auth", Table: "user_passkeys"}, nil
 	case redis.EntityArticle:
 		return postgresTarget{Schema: "content", Table: "articles"}, nil
+	case redis.EntityInteractionEvent:
+		return postgresTarget{Schema: "auth", Table: "interaction_change_log"}, nil
 	default:
 		return postgresTarget{}, numan_error.NewAppError(
 			http.StatusInternalServerError,

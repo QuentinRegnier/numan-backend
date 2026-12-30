@@ -88,3 +88,71 @@ func TestObjectCachePOIReviewService_Lifecycle(t *testing.T) {
 	_, err = object_cache_service.GetUserPOIReviewID(ctx, 5001, 1002)
 	require.Error(t, err)
 }
+
+func TestObjectCachePOIReviewService_PrefetchAndRehydrateL1(t *testing.T) {
+	_ = test.SetupTestRedis(t)
+	ctx := context.Background()
+
+	poi := map_models.POIPayload{
+		ID:        5002,
+		Type:      1,
+		Title:     "Notre-Dame",
+		Latitude:  48.852968,
+		Longitude: 2.349902,
+		Address:   "Parvis Notre-Dame, Paris",
+	}
+	review1 := map_models.POIReviewPayload{
+		ID:        8101,
+		POIID:     5002,
+		UserID:    1001,
+		Rating:    5,
+		Content:   "Superbe cathédrale",
+		CreatedAt: 1700000010000,
+		UpdatedAt: 1700000010000,
+	}
+	review2 := map_models.POIReviewPayload{
+		ID:        8102,
+		POIID:     5002,
+		UserID:    1002,
+		Rating:    4,
+		Content:   "Magnifique parvis",
+		CreatedAt: 1700000020000,
+		UpdatedAt: 1700000020000,
+	}
+
+	// 1. Single-pass L1 rehydration writes POI + GEO + review objects + ZSET atomically
+	require.NoError(t, object_cache_service.RehydratePOIAndReviewsL1(
+		ctx,
+		poi.ID,
+		&poi,
+		[]map_models.POIReviewPayload{review1, review2},
+		[]map_models.POIReviewPayload{review1, review2},
+	))
+
+	// Verify GEO index populated
+	geoIDs, err := object_cache_service.SearchPOIIDsInBBox(ctx, 48.84, 2.33, 48.87, 2.37)
+	require.NoError(t, err)
+	assert.Contains(t, geoIDs, poi.ID)
+
+	// 2. Single-RTT prefetch returns POI + ordered review IDs + decoded payloads with zero missing
+	gotPOI, poiFound, zsetIDs, gotReviews, present, missingIDs, err := object_cache_service.PrefetchPOIAndReviewsL1(ctx, poi.ID, 0, 10)
+	require.NoError(t, err)
+	assert.True(t, poiFound)
+	assert.Equal(t, poi.Title, gotPOI.Title)
+	assert.Equal(t, []int64{8102, 8101}, zsetIDs)
+	require.Len(t, gotReviews, 2)
+	assert.Equal(t, []bool{true, true}, present)
+	assert.Empty(t, missingIDs)
+	assert.Equal(t, review2, gotReviews[0])
+	assert.Equal(t, review1, gotReviews[1])
+
+	// 3. Partial object miss reports exact missingIDs while preserving hits
+	require.NoError(t, object_cache_service.DeletePOIReviewFromObjectCache(ctx, 8101))
+	_, poiFound2, zsetIDs2, gotReviews2, present2, missingIDs2, err := object_cache_service.PrefetchPOIAndReviewsL1(ctx, poi.ID, 0, 10)
+	require.NoError(t, err)
+	assert.True(t, poiFound2)
+	assert.Equal(t, []int64{8102, 8101}, zsetIDs2)
+	assert.Equal(t, []bool{true, false}, present2)
+	assert.Equal(t, []int64{8101}, missingIDs2)
+	assert.Equal(t, review2, gotReviews2[0])
+}

@@ -1,13 +1,13 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — notification_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T16:34:34+01:00
+  Date: 2026-12-27T10:42:24+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressGetNotifications_Redis        | POST /notifications/get      | redis    | 200 notifs   |      579 |      2268365 |     2.2684 |     232967 |       1349
-BenchmarkStressGetNotifications_Mongo        | POST /notifications/get      | mongo    | 200 notifs   |       15 |     71343422 |    71.3434 |    1401137 |      23661
-BenchmarkStressGetNotifications_Postgres     | POST /notifications/get      | postgres | 200 notifs   |     3957 |       304375 |     0.3044 |      16037 |        141
-BenchmarkStressReadNotifications_Redis       | POST /notifications/read     | redis    | 200 notifs   |     4398 |       244535 |     0.2445 |       8327 |         61
-BenchmarkStressReadNotifications_Mongo       | POST /notifications/read     | mongo    | 200 notifs   |     4693 |       257065 |     0.2571 |       8347 |         61
-BenchmarkStressReadNotifications_Postgres    | POST /notifications/read     | postgres | 200 notifs   |     4676 |       257829 |     0.2578 |       8343 |         61
+BenchmarkStressGetNotifications_Redis        | POST /notifications/get      | redis    | 200 notifs   |      189 |      1359624 |     1.3596 |     202299 |        383
+BenchmarkStressGetNotifications_Mongo        | POST /notifications/get      | mongo    | 200 notifs   |      138 |      2232612 |     2.2326 |     123012 |        677
+BenchmarkStressGetNotifications_Postgres     | POST /notifications/get      | postgres | 200 notifs   |      957 |       336165 |     0.3362 |      19646 |        139
+BenchmarkStressReadNotifications_Redis       | POST /notifications/read     | redis    | 200 notifs   |     1219 |       265640 |     0.2656 |       8334 |         61
+BenchmarkStressReadNotifications_Mongo       | POST /notifications/read     | mongo    | 200 notifs   |     1221 |       266568 |     0.2666 |       8365 |         61
+BenchmarkStressReadNotifications_Postgres    | POST /notifications/read     | postgres | 200 notifs   |     1156 |       254694 |     0.2547 |       8351 |         61
 ========================================================================================================================

@@ -10,12 +10,58 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-type relationStateDoc struct {
-	TargetID int64 `bson:"target_id"`
-	State    int   `bson:"state"`
+func decodeRelationStateRaw(raw bson.Raw) (state int, secondaryID int64, hasState bool, err error) {
+	elems, err := raw.Elements()
+	if err != nil {
+		return 0, 0, false, err
+	}
+	var legacyTargetID int64
+	for _, el := range elems {
+		key := el.Key()
+		val := el.Value()
+		switch key {
+		case "state":
+			switch val.Type {
+			case bson.TypeInt32:
+				state = int(val.Int32())
+				hasState = true
+			case bson.TypeInt64:
+				state = int(val.Int64())
+				hasState = true
+			case bson.TypeDouble:
+				state = int(val.Double())
+				hasState = true
+			default:
+				return 0, 0, false, numan_error.New("invalid 'state' format in MongoDB relations collection")
+			}
+		case "secondary_id":
+			switch val.Type {
+			case bson.TypeInt64:
+				secondaryID = val.Int64()
+			case bson.TypeInt32:
+				secondaryID = int64(val.Int32())
+			case bson.TypeDouble:
+				secondaryID = int64(val.Double())
+			}
+		case "target_id":
+			switch val.Type {
+			case bson.TypeInt64:
+				legacyTargetID = val.Int64()
+			case bson.TypeInt32:
+				legacyTargetID = int64(val.Int32())
+			case bson.TypeDouble:
+				legacyTargetID = int64(val.Double())
+			}
+		}
+	}
+	if secondaryID == 0 {
+		secondaryID = legacyTargetID
+	}
+	return state, secondaryID, hasState, nil
 }
 
-// MongoGetRelationState vérifie l'état de la relation dans le stockage à froid Mongo.
+// MongoGetRelationState vérifie l'état de la relation dans le stockage tiède MongoDB
+// en interrogeant l'index composite {primary_id: 1, secondary_id: 1}.
 func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) (int, error) {
 	if Relations == nil {
 		return 0, numan_error.NewAppError(
@@ -28,8 +74,8 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 
 	if Relations.DB != nil {
 		filter := bson.D{
-			{Key: "caller_id", Value: callerID},
-			{Key: "target_id", Value: targetID},
+			{Key: "primary_id", Value: callerID},
+			{Key: "secondary_id", Value: targetID},
 		}
 		opts := options.Find().
 			SetLimit(1).
@@ -64,8 +110,11 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 				numan_error.Errorf("relation between caller %d and target %d was not found in Warm Storage (L2)", callerID, targetID),
 			)
 		}
-		var doc relationStateDoc
-		if err := cursor.Decode(&doc); err != nil {
+		state, _, hasState, err := decodeRelationStateRaw(cursor.Current)
+		if err != nil || !hasState {
+			if err == nil {
+				err = numan_error.New("invalid 'state' format in MongoDB relations collection")
+			}
 			return 0, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
@@ -73,13 +122,13 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 				err,
 			)
 		}
-		return doc.State, nil
+		return state, nil
 	}
 
-	// Filtre strict sur l'appelant et la cible
+	// Filtre strict sur l'appelant et la cible (schéma auth.relations : primary_id / secondary_id)
 	filter := map[string]any{
-		"caller_id": callerID,
-		"target_id": targetID,
+		"primary_id":   callerID,
+		"secondary_id": targetID,
 	}
 
 	docs, err := Relations.GetPaginatedContext(ctx, filter, nil, 0, 1)
@@ -118,8 +167,8 @@ func MongoGetRelationState(ctx context.Context, callerID int64, targetID int64) 
 	)
 }
 
-// MongoGetRelationStatesBatch récupère en 1 seule requête MongoDB ($in) les états relationnels
-// de callerID vers un lot de targetIDs. Seules les relations trouvées en L2 figurent dans la map retournée.
+// MongoGetRelationStatesBatch récupère en 1 seule requête MongoDB ($in sur l'index {primary_id: 1, secondary_id: 1})
+// les états relationnels de callerID vers un lot de targetIDs. Seules les relations trouvées en L2 figurent dans la map retournée.
 func MongoGetRelationStatesBatch(ctx context.Context, callerID int64, targetIDs []int64) (map[int64]int, error) {
 	if Relations == nil {
 		return nil, numan_error.NewAppError(
@@ -135,10 +184,11 @@ func MongoGetRelationStatesBatch(ctx context.Context, callerID int64, targetIDs 
 
 	if Relations.DB != nil {
 		filter := bson.D{
-			{Key: "caller_id", Value: callerID},
-			{Key: "target_id", Value: bson.D{{Key: "$in", Value: targetIDs}}},
+			{Key: "primary_id", Value: callerID},
+			{Key: "secondary_id", Value: bson.D{{Key: "$in", Value: targetIDs}}},
 		}
 		opts := options.Find().SetProjection(bson.D{
+			{Key: "secondary_id", Value: 1},
 			{Key: "target_id", Value: 1},
 			{Key: "state", Value: 1},
 			{Key: "_id", Value: 0},
@@ -158,8 +208,22 @@ func MongoGetRelationStatesBatch(ctx context.Context, callerID int64, targetIDs 
 			}
 		}()
 
-		var docs []relationStateDoc
-		if err := cursor.All(ctx, &docs); err != nil {
+		out := make(map[int64]int, len(targetIDs))
+		for cursor.Next(ctx) {
+			state, tid, hasState, errDec := decodeRelationStateRaw(cursor.Current)
+			if errDec != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeDatabaseError,
+					"Impossible de lire les états de relation en lot.",
+					errDec,
+				)
+			}
+			if tid != 0 && hasState {
+				out[tid] = state
+			}
+		}
+		if err := cursor.Err(); err != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
@@ -167,16 +231,12 @@ func MongoGetRelationStatesBatch(ctx context.Context, callerID int64, targetIDs 
 				err,
 			)
 		}
-		out := make(map[int64]int, len(docs))
-		for _, d := range docs {
-			out[d.TargetID] = d.State
-		}
 		return out, nil
 	}
 
 	filter := map[string]any{
-		"caller_id": callerID,
-		"target_id": map[string]any{"$in": targetIDs},
+		"primary_id":   callerID,
+		"secondary_id": map[string]any{"$in": targetIDs},
 	}
 	docs, err := Relations.GetContext(ctx, filter, nil)
 	if err != nil {
@@ -185,13 +245,18 @@ func MongoGetRelationStatesBatch(ctx context.Context, callerID int64, targetIDs 
 	out := make(map[int64]int, len(docs))
 	for _, doc := range docs {
 		var tid int64
-		switch v := doc["target_id"].(type) {
-		case int64:
-			tid = v
-		case int32:
-			tid = int64(v)
-		case float64:
-			tid = int64(v)
+		for _, field := range [2]string{"secondary_id", "target_id"} {
+			switch v := doc[field].(type) {
+			case int64:
+				tid = v
+			case int32:
+				tid = int64(v)
+			case float64:
+				tid = int64(v)
+			}
+			if tid != 0 {
+				break
+			}
 		}
 		if tid == 0 {
 			continue

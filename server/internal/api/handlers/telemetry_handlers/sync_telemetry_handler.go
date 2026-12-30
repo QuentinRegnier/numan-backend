@@ -2,10 +2,11 @@ package telemetry_handlers
 
 import (
 	"bytes"
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
+	"strconv"
 	"sync"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/telemetry_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
@@ -16,15 +17,34 @@ import (
 )
 
 const (
-	telemetryJSONContentType = "application/json; charset=utf-8"
-	telemetryMaxPooledBufCap = 1 << 20 // 1 MiB
+	telemetryJSONContentType   = "application/json; charset=utf-8"
+	telemetryMaxPooledBufCap   = 1 << 20 // 1 MiB
+	telemetryMaxPooledEventCap = 256
 )
 
-var telemetryBufPool = sync.Pool{
-	New: func() any {
-		return bytes.NewBuffer(make([]byte, 0, 4096))
-	},
-}
+var (
+	telemetryKeyBytes = []byte(`"telemetry"`)
+
+	telemetryBufPool = sync.Pool{
+		New: func() any {
+			return bytes.NewBuffer(make([]byte, 0, 4096))
+		},
+	}
+
+	telemetryVecPool = sync.Pool{
+		New: func() any {
+			s := make([]float32, 0, variables.VectorDimTotal)
+			return &s
+		},
+	}
+
+	telemetryEventsPool = sync.Pool{
+		New: func() any {
+			s := make([]telemetry_models.TelemetryEvent, 0, 64)
+			return &s
+		},
+	}
+)
 
 func getTelemetryBuf() *bytes.Buffer {
 	buf := telemetryBufPool.Get().(*bytes.Buffer)
@@ -95,9 +115,7 @@ func SyncTelemetryHandler(c *gin.Context) {
 		return
 	}
 
-	// 2. PARSING DU PAYLOAD (buffer poolé + pré-allocation du vecteur 224 floats, sans réflexion validator Gin)
-	var input telemetry_models.SyncTelemetryPayload
-	input.Vector.Values = make([]float32, 0, variables.VectorDimTotal)
+	// 2. PARSING DU PAYLOAD (buffers et slices poolés, sans réflexion validator Gin)
 	if c.Request.Body == nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", nil))
 		return
@@ -108,7 +126,34 @@ func SyncTelemetryHandler(c *gin.Context) {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
 		return
 	}
-	err = json.Unmarshal(reqBuf.Bytes(), &input)
+
+	var input telemetry_models.SyncTelemetryPayload
+	vecPtr := telemetryVecPool.Get().(*[]float32)
+	*vecPtr = (*vecPtr)[:0]
+	input.Vector.Values = *vecPtr
+	defer func() {
+		if cap(input.Vector.Values) <= variables.VectorDimTotal*2 {
+			*vecPtr = input.Vector.Values[:0]
+			telemetryVecPool.Put(vecPtr)
+		}
+	}()
+
+	var eventsPtr *[]telemetry_models.TelemetryEvent
+	rawReq := reqBuf.Bytes()
+	if bytes.Contains(rawReq, telemetryKeyBytes) {
+		eventsPtr = telemetryEventsPool.Get().(*[]telemetry_models.TelemetryEvent)
+		*eventsPtr = (*eventsPtr)[:0]
+		input.Telemetry = *eventsPtr
+		defer func() {
+			if cap(input.Telemetry) <= telemetryMaxPooledEventCap {
+				clear(input.Telemetry)
+				*eventsPtr = input.Telemetry[:0]
+				telemetryEventsPool.Put(eventsPtr)
+			}
+		}()
+	}
+
+	err = json.Unmarshal(rawReq, &input)
 	putTelemetryBuf(reqBuf)
 	if err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide.", err))
@@ -129,6 +174,22 @@ func SyncTelemetryHandler(c *gin.Context) {
 	}
 	respBuf := getTelemetryBuf()
 	defer putTelemetryBuf(respBuf)
+	if output.ServerVector == nil && output.ServerTags == nil {
+		dst := respBuf.AvailableBuffer()
+		dst = append(dst, `{"status":`...)
+		dst = strconv.AppendQuote(dst, output.Status)
+		dst = append(dst, `,"need_update":`...)
+		dst = strconv.AppendBool(dst, output.NeedUpdate)
+		dst = append(dst, `,"server_vector":null,"server_tags":null,"server_trust_score":`...)
+		dst = strconv.AppendFloat(dst, output.ServerTrustScore, 'g', -1, 64)
+		dst = append(dst, `,"trust_tier":`...)
+		dst = strconv.AppendInt(dst, int64(output.TrustTier), 10)
+		dst = append(dst, `,"server_updated":`...)
+		dst = strconv.AppendInt(dst, output.ServerUpdated, 10)
+		dst = append(dst, '}')
+		c.Data(status, telemetryJSONContentType, dst)
+		return
+	}
 	if err := json.NewEncoder(respBuf).Encode(output); err != nil {
 		jsoncodec.WriteJSON(c, status, output)
 		return

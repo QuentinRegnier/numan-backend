@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/security_handlers"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
@@ -229,6 +231,24 @@ func TestRefreshMaster_ErrorContract(t *testing.T) {
 		assert.Equal(t, numan_error.CodeInvalidPayload, resp.Code)
 	})
 
+	t.Run("expired_timestamp_returns_401_CodeRequestExpired", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("trace_id", "trace-master-expired-ts")
+		c.Request = httptest.NewRequest(http.MethodPost, "/refresh/master", bytes.NewBufferString(`{"id_user":9999,"master_token":"missing-master-tok","username":"alice"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Request.Header.Set("X-Signature", "sig")
+		c.Request.Header.Set("X-Timestamp", "1700000000")
+
+		security_handlers.RefreshMaster(c)
+
+		require.Equal(t, http.StatusUnauthorized, w.Code)
+		var resp numan_error.PublicErrorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, numan_error.CodeRequestExpired, resp.Code)
+		assert.Equal(t, "trace-master-expired-ts", resp.TraceID)
+	})
+
 	t.Run("session_not_found_returns_403_CodeForbidden", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -236,7 +256,7 @@ func TestRefreshMaster_ErrorContract(t *testing.T) {
 		c.Request = httptest.NewRequest(http.MethodPost, "/refresh/master", bytes.NewBufferString(`{"id_user":9999,"master_token":"missing-master-tok","username":"alice"}`))
 		c.Request.Header.Set("Content-Type", "application/json")
 		c.Request.Header.Set("X-Signature", "sig")
-		c.Request.Header.Set("X-Timestamp", "1700000000")
+		c.Request.Header.Set("X-Timestamp", strconv.FormatInt(domain.TimeToSeconds(domain.NowTime()), 10))
 
 		security_handlers.RefreshMaster(c)
 

@@ -1,10 +1,10 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — saved_handlers
-  Date: 2026-12-24T16:48:13+01:00
+  Date: 2026-12-27T12:41:29+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkGetSavedPostsHandler              | POST /saved/get                |     1366 |       741176 |     0.7412 |      17915 |        152
-BenchmarkSavePostHandler                   | POST /saved/set                |     3188 |       373485 |     0.3735 |       8600 |         75
-BenchmarkUnsavePostHandler                 | DELETE /saved/delete           |     3034 |       372290 |     0.3723 |       8556 |         74
+BenchmarkGetSavedPostsHandler              | POST /saved/get                |      450 |       642462 |     0.6425 |      16629 |        150
+BenchmarkSavePostHandler                   | POST /saved/set                |      607 |       449262 |     0.4493 |       8608 |         75
+BenchmarkUnsavePostHandler                 | DELETE /saved/delete           |      756 |       381012 |     0.3810 |       8569 |         74
 ====================================================================================================

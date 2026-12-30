@@ -1,19 +1,19 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — conversation_handlers
-  Date: 2026-12-24T15:48:25+01:00
+  Date: 2026-12-28T03:04:46+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkAddMemberHandler                  | POST /group/user/set           |      598 |      1915095 |     1.9151 |      38528 |        598
-BenchmarkCreateCommunityHandler            | POST /conversation/community/set |     1870 |       650482 |     0.6505 |      16947 |        225
-BenchmarkCreateConversationHandler         | POST /conversation/set         |      658 |      2018570 |     2.0186 |      42691 |        680
-BenchmarkGetConversationsHandler           | POST /conversation/get         |     2685 |       437301 |     0.4373 |      11089 |         87
-BenchmarkGetUserConversationsHandler       | POST /conversation/user/get    |      882 |      1148769 |     1.1488 |      25120 |        310
-BenchmarkGetWatermarksHandler              | POST /conversation/watermarks/get |     5551 |       264901 |     0.2649 |       8058 |         48
-BenchmarkJoinGroupHandler                  | POST /group/join               |      674 |      2019427 |     2.0194 |      25796 |        467
-BenchmarkLeaveConversationHandler          | DELETE /conversation/delete    |     1206 |       970571 |     0.9706 |      12511 |        170
-BenchmarkPinConversationHandler            | POST /conversation/pin         |     1249 |       913239 |     0.9132 |      19387 |        214
-BenchmarkSuggestContactsHandler            | POST /conversation/suggest     |     3534 |       320971 |     0.3210 |       8385 |         68
-BenchmarkUnpinConversationHandler          | DELETE /conversation/unpin     |     2556 |       459544 |     0.4595 |      10439 |        110
-BenchmarkUpdateConversationHandler         | PUT /conversation/update       |     1738 |       678867 |     0.6789 |      14571 |        175
+BenchmarkAddMemberHandler                  | POST /group/user/set           |      165 |      1633994 |     1.6340 |      36689 |        532
+BenchmarkCreateCommunityHandler            | POST /conversation/community/set |      412 |       833634 |     0.8336 |      16033 |        199
+BenchmarkCreateConversationHandler         | POST /conversation/set         |      195 |      1460540 |     1.4605 |      38752 |        515
+BenchmarkGetConversationsHandler           | POST /conversation/get         |      655 |       484921 |     0.4849 |      12482 |        138
+BenchmarkGetUserConversationsHandler       | POST /conversation/user/get    |      235 |      1198016 |     1.1980 |      20535 |        223
+BenchmarkGetWatermarksHandler              | POST /conversation/watermarks/get |      854 |       368921 |     0.3689 |       8536 |         73
+BenchmarkJoinGroupHandler                  | POST /group/join               |      416 |       690810 |     0.6908 |      15459 |        212
+BenchmarkLeaveConversationHandler          | DELETE /conversation/delete    |     1028 |       287765 |     0.2878 |      13834 |        144
+BenchmarkPinConversationHandler            | POST /conversation/pin         |      253 |      1032243 |     1.0322 |      19453 |        239
+BenchmarkSuggestContactsHandler            | POST /conversation/suggest     |     2323 |       113642 |     0.1136 |       8109 |         59
+BenchmarkUnpinConversationHandler          | DELETE /conversation/unpin     |      460 |       630691 |     0.6307 |      10906 |        135
+BenchmarkUpdateConversationHandler         | PUT /conversation/update       |     1112 |       374584 |     0.3746 |      13626 |        131
 ====================================================================================================

@@ -11,6 +11,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/notification_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -95,7 +96,18 @@ func ToggleFollow(ctx context.Context, callerID int64, input relation_models.Rel
 		return errQueue
 	}
 
-	// ── ÉTAPE 6 : DISTRIBUTION DES NOTIFICATIONS ────────────────────────────
+	// ── ÉTAPE 6 : SYNCHRONISATION LIVE MULTI-APPAREILS & NOTIFICATIONS ──────
+	wsPayload := map[string]any{
+		"primary_id":   callerID,
+		"secondary_id": input.TargetID,
+		"state":        newRelationState,
+		"action":       input.Action,
+		"updated_at":   nowMs,
+	}
+	if errWS := realtime_service.DistributeToUsers(ctx, variables.NotificationRelationUpdated, wsPayload, []int64{callerID, input.TargetID}); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).TargetUserID(input.TargetID).Msg("follow_ws_distribute_failed")
+	}
+
 	if newRelationState == variables.RelationStateFollow && currentRelationState == variables.RelationStateNone {
 		go func() {
 			backgroundCtx := numan_log.DetachContext(ctx)

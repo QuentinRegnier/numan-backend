@@ -73,3 +73,89 @@ func MongoGetConversation(ctx context.Context, convID int64) (conversation_model
 
 	return conv, nil
 }
+
+// MongoGetConversationsBatch récupère un lot de conversations en 1 requête MongoDB ($in) depuis L2.
+func MongoGetConversationsBatch(ctx context.Context, convIDs []int64) (map[int64]conversation_models.ConversationPayload, error) {
+	if len(convIDs) == 0 {
+		return map[int64]conversation_models.ConversationPayload{}, nil
+	}
+	if len(convIDs) == 1 {
+		c, err := MongoGetConversation(ctx, convIDs[0])
+		if err != nil {
+			if appErr, ok := numan_error.AsAppError(err); ok && appErr.HTTPStatus == http.StatusNotFound {
+				return map[int64]conversation_models.ConversationPayload{}, nil
+			}
+			return nil, err
+		}
+		return map[int64]conversation_models.ConversationPayload{c.ID: c}, nil
+	}
+
+	if Conversations == nil {
+		return nil, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Le service de base de données est momentanément indisponible.",
+			numan_error.New("MongoDB collection 'Conversations' is not initialized"),
+		)
+	}
+
+	out := make(map[int64]conversation_models.ConversationPayload, len(convIDs))
+
+	if Conversations.DB != nil {
+		reqCtx, cancel := contextWithDefaultTimeout(ctx)
+		defer cancel()
+
+		filter := bson.D{{Key: "id", Value: bson.D{{Key: "$in", Value: convIDs}}}}
+		cur, err := Conversations.DB.Collection(Conversations.Name).Find(reqCtx, filter)
+		if err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de charger les données des conversations en lot.",
+				err,
+			)
+		}
+		defer func() { _ = cur.Close(reqCtx) }()
+
+		for cur.Next(reqCtx) {
+			var conv conversation_models.ConversationPayload
+			if errDec := cur.Decode(&conv); errDec != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeDatabaseError,
+					"Impossible de décoder les données de la conversation.",
+					errDec,
+				)
+			}
+			out[conv.ID] = conv
+		}
+		if errCur := cur.Err(); errCur != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible d'itérer sur les conversations en lot.",
+				errCur,
+			)
+		}
+		return out, nil
+	}
+
+	filter := map[string]any{"id": map[string]any{"$in": convIDs}}
+	docs, err := Conversations.GetContext(ctx, filter, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range docs {
+		var conv conversation_models.ConversationPayload
+		if errConv := pkg.ToStruct(doc, &conv); errConv != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de charger les données de la conversation.",
+				errConv,
+			)
+		}
+		out[conv.ID] = conv
+	}
+	return out, nil
+}

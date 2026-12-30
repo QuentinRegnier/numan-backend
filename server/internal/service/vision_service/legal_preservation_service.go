@@ -9,9 +9,11 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/compliance_models"
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/vision_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -22,6 +24,14 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 	miniogo "github.com/minio/minio-go/v7"
 )
+
+const legalPreserveMaxConcurrency = 8
+
+var legalVaultCopyBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 64*1024))
+	},
+}
 
 func resolveLegalVaultBucket() string {
 	bucket := strings.TrimSpace(os.Getenv("MINIO_LEGAL_VAULT_BUCKET"))
@@ -76,43 +86,145 @@ func PreserveVisualMatchesInLegalVaultService(
 
 	hotBucket := resolvePrivateBucket()
 	vaultBucket := resolveLegalVaultBucket()
-	items := make([]vision_models.PreservedMediaEvidence, 0, len(input.MediaIDs))
-	vaultPaths := make([]string, 0, len(input.MediaIDs))
-	lcenCountByOwner := make(map[int64]int)
+	n := len(input.MediaIDs)
+	workers := legalPreserveMaxConcurrency
+	if n < workers {
+		workers = n
+	}
 
-	for _, mediaID := range input.MediaIDs {
-		m, errM := postgres.FuncGetMedia(ctx, mediaID)
-		if errM != nil {
-			numan_log.Warn(ctx).Err(errM).MediaID(mediaID).Int64("search_id", searchID).Msg("visual_legal_preserve_media_load_failed")
+	// 2a. Chargement parallèle borné des métadonnées médias (ordre d'entrée préservé)
+	loadedMedias := make([]media_models.MediaPayload, n)
+	loadedOK := make([]bool, n)
+	if workers <= 1 {
+		for i, mediaID := range input.MediaIDs {
+			if m, errM := postgres.FuncGetMedia(ctx, mediaID); errM != nil {
+				numan_log.Warn(ctx).Err(errM).MediaID(mediaID).Int64("search_id", searchID).Msg("visual_legal_preserve_media_load_failed")
+			} else {
+				loadedMedias[i] = m
+				loadedOK[i] = true
+			}
+		}
+	} else {
+		sem := make(chan struct{}, workers)
+		var wg sync.WaitGroup
+		for i, mediaID := range input.MediaIDs {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int, mid int64) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				if m, errM := postgres.FuncGetMedia(ctx, mid); errM != nil {
+					numan_log.Warn(ctx).Err(errM).MediaID(mid).Int64("search_id", searchID).Msg("visual_legal_preserve_media_load_failed")
+				} else {
+					loadedMedias[idx] = m
+					loadedOK[idx] = true
+				}
+			}(i, mediaID)
+		}
+		wg.Wait()
+	}
+
+	// 2b. Déduplication des blob_id et owner_id pour éliminer les lectures SQL redondantes
+	uniqueBlobIDs := make([]int64, 0, n)
+	seenBlobs := make(map[int64]struct{}, n)
+	uniqueOwnerIDs := make([]int64, 0, n)
+	seenOwners := make(map[int64]struct{}, n)
+	for i := range loadedMedias {
+		if !loadedOK[i] {
 			continue
 		}
+		if bID := loadedMedias[i].BlobID; bID > 0 {
+			if _, ok := seenBlobs[bID]; !ok {
+				seenBlobs[bID] = struct{}{}
+				uniqueBlobIDs = append(uniqueBlobIDs, bID)
+			}
+		}
+		if input.IncludeLCENLogs && loadedMedias[i].OwnerID > 0 {
+			if _, ok := seenOwners[loadedMedias[i].OwnerID]; !ok {
+				seenOwners[loadedMedias[i].OwnerID] = struct{}{}
+				uniqueOwnerIDs = append(uniqueOwnerIDs, loadedMedias[i].OwnerID)
+			}
+		}
+	}
 
+	// 2c. Chargement parallèle dédupliqué des SHA-256 blobs + comptes LCEN
+	blobSHA := make(map[int64]string, len(uniqueBlobIDs))
+	lcenCountByOwner := make(map[int64]int, len(uniqueOwnerIDs))
+	var muMeta sync.Mutex
+	var wgMeta sync.WaitGroup
+	semMeta := make(chan struct{}, legalPreserveMaxConcurrency)
+
+	for _, bID := range uniqueBlobIDs {
+		wgMeta.Add(1)
+		semMeta <- struct{}{}
+		go func(id int64) {
+			defer wgMeta.Done()
+			defer func() { <-semMeta }()
+			if blob, errB := postgres.FuncGetMediaBlobByID(ctx, id); errB == nil && blob.SHA256 != "" {
+				muMeta.Lock()
+				blobSHA[id] = blob.SHA256
+				muMeta.Unlock()
+			}
+		}(bID)
+	}
+	for _, oID := range uniqueOwnerIDs {
+		wgMeta.Add(1)
+		semMeta <- struct{}{}
+		go func(id int64) {
+			defer wgMeta.Done()
+			defer func() { <-semMeta }()
+			if logs, errL := postgres.FuncQueryLCENActivityLogs(ctx, id, 0, 0, 500); errL == nil {
+				muMeta.Lock()
+				lcenCountByOwner[id] = len(logs)
+				muMeta.Unlock()
+			}
+		}(oID)
+	}
+	wgMeta.Wait()
+
+	// 2d. Copie isolée minio-hot -> minio-legal-vault en parallèle borné (buffers poolés)
+	vaultPathsByIdx := make([]string, n)
+	if minio.MinioClient != nil && minio.MinioLegalVaultClient != nil {
+		var wgCopy sync.WaitGroup
+		semCopy := make(chan struct{}, legalPreserveMaxConcurrency)
+		for i := range loadedMedias {
+			if !loadedOK[i] {
+				continue
+			}
+			m := loadedMedias[i]
+			sha := blobSHA[m.BlobID]
+			wgCopy.Add(1)
+			semCopy <- struct{}{}
+			go func(idx int, mid int64, sPath, shaHex string) {
+				defer wgCopy.Done()
+				defer func() { <-semCopy }()
+				vaultPathsByIdx[idx] = copyMediaToLegalVaultBestEffort(ctx, hotBucket, vaultBucket, holdID, mid, sPath, shaHex)
+			}(i, m.ID, m.StoragePath, sha)
+		}
+		wgCopy.Wait()
+	}
+
+	// 2e. Assemblage déterministe dans l'ordre exact d'entrée
+	items := make([]vision_models.PreservedMediaEvidence, 0, n)
+	vaultPaths := make([]string, 0, n)
+	for i := range loadedMedias {
+		if !loadedOK[i] {
+			continue
+		}
+		m := loadedMedias[i]
 		ev := vision_models.PreservedMediaEvidence{
 			MediaID: m.ID,
 			BlobID:  m.BlobID,
 			OwnerID: m.OwnerID,
+			SHA256:  blobSHA[m.BlobID],
 		}
-		if m.BlobID > 0 {
-			if blob, errB := postgres.FuncGetMediaBlobByID(ctx, m.BlobID); errB == nil {
-				ev.SHA256 = blob.SHA256
-			}
-		}
-
-		// Copie isolée minio-hot -> minio-legal-vault
-		if vp := copyMediaToLegalVaultBestEffort(ctx, hotBucket, vaultBucket, holdID, m.ID, m.StoragePath, ev.SHA256); vp != "" {
+		if vp := vaultPathsByIdx[i]; vp != "" {
 			ev.VaultPath = vp
 			vaultPaths = append(vaultPaths, vp)
 		}
-
 		if input.IncludeLCENLogs && m.OwnerID > 0 {
-			if cnt, cached := lcenCountByOwner[m.OwnerID]; cached {
-				ev.LCENLogsCount = cnt
-			} else if logs, errL := postgres.FuncQueryLCENActivityLogs(ctx, m.OwnerID, 0, 0, 500); errL == nil {
-				lcenCountByOwner[m.OwnerID] = len(logs)
-				ev.LCENLogsCount = len(logs)
-			}
+			ev.LCENLogsCount = lcenCountByOwner[m.OwnerID]
 		}
-
 		items = append(items, ev)
 	}
 
@@ -185,12 +297,21 @@ func copyMediaToLegalVaultBestEffort(ctx context.Context, hotBucket, vaultBucket
 		numan_log.Warn(ctx).Err(errGet).Dep(numan_log.DepMinIO).MediaID(mediaID).Str("path", cleanPath).Msg("visual_legal_vault_hot_get_failed")
 		return ""
 	}
-	data, errRead := io.ReadAll(io.LimitReader(obj, maxBackfillBlobBytes))
+	buf := legalVaultCopyBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 4<<20 {
+			buf.Reset()
+			legalVaultCopyBufPool.Put(buf)
+		}
+	}()
+	_, errRead := io.Copy(buf, io.LimitReader(obj, maxBackfillBlobBytes))
 	_ = obj.Close()
-	if errRead != nil || len(data) == 0 {
+	if errRead != nil || buf.Len() == 0 {
 		numan_log.Warn(ctx).Err(errRead).Dep(numan_log.DepMinIO).MediaID(mediaID).Str("path", cleanPath).Msg("visual_legal_vault_hot_read_failed")
 		return ""
 	}
+	data := buf.Bytes()
 
 	ext := strings.TrimPrefix(strings.ToLower(path.Ext(cleanPath)), ".")
 	if ext == "" {

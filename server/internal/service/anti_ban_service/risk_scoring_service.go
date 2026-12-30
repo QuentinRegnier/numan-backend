@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -63,54 +64,92 @@ func EvaluateSignupRisk(
 	if effectiveIP == "" {
 		effectiveIP = compliance_models.NormalizeClientIP(ipAddress)
 	}
+	res, _ := EvaluateSignupRiskStrict(
+		ctx,
+		candidateUserID,
+		effectiveIP,
+		meta.UserAgentHash,
+		input.Platform,
+		input.HardwareIDHash,
+		input.DeviceInfo,
+		attRes.Verified,
+	)
+	return res
+}
+
+// EvaluateSignupRiskStrict exécute l'évaluation complète anti-ban-evasion (NL-6) en distinguant
+// explicitement une erreur technique transitoire (ex: Redis Core indisponible/timeout -> erreur non-nulle,
+// le worker passe la ligne en état `failed` retryable) d'une décision métier (`approved` / `rejected`).
+// Une erreur technique n'est JAMAIS interprétée comme une validation.
+func EvaluateSignupRiskStrict(
+	ctx context.Context,
+	candidateUserID int64,
+	ipAddress string,
+	userAgentHash string,
+	platformRaw string,
+	hardwareIDHash string,
+	deviceInfo map[string]any,
+	attVerified bool,
+) (SignupRiskAssessment, error) {
+	effectiveIP := compliance_models.NormalizeClientIP(ipAddress)
 	subnet := ExtractSubnetPrefix(effectiveIP)
 	assessment := SignupRiskAssessment{
 		SubnetPrefix: subnet,
 	}
 
-	memberID := fmt.Sprintf("%d:%d", candidateUserID, domain.NowMillis())
+	var memberBuf [48]byte
+	b := strconv.AppendInt(memberBuf[:0], candidateUserID, 10)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, domain.NowMillis(), 10)
+	memberID := string(b)
 
-	// Signal 1 : Vélocité d'inscription par sous-réseau (/24 IPv4 ou /48 IPv6)
-	if subnet != "" {
-		count, err := cache_service.RecordAndCountSignupVelocity(ctx, "subnet:"+subnet, memberID, variables.SignupVelocityWindow)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("signup_risk_subnet_velocity_failed")
-		} else if count >= int64(variables.SignupVelocitySubnetThreshold) {
-			assessment.RiskScore += variables.SignupRiskScoreSubnetVelocity
-			assessment.Signals = append(assessment.Signals, "high_subnet_velocity")
+	// Signaux 1, 2 & 3 en 1 seul pipeline Redis Core (vélocité sous-réseau + ban récent sous-réseau + vélocité UA)
+	if subnet != "" || userAgentHash != "" {
+		riskRedis := cache_service.EvaluateSignupRiskRedis(ctx, subnet, userAgentHash, memberID, variables.SignupVelocityWindow)
+
+		if subnet != "" {
+			if riskRedis.SubnetErr != nil {
+				numan_log.Warn(ctx).Err(riskRedis.SubnetErr).Dep(numan_log.DepRedis).Msg("signup_risk_subnet_velocity_failed")
+				return assessment, fmt.Errorf("signup risk subnet velocity redis error: %w", riskRedis.SubnetErr)
+			}
+			if riskRedis.SubnetCount >= int64(variables.SignupVelocitySubnetThreshold) {
+				assessment.RiskScore += variables.SignupRiskScoreSubnetVelocity
+				assessment.Signals = append(assessment.Signals, "high_subnet_velocity")
+			}
+
+			// Signal 2 : Corrélation avec un Hard Ban récent sur le même sous-réseau (signal faible uniquement)
+			if riskRedis.RecentBanSubnet {
+				assessment.RiskScore += variables.SignupRiskScoreRecentBanSubnet
+				assessment.Signals = append(assessment.Signals, "recent_hard_ban_same_subnet")
+			}
 		}
 
-		// Signal 2 : Corrélation avec un Hard Ban récent sur le même sous-réseau (signal faible uniquement)
-		if cache_service.HasRecentBanOnSubnet(ctx, subnet) {
-			assessment.RiskScore += variables.SignupRiskScoreRecentBanSubnet
-			assessment.Signals = append(assessment.Signals, "recent_hard_ban_same_subnet")
-		}
-	}
-
-	// Signal 3 : Vélocité d'inscription par UserAgentHash (ClientMetaMiddleware)
-	if meta.UserAgentHash != "" {
-		count, err := cache_service.RecordAndCountSignupVelocity(ctx, "ua:"+meta.UserAgentHash, memberID, variables.SignupVelocityWindow)
-		if err != nil {
-			numan_log.Warn(ctx).Err(err).Dep(numan_log.DepRedis).Msg("signup_risk_ua_velocity_failed")
-		} else if count >= int64(variables.SignupVelocityUAHashThreshold) {
-			assessment.RiskScore += variables.SignupRiskScoreUAHashVelocity
-			assessment.Signals = append(assessment.Signals, "high_ua_velocity")
+		// Signal 3 : Vélocité d'inscription par UserAgentHash (ClientMetaMiddleware)
+		if userAgentHash != "" {
+			if riskRedis.UAErr != nil {
+				numan_log.Warn(ctx).Err(riskRedis.UAErr).Dep(numan_log.DepRedis).Msg("signup_risk_ua_velocity_failed")
+				return assessment, fmt.Errorf("signup risk ua velocity redis error: %w", riskRedis.UAErr)
+			}
+			if riskRedis.UACount >= int64(variables.SignupVelocityUAHashThreshold) {
+				assessment.RiskScore += variables.SignupRiskScoreUAHashVelocity
+				assessment.Signals = append(assessment.Signals, "high_ua_velocity")
+			}
 		}
 	}
 
 	// Signal 4 : Marqueurs d'environnement suspect dans DeviceInfo (émulateur, root, jailbreak)
-	if hasSuspiciousDeviceMarkers(input.DeviceInfo) {
+	if hasSuspiciousDeviceMarkers(deviceInfo) {
 		assessment.RiskScore += variables.SignupRiskScoreSuspiciousDevice
 		assessment.Signals = append(assessment.Signals, "suspicious_device_environment")
 	}
 
 	// Signal 5 : Absence d'attestation sur plateforme mobile déclarée (en mode observation)
 	// ou inscription Web dépourvue d'identifiant matériel persistant (signal faible non bloquant seul)
-	platform := strings.ToLower(strings.TrimSpace(input.Platform))
-	if (platform == variables.PlatformIOS || platform == variables.PlatformAndroid) && !attRes.Verified {
+	platform := strings.ToLower(strings.TrimSpace(platformRaw))
+	if (platform == variables.PlatformIOS || platform == variables.PlatformAndroid) && !attVerified {
 		assessment.RiskScore += variables.SignupRiskScoreMissingAttestation
 		assessment.Signals = append(assessment.Signals, "unverified_mobile_attestation")
-	} else if platform == variables.PlatformWeb && strings.TrimSpace(input.HardwareIDHash) == "" {
+	} else if platform == variables.PlatformWeb && strings.TrimSpace(hardwareIDHash) == "" {
 		assessment.RiskScore += variables.SignupRiskScoreWebNoHardwareAttest
 		assessment.Signals = append(assessment.Signals, "web_ephemeral_device_id")
 	}
@@ -119,7 +158,7 @@ func EvaluateSignupRisk(
 		assessment.ShouldSilentQuarantine = true
 	}
 
-	return assessment
+	return assessment, nil
 }
 
 // RaiseModerationEvasionAlert crée un ticket prioritaire dans la file d'administration

@@ -5,17 +5,18 @@ import (
 	"crypto/hmac"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
-	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/lite_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/media_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/user_settings_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/cuckoo"
+	pgInfra "github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
@@ -33,6 +34,12 @@ func loadUserByIDCascade(ctx context.Context, userID int64) (auth_models.UserPay
 	return cache_service.GetUserAuthCascade(ctx, userID)
 }
 
+func normalizeTwoFactorUserSettings(s *user_settings_models.UserSettingsPayload) {
+	if s.Privacy.PostVisibilityDefault < variables.PostVisibilityAll || s.Privacy.PostVisibilityDefault > variables.PostVisibilityFriend {
+		s.Privacy.PostVisibilityDefault = variables.PostVisibilityFriend
+	}
+}
+
 // finalizeLoginSession crée ou met à jour la session appareil après validation 2FA au Login.
 func finalizeLoginSession(
 	ctx context.Context,
@@ -40,41 +47,193 @@ func finalizeLoginSession(
 	input auth_models.LoginInput,
 	ipAddresses []string,
 ) (two_factor_models.VerifyTwoFactorOutput, error) {
+	prefetch := cache_service.PrefetchLoginL1(ctx, userPayload.ID, input.FirebaseInstallationID)
+	prefetch.User = userPayload
+	prefetch.HasUser = true
+	return finalizeLoginFromPrefetch(ctx, userPayload.ID, input, ipAddresses, prefetch)
+}
+
+// finalizeLoginFromPrefetch finalise la connexion 2FA à partir du préchargement L1 en 1 RTT,
+// parallélise les éventuels fallbacks L2/L3 indépendants (User, Session, UserSettings) et
+// regroupe toutes les écritures L1 + Write-Behind dans un unique pipeline final.
+func finalizeLoginFromPrefetch(
+	ctx context.Context,
+	userID int64,
+	input auth_models.LoginInput,
+	ipAddresses []string,
+	prefetch cache_service.TwoFactorLoginPrefetch,
+) (two_factor_models.VerifyTwoFactorOutput, error) {
+	if userID <= 0 {
+		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "L'identifiant utilisateur est invalide.", nil)
+	}
+	// NL-10 : Re-vérification fail-closed avant finalisation d'une session 2FA en cours (Email/TOTP/Passkey)
+	if errBlock := cache_service.CheckUserBlockedFailClosed(ctx, userID); errBlock != nil {
+		return two_factor_models.VerifyTwoFactorOutput{}, errBlock
+	}
+	if prefetch.HasUser && (prefetch.User.Banned || prefetch.User.Desactivated) {
+		return two_factor_models.VerifyTwoFactorOutput{}, numan_error.NewForbidden(numan_error.CodeUserBanned, "Ce compte est bloqué ou désactivé.", nil)
+	}
+
 	currentTime := domain.NowTime()
-	isNewSession := false
 	deviceFirebaseID := input.FirebaseInstallationID
 
-	sessionPayload, errL1 := cache_service.LoadSessionFromCache(ctx, userPayload.ID, deviceFirebaseID, "")
-	if errL1 != nil {
-		if appErr, ok := numan_error.AsAppError(errL1); !ok || appErr.Code != numan_error.CodeNotFound {
-			numan_log.Warn(ctx).Err(errL1).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_session_l1_load_failed")
-		}
+	userPayload := prefetch.User
+	sessionPayload := prefetch.Session
+	settingsPayload := prefetch.Settings
+	hasTimeline := prefetch.HasTimeline
+
+	var (
+		userErr          error
+		sessionErr       error
+		healUserAuth     bool
+		userFromPG       bool
+		haveSettings     bool
+		healUserSettings bool
+		settingsFromPG   bool
+	)
+
+	if !prefetch.HasUserLite && prefetch.HasSettings {
+		normalizeTwoFactorUserSettings(&settingsPayload)
+		haveSettings = true
 	}
 
-	if sessionPayload.ID == 0 {
-		var errL2 error
-		sessionPayload, errL2 = mongo.MongoLoadSession(ctx, userPayload.ID, deviceFirebaseID, "", "")
+	needUser := !prefetch.HasUser
+	needSession := !prefetch.HasSession
+	needSettings := !prefetch.HasUserLite && !prefetch.HasSettings
+	needTimelineCheck := !prefetch.TimelineChecked
+
+	fetchUser := func() {
+		u, errMongo := mongo.MongoLoadUser(ctx, userID, "", "", "")
+		if errMongo == nil && u.ID != 0 {
+			userPayload = u
+			healUserAuth = true
+			return
+		}
+		if errMongo != nil {
+			if appErr, ok := numan_error.AsAppError(errMongo); !ok || appErr.Code != numan_error.CodeNotFound {
+				numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).Entity("user", userID).Msg("user_auth_l2_load_failed")
+			}
+		}
+		u, errPg := postgresgo.FuncLoadUser(ctx, userID, "", "", "")
+		if errPg != nil {
+			userErr = errPg
+			return
+		}
+		if u.ID == 0 {
+			userErr = numan_error.NewNotFound(numan_error.CodeNotFound, "Utilisateur introuvable.", nil)
+			return
+		}
+		userPayload = u
+		healUserAuth = true
+		userFromPG = true
+	}
+
+	fetchSession := func() {
+		s, errL2 := mongo.MongoLoadSession(ctx, userID, deviceFirebaseID, "", "")
 		if errL2 != nil {
 			if appErr, ok := numan_error.AsAppError(errL2); !ok || appErr.Code != numan_error.CodeNotFound {
-				numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_session_l2_load_failed")
+				numan_log.Warn(ctx).Err(errL2).Dep(numan_log.DepMongo).Int64(numan_log.LogKeyUserID, userID).Msg("two_factor_session_l2_load_failed")
 			}
 		}
-		if sessionPayload.ID == 0 {
-			var errPg error
-			sessionPayload, errPg = postgresgo.FuncLoadSession(ctx, -1, userPayload.ID, deviceFirebaseID, "")
-			if errPg != nil {
-				// Error already wrapped by FuncLoadSession; propagate it without wrapping again.
-				return two_factor_models.VerifyTwoFactorOutput{}, errPg
-			}
-			// Pas d'EnqueueDB TargetMongo redondant ici : la session est enfilée avec TargetAll à la fin de finalizeLoginSession.
+		if s.ID != 0 {
+			sessionPayload = s
+			return
 		}
-		if sessionPayload.ID != 0 {
-			if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
-				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Action(numan_log.ActionHydrate).Msg("two_factor_session_l1_heal_failed")
-			}
+		s, errPg := postgresgo.FuncLoadSession(ctx, -1, userID, deviceFirebaseID, "")
+		if errPg != nil {
+			sessionErr = errPg
+			return
 		}
+		sessionPayload = s
 	}
 
+	fetchSettings := func() {
+		if !prefetch.SettingsChecked {
+			s, errSet := object_cache_service.GetUserSettingsCascade(ctx, userID)
+			if errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Int64(numan_log.LogKeyUserID, userID).Msg("two_factor_settings_speed_cache_read_failed")
+				return
+			}
+			if s.ID != 0 {
+				settingsPayload = s
+				haveSettings = true
+			}
+			return
+		}
+
+		// L1 UserSettings déjà vérifié lors du prefetch 1 RTT (miss confirmé) : cascade directe L2 -> L3.
+		if s, found, errMongo := mongo.MongoGetUserSettings(ctx, userID); errMongo != nil {
+			numan_log.Warn(ctx).Err(errMongo).Dep(numan_log.DepMongo).TargetUserID(userID).Msg("user_settings_l2_read_failed")
+		} else if found && s.ID != 0 {
+			normalizeTwoFactorUserSettings(&s)
+			settingsPayload = s
+			haveSettings = true
+			healUserSettings = true
+			return
+		}
+
+		s, errPg := postgresgo.FuncLoadUserSettings(ctx, userID)
+		if errPg != nil {
+			numan_log.Warn(ctx).Err(errPg).Int64(numan_log.LogKeyUserID, userID).Msg("two_factor_settings_speed_cache_read_failed")
+			return
+		}
+		if s.ID != 0 {
+			normalizeTwoFactorUserSettings(&s)
+			settingsPayload = s
+			haveSettings = true
+			healUserSettings = true
+			settingsFromPG = true
+			return
+		}
+		numan_log.Warn(ctx).Err(numan_error.NewNotFound(numan_error.CodeNotFound, "Paramètres utilisateur introuvables.", nil)).Int64(numan_log.LogKeyUserID, userID).Msg("two_factor_settings_speed_cache_read_failed")
+	}
+
+	checkTimeline := func() {
+		exists, errTl := redis.UserTimeline.ExistsInt64(ctx, userID)
+		hasTimeline = errTl == nil && exists
+	}
+
+	var tasksBuf [4]func()
+	tasks := tasksBuf[:0]
+	if needUser {
+		tasks = append(tasks, fetchUser)
+	}
+	if needSession {
+		tasks = append(tasks, fetchSession)
+	}
+	if needSettings {
+		tasks = append(tasks, fetchSettings)
+	}
+	if needTimelineCheck {
+		tasks = append(tasks, checkTimeline)
+	}
+
+	if len(tasks) == 1 {
+		tasks[0]()
+	} else if len(tasks) > 1 {
+		var wg sync.WaitGroup
+		wg.Add(len(tasks) - 1)
+		for i := 1; i < len(tasks); i++ {
+			fn := tasks[i]
+			go func() {
+				defer wg.Done()
+				fn()
+			}()
+		}
+		tasks[0]()
+		wg.Wait()
+	}
+
+	if userErr != nil {
+		// Error already wrapped by FuncLoadUser / GetUserAuthCascade; propagate it without wrapping again.
+		return two_factor_models.VerifyTwoFactorOutput{}, userErr
+	}
+	if sessionErr != nil {
+		// Error already wrapped by FuncLoadSession; propagate it without wrapping again.
+		return two_factor_models.VerifyTwoFactorOutput{}, sessionErr
+	}
+
+	isNewSession := false
 	if sessionPayload.ID != 0 {
 		sessionPayload.DeviceInfo = input.DeviceInfo
 		if len(ipAddresses) > 0 && !pkg.Exists(sessionPayload.IPHistory, ipAddresses[0]) {
@@ -124,34 +283,51 @@ func finalizeLoginSession(
 		return two_factor_models.VerifyTwoFactorOutput{}, err
 	}
 
-	if errSet := cache_service.SetSessionInCache(ctx, sessionPayload); errSet != nil {
-		numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("two_factor_session_cache_set_failed")
-	}
-
-	timelineKey := "profile:posts:zset:" + strconv.FormatInt(userPayload.ID, 10)
-	if timelineExists, errTimeline := redis.Exists(ctx, timelineKey); errTimeline != nil || !timelineExists {
-		if errMark := cache_service.MarkUserTimelineEmpty(ctx, userPayload.ID); errMark != nil {
-			numan_log.Warn(ctx).Err(errMark).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_timeline_init_failed")
-		}
-	}
-
-	var liteUser lite_models.UserLiteRequest
-	if errSpeed := redis.UsersLite.GetObject(ctx, userPayload.ID, &liteUser); errSpeed != nil {
-		settingsPayload, errSet := object_cache_service.GetUserSettingsCascade(ctx, userPayload.ID)
-		if errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_settings_speed_cache_read_failed")
-		} else if errAdd := cache_service.AddUserToSpeedCache(ctx, userPayload, settingsPayload); errAdd != nil {
-			numan_log.Warn(ctx).Err(errAdd).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, userPayload.ID).Msg("two_factor_user_speed_cache_add_failed")
-		}
-	}
-
 	dbAction := redis.ActionUpdate
 	if isNewSession {
 		dbAction = redis.ActionCreate
 	}
-	if errQueue := redis.EnqueueDB(ctx, sessionPayload.ID, userPayload.ID, redis.EntitySession, dbAction, sessionPayload, redis.TargetAll); errQueue != nil {
-		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).SessionID(sessionPayload.ID).Msg("two_factor_login_session_enqueue_failed")
+
+	var enqueueBuf [3]redis.EnqueueItem
+	enqueueItems := append(enqueueBuf[:0], redis.EnqueueItem{
+		ID:           sessionPayload.ID,
+		PartitionKey: userPayload.ID,
+		Entity:       redis.EntitySession,
+		Action:       dbAction,
+		Data:         sessionPayload,
+		Target:       redis.TargetAll,
+	})
+	if userFromPG {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           userPayload.ID,
+			PartitionKey: 0,
+			Entity:       redis.EntityUser,
+			Action:       redis.ActionUpdate,
+			Data:         userPayload,
+			Target:       redis.TargetMongo,
+		})
 	}
+	if settingsFromPG {
+		enqueueItems = append(enqueueItems, redis.EnqueueItem{
+			ID:           settingsPayload.ID,
+			PartitionKey: settingsPayload.UserID,
+			Entity:       redis.EntityUserSettings,
+			Action:       redis.ActionUpdate,
+			Data:         settingsPayload,
+			Target:       redis.TargetMongo,
+		})
+	}
+
+	cache_service.CommitLoginCacheAndQueue(ctx, cache_service.LoginCommitParams{
+		User:              userPayload,
+		Session:           sessionPayload,
+		Settings:          settingsPayload,
+		HealUserAuth:      healUserAuth,
+		WriteSpeedCache:   !prefetch.HasUserLite && haveSettings,
+		HealUserSettings:  healUserSettings,
+		MarkTimelineEmpty: !hasTimeline,
+		EnqueueItems:      enqueueItems,
+	})
 
 	return two_factor_models.VerifyTwoFactorOutput{
 		Flow:        "login",
@@ -326,6 +502,28 @@ func finalizeSignupAfterTwoFactor(
 	}
 	if errQueue := redis.EnqueueDBBatch(ctx, enqueueItems); errQueue != nil {
 		numan_log.Error(ctx).Err(errQueue).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Action(numan_log.ActionCreate).Msg("two_factor_signup_batch_enqueue_failed")
+	}
+
+	// NL-6 : Fermeture du contournement 2FA — toute inscription finalisée via 2FA enregistre
+	// obligatoirement son évaluation anti-ban-evasion à l'état `pending` avant le paywall.
+	nowMs := domain.TimeToMillis(currentTime)
+	riskEvalCtx := postgresgo.SignupRiskEvalContext{
+		IP:             ipAddr,
+		Platform:       input.Platform,
+		HardwareIDHash: input.HardwareIDHash,
+		DeviceInfo:     input.DeviceInfo,
+	}
+	if pgInfra.WriteDB() != nil {
+		if errRiskPg := postgresgo.FuncUpsertSignupRiskPending(ctx, newUserID, riskEvalCtx, variables.SignupRiskDefaultMaxAttempts, nowMs); errRiskPg != nil {
+			numan_log.Error(ctx).Err(errRiskPg).Dep(numan_log.DepPostgres).Int64(numan_log.LogKeyUserID, newUserID).Msg("two_factor_signup_risk_pending_persist_failed")
+			return two_factor_models.VerifyTwoFactorOutput{}, errRiskPg
+		}
+	}
+	if errRiskL1 := cache_service.SetSignupRiskStatusL1(ctx, newUserID, variables.SignupRiskStatusPending); errRiskL1 != nil {
+		numan_log.Warn(ctx).Err(errRiskL1).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Msg("two_factor_signup_risk_status_l1_init_failed")
+	}
+	if errStream := cache_service.EnqueueSignupRiskStream(ctx, newUserID); errStream != nil {
+		numan_log.Warn(ctx).Err(errStream).Dep(numan_log.DepRedis).Int64(numan_log.LogKeyUserID, newUserID).Msg("two_factor_signup_risk_stream_xadd_failed")
 	}
 
 	if cuckoo.GlobalCuckoo != nil {

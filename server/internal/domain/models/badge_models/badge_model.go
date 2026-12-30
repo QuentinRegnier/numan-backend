@@ -78,7 +78,7 @@ func (b *UserBadges) Scan(value any) error {
 
 // Value implements the driver.Valuer interface for database serialization (PostgreSQL JSONB).
 func (b UserBadges) Value() (driver.Value, error) {
-	if b == nil {
+	if len(b) == 0 {
 		return "{}", nil
 	}
 	bytes, err := json.Marshal(b)
@@ -88,10 +88,13 @@ func (b UserBadges) Value() (driver.Value, error) {
 	return string(bytes), nil
 }
 
-// MarshalJSON guarantees that nil UserBadges serializes as an empty JSON object "{}" instead of null.
+var emptyUserBadgesJSON = []byte("{}")
+
+// MarshalJSON guarantees that nil or empty UserBadges serializes as an empty JSON object "{}" instead of null,
+// without invoking recursive json.Marshal when the map is empty.
 func (b UserBadges) MarshalJSON() ([]byte, error) {
-	if b == nil {
-		return []byte("{}"), nil
+	if len(b) == 0 {
+		return emptyUserBadgesJSON, nil
 	}
 	type alias UserBadges
 	return json.Marshal(alias(b))

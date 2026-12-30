@@ -2,7 +2,6 @@ package search_service
 
 import (
 	"context"
-	"sync"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/search_models"
@@ -16,7 +15,7 @@ import (
 // ############################################################################
 
 // searchCommunities orchestre la recherche ultrarapide de communautés publiques
-// via le Speed Cache (O(log(N))) et génère les URL signées pour les avatars.
+// via le Speed Cache (O(log(N))) et génère en lot les URL signées pour les avatars.
 func searchCommunities(ctx context.Context, callerID int64, input search_models.CommunitySearchInput) (search_models.CommunitySearchOutput, error) {
 	if err := input.Validate(); err != nil {
 		// Error already wrapped by search_models.CommunitySearchInput.Validate; propagate it without wrapping again.
@@ -42,7 +41,7 @@ func searchCommunities(ctx context.Context, callerID int64, input search_models.
 		}, nil
 	}
 
-	// ── ÉTAPE 2 : HYDRATATION EN MASSE VIA LE DOMAINE MÉDIA ─────────────────
+	// ── ÉTAPE 2 : HYDRATATION EN LOT VIA LE DOMAINE MÉDIA ───────────────────
 
 	hydratedCommunityViews := make([]conversation_models.CommunityLiteView, len(liteCommunitiesResults))
 	avatarCount := 0
@@ -68,20 +67,25 @@ func searchCommunities(ctx context.Context, callerID int64, input search_models.
 			}
 		}
 	} else if avatarCount > 1 {
-		var wg sync.WaitGroup
-		for i, communityLite := range liteCommunitiesResults {
-			if communityLite.ProfilePictureID <= 0 {
-				continue
+		avatarReqs := make([]media_service.AvatarMediaRequest, 0, avatarCount)
+		for _, communityLite := range liteCommunitiesResults {
+			if communityLite.ProfilePictureID > 0 {
+				avatarReqs = append(avatarReqs, media_service.AvatarMediaRequest{
+					MediaID:  communityLite.ProfilePictureID,
+					AuthorID: communityLite.ID,
+				})
 			}
-			wg.Add(1)
-			go func(idx int, picID, commID int64) {
-				defer wg.Done()
-				if mediaView, errMedia := media_service.GenerateMediaViewCascade(ctx, picID, commID, 0, callerID); errMedia == nil {
-					hydratedCommunityViews[idx].Avatar = mediaView
-				}
-			}(i, communityLite.ProfilePictureID, communityLite.ID)
 		}
-		wg.Wait()
+		avatarViews, avatarErrs := media_service.GenerateAvatarViewsBatch(ctx, avatarReqs, callerID)
+		pos := 0
+		for i, communityLite := range liteCommunitiesResults {
+			if communityLite.ProfilePictureID > 0 {
+				if pos < len(avatarErrs) && avatarErrs[pos] == nil {
+					hydratedCommunityViews[i].Avatar = avatarViews[pos]
+				}
+				pos++
+			}
+		}
 	}
 
 	return search_models.CommunitySearchOutput{

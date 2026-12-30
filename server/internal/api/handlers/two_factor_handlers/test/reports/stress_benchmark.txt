@@ -1,34 +1,34 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — two_factor_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T16:51:53+01:00
+  Date: 2026-12-28T03:09:36+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressConfirmTwoFactorSetup_Redis   | POST /auth/2fa/confirm       | redis    | 500 users    |     1779 |       628798 |     0.6288 |      13361 |        118
-BenchmarkStressConfirmTwoFactorSetup_Mongo   | POST /auth/2fa/confirm       | mongo    | 500 users    |     1257 |       965759 |     0.9658 |      22247 |        250
-BenchmarkStressConfirmTwoFactorSetup_Postgres | POST /auth/2fa/confirm       | postgres | 500 users    |      855 |      1432402 |     1.4324 |      27650 |        330
-BenchmarkStressDeletePasskey_Redis           | DELETE /auth/passkeys        | redis    | 20 passkeys  |     1689 |       686342 |     0.6863 |      22804 |        221
-BenchmarkStressDeletePasskey_Mongo           | DELETE /auth/passkeys        | mongo    | 20 passkeys  |      189 |      6335977 |     6.3360 |     133990 |       3395
-BenchmarkStressDeletePasskey_Postgres        | DELETE /auth/passkeys        | postgres | 20 passkeys  |      175 |      6838972 |     6.8390 |      88234 |       1837
-BenchmarkStressDisableTwoFactor_Redis        | POST /auth/2fa/disable       | redis    | 500 users    |     3067 |       364930 |     0.3649 |       9863 |         87
-BenchmarkStressDisableTwoFactor_Mongo        | POST /auth/2fa/disable       | mongo    | 500 users    |     1704 |       691958 |     0.6920 |      18802 |        219
-BenchmarkStressDisableTwoFactor_Postgres     | POST /auth/2fa/disable       | postgres | 500 users    |     1050 |      1149401 |     1.1494 |      24200 |        299
-BenchmarkStressGetPasskeys_Redis             | GET /auth/passkeys           | redis    | 20 passkeys  |     6979 |       169791 |     0.1698 |      29064 |        164
-BenchmarkStressGetPasskeys_Mongo             | GET /auth/passkeys           | mongo    | 20 passkeys  |      193 |      5698892 |     5.6989 |     140797 |       3338
-BenchmarkStressGetPasskeys_Postgres          | GET /auth/passkeys           | postgres | 20 passkeys  |      190 |      6461382 |     6.4614 |      93880 |       1752
-BenchmarkStressSendTwoFactorEmailCode_Redis  | POST /verify-2fa/email/send  | redis    | 500 users    |     3139 |       406247 |     0.4062 |      13344 |        100
-BenchmarkStressSendTwoFactorEmailCode_Mongo  | POST /verify-2fa/email/send  | mongo    | 500 users    |     1438 |       739657 |     0.7397 |      24080 |        286
-BenchmarkStressSendTwoFactorEmailCode_Postgres | POST /verify-2fa/email/send  | postgres | 500 users    |      986 |      1229842 |     1.2298 |      30916 |        389
-BenchmarkStressSetupTwoFactor_Redis          | POST /auth/2fa/setup         | redis    | 500 users    |     4891 |       258721 |     0.2587 |      13424 |        107
-BenchmarkStressSetupTwoFactor_Mongo          | POST /auth/2fa/setup         | mongo    | 500 users    |     2124 |       575315 |     0.5753 |      22422 |        239
-BenchmarkStressSetupTwoFactor_Postgres       | POST /auth/2fa/setup         | postgres | 500 users    |     1173 |      1096308 |     1.0963 |      27806 |        318
-BenchmarkStressVerifyTwoFactorTOTP_Redis     | POST /verify-2fa/totp        | redis    | 500 users    |      382 |      3090127 |     3.0901 |      55070 |        758
-BenchmarkStressVerifyTwoFactorTOTP_Mongo     | POST /verify-2fa/totp        | mongo    | 500 users    |      385 |      3074095 |     3.0741 |      55067 |        758
-BenchmarkStressVerifyTwoFactorTOTP_Postgres  | POST /verify-2fa/totp        | postgres | 500 users    |      318 |      3797775 |     3.7978 |      62041 |        865
-BenchmarkStressVerifyTwoFactorEmail_Redis    | POST /verify-2fa/email       | redis    | 500 users    |      938 |      1392313 |     1.3923 |      25541 |        284
-BenchmarkStressVerifyTwoFactorEmail_Mongo    | POST /verify-2fa/email       | mongo    | 500 users    |      403 |      2961539 |     2.9615 |      54817 |        746
-BenchmarkStressVerifyTwoFactorEmail_Postgres | POST /verify-2fa/email       | postgres | 500 users    |      334 |      3682395 |     3.6824 |      61949 |        854
-BenchmarkStressVerifyTwoFactorPasskey_Redis  | POST /verify-2fa/passkey     | redis    | 20 passkeys  |      283 |      4276593 |     4.2766 |      71496 |       1081
-BenchmarkStressVerifyTwoFactorPasskey_Mongo  | POST /verify-2fa/passkey     | mongo    | 20 passkeys  |      291 |      4088037 |     4.0880 |      71245 |       1080
-BenchmarkStressVerifyTwoFactorPasskey_Postgres | POST /verify-2fa/passkey     | postgres | 20 passkeys  |      228 |      5132095 |     5.1321 |      77116 |       1136
+BenchmarkStressConfirmTwoFactorSetup_Redis   | POST /auth/2fa/confirm       | redis    | 500 users    |      423 |       623798 |     0.6238 |      12974 |         98
+BenchmarkStressConfirmTwoFactorSetup_Mongo   | POST /auth/2fa/confirm       | mongo    | 500 users    |      312 |       965065 |     0.9651 |      20851 |        197
+BenchmarkStressConfirmTwoFactorSetup_Postgres | POST /auth/2fa/confirm       | postgres | 500 users    |      213 |      1476598 |     1.4766 |      26987 |        306
+BenchmarkStressDeletePasskey_Redis           | DELETE /auth/passkeys        | redis    | 20 passkeys  |      411 |       693787 |     0.6938 |      23003 |        233
+BenchmarkStressDeletePasskey_Mongo           | DELETE /auth/passkeys        | mongo    | 20 passkeys  |      205 |      1313096 |     1.3131 |      36291 |        357
+BenchmarkStressDeletePasskey_Postgres        | DELETE /auth/passkeys        | postgres | 20 passkeys  |      175 |      1673874 |     1.6739 |      47440 |        725
+BenchmarkStressDisableTwoFactor_Redis        | POST /auth/2fa/disable       | redis    | 500 users    |      878 |       401463 |     0.4015 |       9270 |         67
+BenchmarkStressDisableTwoFactor_Mongo        | POST /auth/2fa/disable       | mongo    | 500 users    |      398 |       677486 |     0.6775 |      17473 |        166
+BenchmarkStressDisableTwoFactor_Postgres     | POST /auth/2fa/disable       | postgres | 500 users    |      253 |      1132420 |     1.1324 |      23490 |        274
+BenchmarkStressGetPasskeys_Redis             | GET /auth/passkeys           | redis    | 20 passkeys  |     1116 |       270478 |     0.2705 |      29429 |        187
+BenchmarkStressGetPasskeys_Mongo             | GET /auth/passkeys           | mongo    | 20 passkeys  |      312 |       892104 |     0.8921 |      43044 |        311
+BenchmarkStressGetPasskeys_Postgres          | GET /auth/passkeys           | postgres | 20 passkeys  |      247 |      1272216 |     1.2722 |      47766 |        607
+BenchmarkStressSendTwoFactorEmailCode_Redis  | POST /verify-2fa/email/send  | redis    | 500 users    |      726 |       415041 |     0.4150 |      13447 |        100
+BenchmarkStressSendTwoFactorEmailCode_Mongo  | POST /verify-2fa/email/send  | mongo    | 500 users    |      390 |       731543 |     0.7315 |      21531 |        203
+BenchmarkStressSendTwoFactorEmailCode_Postgres | POST /verify-2fa/email/send  | postgres | 500 users    |      224 |      1211344 |     1.2113 |      30774 |        386
+BenchmarkStressSetupTwoFactor_Redis          | POST /auth/2fa/setup         | redis    | 500 users    |     1144 |       260564 |     0.2606 |      12632 |         87
+BenchmarkStressSetupTwoFactor_Mongo          | POST /auth/2fa/setup         | mongo    | 500 users    |      528 |       566352 |     0.5664 |      20542 |        186
+BenchmarkStressSetupTwoFactor_Postgres       | POST /auth/2fa/setup         | postgres | 500 users    |      285 |      1021963 |     1.0220 |      26765 |        295
+BenchmarkStressVerifyTwoFactorTOTP_Redis     | POST /verify-2fa/totp        | redis    | 500 users    |      225 |      1237600 |     1.2376 |      50209 |        543
+BenchmarkStressVerifyTwoFactorTOTP_Mongo     | POST /verify-2fa/totp        | mongo    | 500 users    |      244 |      1193939 |     1.1939 |      50288 |        543
+BenchmarkStressVerifyTwoFactorTOTP_Postgres  | POST /verify-2fa/totp        | postgres | 500 users    |      193 |      1834991 |     1.8350 |      57202 |        674
+BenchmarkStressVerifyTwoFactorEmail_Redis    | POST /verify-2fa/email       | redis    | 500 users    |      319 |       922444 |     0.9224 |      24441 |        248
+BenchmarkStressVerifyTwoFactorEmail_Mongo    | POST /verify-2fa/email       | mongo    | 500 users    |      176 |      1755435 |     1.7554 |      51446 |        575
+BenchmarkStressVerifyTwoFactorEmail_Postgres | POST /verify-2fa/email       | postgres | 500 users    |      132 |      2237873 |     2.2379 |      59358 |        730
+BenchmarkStressVerifyTwoFactorPasskey_Redis  | POST /verify-2fa/passkey     | redis    | 20 passkeys  |      105 |      2927540 |     2.9275 |      67523 |        897
+BenchmarkStressVerifyTwoFactorPasskey_Mongo  | POST /verify-2fa/passkey     | mongo    | 20 passkeys  |      105 |      3034320 |     3.0343 |      67392 |        898
+BenchmarkStressVerifyTwoFactorPasskey_Postgres | POST /verify-2fa/passkey     | postgres | 20 passkeys  |       76 |      5232140 |     5.2321 |      74862 |       1002
 ========================================================================================================================

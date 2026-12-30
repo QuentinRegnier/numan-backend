@@ -635,7 +635,7 @@ CREATE INDEX idx_messages_media_ref     ON messaging.messages ((attachments -> '
 -- reaction GC driver
 CREATE INDEX idx_messages_invisible     ON messaging.messages (id) WHERE visibility = false;
 CREATE INDEX idx_members_user_conv        ON messaging.members (user_id, conversation_id);
-CREATE INDEX idx_members_conv_role_joined ON messaging.members (conversation_id, role, joined_at DESC);
+CREATE INDEX idx_members_conv_role_joined ON messaging.members (conversation_id, role, joined_at DESC, id DESC) INCLUDE (user_id, updated_at);
 -- muted-member listing: only rows with an active/previous restriction are indexed
 CREATE INDEX idx_members_restricted ON messaging.members (conversation_id, ((settings ->> 'restricted_until')::bigint) DESC)
     WHERE (settings ->> 'restricted_until')::bigint > 0;
@@ -856,14 +856,14 @@ CREATE FUNCTION auth.func_load_relations_paginated(p_limit integer, p_offset int
 RETURNS TABLE(primary_id bigint, secondary_id bigint, state smallint, created_at timestamptz)
 LANGUAGE sql STABLE AS $$
     SELECT r.primary_id, r.secondary_id, r.state, util.ms_to_ts(r.created_at)
-    FROM auth.relations r ORDER BY r.id LIMIT p_limit OFFSET GREATEST(p_offset, 0)
+    FROM auth.relations r WHERE r.state <> 0 ORDER BY r.id LIMIT p_limit OFFSET GREATEST(p_offset, 0)
 $$;
 
 CREATE FUNCTION auth.func_load_relations_seed_keyset(p_after_id bigint DEFAULT 0, p_limit integer DEFAULT 5000)
 RETURNS TABLE(id bigint, primary_id bigint, secondary_id bigint, state smallint, created_at timestamptz)
 LANGUAGE sql STABLE AS $$
     SELECT r.id, r.primary_id, r.secondary_id, r.state, util.ms_to_ts(r.created_at)
-    FROM auth.relations r WHERE r.id > COALESCE(p_after_id, 0) ORDER BY r.id LIMIT LEAST(GREATEST(p_limit, 1), 50000)
+    FROM auth.relations r WHERE r.id > COALESCE(p_after_id, 0) AND r.state <> 0 ORDER BY r.id LIMIT LEAST(GREATEST(p_limit, 1), 50000)
 $$;
 
 /* User-lite seeder (inclut désormais trust_score pour le Speed Cache L1). */
@@ -913,14 +913,18 @@ BEGIN
         WHERE u.id = p_user_id
             RETURNING u.trust_score, u.banned INTO v_score, v_banned;
     ELSE
+        -- NL-10 : ne jamais ré-augmenter le trust_score d'un utilisateur déjà banni via un événement positif en file.
         UPDATE auth.users u
         SET trust_score        = LEAST(1.00, GREATEST(0.00, u.trust_score + p_delta)),
             banned             = CASE WHEN LEAST(1.00, GREATEST(0.00, u.trust_score + p_delta)) <= 0.00 THEN true ELSE u.banned END,
             ban_reason         = CASE WHEN LEAST(1.00, GREATEST(0.00, u.trust_score + p_delta)) <= 0.00 THEN COALESCE(p_ban_reason, 'Trust Score tombé à 0.00') ELSE u.ban_reason END,
             last_infraction_at = CASE WHEN p_is_infraction THEN v_now ELSE u.last_infraction_at END,
             updated_at         = v_now
-        WHERE u.id = p_user_id
+        WHERE u.id = p_user_id AND u.banned = false
             RETURNING u.trust_score, u.banned INTO v_score, v_banned;
+        IF NOT FOUND THEN
+            SELECT u.trust_score, u.banned INTO v_score, v_banned FROM auth.users u WHERE u.id = p_user_id;
+        END IF;
     END IF;
 RETURN QUERY SELECT COALESCE(v_score, 0.00), COALESCE(v_banned, false);
 END;
@@ -960,6 +964,16 @@ SELECT p.id, p.user_id, p.credential_id, p.public_key,
 FROM auth.user_passkeys p
 WHERE p.user_id = p_user_id
 ORDER BY p.created_at DESC, p.id DESC
+$$;
+
+/* NL-9: Distinct user IDs owning >= 1 passkey for Tier 1 Core passkey:users_with_passkeys SET warm-up. */
+CREATE FUNCTION auth.func_load_passkey_user_ids_paginated(p_limit integer, p_offset integer)
+RETURNS TABLE(user_id bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT DISTINCT p.user_id
+    FROM auth.user_passkeys p
+    ORDER BY p.user_id
+    LIMIT GREATEST(p_limit, 1) OFFSET GREATEST(p_offset, 0)
 $$;
 
 /*  */
@@ -1264,6 +1278,16 @@ LANGUAGE sql STABLE AS $$
     SELECT l.id, l.target_type, l.target_id, l.user_id, l.created_at FROM content.likes l
     WHERE l.user_id = p_user_id AND l.target_type = p_target_type
     ORDER BY l.created_at DESC LIMIT LEAST(GREATEST(p_limit, 1), 500)
+$$;
+
+CREATE FUNCTION content.func_check_user_likes_batch(p_target_type smallint, p_user_id bigint, p_target_ids bigint[])
+RETURNS TABLE(target_id bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT l.target_id
+    FROM content.likes l
+    WHERE l.target_type = p_target_type
+      AND l.user_id = p_user_id
+      AND l.target_id = ANY(p_target_ids)
 $$;
 
 /* ---------------------------------------------------------------------------
@@ -1864,6 +1888,30 @@ LANGUAGE sql STABLE AS $$
     WHERE s.user_id = p_user_id
       AND (s.created_at, s.id) < (COALESCE(p_before_created_at, 9223372036854775807), COALESCE(p_before_id, 9223372036854775807))
     ORDER BY s.created_at DESC, s.id DESC LIMIT LEAST(GREATEST(p_limit, 1), 100)
+$$;
+
+CREATE FUNCTION content.func_check_saved_posts_batch(p_user_id bigint, p_post_ids bigint[])
+RETURNS TABLE(post_id bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT s.post_id
+    FROM content.saved s
+    WHERE s.user_id = p_user_id
+      AND s.post_id = ANY(p_post_ids)
+$$;
+
+CREATE FUNCTION content.func_check_user_post_interactions_batch(p_user_id bigint, p_post_ids bigint[])
+RETURNS TABLE(kind smallint, post_id bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT 0::smallint AS kind, l.target_id AS post_id
+    FROM content.likes l
+    WHERE l.target_type = 0
+      AND l.user_id = p_user_id
+      AND l.target_id = ANY(p_post_ids)
+    UNION ALL
+    SELECT 1::smallint AS kind, s.post_id AS post_id
+    FROM content.saved s
+    WHERE s.user_id = p_user_id
+      AND s.post_id = ANY(p_post_ids)
 $$;
 
 /* ---------------------------------------------------------------------------
@@ -2542,30 +2590,16 @@ $$;
 /* ---------------------------------------------------------------------------
    7.12 MESSAGING — members / inbox
    --------------------------------------------------------------------------- */
-/* Member row with SMART RE-COUNT (behaviour kept from v1 — the Go interaction worker relies on it to heal lost
-   unread increments). v1 used unqualified column names inside a RETURNS TABLE plpgsql function => "ambiguous column"
-   at run time; everything is qualified now. NOTE (review §14): the recount adds messages newer than updated_at to the
-   stored counter and is not persisted; kept as-is because its intent cannot be verified from the supplied sources. */
+-- Direct member read without COUNT(*) / Smart Re-Count aggregation on messaging.messages
+-- (unread_count is maintained synchronously in Redis L1 and persisted via Write-Behind).
 CREATE FUNCTION messaging.func_get_member(p_conv_id bigint, p_user_id bigint)
 RETURNS TABLE(id bigint, conversation_id bigint, user_id bigint, role smallint, settings jsonb, joined_at bigint,
               unread_count integer, frozen_message_id bigint, last_read_message_id bigint, created_at bigint, updated_at bigint)
-LANGUAGE plpgsql STABLE AS $$
-DECLARE
-    v_mem messaging.members%ROWTYPE;
-    v_new integer;
-BEGIN
-    SELECT m.* INTO v_mem FROM messaging.members m WHERE m.conversation_id = p_conv_id AND m.user_id = p_user_id;
-    IF NOT FOUND THEN RETURN; END IF;
-
-    IF v_mem.unread_count = 0 OR v_mem.updated_at < util.now_ms() - 5000 THEN
-        SELECT count(*)::integer INTO v_new FROM messaging.messages msg
-        WHERE msg.conversation_id = p_conv_id AND msg.created_at > v_mem.updated_at AND msg.sender_id <> p_user_id;
-        v_mem.unread_count := v_mem.unread_count + v_new;
-    END IF;
-
-    RETURN QUERY SELECT v_mem.id, v_mem.conversation_id, v_mem.user_id, v_mem.role, v_mem.settings, v_mem.joined_at,
-                        v_mem.unread_count, v_mem.frozen_message_id, v_mem.last_read_message_id, v_mem.created_at, v_mem.updated_at;
-END;
+LANGUAGE sql STABLE AS $$
+    SELECT m.id, m.conversation_id, m.user_id, m.role, m.settings, m.joined_at,
+           m.unread_count, m.frozen_message_id, m.last_read_message_id, m.created_at, m.updated_at
+    FROM messaging.members m
+    WHERE m.conversation_id = p_conv_id AND m.user_id = p_user_id
 $$;
 
 CREATE FUNCTION messaging.func_load_members_by_ids_batch(p_conv_id bigint, p_user_ids bigint[])
@@ -2573,21 +2607,13 @@ RETURNS TABLE(id bigint, conversation_id bigint, user_id bigint, role smallint, 
               unread_count integer, frozen_message_id bigint, last_read_message_id bigint, created_at bigint, updated_at bigint)
 LANGUAGE sql STABLE AS $$
     SELECT m.id, m.conversation_id, m.user_id, m.role, m.settings, m.joined_at,
-           CASE
-               WHEN m.unread_count = 0 OR m.updated_at < util.now_ms() - 5000 THEN
-                   m.unread_count + COALESCE((
-                       SELECT count(*)::integer FROM messaging.messages msg
-                       WHERE msg.conversation_id = p_conv_id AND msg.created_at > m.updated_at AND msg.sender_id <> m.user_id
-                   ), 0)
-               ELSE m.unread_count
-           END AS unread_count,
-           m.frozen_message_id, m.last_read_message_id, m.created_at, m.updated_at
+           m.unread_count, m.frozen_message_id, m.last_read_message_id, m.created_at, m.updated_at
     FROM messaging.members m
     WHERE m.conversation_id = p_conv_id AND m.user_id = ANY(p_user_ids)
 $$;
 
 CREATE FUNCTION messaging.func_get_conversation_participant_ids(p_conv_id bigint) RETURNS TABLE(user_id bigint)
-LANGUAGE sql STABLE AS $$ SELECT m.user_id FROM messaging.members m WHERE m.conversation_id = p_conv_id $$;
+LANGUAGE sql STABLE AS $$ SELECT m.user_id FROM messaging.members m WHERE m.conversation_id = p_conv_id AND m.role >= 0 $$;
 
 -- Pin positions of a user: replacement for the raw SELECT in repository/postgres/func_get_pinned_indices.go
 CREATE FUNCTION messaging.func_get_pinned_indices(p_user_id bigint) RETURNS TABLE(pinned integer)
@@ -2858,7 +2884,8 @@ RETURNS TABLE(conversation_id bigint, user_id bigint, role smallint, settings js
 LANGUAGE sql STABLE AS $$
     SELECT m.conversation_id, m.user_id, m.role, m.settings, m.unread_count, m.frozen_message_id,
            m.last_read_message_id, c.last_message_id, util.ms_to_ts(m.joined_at)
-    FROM messaging.members m JOIN messaging.conversations c ON c.id = m.conversation_id WHERE c.state = 0
+    FROM messaging.members m JOIN messaging.conversations c ON c.id = m.conversation_id
+    WHERE c.state = 0 AND m.role >= 0
 $$;
 
 /* User inbox, newest conversation first. Sort key = COALESCE(last_message_id,0) DESC, conversation id DESC
@@ -4876,11 +4903,12 @@ BEGIN
 END;
 $$;
 
--- Purge les bannissements stéganographiques expirés et retourne les user_id pour SRem Redis SteganoBanlist.
+-- Purge les bannissements stéganographiques expirés et retourne (user_id, email_hash, phone_hash)
+-- pour SRem atomique sur Redis SteganoBanlist ET BanEvasionIdentityBlacklist (NL-6).
 CREATE OR REPLACE FUNCTION moderation.func_purge_expired_stegano_bans(
     p_now_ms bigint,
     p_limit  integer DEFAULT 1000
-) RETURNS TABLE(user_id bigint)
+) RETURNS TABLE(user_id bigint, email_hash text, phone_hash text)
 LANGUAGE plpgsql
 AS $$
 BEGIN
@@ -4899,7 +4927,7 @@ BEGIN
     DELETE FROM moderation.stegano_bans sb
     USING doomed d
     WHERE sb.user_id = d.user_id
-    RETURNING sb.user_id;
+    RETURNING sb.user_id, COALESCE(sb.email_hash, ''), COALESCE(sb.phone_hash, '');
 END;
 $$;
 
@@ -6758,6 +6786,533 @@ BEGIN
     WHERE source_user_id = p_user_id;
 
     RETURN QUERY SELECT v_inv, v_cn, v_consents;
+END;
+$$;
+
+/* =============================================================================
+   NL-6 : SIGNUP RISK EVALUATIONS (POSTGRESQL SOURCE DE VÉRITÉ) & WARM-UP BLACKLISTS
+   ============================================================================= */
+
+/* auth.signup_risk_evaluations — état durable et autoritaire de l'évaluation anti-ban-evasion à l'inscription (NL-6).
+   Cardinalité stricte 1:1 avec auth.users. Verrouillable via FOR UPDATE dans la transaction webhook billing.
+   status : 0=pending, 1=approved, 2=rejected, 3=failed (erreur technique retryable avec backoff exponentiel). */
+CREATE TABLE auth.signup_risk_evaluations (
+    user_id bigint PRIMARY KEY,
+    status smallint NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2, 3)),
+    risk_score integer NOT NULL DEFAULT 0,
+    signals text[] NOT NULL DEFAULT ARRAY[]::text[],
+    subnet_prefix text NOT NULL DEFAULT '',
+    eval_context jsonb NOT NULL DEFAULT '{}'::jsonb,
+    attempts integer NOT NULL DEFAULT 0,
+    max_attempts integer NOT NULL DEFAULT 5,
+    next_retry_at bigint NOT NULL DEFAULT 0,
+    last_error text NOT NULL DEFAULT '',
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    evaluated_at bigint NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_signup_risk_eval_pending
+    ON auth.signup_risk_evaluations (status, next_retry_at)
+    WHERE status IN (0, 3);
+
+CREATE OR REPLACE FUNCTION auth.func_upsert_signup_risk_pending(
+    p_user_id bigint,
+    p_eval_context jsonb,
+    p_max_attempts integer,
+    p_now_ms bigint
+) RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO auth.signup_risk_evaluations (
+        user_id, status, eval_context, attempts, max_attempts, next_retry_at, created_at, updated_at
+    ) VALUES (
+        p_user_id,
+        0,
+        COALESCE(p_eval_context, '{}'::jsonb),
+        0,
+        GREATEST(COALESCE(p_max_attempts, 5), 1),
+        p_now_ms,
+        p_now_ms,
+        p_now_ms
+    )
+    ON CONFLICT (user_id) DO NOTHING;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_get_signup_risk_status(
+    p_user_id bigint
+) RETURNS TABLE(status smallint, risk_score integer, attempts integer, next_retry_at bigint, updated_at bigint)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT e.status, e.risk_score, e.attempts, e.next_retry_at, e.updated_at
+    FROM auth.signup_risk_evaluations e
+    WHERE e.user_id = p_user_id;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_claim_pending_signup_risk_batch(
+    p_now_ms bigint,
+    p_limit integer DEFAULT 50,
+    p_lease_ms bigint DEFAULT 30000
+) RETURNS TABLE(user_id bigint, status smallint, eval_context jsonb, attempts integer, max_attempts integer)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_limit <= 0 THEN
+        p_limit := 50;
+    END IF;
+    IF p_lease_ms <= 0 THEN
+        p_lease_ms := 30000;
+    END IF;
+
+    RETURN QUERY
+    WITH claimed AS (
+        SELECT e.user_id
+        FROM auth.signup_risk_evaluations e
+        WHERE (e.status = 0 OR (e.status = 3 AND e.attempts < e.max_attempts))
+          AND e.next_retry_at <= p_now_ms
+        ORDER BY e.next_retry_at ASC, e.user_id ASC
+        LIMIT p_limit
+        FOR UPDATE SKIP LOCKED
+    )
+    UPDATE auth.signup_risk_evaluations e
+    SET next_retry_at = p_now_ms + p_lease_ms,
+        updated_at = p_now_ms
+    FROM claimed c
+    WHERE e.user_id = c.user_id
+    RETURNING e.user_id, e.status, e.eval_context, e.attempts, e.max_attempts;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_finalize_signup_risk_decision(
+    p_user_id bigint,
+    p_status smallint,
+    p_risk_score integer,
+    p_signals text[],
+    p_subnet_prefix text,
+    p_attempts integer,
+    p_next_retry_at bigint,
+    p_last_error text,
+    p_now_ms bigint
+) RETURNS boolean
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_rows integer;
+BEGIN
+    UPDATE auth.signup_risk_evaluations
+    SET status = p_status,
+        risk_score = p_risk_score,
+        signals = COALESCE(p_signals, ARRAY[]::text[]),
+        subnet_prefix = COALESCE(p_subnet_prefix, ''),
+        attempts = GREATEST(p_attempts, 0),
+        next_retry_at = GREATEST(p_next_retry_at, 0),
+        last_error = COALESCE(p_last_error, ''),
+        updated_at = p_now_ms,
+        evaluated_at = CASE WHEN p_status IN (1, 2) THEN p_now_ms ELSE evaluated_at END
+    WHERE user_id = p_user_id
+      AND status IN (0, 3);
+
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    RETURN v_rows > 0;
+END;
+$$;
+
+-- Charge par lots paginés les empreintes email/téléphone bannies actives pour le warm-up autoritaire Tier 1 Core (NL-6).
+CREATE OR REPLACE FUNCTION moderation.func_load_active_banned_identities_paginated(
+    p_now_ms bigint,
+    p_limit integer DEFAULT 5000,
+    p_offset integer DEFAULT 0
+) RETURNS TABLE(email_hash text, phone_hash text)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT COALESCE(sb.email_hash, ''), COALESCE(sb.phone_hash, '')
+    FROM moderation.stegano_bans sb
+    WHERE (sb.expires_at IS NULL OR sb.expires_at > p_now_ms)
+      AND (sb.email_hash IS NOT NULL OR sb.phone_hash IS NOT NULL)
+    ORDER BY sb.user_id ASC
+    LIMIT GREATEST(p_limit, 1)
+    OFFSET GREATEST(p_offset, 0);
+$$;
+
+-- Charge par lots paginés les appareils bannis actifs pour le warm-up autoritaire Tier 1 Core (NL-6).
+CREATE OR REPLACE FUNCTION moderation.func_load_active_banned_devices_paginated(
+    p_now_ms bigint,
+    p_limit integer DEFAULT 5000,
+    p_offset integer DEFAULT 0
+) RETURNS TABLE(device_hash text, device_type text)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT d.device_hash, d.device_type
+    FROM moderation.banned_devices d
+    WHERE d.expires_at IS NULL OR d.expires_at > p_now_ms
+    ORDER BY d.device_type ASC, d.device_hash ASC
+    LIMIT GREATEST(p_limit, 1)
+    OFFSET GREATEST(p_offset, 0);
+$$;
+
+-- Charge par lots paginés les certifications bannies actives pour le warm-up autoritaire Tier 1 Core (NL-6).
+CREATE OR REPLACE FUNCTION moderation.func_load_active_banned_certifications_paginated(
+    p_now_ms bigint,
+    p_limit integer DEFAULT 5000,
+    p_offset integer DEFAULT 0
+) RETURNS TABLE(cert_hash text)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT c.cert_hash
+    FROM moderation.banned_certifications c
+    WHERE c.expires_at IS NULL OR c.expires_at > p_now_ms
+    ORDER BY c.cert_hash ASC
+    LIMIT GREATEST(p_limit, 1)
+    OFFSET GREATEST(p_offset, 0);
+$$;
+
+/* =============================================================================
+   NL-11 : RÉVISIONS LOGIQUES PAR DOMAINE (SOURCE DURABLE L3 4 COUCHES)
+   ============================================================================= */
+
+CREATE TABLE auth.user_domain_revisions (
+    user_id          bigint PRIMARY KEY,
+    profile_rev      bigint NOT NULL DEFAULT 1,
+    settings_rev     bigint NOT NULL DEFAULT 1,
+    permissions_rev  bigint NOT NULL DEFAULT 1,
+    interactions_rev bigint NOT NULL DEFAULT 1,
+    updated_at       bigint NOT NULL DEFAULT util.now_ms()
+);
+
+CREATE TABLE messaging.conversation_domain_revisions (
+    conversation_id    bigint PRIMARY KEY,
+    conv_meta_rev      bigint   NOT NULL DEFAULT 1,
+    conv_members_rev   bigint   NOT NULL DEFAULT 1,
+    preview_member_ids bigint[] NOT NULL DEFAULT ARRAY[]::bigint[],
+    preview_rev        bigint   NOT NULL DEFAULT 1,
+    deleted_at         bigint   NOT NULL DEFAULT 0,
+    updated_at         bigint   NOT NULL DEFAULT util.now_ms()
+);
+
+CREATE OR REPLACE FUNCTION auth.func_get_user_domain_revisions(
+    p_user_id bigint
+) RETURNS TABLE(profile_rev bigint, settings_rev bigint, permissions_rev bigint, interactions_rev bigint, updated_at bigint)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT r.profile_rev, r.settings_rev, r.permissions_rev, r.interactions_rev, r.updated_at
+    FROM auth.user_domain_revisions r
+    WHERE r.user_id = p_user_id;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_bump_user_domain_revision(
+    p_user_id bigint,
+    p_domain  text,
+    p_now_ms  bigint
+) RETURNS TABLE(prev_rev bigint, new_rev bigint)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_prev bigint;
+    v_new  bigint;
+BEGIN
+    INSERT INTO auth.user_domain_revisions (user_id, updated_at)
+    VALUES (p_user_id, p_now_ms)
+    ON CONFLICT (user_id) DO NOTHING;
+
+    IF p_domain = 'profile' THEN
+        SELECT r.profile_rev INTO v_prev FROM auth.user_domain_revisions r WHERE r.user_id = p_user_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE auth.user_domain_revisions SET profile_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE user_id = p_user_id;
+    ELSIF p_domain = 'settings' THEN
+        SELECT r.settings_rev INTO v_prev FROM auth.user_domain_revisions r WHERE r.user_id = p_user_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE auth.user_domain_revisions SET settings_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE user_id = p_user_id;
+    ELSIF p_domain = 'permissions' THEN
+        SELECT r.permissions_rev INTO v_prev FROM auth.user_domain_revisions r WHERE r.user_id = p_user_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE auth.user_domain_revisions SET permissions_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE user_id = p_user_id;
+    ELSIF p_domain = 'interactions' THEN
+        SELECT r.interactions_rev INTO v_prev FROM auth.user_domain_revisions r WHERE r.user_id = p_user_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE auth.user_domain_revisions SET interactions_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE user_id = p_user_id;
+    ELSE
+        RAISE EXCEPTION 'unknown user domain revision: %', p_domain;
+    END IF;
+
+    RETURN QUERY SELECT v_prev, v_new;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION messaging.func_get_conv_domain_revisions(
+    p_conv_id bigint
+) RETURNS TABLE(conv_meta_rev bigint, conv_members_rev bigint, preview_member_ids bigint[], preview_rev bigint, deleted_at bigint, updated_at bigint)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT r.conv_meta_rev, r.conv_members_rev, r.preview_member_ids, r.preview_rev, r.deleted_at, r.updated_at
+    FROM messaging.conversation_domain_revisions r
+    WHERE r.conversation_id = p_conv_id;
+$$;
+
+CREATE OR REPLACE FUNCTION messaging.func_bump_conv_domain_revision(
+    p_conv_id bigint,
+    p_domain  text,
+    p_now_ms  bigint
+) RETURNS TABLE(prev_rev bigint, new_rev bigint)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_prev bigint;
+    v_new  bigint;
+BEGIN
+    INSERT INTO messaging.conversation_domain_revisions (conversation_id, updated_at)
+    VALUES (p_conv_id, p_now_ms)
+    ON CONFLICT (conversation_id) DO NOTHING;
+
+    IF p_domain = 'conv_meta' THEN
+        SELECT r.conv_meta_rev INTO v_prev FROM messaging.conversation_domain_revisions r WHERE r.conversation_id = p_conv_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE messaging.conversation_domain_revisions SET conv_meta_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE conversation_id = p_conv_id;
+    ELSIF p_domain = 'conv_members' THEN
+        SELECT r.conv_members_rev INTO v_prev FROM messaging.conversation_domain_revisions r WHERE r.conversation_id = p_conv_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE messaging.conversation_domain_revisions SET conv_members_rev = v_new, updated_at = GREATEST(updated_at, p_now_ms) WHERE conversation_id = p_conv_id;
+    ELSIF p_domain = 'conv_deleted' THEN
+        SELECT r.conv_meta_rev INTO v_prev FROM messaging.conversation_domain_revisions r WHERE r.conversation_id = p_conv_id FOR UPDATE;
+        v_new := v_prev + 1;
+        UPDATE messaging.conversation_domain_revisions SET conv_meta_rev = v_new, deleted_at = p_now_ms, updated_at = GREATEST(updated_at, p_now_ms) WHERE conversation_id = p_conv_id;
+    ELSE
+        RAISE EXCEPTION 'unknown conversation domain revision: %', p_domain;
+    END IF;
+
+    RETURN QUERY SELECT v_prev, v_new;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION messaging.func_set_conv_avatar_preview(
+    p_conv_id            bigint,
+    p_preview_member_ids bigint[],
+    p_now_ms             bigint
+) RETURNS bigint
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_rev bigint;
+BEGIN
+    INSERT INTO messaging.conversation_domain_revisions (conversation_id, preview_member_ids, preview_rev, updated_at)
+    VALUES (p_conv_id, COALESCE(p_preview_member_ids, ARRAY[]::bigint[]), 1, p_now_ms)
+    ON CONFLICT (conversation_id) DO UPDATE
+    SET preview_member_ids = EXCLUDED.preview_member_ids,
+        preview_rev = CASE
+            WHEN messaging.conversation_domain_revisions.preview_member_ids IS DISTINCT FROM EXCLUDED.preview_member_ids
+            THEN messaging.conversation_domain_revisions.preview_rev + 1
+            ELSE messaging.conversation_domain_revisions.preview_rev
+        END,
+        updated_at = GREATEST(messaging.conversation_domain_revisions.updated_at, EXCLUDED.updated_at)
+    RETURNING preview_rev INTO v_rev;
+
+    RETURN v_rev;
+END;
+$$;
+
+/* =============================================================================
+   NL-7 : JOURNAL DURABLE DES INTERACTIONS, IDEMPOTENCE, CURSEURS & SNAPSHOTS
+   ============================================================================= */
+
+ALTER TABLE auth.user_domain_revisions
+    ADD COLUMN IF NOT EXISTS min_retained_interactions_rev bigint NOT NULL DEFAULT 0;
+
+CREATE TABLE auth.interaction_change_log (
+    user_id            bigint   NOT NULL,
+    rev                bigint   NOT NULL,
+    op                 smallint NOT NULL CHECK (op IN (1, 2, 3, 4)),
+    post_id            bigint   NOT NULL,
+    occurred_at_ms     bigint   NOT NULL,
+    client_mutation_id text,
+    PRIMARY KEY (user_id, rev)
+);
+
+CREATE INDEX idx_interaction_change_log_occurred
+    ON auth.interaction_change_log (occurred_at_ms);
+
+/* Table d'idempotence indépendante (compatible avec un partitionnement mensuel de interaction_change_log). */
+CREATE TABLE auth.interaction_mutation_idempotency (
+    user_id            bigint   NOT NULL,
+    client_mutation_id text     NOT NULL,
+    op                 smallint NOT NULL CHECK (op IN (1, 2, 3, 4)),
+    post_id            bigint   NOT NULL,
+    rev                bigint   NOT NULL,
+    created_at_ms      bigint   NOT NULL,
+    PRIMARY KEY (user_id, client_mutation_id)
+);
+
+CREATE TABLE auth.device_sync_cursors (
+    user_id        bigint  NOT NULL,
+    device_id      text    NOT NULL,
+    last_acked_rev bigint  NOT NULL DEFAULT 0,
+    last_seen_at_ms bigint NOT NULL,
+    invalidated    boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (user_id, device_id)
+);
+
+CREATE INDEX idx_device_sync_cursors_last_seen
+    ON auth.device_sync_cursors (last_seen_at_ms)
+    WHERE invalidated = false;
+
+CREATE TABLE auth.interaction_snapshots (
+    snapshot_id      bigint  PRIMARY KEY,
+    user_id          bigint  NOT NULL,
+    base_rev         bigint  NOT NULL,
+    mode             text    NOT NULL CHECK (mode IN ('direct', 'async')),
+    status           text    NOT NULL CHECK (status IN ('pending', 'ready', 'failed', 'expired')),
+    total_likes      integer NOT NULL DEFAULT 0,
+    total_saved      integer NOT NULL DEFAULT 0,
+    storage_key      text    NOT NULL DEFAULT '',
+    created_at_ms    bigint  NOT NULL,
+    expires_at_ms    bigint  NOT NULL,
+    last_error       text    NOT NULL DEFAULT ''
+);
+
+CREATE INDEX idx_interaction_snapshots_user_expires
+    ON auth.interaction_snapshots (user_id, expires_at_ms DESC);
+
+CREATE OR REPLACE FUNCTION auth.func_load_interaction_events_range(
+    p_user_id   bigint,
+    p_after_rev bigint,
+    p_to_rev    bigint,
+    p_limit     integer DEFAULT 500
+) RETURNS TABLE(rev bigint, op smallint, post_id bigint, occurred_at_ms bigint, client_mutation_id text)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT l.rev, l.op, l.post_id, l.occurred_at_ms, COALESCE(l.client_mutation_id, '')
+    FROM auth.interaction_change_log l
+    WHERE l.user_id = p_user_id
+      AND l.rev > p_after_rev
+      AND (p_to_rev <= 0 OR l.rev <= p_to_rev)
+    ORDER BY l.rev ASC
+    LIMIT GREATEST(p_limit, 1);
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_upsert_device_sync_cursor(
+    p_user_id        bigint,
+    p_device_id      text,
+    p_last_acked_rev bigint,
+    p_now_ms         bigint
+) RETURNS TABLE(last_acked_rev bigint, invalidated boolean)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO auth.device_sync_cursors (user_id, device_id, last_acked_rev, last_seen_at_ms, invalidated)
+    VALUES (p_user_id, p_device_id, GREATEST(p_last_acked_rev, 0), p_now_ms, false)
+    ON CONFLICT (user_id, device_id) DO UPDATE
+    SET last_acked_rev = GREATEST(auth.device_sync_cursors.last_acked_rev, EXCLUDED.last_acked_rev),
+        last_seen_at_ms = GREATEST(auth.device_sync_cursors.last_seen_at_ms, EXCLUDED.last_seen_at_ms),
+        invalidated = CASE
+            WHEN EXCLUDED.last_acked_rev > auth.device_sync_cursors.last_acked_rev THEN false
+            ELSE auth.device_sync_cursors.invalidated
+        END;
+
+    RETURN QUERY
+    SELECT d.last_acked_rev, d.invalidated
+    FROM auth.device_sync_cursors d
+    WHERE d.user_id = p_user_id AND d.device_id = p_device_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_invalidate_device_sync_cursor(
+    p_user_id   bigint,
+    p_device_id text,
+    p_now_ms    bigint
+) RETURNS boolean
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_rows integer;
+BEGIN
+    INSERT INTO auth.device_sync_cursors (user_id, device_id, last_acked_rev, last_seen_at_ms, invalidated)
+    VALUES (p_user_id, p_device_id, 0, p_now_ms, true)
+    ON CONFLICT (user_id, device_id) DO UPDATE
+    SET invalidated = true,
+        last_seen_at_ms = GREATEST(auth.device_sync_cursors.last_seen_at_ms, p_now_ms);
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    RETURN v_rows > 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_get_device_sync_cursor(
+    p_user_id   bigint,
+    p_device_id text
+) RETURNS TABLE(last_acked_rev bigint, last_seen_at_ms bigint, invalidated boolean)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT d.last_acked_rev, d.last_seen_at_ms, d.invalidated
+    FROM auth.device_sync_cursors d
+    WHERE d.user_id = p_user_id AND d.device_id = p_device_id;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_expire_inactive_devices(
+    p_cutoff_ms bigint,
+    p_limit     integer DEFAULT 1000
+) RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_count integer;
+BEGIN
+    WITH expired AS (
+        SELECT user_id, device_id
+        FROM auth.device_sync_cursors
+        WHERE invalidated = false
+          AND last_seen_at_ms < p_cutoff_ms
+        LIMIT GREATEST(p_limit, 1)
+    )
+    UPDATE auth.device_sync_cursors d
+    SET invalidated = true
+    FROM expired e
+    WHERE d.user_id = e.user_id AND d.device_id = e.device_id;
+
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.func_purge_interaction_change_log_before(
+    p_cutoff_ms bigint,
+    p_limit     integer DEFAULT 5000
+) RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_deleted integer;
+BEGIN
+    WITH doomed AS (
+        SELECT l.user_id, l.rev
+        FROM auth.interaction_change_log l
+        WHERE l.occurred_at_ms < p_cutoff_ms
+        ORDER BY l.occurred_at_ms ASC
+        LIMIT GREATEST(p_limit, 1)
+    ),
+    max_purged AS (
+        SELECT user_id, MAX(rev) AS max_rev
+        FROM doomed
+        GROUP BY user_id
+    ),
+    bumped AS (
+        UPDATE auth.user_domain_revisions r
+        SET min_retained_interactions_rev = GREATEST(r.min_retained_interactions_rev, mp.max_rev)
+        FROM max_purged mp
+        WHERE r.user_id = mp.user_id
+    )
+    DELETE FROM auth.interaction_change_log l
+    USING doomed d
+    WHERE l.user_id = d.user_id AND l.rev = d.rev;
+
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    RETURN v_deleted;
 END;
 $$;
 

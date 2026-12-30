@@ -11,6 +11,8 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
 // DeleteRepost annule/supprime une republication de l'utilisateur courant de manière idempotente.
@@ -75,6 +77,10 @@ func deleteRepostValidated(ctx context.Context, callerID int64, input repost_mod
 	if errQ := redis.EnqueueDB(ctx, knownRepostID, rootPostID, redis.EntityRepost, redis.ActionDelete, delPayload, redis.TargetAll); errQ != nil {
 		numan_log.Error(ctx).Err(errQ).Dep(numan_log.DepRedis).PostID(rootPostID).Int64("actor_id", callerID).Msg("repost_delete_enqueue_failed")
 		return errQ
+	}
+
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationRepostDeleted, delPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).PostID(rootPostID).Int64("repost_id", knownRepostID).Msg("repost_delete_ws_distribute_failed")
 	}
 
 	numan_log.Info(ctx).

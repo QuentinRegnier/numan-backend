@@ -143,7 +143,9 @@ spec:
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
             - name: NODE_ID
-              value: "0"
+              value: "${SCHEDULER_NODE_ID}"
+            - name: SNOWFLAKE_NODE_ID_OFFSET
+              value: "${SCHEDULER_NODE_ID}"
             - name: SERVER_ROLE
               value: scheduler_node
             # ---- PostgreSQL (Write + Read pools) ----

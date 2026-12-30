@@ -1,19 +1,19 @@
 ====================================================================================================
   BASE BENCHMARK REPORT — member_handlers
-  Date: 2026-12-25T05:08:41+01:00
+  Date: 2026-12-28T03:06:21+01:00
 ====================================================================================================
 Benchmark                                  | Route                          |        N |        ns/op |      ms/op |       B/op |  allocs/op
 ------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkAcceptCommunityRequestHandler     | POST /conversation/community/members/requests/accept |      183 |      1688140 |     1.6881 |      22508 |        342
-BenchmarkBanMemberHandler                  | DELETE /group/user/ban/set     |      432 |       750624 |     0.7506 |      17819 |        250
-BenchmarkDemoteMemberHandler               | DELETE /group/promote/delete   |      358 |       824459 |     0.8245 |      18548 |        257
-BenchmarkGetBannedMembersHandler           | POST /group/user/ban/get       |      730 |       609747 |     0.6097 |      12083 |         71
-BenchmarkGetCommunityRequestsHandler       | POST /conversation/community/members/requests/get |      428 |       647599 |     0.6476 |      22828 |        163
-BenchmarkGetConversationMembersHandler     | POST /conversation/members/get |      423 |       642351 |     0.6424 |      13970 |        113
-BenchmarkGetMutedMembersHandler            | POST /conversations/members/muted |      685 |       432224 |     0.4322 |       8686 |         59
-BenchmarkMuteMemberHandler                 | POST /conversations/members/mute |      363 |       900367 |     0.9004 |      36497 |        539
-BenchmarkPromoteMemberHandler              | POST /group/promote/set        |      298 |       978438 |     0.9784 |      19040 |        265
-BenchmarkRefuseCommunityRequestHandler     | POST /conversation/community/members/requests/refusal |      302 |       891324 |     0.8913 |      13333 |        179
-BenchmarkUnbanMembersHandler               | POST /group/user/ban/delete    |      508 |       636965 |     0.6370 |      10681 |        113
-BenchmarkUpdateMemberSettingsHandler       | PATCH /conversation/settings   |      508 |       590727 |     0.5907 |      11280 |        136
+BenchmarkAcceptCommunityRequestHandler     | POST /conversation/community/members/requests/accept |      547 |       603042 |     0.6030 |      13920 |        148
+BenchmarkBanMemberHandler                  | DELETE /group/user/ban/set     |      219 |      1244785 |     1.2448 |      22368 |        297
+BenchmarkDemoteMemberHandler               | DELETE /group/promote/delete   |      868 |       351462 |     0.3515 |      15477 |        163
+BenchmarkGetBannedMembersHandler           | POST /group/user/ban/get       |      388 |       681462 |     0.6815 |      10179 |        118
+BenchmarkGetCommunityRequestsHandler       | POST /conversation/community/members/requests/get |      348 |       903108 |     0.9031 |      23911 |        217
+BenchmarkGetConversationMembersHandler     | POST /conversation/members/get |      358 |       880383 |     0.8804 |      14398 |        151
+BenchmarkGetMutedMembersHandler            | POST /conversations/members/muted |      492 |       596830 |     0.5968 |       9171 |         84
+BenchmarkMuteMemberHandler                 | POST /conversations/members/mute |      590 |       510646 |     0.5106 |      22607 |        257
+BenchmarkPromoteMemberHandler              | POST /group/promote/set        |     1059 |       336897 |     0.3369 |      12535 |        123
+BenchmarkRefuseCommunityRequestHandler     | POST /conversation/community/members/requests/refusal |      320 |       888951 |     0.8890 |      13651 |        179
+BenchmarkUnbanMembersHandler               | POST /group/user/ban/delete    |      370 |       845309 |     0.8453 |      11612 |        149
+BenchmarkUpdateMemberSettingsHandler       | PATCH /conversation/settings   |      436 |       598238 |     0.5982 |      11516 |        152
 ====================================================================================================

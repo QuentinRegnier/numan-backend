@@ -3,6 +3,8 @@ package conversation_service
 import (
 	"context"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/conversation_models"
@@ -40,10 +42,41 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 		return conversation_models.JoinGroupOutput{}, err
 	}
 
-	// ── ÉTAPE 1 : AUTO-GUÉRISON ET CHARGEMENT DU GROUPE (L1 -> L2 -> L3) ────
-	conversationPayload, errCache := object_cache_service.GetConversationFromObjectCache(ctx, input.ConversationID)
+	// ── ÉTAPE 1 : LECTURE PIPELINÉE L1 (MEMBRE + GROUPE EN 1 RTT) & FALLBACKS ─
+	memberPayload, memberFoundL1, conversationPayload, convFoundL1 := object_cache_service.GetMemberAndConversationL1(ctx, input.ConversationID, callerID)
 
-	if errCache != nil || conversationPayload.ID == 0 {
+	var (
+		convHydratedFromFallback bool
+		convPersistedToL1        bool
+		pgMemberChecked          bool
+		pgMemberDone             bool
+		pgMemberResult           member_models.MemberPayload
+		pgMemberErr              error
+		pgMemberWG               sync.WaitGroup
+	)
+	defer func() {
+		if pgMemberChecked && !pgMemberDone {
+			pgMemberWG.Wait()
+		}
+		if convHydratedFromFallback && !convPersistedToL1 && conversationPayload.ID != 0 {
+			if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("join_group_conversation_cache_rehydrate_failed")
+			}
+		}
+	}()
+
+	if !convFoundL1 || conversationPayload.ID == 0 {
+		// Recouvrement parallèle : si le membre est également absent de L1, on lance la lecture
+		// L3 en lecture seule en parallèle du fallback L2/L3 de la conversation (économise 1 RTT BDD).
+		if !memberFoundL1 {
+			pgMemberChecked = true
+			pgMemberWG.Add(1)
+			go func() {
+				defer pgMemberWG.Done()
+				pgMemberResult, pgMemberErr = postgres.FuncGetMember(ctx, input.ConversationID, callerID)
+			}()
+		}
+
 		var errMongo error
 		conversationPayload, errMongo = mongo.MongoGetConversation(ctx, input.ConversationID)
 
@@ -70,10 +103,8 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 			}(conversationPayload)
 		}
 
-		// PROMOTION L3/L2 -> L1 (Redis Object Cache Immédiat)
-		if errSet := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("join_group_conversation_cache_rehydrate_failed")
-		}
+		// La promotion L1 de la conversation sera fusionnée dans le pipeline d'écriture (ou via defer en cas d'erreur précoce).
+		convHydratedFromFallback = true
 	}
 
 	// ── ÉTAPE 2 : VÉRIFICATIONS MÉTIER DE BASE ───────────────────────────────
@@ -137,14 +168,20 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 	}
 
 	// ── ÉTAPE 4 : VÉRIFICATION DU STATUT DU MEMBRE (L1 -> L3) ───────────────
-	var memberPayload member_models.MemberPayload
 	var isAnUpdateOfExistingMember bool
 
-	memberPayload, errCacheMem := object_cache_service.GetMemberFromObjectCache(ctx, input.ConversationID, callerID)
-	if errCacheMem != nil || memberPayload.ID == 0 {
-		memberPg, errPgMem := postgres.FuncGetMember(ctx, input.ConversationID, callerID)
-		if errPgMem == nil && memberPg.ID != 0 {
-			memberPayload = memberPg
+	if !memberFoundL1 || memberPayload.ID == 0 {
+		if pgMemberChecked {
+			pgMemberWG.Wait()
+			pgMemberDone = true
+			if pgMemberErr == nil && pgMemberResult.ID != 0 {
+				memberPayload = pgMemberResult
+			}
+		} else {
+			memberPg, errPgMem := postgres.FuncGetMember(ctx, input.ConversationID, callerID)
+			if errPgMem == nil && memberPg.ID != 0 {
+				memberPayload = memberPg
+			}
 		}
 	}
 
@@ -172,6 +209,7 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 
 	// ── ÉTAPE 6 : HYDRATATION DU MODÈLE DE DONNÉES ──────────────────────────
 	currentTime := domain.NowTime()
+	nowMs := domain.TimeToMillis(currentTime)
 
 	if !isAnUpdateOfExistingMember {
 		memberPayload = member_models.MemberPayload{
@@ -180,17 +218,17 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 			UserID:            callerID,
 			Role:              assignedRole,
 			Settings:          member_models.DefaultMemberSettings(conversationPayload.Type),
-			JoinedAt:          domain.TimeToMillis(currentTime),
+			JoinedAt:          nowMs,
 			UnreadCount:       0,
 			FrozenMessageID:   0,
 			LastReadMessageID: 0,
-			CreatedAt:         domain.TimeToMillis(currentTime),
-			UpdatedAt:         domain.TimeToMillis(currentTime),
+			CreatedAt:         nowMs,
+			UpdatedAt:         nowMs,
 		}
 	} else {
 		memberPayload.Role = assignedRole
-		memberPayload.JoinedAt = domain.TimeToMillis(currentTime)
-		memberPayload.UpdatedAt = domain.TimeToMillis(currentTime)
+		memberPayload.JoinedAt = nowMs
+		memberPayload.UpdatedAt = nowMs
 		memberPayload.FrozenMessageID = 0
 	}
 
@@ -199,14 +237,7 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 		return conversation_models.JoinGroupOutput{}, err
 	}
 
-	// ── ÉTAPE 7 : CACHE L1 INSTANTANÉ (UI SPEED CACHE) ──────────────────────
-	if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
-		numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_object_cache_set_failed")
-	}
-	if errInbox := cache_service.AddConversationToUserInbox(ctx, callerID, conversationPayload.ID, conversationPayload.LastMessageID); errInbox != nil {
-		numan_log.Warn(ctx).Err(errInbox).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_inbox_add_failed")
-	}
-
+	// ── ÉTAPE 7, 8, 8B & 10 : ÉCRITURES L1 + ENQUEUE + RECO + ACTIVITY EN 1 RTT ─
 	memberLiteRequest := lite_models.MemberLiteRequest{
 		ConversationID:    memberPayload.ConversationID,
 		UserID:            memberPayload.UserID,
@@ -218,92 +249,185 @@ func JoinGroup(ctx context.Context, callerID int64, input conversation_models.Jo
 		JoinedAt:          memberPayload.JoinedAt,
 	}
 
-	if isAnUpdateOfExistingMember {
-		if _, errSpeed := cache_service.UpdateMemberSpeedCacheWithTimestampForType(ctx, memberLiteRequest, conversationPayload.Type, true); errSpeed != nil {
-			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_update_failed")
-		}
-	} else {
-		if errSpeed := cache_service.AddMemberToSpeedCacheForType(ctx, memberLiteRequest, conversationPayload.Type); errSpeed != nil {
-			numan_log.Warn(ctx).Err(errSpeed).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_add_failed")
-		}
-	}
+	var stackBuf [256]byte
+	memberLiteRaw := lite_models.AppendMemberLiteMsgPack(stackBuf[:0], &memberLiteRequest)
 
-	// ── ÉTAPE 8 : PERSISTANCE ASYNCHRONE (WRITE-BEHIND) ─────────────────────
 	dbAction := redis.ActionCreate
 	if isAnUpdateOfExistingMember {
 		dbAction = redis.ActionUpdate
 	}
-	errQueue := redis.EnqueueDB(ctx, memberPayload.ID, input.ConversationID, redis.EntityMembers, dbAction, memberPayload, redis.TargetAll)
-	if errQueue != nil {
-		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
-		return conversation_models.JoinGroupOutput{}, errQueue
+	enqueueItem := redis.EnqueueItem{
+		ID:           memberPayload.ID,
+		PartitionKey: input.ConversationID,
+		Entity:       redis.EntityMembers,
+		Action:       dbAction,
+		Data:         memberPayload,
+		Target:       redis.TargetAll,
 	}
 
-	// ── ÉTAPE 8B : INDEX & CROISSANCE RECOMMANDATION COMMUNAUTÉS PUBLIQUES ──
-	if conversationPayload.Type == variables.ConversationTypeCommunityPub && assignedRole == variables.MemberRoleNormal {
-		added, errIdx := cache_service.AddUserPublicCommunity(ctx, callerID, conversationPayload.ID)
-		if errIdx != nil {
-			numan_log.Warn(ctx).Err(errIdx).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_public_comm_index_failed")
-		} else if added {
-			if errGrowth := cache_service.RecordCommunityMemberJoin(ctx, conversationPayload.ID); errGrowth != nil {
-				numan_log.Warn(ctx).Err(errGrowth).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_community_growth_record_failed")
+	isPublicNormal := conversationPayload.Type == variables.ConversationTypeCommunityPub && assignedRole == variables.MemberRoleNormal
+	var growthDateBucket string
+	var growthTTL time.Duration
+	if isPublicNormal {
+		growthDateBucket = cache_service.CommunityRecoDateBucket(currentTime)
+		growthTTL = variables.CommunityRecoTelemetryTTL
+		if growthTTL <= 0 {
+			growthTTL = 8 * 24 * time.Hour
+		}
+	}
+
+	fetchSpeedComm := conversationPayload.Type == variables.ConversationTypeCommunityPub && assignedRole >= 0
+
+	var objConvData any
+	if convHydratedFromFallback {
+		objConvData = conversationPayload
+	}
+
+	writeRes, errPipe := redis.ExecJoinGroupCorePipeline(ctx, redis.JoinGroupCorePipelineOpts{
+		ConversationID:      input.ConversationID,
+		UserID:              callerID,
+		MemberLiteRaw:       memberLiteRaw,
+		AddParticipant:      assignedRole >= variables.MemberRoleNormal,
+		LastMessageID:       conversationPayload.LastMessageID,
+		MaxInboxSize:        100,
+		NowMs:               nowMs,
+		RecordPublicComm:    isPublicNormal,
+		GrowthDateBucket:    growthDateBucket,
+		GrowthTTL:           growthTTL,
+		FetchSpeedCommunity: fetchSpeedComm,
+		Enqueue:             &enqueueItem,
+		ObjectMemberData:    memberPayload,
+		ObjectConvData:      objConvData,
+	})
+	if errPipe != nil {
+		if writeRes.EnqueueErr != nil {
+			return conversation_models.JoinGroupOutput{}, writeRes.EnqueueErr
+		}
+		return conversation_models.JoinGroupOutput{}, numan_error.NewInternal(errPipe)
+	}
+
+	if writeRes.ObjectConvErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.ObjectConvErr).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("join_group_conversation_cache_rehydrate_failed")
+	}
+	if writeRes.ObjectMemberErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.ObjectMemberErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_object_cache_set_failed")
+	}
+
+	// Repli Object Pool dédié (architecture Redis multi-tier)
+	needObjConv := convHydratedFromFallback && !writeRes.WroteObjectConv
+	needObjMember := !writeRes.WroteObjectMember
+	if needObjConv && needObjMember {
+		if errSetObj := object_cache_service.SetConversationAndMembersInObjectCache(ctx, conversationPayload, memberPayload); errSetObj != nil {
+			numan_log.Warn(ctx).Err(errSetObj).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_object_cache_set_failed")
+		}
+	} else if needObjMember {
+		if errSetMem := object_cache_service.SetMemberInObjectCache(ctx, memberPayload); errSetMem != nil {
+			numan_log.Warn(ctx).Err(errSetMem).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_object_cache_set_failed")
+		}
+	} else if needObjConv {
+		if errSetConv := object_cache_service.SetConversationInObjectCache(ctx, conversationPayload); errSetConv != nil {
+			numan_log.Warn(ctx).Err(errSetConv).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Action(numan_log.ActionHydrate).Msg("join_group_conversation_cache_rehydrate_failed")
+		}
+	}
+	convPersistedToL1 = true
+
+	if writeRes.InboxErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.InboxErr).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_inbox_add_failed")
+	}
+	if writeRes.SpeedCacheErr != nil {
+		if isAnUpdateOfExistingMember {
+			numan_log.Warn(ctx).Err(writeRes.SpeedCacheErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_update_failed")
+		} else {
+			numan_log.Warn(ctx).Err(writeRes.SpeedCacheErr).Dep(numan_log.DepRedis).ConversationID(input.ConversationID).Msg("join_group_member_speed_cache_add_failed")
+		}
+	}
+	if fetchSpeedComm && writeRes.SpeedCommFound && len(writeRes.SpeedCommRaw) > 0 {
+		var commLite lite_models.CommunityLiteRequest
+		if errUn := redis.UnmarshalMsgPackString(writeRes.SpeedCommRaw, &commLite); errUn == nil && commLite.ID != 0 {
+			commLite.MemberCount++
+			if errSet := redis.SpeedCommunity.SetObjectInt64(ctx, commLite.ID, commLite); errSet != nil {
+				numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("speed_community_member_count_update_failed")
 			}
 		}
 	}
 
+	if writeRes.EnqueueErr != nil {
+		// Error already wrapped by redis.EnqueueDB; propagate it without wrapping again.
+		return conversation_models.JoinGroupOutput{}, writeRes.EnqueueErr
+	}
+
+	if writeRes.PublicCommErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.PublicCommErr).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_public_comm_index_failed")
+	}
+	if writeRes.GrowthErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.GrowthErr).Dep(numan_log.DepRedis).ConversationID(conversationPayload.ID).Msg("join_group_community_growth_record_failed")
+	}
+
+	latestActivityTimestampMs := writeRes.NowMs
+	if writeRes.InboxActivityErr != nil {
+		numan_log.Warn(ctx).Err(writeRes.InboxActivityErr).Dep(numan_log.DepRedis).TargetUserID(callerID).Msg("inbox_activity_timestamp_update_failed")
+		latestActivityTimestampMs = -1
+	}
+
 	// ── ÉTAPE 9 : ÉVÉNEMENTS SYSTÈMES ET WEBSOCKETS (ENTRÉE DIRECTE ONLY) ──
 	if assignedRole == variables.MemberRoleNormal {
+		convCopy := conversationPayload
+		memCopy := memberPayload
 		go func() {
 			backgroundContext := numan_log.DetachContext(ctx)
 
-			if callerUserLite, errLite := cache_service.GetUserLite(backgroundContext, callerID); errLite == nil {
+			var ids [1]int64
+			ids[0] = callerID
+			identities, flags := cache_service.GetUsersIdentitySlice(backgroundContext, ids[:])
+			if len(flags) != 1 || !flags[0] {
+				return
+			}
+			callerIdentity := identities[0]
 
-				// A. Publication du message système d'intégration
-				callerUsername := "Unknown User"
-				if errLite == nil {
-					callerUsername = callerUserLite.Username
-				}
-
-				systemMessageInput := message_models.CreateMessageInput{
-					MessageType: variables.MessageTypeSystem,
-					Content:     "",
-					Attachments: map[string]any{
-						"sys_action": variables.SysActionMemberJoinedWithLink,
-						"actor": map[string]any{
-							"id":       callerID,
-							"username": callerUsername,
-						},
+			// A. Publication du message système d'intégration (préchargé : 0 relecture membre/conv/sender/TouchInbox)
+			systemMessageInput := message_models.CreateMessageInput{
+				MessageType: variables.MessageTypeSystem,
+				Content:     "",
+				Attachments: map[string]any{
+					"sys_action": variables.SysActionMemberJoinedWithLink,
+					"actor": map[string]any{
+						"id":       callerID,
+						"username": callerIdentity.Username,
 					},
-				}
-				if _, errSysMsg := message_service.CreateMessage(backgroundContext, callerID, input.ConversationID, systemMessageInput, true); errSysMsg != nil {
-					numan_log.Warn(backgroundContext).Err(errSysMsg).ConversationID(input.ConversationID).Msg("join_group_system_message_failed")
-				}
+				},
+			}
+			message_service.CreateSystemMessagePreloadedWithConvType(
+				backgroundContext,
+				callerID,
+				input.ConversationID,
+				systemMessageInput,
+				memCopy,
+				&convCopy,
+				&callerIdentity,
+				true,
+			)
 
-				// B. Hydratation DTO pour le WebSocket
-				memberView := member_models.MemberView{
-					MemberPayload: memberPayload,
-					Username:      callerUserLite.Username,
-					IsOnline:      cache_service.IsUserOnline(backgroundContext, callerID),
-				}
+			// B. Hydratation DTO pour le WebSocket
+			memberView := member_models.MemberView{
+				MemberPayload: memCopy,
+				Username:      callerIdentity.Username,
+				IsOnline:      cache_service.IsUserOnline(backgroundContext, callerID),
+			}
 
-				if conversationPayload.Type == variables.ConversationTypeCommunityPriv || conversationPayload.Type == variables.ConversationTypeCommunityPub {
-					memberView.AvatarCommunityID = callerUserLite.ProfilePictureID // Mode Twitch pour les commus
-				} else if callerUserLite.ProfilePictureID > 0 {
-					if mediaView, errMedia := media_service.GenerateMediaViewCascade(backgroundContext, callerUserLite.ProfilePictureID, callerID, 0, callerID); errMedia == nil {
-						memberView.Avatar = mediaView
-					}
+			if convCopy.Type == variables.ConversationTypeCommunityPriv || convCopy.Type == variables.ConversationTypeCommunityPub {
+				memberView.AvatarCommunityID = callerIdentity.ProfilePictureID // Mode Twitch pour les commus
+			} else if callerIdentity.ProfilePictureID > 0 {
+				if mediaView, errMedia := media_service.GenerateMediaViewCascade(backgroundContext, callerIdentity.ProfilePictureID, callerID, 0, callerID); errMedia == nil {
+					memberView.Avatar = mediaView
 				}
+			}
 
-				// C. Diffusion WebSocket temps réel
-				if errBroadcast := realtime_service.BroadcastToConversation(backgroundContext, input.ConversationID, "member.joined", memberView); errBroadcast != nil {
-					numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).Msg("join_group_ws_broadcast_failed")
-				}
+			// C. Diffusion WebSocket temps réel (sans relire la conversation en L1)
+			if errBroadcast := realtime_service.BroadcastToConversationWithTypeAndParticipants(backgroundContext, input.ConversationID, convCopy.Type, "member.joined", memberView, nil); errBroadcast != nil {
+				numan_log.Warn(backgroundContext).Err(errBroadcast).Dep(numan_log.DepWebSocket).ConversationID(input.ConversationID).Msg("join_group_ws_broadcast_failed")
 			}
 		}()
 	}
-
-	// ── ÉTAPE 10 : MARQUAGE D'ACTIVITÉ (DIRTY FLAG) ─────────────────────────
-	latestActivityTimestampMs := cache_service.TouchInboxActivity(ctx, callerID)
 
 	return conversation_models.JoinGroupOutput{
 		InboxUpdateAt: latestActivityTimestampMs,

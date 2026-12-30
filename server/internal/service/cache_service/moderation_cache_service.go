@@ -135,6 +135,48 @@ func PersistReportAndEnqueue(
 	return enqueueErr
 }
 
+// PersistReportWithAggregatorsAndEnqueue regroupe en 1 seul pipeline Redis Core les écritures
+// des agrégateurs ReportAggregators, du ticket de modération, de l'index ZSET et de l'enqueue Write-Behind.
+// Les erreurs cache/indexation sont journalisées en warning (non bloquantes) ; seule l'erreur d'enqueue est retournée.
+func PersistReportWithAggregatorsAndEnqueue(
+	ctx context.Context,
+	aggTargetType int,
+	aggItems []redis.CompositeInt64Item,
+	reportID int64,
+	ticket *moderation_models.ModerationTicketRecord,
+	queueName string,
+	priorityScore float64,
+	entity redis.EntityType,
+	action redis.ActionType,
+	payload any,
+	target redis.DBTarget,
+) error {
+	aggErr, ticketErr, queueIndexErr, enqueueErr := redis.PersistReportWithAggregatorsAndEnqueue(
+		ctx,
+		int64(aggTargetType),
+		aggItems,
+		reportID,
+		ticket,
+		queueName,
+		priorityScore,
+		0,
+		entity,
+		action,
+		payload,
+		target,
+	)
+	if aggErr != nil {
+		numan_log.Warn(ctx).Err(aggErr).Dep(numan_log.DepRedis).ReportID(reportID).Msg("report_aggregator_batch_save_failed")
+	}
+	if ticketErr != nil {
+		numan_log.Warn(ctx).Err(ticketErr).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_ticket_cache_save_failed")
+	}
+	if queueIndexErr != nil {
+		numan_log.Warn(ctx).Err(queueIndexErr).Dep(numan_log.DepRedis).ReportID(reportID).Msg("moderation_queue_index_failed")
+	}
+	return enqueueErr
+}
+
 // RemoveTicketFromModerationQueue retire un ticket d'une sous-file ZSET spécifique.
 func RemoveTicketFromModerationQueue(ctx context.Context, queueName string, reportID int64) error {
 	if redis.ModerationQueues == nil {

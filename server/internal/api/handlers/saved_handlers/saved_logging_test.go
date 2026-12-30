@@ -242,7 +242,7 @@ func TestSavedHandlers_NominalWriteBehindAndStructuredLogging(t *testing.T) {
 	// 1. POST /saved/set -> 200 OK + L1 ZSET + Write-Behind ActionCreate TargetAll
 	wSet := performSavedLoggingRequest(router, http.MethodPost, "/saved/set", []byte(`{"post_id":6101}`), secrets)
 	require.Equal(t, http.StatusOK, wSet.Code, "body=%s", wSet.Body.String())
-	assert.Contains(t, wSet.Body.String(), "save")
+	assert.Contains(t, wSet.Body.String(), `"operation":"SAVE_ADD"`)
 
 	// Idempotent re-save returns 200 OK (saved_handlers uses upsert semantics, no 409 conflict)
 	wSetIdem := performSavedLoggingRequest(router, http.MethodPost, "/saved/set", []byte(`{"post_id":6101}`), secrets)
@@ -267,7 +267,7 @@ func TestSavedHandlers_NominalWriteBehindAndStructuredLogging(t *testing.T) {
 	// 3. DELETE /saved/delete -> 200 OK + L1 ZSET removal + Write-Behind ActionDelete TargetAll
 	wDel := performSavedLoggingRequest(router, http.MethodDelete, "/saved/delete", []byte(`{"post_id":6101}`), secrets)
 	require.Equal(t, http.StatusOK, wDel.Code, "body=%s", wDel.Body.String())
-	assert.Contains(t, wDel.Body.String(), "unsave")
+	assert.Contains(t, wDel.Body.String(), `"operation":"SAVE_REMOVE"`)
 
 	idsAfterDel, err := object_cache_service.GetSavedPostIDs(ctx, callerID, 0, 10)
 	require.NoError(t, err)
@@ -669,7 +669,7 @@ func TestSavedHandlers_ErrorPathsAndZeroSecretLeaks(t *testing.T) {
 			var sawQueueErr, sawHTTPErr, sawAccess bool
 			for _, entry := range parseSavedLogEntries(t, logs) {
 				switch entry["message"] {
-				case "saved_toggle_enqueue_failed":
+				case "saved_toggle_enqueue_failed", "interaction_event_enqueue_failed":
 					sawQueueErr = true
 					assert.Equal(t, "error", entry["level"])
 					assert.Equal(t, numan_log.DepRedis, entry[numan_log.LogKeyDependency])

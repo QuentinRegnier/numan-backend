@@ -88,6 +88,8 @@ func getMapper(entity redis.EntityType) entityMapper {
 		return &poiReviewMapper{}
 	case redis.EntityArticle:
 		return &articleMapper{}
+	case redis.EntityInteractionEvent:
+		return &interactionEventMapper{}
 	case redis.EntityLCENLog:
 		return &lcenLogMapper{}
 	case redis.EntityWatermarkDelivery:

@@ -31,7 +31,10 @@ func TestComplianceSQLRepositoryFunctions(t *testing.T) {
 			case strings.Contains(query, "compliance.func_archive_and_purge_moderation"):
 				return test.NewMockRows([]string{"archived_count", "purged_archive_count"}, [][]driver.Value{{int64(4), int64(2)}}), nil
 			case strings.Contains(query, "moderation.func_purge_expired_stegano_bans"):
-				return test.NewMockRows([]string{"user_id"}, [][]driver.Value{{int64(501)}, {int64(502)}}), nil
+				return test.NewMockRows([]string{"user_id", "email_hash", "phone_hash"}, [][]driver.Value{
+					{int64(501), "ehash-501", "phash-501"},
+					{int64(502), "ehash-502", ""},
+				}), nil
 			case strings.Contains(query, "moderation.func_expire_legal_holds"):
 				return test.NewMockRows([]string{"hold_id", "vault_media_paths"}, [][]driver.Value{{int64(9001), `{"legal-holds/9001/media/10.avif"}`}}), nil
 			case strings.Contains(query, "messaging.func_purge_orphan_conversations"):
@@ -83,9 +86,13 @@ func TestComplianceSQLRepositoryFunctions(t *testing.T) {
 	assert.Equal(t, int64(4), archived)
 	assert.Equal(t, int64(2), purged)
 
-	uids, err := repoPostgres.FuncPurgeExpiredSteganoBans(ctx, 1750000000000, 1000)
+	expiredBans, err := repoPostgres.FuncPurgeExpiredSteganoBans(ctx, 1750000000000, 1000)
 	require.NoError(t, err)
-	assert.Equal(t, []int64{501, 502}, uids)
+	require.Len(t, expiredBans, 2)
+	assert.Equal(t, int64(501), expiredBans[0].UserID)
+	assert.Equal(t, "ehash-501", expiredBans[0].EmailHash)
+	assert.Equal(t, "phash-501", expiredBans[0].PhoneHash)
+	assert.Equal(t, int64(502), expiredBans[1].UserID)
 
 	expiredHolds, err := repoPostgres.FuncExpireLegalHolds(ctx, 1750000000000, 1000)
 	require.NoError(t, err)

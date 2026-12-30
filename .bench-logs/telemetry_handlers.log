@@ -1,3 +1,3 @@
 OK
 { ok: 1, dropped: 'numan_mongo' }
-ok  	github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/telemetry_handlers/test	15.578s
+ok  	github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/telemetry_handlers/test	7.282s

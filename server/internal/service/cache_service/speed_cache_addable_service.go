@@ -2,8 +2,8 @@ package cache_service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +14,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ############################################################################
@@ -53,52 +52,43 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 		}
 
 		if len(addableRelationsList) > 0 {
-			var extractedTargetIDs []int64
-			relationStateMap := make(map[int64]int)
-
-			for _, relation := range addableRelationsList {
-				extractedTargetIDs = append(extractedTargetIDs, relation.TargetID)
-				relationStateMap[relation.TargetID] = relation.State
+			extractedTargetIDs := make([]int64, len(addableRelationsList))
+			for i, relation := range addableRelationsList {
+				extractedTargetIDs[i] = relation.TargetID
 			}
 
-			// Récupération des données compressées L1 (MGET natif du manager)
-			multiGetResult, errMGet := redis.UsersLite.GetMany(ctx, extractedTargetIDs)
+			var members []string
+			raws, found, errMGet := redis.UsersLite.MGetInt64Strings(ctx, extractedTargetIDs)
 			if errMGet != nil {
 				numan_log.Warn(ctx).Err(errMGet).Dep(numan_log.DepRedis).Msg("speed_addable_users_mget_failed")
 			} else {
-				for _, targetID := range extractedTargetIDs {
-					binaryData, isFound := multiGetResult.Found[targetID]
-					if !isFound {
+				members = make([]string, 0, len(extractedTargetIDs))
+				for i, relation := range addableRelationsList {
+					if !found[i] {
 						continue
 					}
-
 					var userLitePayload lite_models.UserLiteRequest
-					if errUnmarshal := msgpack.Unmarshal(binaryData, &userLitePayload); errUnmarshal == nil {
-
+					if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &userLitePayload); errUnmarshal == nil {
 						// ASTUCE DE TRI :
 						// State 2 (Ami) devient 0. State 1 (Abonné) devient 1.
 						// Résultat : "0_alice_123" arrivera toujours avant "1_bob_456" dans l'ordre Lexicographique !
-						invertedStateValue := variables.RelationStateFriend - relationStateMap[targetID]
-						lexicographicMemberString := fmt.Sprintf("%d_%s_%d", invertedStateValue, strings.ToLower(userLitePayload.Username), userLitePayload.ID)
-
-						err := redis.ZAdd(ctx, zsetTargetKey, 0, lexicographicMemberString)
-						if err != nil {
-							return nil, numan_error.NewAppError(
-								http.StatusInternalServerError,
-								numan_error.CodeCacheError,
-								"Impossible de reconstruire le cache des utilisateurs ajoutables.",
-								err,
-							)
-						}
+						invertedStateValue := variables.RelationStateFriend - relation.State
+						var sb strings.Builder
+						sb.Grow(len(userLitePayload.Username) + 24)
+						sb.WriteString(strconv.Itoa(invertedStateValue))
+						sb.WriteByte('_')
+						sb.WriteString(strings.ToLower(userLitePayload.Username))
+						sb.WriteByte('_')
+						sb.WriteString(strconv.FormatInt(userLitePayload.ID, 10))
+						members = append(members, sb.String())
 					} else {
-						numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(targetID).Msg("speed_addable_user_unmarshal_failed")
+						numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(relation.TargetID).Msg("speed_addable_user_unmarshal_failed")
 					}
 				}
 			}
 
-			// TTL Glissant de 5 minutes
-			err := redis.Expire(ctx, zsetTargetKey, 5*time.Minute)
-			if err != nil {
+			// Insertion batchée ZADD + TTL Glissant de 5 minutes en 1 seul pipeline RTT
+			if err := redis.SpeedAddable.ZAddManyMembersWithTTL(ctx, callerID, 0, members, 5*time.Minute); err != nil {
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -108,18 +98,8 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 			}
 
 		} else {
-			// Injection du Marqueur de vide pour éviter le Cache-Hole
-			err := redis.ZAdd(ctx, zsetTargetKey, 0, variables.SpeedCacheEmptyMarker)
-			if err != nil {
-				return nil, numan_error.NewAppError(
-					http.StatusInternalServerError,
-					numan_error.CodeCacheError,
-					"Impossible de reconstruire le cache des utilisateurs ajoutables.",
-					err,
-				)
-			}
-			err = redis.Expire(ctx, zsetTargetKey, 5*time.Minute)
-			if err != nil {
+			// Injection du Marqueur de vide + TTL 5 minutes en 1 seul pipeline RTT
+			if err := redis.SpeedAddable.ZAddManyMembersWithTTL(ctx, callerID, 0, []string{variables.SpeedCacheEmptyMarker}, 5*time.Minute); err != nil {
 				return nil, numan_error.NewAppError(
 					http.StatusInternalServerError,
 					numan_error.CodeCacheError,
@@ -141,15 +121,16 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 		)
 	}
 
-	var parsedFinalIDs []int64
+	parsedFinalIDs := make([]int64, 0, len(memberStringsList))
 	for _, memberString := range memberStringsList {
 		if memberString == variables.SpeedCacheEmptyMarker {
 			continue
 		}
 
-		memberParts := strings.Split(memberString, "_")
-		if len(memberParts) == 3 {
-			if parsedID := pkg.ParseInt64(memberParts[2]); parsedID != 0 {
+		// Équivalent zéro-allocation à len(strings.Split(memberString, "_")) == 3
+		if strings.Count(memberString, "_") == 2 {
+			idx := strings.LastIndexByte(memberString, '_')
+			if parsedID := pkg.ParseInt64(memberString[idx+1:]); parsedID != 0 {
 				parsedFinalIDs = append(parsedFinalIDs, parsedID)
 			}
 		}
@@ -159,8 +140,8 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 		return []lite_models.UserLiteRequest{}, nil
 	}
 
-	// ── ÉTAPE 4 : HYDRATATION FINALE (MGET O(1)) ────────────────────────────
-	finalGetResult, errFinalMGet := redis.UsersLite.GetMany(ctx, parsedFinalIDs)
+	// ── ÉTAPE 4 : HYDRATATION FINALE (MGET O(1) zéro-map) ───────────────────
+	raws, found, errFinalMGet := redis.UsersLite.MGetInt64Strings(ctx, parsedFinalIDs)
 	if errFinalMGet != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -170,15 +151,16 @@ func GetAddableUsersFromSpeedCache(ctx context.Context, callerID int64, limit in
 		)
 	}
 
-	var hydratedUsersList []lite_models.UserLiteRequest
-	for _, finalID := range parsedFinalIDs {
-		if binaryData, isFound := finalGetResult.Found[finalID]; isFound {
-			var userLitePayload lite_models.UserLiteRequest
-			if errUnmarshal := msgpack.Unmarshal(binaryData, &userLitePayload); errUnmarshal == nil {
-				hydratedUsersList = append(hydratedUsersList, userLitePayload)
-			} else {
-				numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(finalID).Msg("speed_addable_user_unmarshal_failed")
-			}
+	hydratedUsersList := make([]lite_models.UserLiteRequest, 0, len(parsedFinalIDs))
+	for i, finalID := range parsedFinalIDs {
+		if !found[i] {
+			continue
+		}
+		var userLitePayload lite_models.UserLiteRequest
+		if errUnmarshal := redis.UnmarshalMsgPackString(raws[i], &userLitePayload); errUnmarshal == nil {
+			hydratedUsersList = append(hydratedUsersList, userLitePayload)
+		} else {
+			numan_log.Warn(ctx).Err(errUnmarshal).Dep(numan_log.DepRedis).TargetUserID(finalID).Msg("speed_addable_user_unmarshal_failed")
 		}
 	}
 

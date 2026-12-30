@@ -157,6 +157,14 @@ func SetupRESTRoutes(r *gin.Engine) {
 	secured.POST("/sync/activity", sync_handlers.SyncActivityHandler)         //
 	secured.POST("/sync/deltas", sync_handlers.GetDeltasHandler)
 	secured.POST("/sync/messages", sync_handlers.SyncMessagesHandler)
+	// NL-7 : Synchronisation des interactions locales & multi-appareils
+	secured.POST("/sync/interactions/delta", sync_handlers.SyncInteractionsDeltaHandler)
+	secured.POST("/sync/interactions/ack", sync_handlers.AckInteractionsSyncHandler)
+	secured.POST("/sync/interactions/snapshot", sync_handlers.RequestInteractionSnapshotHandler)
+	secured.POST("/sync/interactions/snapshot/status", sync_handlers.GetInteractionSnapshotStatusHandler)
+	secured.POST("/sync/interactions/snapshot/download", sync_handlers.DownloadInteractionSnapshotHandler)
+	secured.POST("/sync/interactions/device/register", sync_handlers.RegisterInteractionDeviceHandler)
+	secured.POST("/sync/interactions/device/invalidate", sync_handlers.InvalidateInteractionDeviceHandler)
 
 	// --- Actions Sociales ---
 	secured.POST("/like/post/set", like_handlers.LikePostHandler)       //

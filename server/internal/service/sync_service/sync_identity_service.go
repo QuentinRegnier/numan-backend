@@ -35,9 +35,22 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		SettingsUpdated: false,
 	}
 
-	// ── LANCEMENT PARALLÈLE DES SETTINGS (indépendant du chargement profil) ──
+	// ── LANCEMENT PARALLÈLE : SETTINGS + RÉVISIONS LOGIQUES 4 COUCHES (NL-11) ──
 	var settingsPayload user_settings_models.UserSettingsPayload
 	var errSettings error
+	serverRevs := cache_service.GetUserDomainRevisionsCascade(ctx, callerID)
+	output.Revisions = sync_models.DomainRevisionsSnapshot{
+		ProfileRev:      serverRevs.ProfileRev,
+		SettingsRev:     serverRevs.SettingsRev,
+		PermissionsRev:  serverRevs.PermissionsRev,
+		InteractionsRev: serverRevs.InteractionsRev,
+		Provided:        true,
+	}
+	if input.Revisions.Provided {
+		output.PermissionsUpdated = serverRevs.PermissionsRev > input.Revisions.PermissionsRev
+		output.InteractionsUpdated = serverRevs.InteractionsRev > input.Revisions.InteractionsRev
+	}
+
 	var settingsWG sync.WaitGroup
 	settingsWG.Add(1)
 	go func() {
@@ -54,8 +67,12 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		return output, errUser
 	}
 
-	// Traitement du Profil si trouvé et mis à jour récemment
-	if userPayload.UpdatedAt > input.ProfileUpdatedAt {
+	// Traitement du Profil si la révision logique ou l'horodatage a avancé (NL-11)
+	profileChanged := userPayload.UpdatedAt > input.ProfileUpdatedAt
+	if input.Revisions.Provided {
+		profileChanged = serverRevs.ProfileRev > input.Revisions.ProfileRev || serverRevs.PermissionsRev > input.Revisions.PermissionsRev
+	}
+	if profileChanged {
 		output.ProfileUpdated = true
 
 		userBadges := userPayload.Badges
@@ -115,7 +132,11 @@ func SyncIdentity(ctx context.Context, callerID int64, input sync_models.SyncIde
 		// On loggue, mais on ne fait pas crasher l'identité entière pour un échec de settings.
 		numan_log.Warn(ctx).Err(errSettings).Msg("sync_identity_settings_load_failed")
 	} else if settingsPayload.ID != 0 {
-		if settingsPayload.UpdatedAt > input.SettingsUpdatedAt {
+		settingsChanged := settingsPayload.UpdatedAt > input.SettingsUpdatedAt
+		if input.Revisions.Provided {
+			settingsChanged = serverRevs.SettingsRev > input.Revisions.SettingsRev
+		}
+		if settingsChanged {
 			output.SettingsUpdated = true
 			output.Settings = settingsPayload
 		}

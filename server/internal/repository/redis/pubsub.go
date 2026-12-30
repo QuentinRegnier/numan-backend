@@ -242,3 +242,16 @@ func (c *Collection) PublishMultiple(ctx context.Context, ids []int64, message a
 	}
 	return nil
 }
+
+// PublishPubSub publie un message sur un canal Pub/Sub arbitraire (ex. canal de contrôle WS)
+// sur le client Tier 3 Pub/Sub (SPUBLISH en Cluster, PUBLISH en Standalone).
+func PublishPubSub(ctx context.Context, channel string, message any) error {
+	psClient := redisgo.PubSubClient()
+	if psClient == nil {
+		return ErrNotInitialized
+	}
+	if redisgo.IsClusterClient(psClient) {
+		return psClient.SPublish(ctx, channel, message).Err()
+	}
+	return psClient.Publish(ctx, channel, message).Err()
+}

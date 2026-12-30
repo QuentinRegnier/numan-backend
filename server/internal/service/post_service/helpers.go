@@ -20,12 +20,26 @@ import (
 // fetchPostsCascade gère la récupération L1 -> L2 -> L3 pour un batch d'IDs,
 // tout en assurant l'auto-guérison batchée des couches supérieures si un cache miss survient.
 func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]post_models.PostPayload {
+	resolvedPostsMap, toHealL1 := fetchPostsCascadeDeferredHeal(ctx, requestedPostIDs)
+	if len(toHealL1) > 0 {
+		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, toHealL1); errSet != nil {
+			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Count(len(toHealL1)).Action(numan_log.ActionHydrate).Msg("posts_l1_heal_failed")
+		}
+	}
+	return resolvedPostsMap
+}
+
+// fetchPostsCascadeDeferredHeal exécute la cascade L1 -> L2 -> L3 et renvoie séparément les posts
+// à réhydrater en L1 afin que l'appelant puisse recouvrir SetPostsInObjectCacheBatch avec la vague 1
+// (tout en attendant sa fin avant de retourner la réponse).
+func fetchPostsCascadeDeferredHeal(ctx context.Context, requestedPostIDs []int64) (map[int64]post_models.PostPayload, []post_models.PostPayload) {
 	resolvedPostsMap := make(map[int64]post_models.PostPayload, len(requestedPostIDs))
 	if len(requestedPostIDs) == 0 {
-		return resolvedPostsMap
+		return resolvedPostsMap, nil
 	}
 
 	var postIDsMissingFromL1 []int64
+	var toHealL1 []post_models.PostPayload
 
 	// ── ÉTAPE 1 : TENTATIVE L1 BATCH (MGET RAM OBJECT CACHE SANS MAP INTERMÉDIAIRE) ─
 	if len(requestedPostIDs) == 1 {
@@ -56,7 +70,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 	}
 
 	if len(postIDsMissingFromL1) == 0 {
-		return resolvedPostsMap // Hit L1 à 100%, retour instantané
+		return resolvedPostsMap, nil // Hit L1 à 100%, retour instantané
 	}
 
 	// ── ÉTAPE 2 : TENTATIVE L2 (MONGODB WARM STORAGE) ───────────────────────
@@ -67,10 +81,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 		for _, postPayload := range postsFromMongo {
 			resolvedPostsMap[postPayload.ID] = postPayload
 		}
-		// AUTO-GUÉRISON L1 EN 1 SEUL PIPELINE (RAM)
-		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, postsFromMongo); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Count(len(postsFromMongo)).Action(numan_log.ActionHydrate).Msg("posts_l1_heal_from_l2_failed")
-		}
+		toHealL1 = append(toHealL1, postsFromMongo...)
 	}
 
 	// Identification du reliquat après le passage L2
@@ -81,7 +92,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 	}
 
 	if len(postIDsMissingFromL2) == 0 {
-		return resolvedPostsMap
+		return resolvedPostsMap, toHealL1
 	}
 
 	// ── ÉTAPE 3 : SOURCE DE VÉRITÉ L3 (POSTGRESQL COLD STORAGE) ─────────────
@@ -89,7 +100,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 	postsFromPostgres, errPg := postgres.FuncLoadPosts(ctx, postIDsMissingFromL2, len(postIDsMissingFromL2), 0)
 	if errPg != nil {
 		numan_log.Error(ctx).Err(errPg).Dep(numan_log.DepPostgres).Msg("posts_cascade_l3_fetch_failed")
-		return resolvedPostsMap // Retourne la map partielle pour limiter les dégâts
+		return resolvedPostsMap, toHealL1 // Retourne la map partielle pour limiter les dégâts
 	}
 
 	if len(postsFromPostgres) > 0 {
@@ -106,10 +117,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 			}
 		}
 
-		// AUTO-GUÉRISON L1 EN 1 SEUL PIPELINE (Synchrone en RAM)
-		if errSet := object_cache_service.SetPostsInObjectCacheBatch(ctx, postsFromPostgres); errSet != nil {
-			numan_log.Warn(ctx).Err(errSet).Dep(numan_log.DepRedis).Count(len(postsFromPostgres)).Action(numan_log.ActionHydrate).Msg("posts_l1_heal_from_l3_failed")
-		}
+		toHealL1 = append(toHealL1, postsFromPostgres...)
 
 		// AUTO-GUÉRISON L2 GROUPÉE (1 goroutine + 1 pipeline EnqueueDBBatch)
 		go func(items []redis.EnqueueItem) {
@@ -120,7 +128,7 @@ func fetchPostsCascade(ctx context.Context, requestedPostIDs []int64) map[int64]
 		}(l2Items)
 	}
 
-	return resolvedPostsMap
+	return resolvedPostsMap, toHealL1
 }
 
 // enqueuePostWithLCEN regroupe l'événement métier du post et le log technique LCEN

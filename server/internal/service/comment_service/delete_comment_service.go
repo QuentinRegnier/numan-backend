@@ -10,7 +10,9 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/security_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
 // ############################################################################
@@ -84,6 +86,15 @@ func DeleteComment(ctx context.Context, callerID int64, input comment_models.Del
 	}
 	if hasLCEN {
 		compliance_service.RecordLCENMetric(lcenLabel)
+	}
+
+	wsPayload := map[string]any{
+		"comment_id": commentPayload.ID,
+		"post_id":    commentPayload.PostID,
+		"user_id":    commentPayload.UserID,
+	}
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationCommentDeleted, wsPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).CommentID(commentPayload.ID).Msg("comment_delete_ws_distribute_failed")
 	}
 
 	return nil

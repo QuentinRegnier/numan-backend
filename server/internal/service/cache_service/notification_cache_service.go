@@ -9,7 +9,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 )
 
@@ -33,11 +32,48 @@ func AddNotificationToZSET(ctx context.Context, userID int64, notificationID int
 	return nil
 }
 
-// AddNotificationsToZSETBatch insère un lot de notifications dans le ZSET (plafonné à 100) en 1 RTT via Pipeline.
+// AddUserNotificationsToZSETBatch insère un lot de notifications pour un unique utilisateur
+// dans son ZSET (plafonné à 100) en 1 RTT sans boxing ni regroupement par map.
+func AddUserNotificationsToZSETBatch(ctx context.Context, userID int64, notifications []notification_models.NotificationPayload) error {
+	if len(notifications) == 0 {
+		return nil
+	}
+	entries := make([]redis.ZInt64Entry, len(notifications))
+	for i, n := range notifications {
+		entries[i] = redis.ZInt64Entry{
+			Score:  float64(n.CreatedAt),
+			Member: n.ID,
+		}
+	}
+	if err := redis.NotificationsZSet.ZAddInt64WithCapPacked(ctx, userID, entries, 100); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Impossible d'ajouter le lot de notifications au ZSET dans le cache.",
+			err,
+		)
+	}
+	return nil
+}
+
+// AddNotificationsToZSETBatch insère un lot de notifications dans le ZSET (plafonné à 100) en 1 RTT.
+// Utilise le fast-path mono-utilisateur sans boxing lorsque toutes les notifications ciblent le même utilisateur.
 func AddNotificationsToZSETBatch(ctx context.Context, notifications []notification_models.NotificationPayload) error {
 	if len(notifications) == 0 {
 		return nil
 	}
+	firstUserID := notifications[0].UserID
+	sameUser := true
+	for i := 1; i < len(notifications); i++ {
+		if notifications[i].UserID != firstUserID {
+			sameUser = false
+			break
+		}
+	}
+	if sameUser {
+		return AddUserNotificationsToZSETBatch(ctx, firstUserID, notifications)
+	}
+
 	items := make([]redis.ZAddWithCapBatchItem, len(notifications))
 	for i, n := range notifications {
 		items[i] = redis.ZAddWithCapBatchItem{
@@ -86,9 +122,9 @@ func GetLatestNotificationCursorFromZSET(ctx context.Context, userID int64) (int
 }
 
 // GetNotificationIDsFromZSET récupère un batch d'IDs paginés depuis le ZSET de l'utilisateur
-// et rafraîchit le TTL en un seul aller-retour (Pipeline).
+// et rafraîchit le TTL en un seul aller-retour (EVALSHA CSV packé sur Standalone / Pipeline sur Cluster).
 func GetNotificationIDsFromZSET(ctx context.Context, userID int64, offset int64, limit int64) ([]int64, error) {
-	idStringsList, errTTL, errRedis := redis.NotificationsZSet.ZRevRangeInt64WithRefreshTTL(ctx, userID, offset, offset+limit-1)
+	parsedNotificationIDs, errTTL, errRedis := redis.NotificationsZSet.ZRevRangeInt64IDsWithRefreshTTL(ctx, userID, offset, offset+limit-1)
 	if errRedis != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -97,8 +133,6 @@ func GetNotificationIDsFromZSET(ctx context.Context, userID int64, offset int64,
 			errRedis,
 		)
 	}
-
-	parsedNotificationIDs := pkg.ParseInt64List(idStringsList)
 
 	if len(parsedNotificationIDs) > 0 && errTTL != nil {
 		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).Msg("notifications_zset_ttl_refresh_failed")

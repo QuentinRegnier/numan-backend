@@ -59,7 +59,19 @@ func MongoLoadUserLiteSettingsByUserIDs(ctx context.Context, userIDs []int64) ([
 	}()
 
 	results := make([]UserLiteSettingsDoc, 0, len(userIDs))
-	if err := cur.All(reqCtx, &results); err != nil {
+	for cur.Next(reqCtx) {
+		var d UserLiteSettingsDoc
+		if err := decodeUserLiteSettingsDocFast(cur.Current, &d); err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de décoder les paramètres allégés en lot.",
+				err,
+			)
+		}
+		results = append(results, d)
+	}
+	if err := cur.Err(); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
@@ -79,7 +91,8 @@ func MongoGetUserSettings(ctx context.Context, userID int64) (user_settings_mode
 	defer cancel()
 
 	var payload user_settings_models.UserSettingsPayload
-	if err := UserSettings.DB.Collection(UserSettings.Name).FindOne(reqCtx, bson.M{"user_id": userID}).Decode(&payload); err != nil {
+	raw, err := UserSettings.DB.Collection(UserSettings.Name).FindOne(reqCtx, bson.D{{Key: "user_id", Value: userID}}).Raw()
+	if err != nil {
 		if err == mongodrv.ErrNoDocuments {
 			return user_settings_models.UserSettingsPayload{}, false, nil
 		}
@@ -87,6 +100,14 @@ func MongoGetUserSettings(ctx context.Context, userID int64) (user_settings_mode
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
 			"Impossible de charger les paramètres utilisateur (Storage L2).",
+			err,
+		)
+	}
+	if err := decodeUserSettingsPayloadFast(raw, &payload); err != nil {
+		return user_settings_models.UserSettingsPayload{}, false, numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeDatabaseError,
+			"Impossible de décoder les paramètres utilisateur (Storage L2).",
 			err,
 		)
 	}
@@ -110,7 +131,7 @@ func MongoLoadUserSettingsByUserIDs(ctx context.Context, userIDs []int64) ([]use
 	reqCtx, cancel := contextWithDefaultTimeout(ctx)
 	defer cancel()
 
-	cur, err := UserSettings.DB.Collection(UserSettings.Name).Find(reqCtx, bson.M{"user_id": bson.M{"$in": userIDs}})
+	cur, err := UserSettings.DB.Collection(UserSettings.Name).Find(reqCtx, bson.D{{Key: "user_id", Value: bson.D{{Key: "$in", Value: userIDs}}}})
 	if err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -126,7 +147,19 @@ func MongoLoadUserSettingsByUserIDs(ctx context.Context, userIDs []int64) ([]use
 	}()
 
 	results := make([]user_settings_models.UserSettingsPayload, 0, len(userIDs))
-	if err := cur.All(reqCtx, &results); err != nil {
+	for cur.Next(reqCtx) {
+		var p user_settings_models.UserSettingsPayload
+		if err := decodeUserSettingsPayloadFast(cur.Current, &p); err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de décoder les paramètres utilisateur en lot.",
+				err,
+			)
+		}
+		results = append(results, p)
+	}
+	if err := cur.Err(); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,

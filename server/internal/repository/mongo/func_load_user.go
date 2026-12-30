@@ -31,7 +31,7 @@ func MongoLoadUsersByIDs(ctx context.Context, userIDs []int64) ([]auth_models.Us
 	reqCtx, cancel := contextWithDefaultTimeout(ctx)
 	defer cancel()
 
-	cur, err := Users.DB.Collection(Users.Name).Find(reqCtx, bson.M{"id": bson.M{"$in": userIDs}})
+	cur, err := Users.DB.Collection(Users.Name).Find(reqCtx, bson.D{{Key: "id", Value: bson.D{{Key: "$in", Value: userIDs}}}})
 	if err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -47,7 +47,19 @@ func MongoLoadUsersByIDs(ctx context.Context, userIDs []int64) ([]auth_models.Us
 	}()
 
 	users := make([]auth_models.UserPayload, 0, len(userIDs))
-	if err := cur.All(reqCtx, &users); err != nil {
+	for cur.Next(reqCtx) {
+		var u auth_models.UserPayload
+		if err := decodeUserPayloadFast(cur.Current, &u); err != nil {
+			return nil, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de décoder les utilisateurs en lot.",
+				err,
+			)
+		}
+		users = append(users, u)
+	}
+	if err := cur.Err(); err != nil {
 		return nil, numan_error.NewAppError(
 			http.StatusInternalServerError,
 			numan_error.CodeDatabaseError,
@@ -295,16 +307,21 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 		)
 	}
 
-	// Construction du filtre de recherche
-	filter := make(map[string]any, 1)
+	// Construction du filtre de recherche (bson.D sans allocation de map sur le fast-path)
+	var filterKey string
+	var filterVal any
 	if ID != -1 && ID != 0 {
-		filter["id"] = ID // ID Snowflake
+		filterKey = "id"
+		filterVal = ID // ID Snowflake
 	} else if Email != "" {
-		filter["email"] = Email
+		filterKey = "email"
+		filterVal = Email
 	} else if Username != "" {
-		filter["username"] = Username
+		filterKey = "username"
+		filterVal = Username
 	} else if Phone != "" {
-		filter["phone"] = Phone
+		filterKey = "phone"
+		filterVal = Phone
 	} else {
 		return auth_models.UserPayload{}, numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -314,9 +331,10 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 		)
 	}
 
-	// Fast-path : décodage BSON direct sans map[string]any ni pkg.ToStruct.
+	// Fast-path : décodage BSON brut direct sans réflexion StructCodec ni map[string]any.
 	if Users.DB != nil {
-		if err := Users.DB.Collection(Users.Name).FindOne(ctx, filter).Decode(&u); err != nil {
+		raw, err := Users.DB.Collection(Users.Name).FindOne(ctx, bson.D{{Key: filterKey, Value: filterVal}}).Raw()
+		if err != nil {
 			if err == mongo.ErrNoDocuments {
 				return u, numan_error.NewNotFound(
 					numan_error.CodeNotFound,
@@ -331,8 +349,18 @@ func MongoLoadUser(ctx context.Context, ID int64, Username string, Email string,
 				err,
 			)
 		}
+		if err := decodeUserPayloadFast(raw, &u); err != nil {
+			return u, numan_error.NewAppError(
+				http.StatusInternalServerError,
+				numan_error.CodeDatabaseError,
+				"Impossible de charger l'utilisateur.",
+				err,
+			)
+		}
 		return u, nil
 	}
+
+	filter := map[string]any{filterKey: filterVal}
 
 	docs, err := Users.GetContext(ctx, filter, nil)
 	if err != nil {

@@ -309,28 +309,51 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	notifications := db.Collection("activity.notifications")
 	userRecoSkips := db.Collection(variables.MongoCollUserRecoSkips)
 
-	// 2. Index de recherche vitaux (comme avant)
-	_, err1 := users.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "username", Value: 1}, {Key: "email", Value: 1}, {Key: "phone", Value: 1}}}})
+	// 2. Index de recherche vitaux (comme avant + lookups par id Snowflake et requêtes chaudes)
+	_, err1 := users.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "username", Value: 1}, {Key: "email", Value: 1}, {Key: "phone", Value: 1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
+	})
 	_, err2 := userSettings.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "user_id", Value: 1}}}})
 	_, err3 := sessions.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "firebase_installation_id", Value: 1}}}})
 	_, err4 := relations.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "primary_id", Value: 1}, {Key: "secondary_id", Value: 1}}}})
 	_, err5 := posts.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "hashtags", Value: 1}, {Key: "identifiers", Value: 1}, {Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}},
 		{Keys: bson.D{{Key: "lang", Value: 1}, {Key: "visibility", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
 	})
-	_, err6 := comments.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "post_id", Value: 1}, {Key: "created_at", Value: -1}}}})
-	_, err7 := likes.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "target_type", Value: 1}, {Key: "target_id", Value: 1}, {Key: "user_id", Value: 1}}}})
-	_, err8 := media.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "owner_id", Value: 1}, {Key: "created_at", Value: -1}}}})
-	_, err9 := conversations.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "last_message_id", Value: 1}, {Key: "created_at", Value: -1}, {Key: "state", Value: 1}}}})
-	_, err10 := members.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "conversation_id", Value: 1}, {Key: "user_id", Value: 1}}}})
+	_, err6 := comments.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "post_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
+		{Keys: bson.D{{Key: "post_id", Value: 1}, {Key: "score", Value: -1}, {Key: "created_at", Value: 1}}},
+	})
+	_, err7 := likes.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "target_type", Value: 1}, {Key: "target_id", Value: 1}, {Key: "user_id", Value: 1}}},
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "target_type", Value: 1}, {Key: "target_id", Value: 1}}, Options: options.Index().SetUnique(true)},
+	})
+	_, err8 := media.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "owner_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
+	})
+	_, err9 := conversations.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "last_message_id", Value: 1}, {Key: "created_at", Value: -1}, {Key: "state", Value: 1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
+	})
+	_, err10 := members.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "conversation_id", Value: 1}, {Key: "user_id", Value: 1}}},
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "conversation_id", Value: 1}}},
+	})
 	_, err11 := messages.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "conversation_id", Value: 1}, {Key: "created_at", Value: -1}}}})
 	_, err11b := messageReactions.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "message_id", Value: 1}, {Key: "user_id", Value: 1}}},
 		{Keys: bson.D{{Key: "message_id", Value: 1}, {Key: "created_at", Value: -1}}},
 	})
 
-	// Index pagination pour les notifications
-	_, err12 := notifications.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}}})
+	// Index pagination et lookup par id pour les notifications
+	_, err12 := notifications.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "id", Value: 1}}},
+	})
 
 	// 3. APPLICATION DES INDEX TTL (LA PURGE AUTOMATIQUE)
 	ttl30Days := int32(30 * 24 * 60 * 60)
@@ -387,6 +410,27 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		{Keys: bson.D{{Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 	})
 
+	_, err19 := saved.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "post_id", Value: 1}}, Options: options.Index().SetUnique(true)},
+	})
+
+	interactionEvents := db.Collection(variables.MongoCollInteractionEvents)
+	_, err20 := interactionEvents.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "user_id", Value: 1}, {Key: "rev", Value: 1}},
+			Options: options.Index().SetUnique(true),
+		},
+		{
+			Keys:    bson.D{{Key: "user_id", Value: 1}, {Key: "client_mutation_id", Value: 1}},
+			Options: options.Index().SetSparse(true),
+		},
+		{
+			Keys:    bson.D{{Key: "occurred_at", Value: 1}},
+			Options: options.Index().SetExpireAfterSeconds(variables.InteractionMongoRetentionSeconds),
+		},
+	})
+
 	slidingCollections := []*mongo.Collection{
 		users, userSettings, sessions, relations, posts, comments,
 		likes, media, conversations, members, messages, messageReactions, saved, reposts, userPasskeys, articles, billingEntitlements,
@@ -400,5 +444,5 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, err17, err18, numan_error.Join(ttlErrs...))
+	return numan_error.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9, err10, err11, err11b, err12, err13, err14, err15, err16, err17, err18, err19, err20, numan_error.Join(ttlErrs...))
 }

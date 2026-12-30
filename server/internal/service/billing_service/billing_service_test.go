@@ -226,6 +226,12 @@ func newBillingTestHarness(t *testing.T) *billingTestHarness {
 		VaultStore:    NewMinioBillingVaultStore(),
 		VATRates:      rates,
 		LegalEntity:   testLegalEntity(),
+		GetSignupRiskStatus: func(_ context.Context, _ int64) (int, error) {
+			return variables.SignupRiskStatusApproved, nil
+		},
+		GetSignupRiskStatusForUpdateTx: func(_ context.Context, _ *sql.Tx, _ int64) (int, error) {
+			return variables.SignupRiskStatusApproved, nil
+		},
 		AuthorizePriceCatalogAdmin: func(_ context.Context, actorUserID int64) error {
 			if actorUserID <= 0 {
 				return numan_error.NewUnauthorized(numan_error.CodeUnauthorized, "Admin authentication required.", nil)

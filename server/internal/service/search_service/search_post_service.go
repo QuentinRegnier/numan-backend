@@ -122,7 +122,7 @@ func SearchPosts(ctx context.Context, callerID int64, input search_models.Search
 		// Recherche instantanée L1 Lex pour trouver l'ID de l'auteur ciblé
 		usersList, errCache := cache_service.SearchUserByPrefix(ctx, targetUsername, 0, 1)
 
-		if errCache == nil && len(usersList) > 0 && strings.ToLower(usersList[0].Username) == targetUsername {
+		if errCache == nil && len(usersList) > 0 && strings.EqualFold(usersList[0].Username, targetUsername) {
 			pgIDs, errPg := postgres.FuncSearchPostIDsByUsers(ctx, []int64{usersList[0].ID}, targetOrderMode, input.Offset, input.Limit)
 			if errPg == nil {
 				resolvedPostIDs = pgIDs

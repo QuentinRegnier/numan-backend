@@ -229,6 +229,12 @@ func (s *pgFloat32Slice) Scan(src any) error {
 
 // scanPosts mutualise la logique d'itération et de scan des lignes (DRY).
 func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, error) {
+	return scanPostsWithCap(ctx, rows, 16)
+}
+
+// scanPostsWithCap est la variante de scanPosts acceptant une capacité initiale
+// pré-calculée (ex: limit ou len(postIDs)) pour éviter les réallocations de slice.
+func scanPostsWithCap(ctx context.Context, rows *sql.Rows, expectedCap int) ([]post_models.PostPayload, error) {
 	if rows == nil {
 		return []post_models.PostPayload{}, nil
 	}
@@ -245,7 +251,12 @@ func scanPosts(ctx context.Context, rows *sql.Rows) ([]post_models.PostPayload, 
 	hasLangCol := len(cols) >= 23
 	hasRepostCountCol := len(cols) >= 24
 
-	posts := make([]post_models.PostPayload, 0, 16)
+	if expectedCap <= 0 {
+		expectedCap = 16
+	} else if expectedCap > 1000 {
+		expectedCap = 1000
+	}
+	posts := make([]post_models.PostPayload, 0, expectedCap)
 
 	var p post_models.PostPayload
 	var location sql.NullString

@@ -8,7 +8,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
@@ -48,21 +47,24 @@ func GetTopUserPostIDs(ctx context.Context, userID int64, offset int64, limit in
 			nil,
 		)
 	}
-	var validStrings []string
+	parsedPostIDs := make([]int64, 0, len(idStringsList))
 	for _, idString := range idStringsList {
-		if idString != variables.UserTimelineEmptyMarker {
-			validStrings = append(validStrings, idString)
+		if idString == variables.UserTimelineEmptyMarker {
+			continue
+		}
+		if id, err := strconv.ParseInt(idString, 10, 64); err == nil {
+			parsedPostIDs = append(parsedPostIDs, id)
 		}
 	}
-	parsedPostIDs := pkg.ParseInt64List(validStrings)
 
 	return parsedPostIDs, nil
 }
 
 // MarkUserTimelineEmpty injecte un marqueur fictif pour sceller le Cache Hit
-// et indiquer qu'un utilisateur n'a réellement aucune publication à son actif.
+// et indiquer qu'un utilisateur n'a réellement aucune publication à son actif (1 RTT atomique).
 func MarkUserTimelineEmpty(ctx context.Context, userID int64) error {
-	errRedis := redis.UserTimeline.ZAdd(ctx, userID, 0, variables.UserTimelineEmptyMarker)
+	members := [1]redis.ZMember{{Score: 0, Member: variables.UserTimelineEmptyMarker}}
+	errRedis := redis.UserTimeline.ZSetReplaceAtomic(ctx, userID, members[:], 0)
 	if errRedis != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,
@@ -71,9 +73,28 @@ func MarkUserTimelineEmpty(ctx context.Context, userID int64) error {
 			errRedis,
 		)
 	}
+	return nil
+}
 
-	if errTTL := redis.UserTimeline.RefreshTTL(ctx, userID); errTTL != nil {
-		numan_log.Warn(ctx).Err(errTTL).Dep(numan_log.DepRedis).TargetUserID(userID).Msg("user_timeline_ttl_refresh_failed")
+// ReplaceUserTimeline reconstruit atomiquement la timeline ZSET d'un utilisateur en 1 seul RTT (DEL + ZADD + EXPIRE).
+func ReplaceUserTimeline(ctx context.Context, userID int64, posts []post_models.PostPayload) error {
+	if len(posts) == 0 {
+		return MarkUserTimelineEmpty(ctx, userID)
+	}
+	if redis.UserTimeline == nil || !redis.UserTimeline.IsReady() {
+		return numan_error.NewAppError(http.StatusInternalServerError, numan_error.CodeCacheError, "Timeline cache non initialisée", nil)
+	}
+	members := make([]redis.ZMember, len(posts))
+	for i, p := range posts {
+		members[i] = redis.ZMember{Score: float64(p.CreatedAt), Member: strconv.FormatInt(p.ID, 10)}
+	}
+	if err := redis.UserTimeline.ZSetReplaceAtomic(ctx, userID, members, 0); err != nil {
+		return numan_error.NewAppError(
+			http.StatusInternalServerError,
+			numan_error.CodeCacheError,
+			"Échec de la reconstruction atomique de la timeline utilisateur",
+			err,
+		)
 	}
 	return nil
 }

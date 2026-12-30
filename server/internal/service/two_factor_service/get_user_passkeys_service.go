@@ -23,16 +23,17 @@ func GetUserPasskeys(ctx context.Context, userID int64) (two_factor_models.GetPa
 		return two_factor_models.GetPasskeysOutput{}, err
 	}
 
-	views := make([]two_factor_models.PasskeyView, 0, len(passkeys))
-	for _, pk := range passkeys {
-		views = append(views, two_factor_models.PasskeyView{
+	views := make([]two_factor_models.PasskeyView, len(passkeys))
+	for i := range passkeys {
+		pk := &passkeys[i]
+		views[i] = two_factor_models.PasskeyView{
 			ID:           pk.ID,
 			CredentialID: pk.CredentialID,
 			DeviceName:   pk.DeviceName,
 			Transports:   pk.Transports,
 			CreatedAt:    pk.CreatedAt,
 			UpdatedAt:    pk.UpdatedAt,
-		})
+		}
 	}
 
 	return two_factor_models.GetPasskeysOutput{Passkeys: views}, nil

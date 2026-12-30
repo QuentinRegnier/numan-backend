@@ -1,16 +1,16 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — saved_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-24T16:48:18+01:00
+  Date: 2026-12-27T12:41:30+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressGetSavedPosts_Redis           | POST /saved/get              | redis    | 30/150 saved |      242 |      4243905 |     4.2439 |     782435 |       4654
-BenchmarkStressGetSavedPosts_Mongo           | POST /saved/get              | mongo    | 30/150 saved |       31 |     36892721 |    36.8927 |    1191759 |      13470
-BenchmarkStressGetSavedPosts_Postgres        | POST /saved/get              | postgres | 30/150 saved |       31 |     32411450 |    32.4115 |    1459075 |      15785
-BenchmarkStressSavePost_Redis                | POST /saved/set              | redis    | 150 saved    |     3210 |       373137 |     0.3731 |       8609 |         76
-BenchmarkStressSavePost_Mongo                | POST /saved/set              | mongo    | 150 saved    |     3121 |       383776 |     0.3838 |       8628 |         76
-BenchmarkStressSavePost_Postgres             | POST /saved/set              | postgres | 150 saved    |     3055 |       400712 |     0.4007 |       8625 |         76
-BenchmarkStressUnsavePost_Redis              | DELETE /saved/delete         | redis    | 150 saved    |     3145 |       381735 |     0.3817 |       8553 |         75
-BenchmarkStressUnsavePost_Mongo              | DELETE /saved/delete         | mongo    | 150 saved    |     3147 |       378590 |     0.3786 |       8557 |         75
-BenchmarkStressUnsavePost_Postgres           | DELETE /saved/delete         | postgres | 150 saved    |     3139 |       382945 |     0.3829 |       8566 |         75
+BenchmarkStressGetSavedPosts_Redis           | POST /saved/get              | redis    | 30/150 saved |      108 |      2877027 |     2.8770 |     296296 |       1616
+BenchmarkStressGetSavedPosts_Mongo           | POST /saved/get              | mongo    | 30/150 saved |       61 |      4788215 |     4.7882 |     329149 |       1973
+BenchmarkStressGetSavedPosts_Postgres        | POST /saved/get              | postgres | 30/150 saved |       49 |      6276052 |     6.2761 |     477586 |       3458
+BenchmarkStressSavePost_Redis                | POST /saved/set              | redis    | 150 saved    |      799 |       367697 |     0.3677 |       8616 |         76
+BenchmarkStressSavePost_Mongo                | POST /saved/set              | mongo    | 150 saved    |      800 |       383174 |     0.3832 |       8635 |         76
+BenchmarkStressSavePost_Postgres             | POST /saved/set              | postgres | 150 saved    |      804 |       387378 |     0.3874 |       8646 |         76
+BenchmarkStressUnsavePost_Redis              | DELETE /saved/delete         | redis    | 150 saved    |      786 |       380341 |     0.3803 |       8576 |         75
+BenchmarkStressUnsavePost_Mongo              | DELETE /saved/delete         | mongo    | 150 saved    |      806 |       383171 |     0.3832 |       8566 |         75
+BenchmarkStressUnsavePost_Postgres           | DELETE /saved/delete         | postgres | 150 saved    |      792 |       404395 |     0.4044 |       8561 |         75
 ========================================================================================================================

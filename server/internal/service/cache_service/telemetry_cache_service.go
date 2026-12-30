@@ -31,7 +31,7 @@ func GetTelemetryProfileWithTrustScore(ctx context.Context, userID int64, server
 	var profile lite_models.TelemetryProfileLite
 
 	// ── L1 : REDIS ──────────────────────────────────
-	errRedis := redis.TelemetryProfiles.GetObject(ctx, userID, &profile)
+	errRedis := redis.TelemetryProfiles.GetObjectInt64(ctx, userID, &profile)
 	if errRedis == nil {
 		return profile, nil
 	}
@@ -108,9 +108,25 @@ func GetTelemetryProfileWithTrustScore(ctx context.Context, userID int64, server
 	)
 }
 
+// BuildTelemetryProfileFromSettings construit un TelemetryProfileLite à partir d'un UserSettingsPayload
+// déjà chargé (évite une seconde lecture L2 Mongo / L3 Postgres sur la même table user_settings).
+func BuildTelemetryProfileFromSettings(settings user_settings_models.UserSettingsPayload, resolvedTrustScore float64) lite_models.TelemetryProfileLite {
+	langWeights := settings.TelemetryLangWeights
+	if len(langWeights) == 0 {
+		langWeights = user_settings_models.DefaultLangWeights(settings.DisplayAndContent.Language)
+	}
+	return lite_models.TelemetryProfileLite{
+		Vector:          settings.TelemetryVector,
+		TopTags:         settings.TelemetryTags,
+		ConfidenceScore: resolvedTrustScore,
+		TimestampMs:     settings.TelemetryTimestamp,
+		LangWeights:     langWeights,
+	}
+}
+
 // SetTelemetryProfile sauvegarde le profil de télémétrie complet (Edge-to-Cloud) avec son TTL automatique L1.
 func SetTelemetryProfile(ctx context.Context, userID int64, profile lite_models.TelemetryProfileLite) error {
-	errRedis := redis.TelemetryProfiles.SetObject(ctx, userID, profile)
+	errRedis := redis.TelemetryProfiles.SetObjectInt64(ctx, userID, profile)
 	if errRedis != nil {
 		return numan_error.NewAppError(
 			http.StatusInternalServerError,

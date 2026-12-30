@@ -166,6 +166,22 @@ func SetBillingSubscriptionGracePeriodHook(fn func(time.Duration)) {
 	}
 }
 
+// GetMaxPreviewPostComments retourne de manière thread-safe le nombre maximal
+// de commentaires d'aperçu préchargés par publication (modifiable à chaud, 0 autorisé).
+func GetMaxPreviewPostComments() int {
+	regMu.RLock()
+	v := MaxPreviewPostComments
+	maxCap := MaxZsetPostComment
+	regMu.RUnlock()
+	if v < 0 {
+		return 0
+	}
+	if maxCap > 0 && v > maxCap {
+		return maxCap
+	}
+	return v
+}
+
 // GetBillingSubscriptionGracePeriod returns the current synchronized subscription grace period safely.
 func GetBillingSubscriptionGracePeriod() time.Duration {
 	regMu.RLock()

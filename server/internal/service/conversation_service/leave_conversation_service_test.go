@@ -98,3 +98,68 @@ func TestLeaveConversation_PublicCommunityMembershipAndExtinctionCleanup(t *test
 	require.NoError(t, err)
 	assert.Equal(t, 0, convObj.PinSlot)
 }
+
+func TestLeaveConversation_OwnerTransfer_SpeedCommunityCount_And_SyncLedger(t *testing.T) {
+	test.SetupTestRedis(t)
+	require.NoError(t, pkg.InitSnowflake(1))
+	ctx := context.Background()
+	now := domain.NowMillis()
+
+	conv := conversation_models.ConversationPayload{
+		ID: 6302, Type: variables.ConversationTypeCommunityPub, Title: "Transfer Comm",
+		State: variables.ConversationStateActive, Lang: "fr",
+		Settings:  conversation_models.DefaultConversationSettings(variables.ConversationTypeCommunityPub),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	owner := member_models.MemberPayload{
+		ID: 9401, ConversationID: conv.ID, UserID: 401, Role: variables.MemberRoleOwner,
+		Settings: member_models.DefaultMemberSettings(conv.Type), JoinedAt: now, CreatedAt: now, UpdatedAt: now,
+	}
+	admin := member_models.MemberPayload{
+		ID: 9402, ConversationID: conv.ID, UserID: 402, Role: variables.MemberRoleAdmin,
+		Settings: member_models.DefaultMemberSettings(conv.Type), JoinedAt: now, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, object_cache_service.SetConversationInObjectCache(ctx, conv))
+	require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, owner))
+	require.NoError(t, object_cache_service.SetMemberInObjectCache(ctx, admin))
+	require.NoError(t, redis.ConvParticipants.SAdd(ctx, conv.ID, owner.UserID, admin.UserID))
+	require.NoError(t, redis.ConvMembers.SetObjectCompositeInt64(ctx, conv.ID, owner.UserID, lite_models.MemberLiteRequest{
+		ConversationID: conv.ID, UserID: owner.UserID, Role: variables.MemberRoleOwner, JoinedAt: now,
+	}))
+	require.NoError(t, redis.SpeedCommunity.SetObject(ctx, conv.ID, lite_models.CommunityLiteRequest{
+		ID: conv.ID, Name: conv.Title, MemberCount: 2,
+	}))
+
+	// Owner leaving without NewOwnerID must be rejected (403)
+	_, err := conversation_service.LeaveConversation(ctx, 401, conversation_models.LeaveConversationInput{ConversationID: conv.ID})
+	require.Error(t, err)
+
+	// Owner leaving with Admin 402 as NewOwnerID succeeds
+	out, err := conversation_service.LeaveConversation(ctx, 401, conversation_models.LeaveConversationInput{ConversationID: conv.ID, NewOwnerID: 402})
+	require.NoError(t, err)
+	assert.Greater(t, out.InboxUpdateAt, int64(0))
+
+	// Wait briefly for async sync ledger goroutine
+	time.Sleep(40 * time.Millisecond)
+
+	updatedAdmin, err := object_cache_service.GetMemberFromObjectCache(ctx, conv.ID, 402)
+	require.NoError(t, err)
+	assert.Equal(t, variables.MemberRoleOwner, updatedAdmin.Role)
+
+	updatedOwner, err := object_cache_service.GetMemberFromObjectCache(ctx, conv.ID, 401)
+	require.NoError(t, err)
+	assert.Equal(t, variables.MemberRoleLeft, updatedOwner.Role)
+
+	var speedComm lite_models.CommunityLiteRequest
+	require.NoError(t, redis.SpeedCommunity.GetObject(ctx, conv.ID, &speedComm))
+	assert.Equal(t, 1, speedComm.MemberCount)
+
+	// Sync ledger recorded for both remaining participant (402) and leaving user (401)
+	mod402, err := cache_service.GetModifiedConversationIDs(ctx, 402, 0)
+	require.NoError(t, err)
+	assert.Contains(t, mod402, conv.ID)
+
+	mod401, err := cache_service.GetModifiedConversationIDs(ctx, 401, 0)
+	require.NoError(t, err)
+	assert.Contains(t, mod401, conv.ID)
+}

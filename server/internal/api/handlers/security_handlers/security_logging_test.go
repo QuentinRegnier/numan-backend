@@ -770,10 +770,11 @@ func TestSecurityHandlers_ErrorPaths_StructuredLogsAndZeroSecretLeaks(t *testing
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 
-			require.Equal(t, http.StatusInternalServerError, w.Code)
+			// NL-10 fail-closed: when Redis Core is unavailable, security check MUST reject with 503.
+			require.Equal(t, http.StatusServiceUnavailable, w.Code)
 			var resp numan_error.PublicErrorResponse
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-			assert.Equal(t, numan_error.CodeCacheError, resp.Code)
+			assert.Equal(t, numan_error.CodeServiceUnavailable, resp.Code)
 			assert.Equal(t, "trace-sec-500-jwt-redis", resp.TraceID)
 
 			logs := logBuf.String()
@@ -862,16 +863,17 @@ func TestSecurityHandlers_ErrorPaths_StructuredLogsAndZeroSecretLeaks(t *testing
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 
-			require.Equal(t, http.StatusInternalServerError, w.Code)
+			// NL-10 fail-closed: when Redis Core is unavailable, RefreshMaster MUST fail closed with 503
+			// before reading or promoting any session.
+			require.Equal(t, http.StatusServiceUnavailable, w.Code)
 			var resp numan_error.PublicErrorResponse
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-			assert.Equal(t, numan_error.CodeCacheError, resp.Code)
+			assert.Equal(t, numan_error.CodeServiceUnavailable, resp.Code)
 			assert.Equal(t, "trace-sec-500-master-redis", resp.TraceID)
 
 			logs := logBuf.String()
 			assertSecurityNoLogLeaks(t, logs, secrets, reqSig)
 			assertSecurityNoHTTPBodyLeaks(t, w.Body.String(), secrets, secrets.MasterToken, reqSig)
-			assert.Contains(t, logs, `"refresh_master_session_l2_promote_enqueue_failed"`)
 			assert.Contains(t, logs, `"http_error_response"`)
 		})
 

@@ -16,6 +16,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service/object_cache_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/compliance_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/notification_service"
+	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
 )
 
@@ -76,18 +77,17 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 	}
 
 	// ── ÉTAPE 4 : CACHE HYBRIDE (ZSET + RAM L1) ET MISE À JOUR DU PARENT ────
+	// On indexe systématiquement le commentaire en L1 (ZSET + Object Cache) même si le post parent
+	// était évincé du cache L1 afin de ne jamais perdre la fraîcheur des commentaires nouvellement créés.
+	if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
+		numan_log.Warn(ctx).Err(errZSet).Dep(numan_log.DepRedis).PostID(commentPayload.PostID).CommentID(commentPayload.ID).Msg("comment_zset_index_failed")
+	}
+	if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
+		numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Msg("comment_cache_set_failed")
+	}
 
 	var postAuthorID int64
 	if postPayload, errPost := object_cache_service.GetPostFromObjectCache(ctx, commentPayload.PostID); errPost == nil {
-
-		// Indexation et Sauvegarde du commentaire
-		if errZSet := object_cache_service.AddCommentToZSET(ctx, commentPayload.PostID, commentPayload.ID, float64(commentPayload.Score)); errZSet != nil {
-			numan_log.Warn(ctx).Err(errZSet).Dep(numan_log.DepRedis).PostID(commentPayload.PostID).CommentID(commentPayload.ID).Msg("comment_zset_index_failed")
-		}
-		if errCache := object_cache_service.SetCommentInObjectCache(ctx, commentPayload); errCache != nil {
-			numan_log.Warn(ctx).Err(errCache).Dep(numan_log.DepRedis).CommentID(commentPayload.ID).Msg("comment_cache_set_failed")
-		}
-
 		// Mise à jour en Temps Réel du Post Parent
 		postAuthorID = postPayload.UserID
 		postPayload.CommentCount += 1
@@ -128,7 +128,11 @@ func CreateComment(ctx context.Context, callerID int64, input comment_models.Cre
 		compliance_service.RecordLCENMetric(lcenLabel)
 	}
 
-	// ── ÉTAPE 6 : NOTIFICATION DE L'AUTEUR DU POST (ASYNCHRONE) ─────────────
+	// ── ÉTAPE 6 : SYNCHRONISATION LIVE MULTI-APPAREILS & NOTIFICATION ───────
+
+	if errWS := realtime_service.DistributeToUser(ctx, variables.NotificationCommentCreated, commentPayload, callerID); errWS != nil {
+		numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).CommentID(commentPayload.ID).Msg("comment_create_ws_distribute_failed")
+	}
 
 	if postAuthorID != 0 && postAuthorID != callerID {
 		go func(authorID int64) {

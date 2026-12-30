@@ -13,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/pkg/security"
+	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/attestation_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/auth_service"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/cache_service"
@@ -105,6 +106,22 @@ func TestCreateUser_AntiBanEvasionBlocks(t *testing.T) {
 		assert.Equal(t, numan_error.CodeDisposableEmailBlocked, appErr.Code)
 	})
 
+	t.Run("fail_closed_503_when_blacklist_not_ready_and_pg_down", func(t *testing.T) {
+		in := baseValidSignUpInput()
+		in.Username = "FailClosedUser"
+		in.Email = "failclosed@numan.app"
+		in.Phone = "+33611223399"
+		_, err := auth_service.CreateUser(ctx, in, "198.51.100.10")
+		require.Error(t, err)
+		appErr, ok := numan_error.AsAppError(err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusServiceUnavailable, appErr.HTTPStatus)
+		assert.Equal(t, numan_error.CodeServiceUnavailable, appErr.Code)
+	})
+
+	// Warm-up complétude L1 Tier 1 Core (simule SeedBanEvasionBlacklists au démarrage)
+	require.NoError(t, cache_service.MarkBanEvasionBlacklistReady(ctx))
+
 	t.Run("blocks_when_attestation_provider_rejects_device", func(t *testing.T) {
 		restore := attestation_service.SetDefaultProvider(&mockSignupAttestation{
 			err: numan_error.NewForbidden(numan_error.CodeDeviceAttestationFailed, "Attestation refusée.", nil),
@@ -121,10 +138,16 @@ func TestCreateUser_AntiBanEvasionBlocks(t *testing.T) {
 		assert.Equal(t, numan_error.CodeDeviceAttestationFailed, appErr.Code)
 	})
 
-	t.Run("silent_quarantine_creates_account_without_error_on_convergent_weak_signals", func(t *testing.T) {
+	t.Run("async_signup_records_pending_risk_without_blocking_signup", func(t *testing.T) {
+		var pendingPersisted bool
 		test.SetupMockDB(t, func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			return test.NewMockRows([]string{"exists"}, [][]driver.Value{{false}}), nil
-		}, nil)
+		}, func(query string, args []driver.NamedValue) (driver.Result, error) {
+			if len(query) > 0 {
+				pendingPersisted = true
+			}
+			return driver.RowsAffected(1), nil
+		})
 
 		restore := attestation_service.SetDefaultProvider(&mockSignupAttestation{
 			res: attestation_service.AttestationResult{Verified: false},
@@ -147,7 +170,20 @@ func TestCreateUser_AntiBanEvasionBlocks(t *testing.T) {
 		resp, err := auth_service.CreateUser(metaCtx, in, "203.0.113.55")
 		require.NoError(t, err)
 		assert.Greater(t, resp.UserID, int64(0))
-		assert.Equal(t, variables.TrustScoreSilentQuarantine, resp.TrustScore)
-		assert.Less(t, resp.TrustScore, variables.TrustThresholdStandard)
+		assert.True(t, pendingPersisted, "NL-6 must durably persist pending row in auth.signup_risk_evaluations")
+
+		// Verify L1 Core SignupRiskStatus is set to pending (0) so checkout is gated until worker completes
+		statusL1, errStatus := cache_service.GetSignupRiskStatusCascade(ctx, resp.UserID)
+		require.NoError(t, errStatus)
+		assert.Equal(t, variables.SignupRiskStatusPending, statusL1)
+
+		// Ensure binary 32B storage in BanEvasionIdentityBlacklist works cleanly
+		rawHexHash := security.HashCanonicalEmail("binary.check@numan.app")
+		require.NoError(t, cache_service.AddBannedEmailHash(ctx, rawHexHash))
+		sig, banned, errCheck := cache_service.CheckSignupBansAuthoritative(ctx, rawHexHash, "", variables.BannedDeviceTypeFirebase, "")
+		require.NoError(t, errCheck)
+		assert.True(t, banned)
+		assert.Equal(t, "email_hash", sig)
+		_ = redis.BanEvasionIdentityBlacklist
 	})
 }

@@ -1,11 +1,12 @@
 package auth_handlers
 
 import (
-	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"net/http"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/api/handlers/jsoncodec"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/auth_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
+	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/auth_service"
 	"github.com/gin-gonic/gin"
 )
@@ -82,7 +83,7 @@ func SignUpHandler(c *gin.Context) {
 
 	var input auth_models.SignUpInput
 
-	if err := jsoncodec.BindJSON(c, &input); err != nil {
+	if err := pkg.BindJSONPooled(c, &input); err != nil {
 		numan_error.RespondWithError(c, numan_error.NewBadRequest(numan_error.CodeInvalidPayload, "Format JSON invalide ou paramètres manquants.", err))
 		return
 	}

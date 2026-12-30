@@ -178,10 +178,82 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 			mt.Errorf("GetUserPasskeysCascade(L2) = %+v, want [%+v]", got, want)
 		}
 
-		// Verify promoted to L1
+		// Verify promoted to L1 (user list, ID, and credID)
+		var byList []two_factor_models.PasskeyPayload
+		if err := repoRedis.Passkeys.GetObject(ctx, passkeyUserKey(want.UserID), &byList); err != nil || len(byList) != 1 || !reflect.DeepEqual(byList[0], want) {
+			mt.Errorf("expected passkey list promoted to L1, got %+v (err=%v)", byList, err)
+		}
+		var byID two_factor_models.PasskeyPayload
+		if err := repoRedis.Passkeys.GetObject(ctx, want.ID, &byID); err != nil || !reflect.DeepEqual(byID, want) {
+			mt.Errorf("expected passkey promoted to L1 by ID, got %+v (err=%v)", byID, err)
+		}
 		var byCred two_factor_models.PasskeyPayload
 		if err := repoRedis.Passkeys.GetObject(ctx, passkeyCredKey(want.CredentialID), &byCred); err != nil || !reflect.DeepEqual(byCred, want) {
 			mt.Errorf("expected passkey promoted to L1 by credID, got %+v (err=%v)", byCred, err)
+		}
+	})
+
+	mt.Run("L2 Mongo hit with multiple passkeys hydrates all L1 keys in batch", func(mt *mtest.T) {
+		_ = test.SetupTestRedis(mt.T)
+		restore := test.ResetCollections()
+		defer restore()
+		repoMongo.Passkeys = test.NewMockCollection(mt, "auth.user_passkeys", nil)
+
+		want2 := want
+		want2.ID = 22
+		want2.CredentialID = "cred-22"
+		want2.DeviceName = "MacBook"
+		want2.SignCount = 9
+
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, "numan_mongo.auth.user_passkeys", mtest.FirstBatch,
+			bson.D{
+				{Key: "id", Value: want.ID},
+				{Key: "user_id", Value: want.UserID},
+				{Key: "credential_id", Value: want.CredentialID},
+				{Key: "public_key", Value: want.PublicKey},
+				{Key: "attestation_type", Value: want.AttestationType},
+				{Key: "aaguid", Value: want.AAGUID},
+				{Key: "sign_count", Value: want.SignCount},
+				{Key: "device_name", Value: want.DeviceName},
+				{Key: "transports", Value: want.Transports},
+				{Key: "created_at", Value: want.CreatedAt},
+				{Key: "updated_at", Value: want.UpdatedAt},
+			},
+			bson.D{
+				{Key: "id", Value: want2.ID},
+				{Key: "user_id", Value: want2.UserID},
+				{Key: "credential_id", Value: want2.CredentialID},
+				{Key: "public_key", Value: want2.PublicKey},
+				{Key: "attestation_type", Value: want2.AttestationType},
+				{Key: "aaguid", Value: want2.AAGUID},
+				{Key: "sign_count", Value: want2.SignCount},
+				{Key: "device_name", Value: want2.DeviceName},
+				{Key: "transports", Value: want2.Transports},
+				{Key: "created_at", Value: want2.CreatedAt},
+				{Key: "updated_at", Value: want2.UpdatedAt},
+			},
+		))
+
+		got, err := GetUserPasskeysCascade(ctx, want.UserID)
+		if err != nil {
+			mt.Fatalf("GetUserPasskeysCascade(L2 multi) failed: %v", err)
+		}
+		if len(got) != 2 || !reflect.DeepEqual(got[0], want) || !reflect.DeepEqual(got[1], want2) {
+			mt.Fatalf("unexpected L2 multi result: %+v", got)
+		}
+
+		var cachedList []two_factor_models.PasskeyPayload
+		if err := repoRedis.Passkeys.GetObjectString(ctx, passkeyUserKey(want.UserID), &cachedList); err != nil || len(cachedList) != 2 {
+			mt.Fatalf("expected user list hydrated with 2 passkeys, got %+v (err=%v)", cachedList, err)
+		}
+		for _, expected := range []two_factor_models.PasskeyPayload{want, want2} {
+			var byID, byCred two_factor_models.PasskeyPayload
+			if err := repoRedis.Passkeys.GetObject(ctx, expected.ID, &byID); err != nil || !reflect.DeepEqual(byID, expected) {
+				mt.Errorf("expected L1 byID=%d hydrated, got %+v (err=%v)", expected.ID, byID, err)
+			}
+			if err := repoRedis.Passkeys.GetObjectString(ctx, passkeyCredKey(expected.CredentialID), &byCred); err != nil || !reflect.DeepEqual(byCred, expected) {
+				mt.Errorf("expected L1 byCred=%s hydrated, got %+v (err=%v)", expected.CredentialID, byCred, err)
+			}
 		}
 	})
 
@@ -226,10 +298,24 @@ func TestGetUserPasskeysCascade(t *testing.T) {
 			mt.Errorf("GetUserPasskeysCascade(L3) = %+v, want [%+v]", got, want)
 		}
 
-		// Verify L1 was hydrated from L3
+		// Verify L1 was synchronously hydrated from L3
+		okID, errExists := repoRedis.Passkeys.Exists(ctx, want.ID)
+		if errExists != nil || !okID {
+			mt.Errorf("expected L1 passkey by ID hydrated synchronously, ok=%v err=%v", okID, errExists)
+		}
+		okCred, errExists := repoRedis.Passkeys.Exists(ctx, passkeyCredKey(want.CredentialID))
+		if errExists != nil || !okCred {
+			mt.Errorf("expected L1 passkey by credID hydrated synchronously, ok=%v err=%v", okCred, errExists)
+		}
+		okUser, errExists := repoRedis.Passkeys.Exists(ctx, passkeyUserKey(want.UserID))
+		if errExists != nil || !okUser {
+			mt.Errorf("expected L1 passkey user list hydrated synchronously, ok=%v err=%v", okUser, errExists)
+		}
+
+		// Verify async L3 -> L2 write-behind event enqueued
 		waitForCondition(mt, 250*time.Millisecond, func() bool {
-			ok, errExists := repoRedis.Passkeys.Exists(ctx, want.ID)
-			return errExists == nil && ok
+			depth, errDepth := repoRedis.TotalQueueDepth(ctx)
+			return errDepth == nil && depth >= 1
 		})
 
 		// L3 empty

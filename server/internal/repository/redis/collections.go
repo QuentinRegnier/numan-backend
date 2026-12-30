@@ -46,6 +46,9 @@ var (
 	UsersAuth        *Collection // Profil complet UserPayload en Tier 1 Core HA (NoTTL, strictement séparé de UsersLite)
 	Sessions         *Collection
 	Passkeys         *Collection // Object Cache L1 pour les Passkeys FIDO2
+	PasskeyUsersSet  *Collection // SET global Tier 1 Core (NoTTL) des userIDs possédant >= 1 Passkey
+	SystemReadiness  *Collection // Marqueurs de complétude Tier 1 Core (NoTTL) des caches autoritaires
+	UserBlockState   *Collection // État autoritaire fail-closed de blocage utilisateur Tier 1 Core (NoTTL : pending|blocked|failed)
 	SessionIndexes   *Collection
 	SessionBlacklist *Collection
 	PreAuth          *Collection // Sessions éphémères de challenge 2FA (TTL 5m)
@@ -126,6 +129,7 @@ var (
 	ReportAggregators           *Collection // OBJECT (MsgPack) accumulateur mathématique de signalement par cible
 	SteganoBanlist              *Collection // SET global des identifiants stéganographiques bannis
 	BanEvasionIdentityBlacklist *Collection // SETs O(1) anti-réinscription (email, phone, device, hardware, cert, recent_ban_subnet)
+	SignupRiskStatus            *Collection // Miroir L1 Tier 1 Core (TTL=0) du statut EvaluateSignupRisk par user_id (NL-6)
 	SignupRiskVelocity          *Collection // ZSETs glissants de vélocité d'inscription par sous-réseau / UserAgentHash
 	ModerationQueues            *Collection // ZSETs des files de modération ("active", "peer_review", "final_vote", "admin")
 	ModerationExpirations       *Collection // ZSETs des échéances temporelles ("locks" 48h, "waiting_info" 7j)
@@ -143,6 +147,13 @@ var (
 	WorkerQueue       *Collection // Queue FIFO Write-Behind vers L2/L3
 	DLQ               *Collection // Dead Letter Queue des erreurs Postgres
 	SystemStatus      *Collection
+	DomainRevisions   *Collection // HASH Tier 1 Core (TTL=0) des révisions logiques par domaine (NL-11)
+	ConvAvatarPreview *Collection // HASH Tier 1 Core (TTL=0) de l'aperçu stable <= 4 membres par conversation (NL-11)
+
+	// --- FAMILLE 14 : JOURNAL FIFO D'INTERACTIONS (NL-7, Tier 1 Core) ---
+	InteractionRev     *Collection // STRING interactions:{uid}:revision (compteur monotone global par utilisateur)
+	InteractionJournal *Collection // ZSET   interactions:{uid}:journal (FIFO bornée MAX_INTERACTION_EVENTS, score = rev)
+	InteractionMuts    *Collection // HASH   interactions:{uid}:muts (idempotence client_mutation_id -> op:post_id:rev)
 
 	// --- FAMILLE 12 : BUS PUB/SUB & PRÉSENCE TEMPS RÉEL (Tier 3 PubSub) ---
 	Presence             *Collection
@@ -199,6 +210,9 @@ func InitCacheDatabase() {
 	UsersAuth = newCoreCollection("user_cache:auth", variables.NoTTL)
 	Sessions = newCoreCollection("object_cache:session", variables.StandardTTL)
 	Passkeys = newCoreCollection("object_cache:passkey", variables.StandardTTL)
+	PasskeyUsersSet = newCoreCollection("passkey:users_with_passkeys", variables.NoTTL)
+	SystemReadiness = newCoreCollection("system:cache_ready", variables.NoTTL)
+	UserBlockState = newCoreCollection("security:user_block_state", variables.NoTTL)
 	SessionIndexes = newCoreCollection("session_cache", variables.StandardTTL)
 	SessionBlacklist = newCoreCollection("blacklist:session", variables.ShortTTL)
 	PreAuth = newCoreCollection("auth:pre_auth", variables.TwoFactorPreAuthTTL)
@@ -279,6 +293,7 @@ func InitCacheDatabase() {
 	ReportAggregators = newCoreCollection("moderation:report_agg", variables.StandardTTL)
 	SteganoBanlist = newCoreCollection("moderation:stegano_banlist", variables.NoTTL)
 	BanEvasionIdentityBlacklist = newCoreCollection("moderation:ban_evasion:identity", variables.NoTTL)
+	SignupRiskStatus = newCoreCollection("security:signup_risk_status", variables.NoTTL)
 	SignupRiskVelocity = newCoreCollection("moderation:signup_velocity", variables.ShortTTL)
 	ModerationQueues = newCoreCollection("moderation:queue", variables.NoTTL)
 	ModerationExpirations = newCoreCollection("moderation:expirations", variables.NoTTL)
@@ -298,6 +313,13 @@ func InitCacheDatabase() {
 	WorkerQueue = newCoreCollection("worker:queue", variables.NoTTL)
 	DLQ = newCoreCollection("dlq", variables.NoTTL)
 	SystemStatus = newCoreCollection("system:status", variables.NoTTL)
+	DomainRevisions = newCoreCollection("sync:domain_rev", variables.NoTTL)
+	ConvAvatarPreview = newCoreCollection("conv:avatar_preview", variables.NoTTL)
+
+	// --- FAMILLE 14 : JOURNAL FIFO D'INTERACTIONS (NL-7, Tier 1 Core) ---
+	InteractionRev = newCoreCollection("interactions:rev", variables.InteractionJournalTTL)
+	InteractionJournal = newCoreCollection("interactions:journal", variables.InteractionJournalTTL)
+	InteractionMuts = newCoreCollection("interactions:muts", variables.InteractionJournalTTL)
 
 	// --- FAMILLE 12 : BUS PUB/SUB & PRÉSENCE TEMPS RÉEL (Tier 3 PubSub) ---
 	Presence = newPubSubCollection("presence:user", variables.MinuteTTL)

@@ -3,7 +3,6 @@ package notification_service
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
@@ -43,19 +42,16 @@ func MarkNotificationsAsRead(ctx context.Context, userID int64, input notificati
 		numan_log.Warn(ctx).Err(errActivity).Dep(numan_log.DepRedis).Msg("notification_activity_timestamp_update_failed")
 	}
 
-	// ── ÉTAPE 2 : SYNCHRONISATION MULTI-APPAREILS (WEBSOCKETS, ZÉRO RÉFLEXION) ──
+	// ── ÉTAPE 2 : SYNCHRONISATION MULTI-APPAREILS (ENVELOPPE UNIVERSELLE WSEnvelope, NL-11) ──
 
-	var wsBuf [256]byte
-	serializedEvent := wsBuf[:0]
-	serializedEvent = append(serializedEvent, `{"event_type":"`...)
-	serializedEvent = append(serializedEvent, variables.NotificationRead...)
-	serializedEvent = append(serializedEvent, `","payload":{"read_up_to_id":`...)
-	serializedEvent = strconv.AppendInt(serializedEvent, input.ReadUpToID, 10)
-	serializedEvent = append(serializedEvent, `,"read_at":"`...)
-	serializedEvent = now.AppendFormat(serializedEvent, time.RFC3339)
-	serializedEvent = append(serializedEvent, `"}}`...)
-
-	if errBroadcast := realtime_service.DistributeRawToUser(ctx, userID, serializedEvent); errBroadcast != nil {
+	payload := struct {
+		ReadUpToID int64  `json:"read_up_to_id"`
+		ReadAt     string `json:"read_at"`
+	}{
+		ReadUpToID: input.ReadUpToID,
+		ReadAt:     now.Format(time.RFC3339),
+	}
+	if errBroadcast := realtime_service.DistributeToUser(ctx, variables.NotificationRead, payload, userID); errBroadcast != nil {
 		numan_log.Warn(ctx).Err(errBroadcast).Dep(numan_log.DepWebSocket).Str("event_type", variables.NotificationRead).Msg("notification_read_ws_broadcast_failed")
 	}
 

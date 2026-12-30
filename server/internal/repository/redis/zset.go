@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
@@ -62,6 +65,121 @@ return redis.call('ZCARD', key)
 `
 
 var zWindowTrackAndCountCompiled = goredis.NewScript(zWindowTrackAndCountScript)
+
+// zWindowTrackAndCountBatchScript exécute ZWindowTrackAndCount sur un lot d'éléments en 1 seul EVALSHA
+// sur Standalone/Sentinel (commandes en minuscules pour éviter toute collision de matching avec le fake mono-clé).
+const zWindowTrackAndCountBatchScript = `
+local prefix = ARGV[1] .. ':'
+local out = {}
+local idx = 1
+for i = 2, #ARGV, 5 do
+	local key = prefix .. ARGV[i]
+	local cutoff_ms = tonumber(ARGV[i+1])
+	local created_ms = tonumber(ARGV[i+2])
+	local member = ARGV[i+3]
+	local ttl_seconds = tonumber(ARGV[i+4])
+
+	redis.call('zremrangebyscore', key, '-inf', cutoff_ms)
+	if created_ms >= cutoff_ms then
+		redis.call('zadd', key, created_ms, member)
+		if ttl_seconds and ttl_seconds > 0 then
+			redis.call('expire', key, ttl_seconds)
+		end
+	end
+
+	out[idx] = redis.call('zcard', key)
+	idx = idx + 1
+end
+return out
+`
+
+var zWindowTrackAndCountBatchCompiled = goredis.NewScript(zWindowTrackAndCountBatchScript)
+
+// zRevRangeInt64CSVWithExpireScript exécute ZREVRANGE + PEXPIRE optionnel et retourne
+// les membres joints en une seule chaîne CSV (1 allocation Go au lieu de N+1 []string).
+const zRevRangeInt64CSVWithExpireScript = `
+local key = ARGV[1]
+local startIdx = tonumber(ARGV[2])
+local stopIdx = tonumber(ARGV[3])
+local ttlMs = tonumber(ARGV[4])
+local vals = redis.call('ZREVRANGE', key, startIdx, stopIdx)
+if ttlMs and ttlMs > 0 then
+	redis.call('PEXPIRE', key, ttlMs)
+end
+if #vals == 0 then
+	return ''
+end
+return table.concat(vals, ',')
+`
+
+var zRevRangeInt64CSVWithExpireCompiled = goredis.NewScript(zRevRangeInt64CSVWithExpireScript)
+
+// zAddInt64WithCapPackedScript insère un lot compacté CSV de paires (score,member) sur une clé ZSET unique,
+// applique le plafonnement maxKeep et rafraîchit le TTL en 1 seul EVALSHA atomique.
+const zAddInt64WithCapPackedScript = `
+local key = ARGV[1]
+local maxKeep = tonumber(ARGV[2])
+local ttlMs = tonumber(ARGV[3])
+local packed = ARGV[4]
+
+local batch = {}
+local n = 0
+for score, member in string.gmatch(packed, '([^,]+),([^,]+)') do
+	n = n + 1
+	batch[n] = score
+	n = n + 1
+	batch[n] = member
+	if n >= 2000 then
+		redis.call('ZADD', key, unpack(batch, 1, n))
+		n = 0
+	end
+end
+if n > 0 then
+	redis.call('ZADD', key, unpack(batch, 1, n))
+end
+if maxKeep and maxKeep > 0 then
+	redis.call('ZREMRANGEBYRANK', key, 0, -maxKeep - 1)
+end
+if ttlMs and ttlMs > 0 then
+	redis.call('PEXPIRE', key, ttlMs)
+end
+return 1
+`
+
+var zAddInt64WithCapPackedCompiled = goredis.NewScript(zAddInt64WithCapPackedScript)
+
+var zPackedCSVBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 4096)
+		return &b
+	},
+}
+
+// ZInt64Entry représente un couple (Score, Member int64) sans boxing pour ZAddInt64WithCapPacked.
+type ZInt64Entry struct {
+	Score  float64
+	Member int64
+}
+
+func parseCSVInt64(csv string) []int64 {
+	if len(csv) == 0 {
+		return nil
+	}
+	count := 1 + strings.Count(csv, ",")
+	out := make([]int64, 0, count)
+	start := 0
+	for i := 0; i <= len(csv); i++ {
+		if i == len(csv) || csv[i] == ',' {
+			if i > start {
+				if v, err := strconv.ParseInt(csv[start:i], 10, 64); err == nil {
+					out = append(out, v)
+				}
+			}
+			start = i + 1
+		}
+	}
+	return out
+}
 
 // ============================================================================
 // 2. MÉTHODES DDD DE LA STRUCTURE "Collection"
@@ -161,7 +279,8 @@ type ZWindowTrackAndCountItem struct {
 	TTL       time.Duration
 }
 
-// ZWindowTrackAndCountBatch exécute plusieurs mises à jour de fenêtre glissante en un seul pipeline Redis.
+// ZWindowTrackAndCountBatch exécute plusieurs mises à jour de fenêtre glissante en un seul aller-retour Redis.
+// Utilise un unique EVALSHA sur Standalone/Sentinel et un pipeline Cluster-safe sinon (ou sur repli FakeRedisServer).
 func (c *Collection) ZWindowTrackAndCountBatch(ctx context.Context, items []ZWindowTrackAndCountItem) ([]int64, error) {
 	if err := c.checkReady(); err != nil {
 		return nil, err
@@ -170,9 +289,93 @@ func (c *Collection) ZWindowTrackAndCountBatch(ctx context.Context, items []ZWin
 		return nil, nil
 	}
 
+	isCluster := redisgo.IsClusterClient(c.client)
+
+	// Fast-path Standalone/Sentinel : 1 seul EVALSHA par lot (chunké à defaultBatchChunkSize).
+	if !isCluster && len(items) > 1 {
+		var counts []int64
+		for start := 0; start < len(items); start += defaultBatchChunkSize {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			end := start + defaultBatchChunkSize
+			if end > len(items) {
+				end = len(items)
+			}
+			chunk := items[start:end]
+
+			args := make([]any, 1+len(chunk)*5)
+			args[0] = c.Prefix
+			for i, it := range chunk {
+				ttl := it.TTL
+				if ttl <= 0 {
+					ttl = c.DefaultTTL
+				}
+				base := 1 + i*5
+				args[base] = it.ID
+				args[base+1] = it.CutoffMs
+				args[base+2] = it.CreatedMs
+				args[base+3] = it.Member
+				args[base+4] = int64(ttl.Seconds())
+			}
+
+			res, errLua := zWindowTrackAndCountBatchCompiled.Run(ctx, c.client, nil, args...).Int64Slice()
+			if errLua == nil && len(res) == len(chunk) {
+				if start == 0 && end == len(items) {
+					return res, nil
+				}
+				if counts == nil {
+					counts = make([]int64, len(items))
+				}
+				copy(counts[start:end], res)
+				continue
+			}
+			if errLua != nil && !numan_error.Is(errLua, goredis.Nil) {
+				return nil, errLua
+			}
+
+			// Repli FakeRedisServer (EVALSHA inconnu retournant redis.Nil) : exécute ce chunk via pipeline.
+			chunkCounts, errPipe := c.zWindowTrackAndCountPipelineChunk(ctx, chunk)
+			if errPipe != nil {
+				return nil, errPipe
+			}
+			if start == 0 && end == len(items) {
+				return chunkCounts, nil
+			}
+			if counts == nil {
+				counts = make([]int64, len(items))
+			}
+			copy(counts[start:end], chunkCounts)
+		}
+		return counts, nil
+	}
+
+	if len(items) <= defaultBatchChunkSize {
+		return c.zWindowTrackAndCountPipelineChunk(ctx, items)
+	}
+
+	counts := make([]int64, len(items))
+	for start := 0; start < len(items); start += defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		end := start + defaultBatchChunkSize
+		if end > len(items) {
+			end = len(items)
+		}
+		chunkCounts, errPipe := c.zWindowTrackAndCountPipelineChunk(ctx, items[start:end])
+		if errPipe != nil {
+			return nil, errPipe
+		}
+		copy(counts[start:end], chunkCounts)
+	}
+	return counts, nil
+}
+
+func (c *Collection) zWindowTrackAndCountPipelineChunk(ctx context.Context, chunk []ZWindowTrackAndCountItem) ([]int64, error) {
 	pipe := c.client.Pipeline()
-	cmds := make([]*goredis.Cmd, len(items))
-	for i, it := range items {
+	cmds := make([]*goredis.Cmd, len(chunk))
+	for i, it := range chunk {
 		ttl := it.TTL
 		if ttl <= 0 {
 			ttl = c.DefaultTTL
@@ -183,16 +386,16 @@ func (c *Collection) ZWindowTrackAndCountBatch(ctx context.Context, items []ZWin
 		return nil, err
 	}
 
-	counts := make([]int64, len(items))
+	counts := make([]int64, len(chunk))
 	for i, cmd := range cmds {
 		v, err := cmd.Int64()
 		if err != nil {
 			if goredis.HasErrorPrefix(err, "NOSCRIPT") {
-				ttl := items[i].TTL
+				ttl := chunk[i].TTL
 				if ttl <= 0 {
 					ttl = c.DefaultTTL
 				}
-				v, err = zWindowTrackAndCountCompiled.Run(ctx, c.client, []string{c.KeyInt64(items[i].ID)}, items[i].CutoffMs, items[i].CreatedMs, items[i].Member, int64(ttl.Seconds())).Int64()
+				v, err = zWindowTrackAndCountCompiled.Run(ctx, c.client, []string{c.KeyInt64(chunk[i].ID)}, chunk[i].CutoffMs, chunk[i].CreatedMs, chunk[i].Member, int64(ttl.Seconds())).Int64()
 			}
 			if err != nil || v < 1 {
 				v = 1
@@ -201,6 +404,74 @@ func (c *Collection) ZWindowTrackAndCountBatch(ctx context.Context, items []ZWin
 		counts[i] = v
 	}
 	return counts, nil
+}
+
+// ZAddInt64WithCapPacked insère un lot d'entrées (Score, Member int64) dans un unique ZSET identifié par id,
+// applique le plafonnement maxKeep et rafraîchit DefaultTTL en 1 seul aller-retour Redis.
+// Sur Standalone/Sentinel : 1 seul EVALSHA avec tampon CSV poolé ; sur Cluster/repli : pipeline ZADD+cap+EXPIRE.
+func (c *Collection) ZAddInt64WithCapPacked(ctx context.Context, id int64, entries []ZInt64Entry, maxKeep int) error {
+	if err := c.checkReady(); err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+
+	key := c.KeyInt64(id)
+	ttlMs := c.DefaultTTL.Milliseconds()
+	if c.DefaultTTL > 0 && ttlMs == 0 {
+		ttlMs = 1
+	}
+
+	if !redisgo.IsClusterClient(c.client) {
+		bufPtr := zPackedCSVBufPool.Get().(*[]byte)
+		buf := (*bufPtr)[:0]
+		for i, e := range entries {
+			if i > 0 {
+				buf = append(buf, ',')
+			}
+			buf = strconv.AppendFloat(buf, e.Score, 'g', -1, 64)
+			buf = append(buf, ',')
+			buf = strconv.AppendInt(buf, e.Member, 10)
+		}
+		packed := unsafe.String(unsafe.SliceData(buf), len(buf))
+		errLua := zAddInt64WithCapPackedCompiled.Run(ctx, c.client, nil, key, maxKeep, ttlMs, packed).Err()
+		if cap(buf) <= 64*1024 {
+			*bufPtr = buf
+			zPackedCSVBufPool.Put(bufPtr)
+		}
+		if errLua == nil {
+			return nil
+		}
+		if !numan_error.Is(errLua, goredis.Nil) {
+			return errLua
+		}
+	}
+
+	// Repli Cluster-safe / FakeRedisServer : pipeline mono-clé (même slot Cluster).
+	zMembers := make([]goredis.Z, len(entries))
+	for i, e := range entries {
+		zMembers[i] = goredis.Z{
+			Score:  e.Score,
+			Member: strconv.FormatInt(e.Member, 10),
+		}
+	}
+	pipe := c.client.Pipeline()
+	for start := 0; start < len(zMembers); start += defaultBatchChunkSize {
+		end := start + defaultBatchChunkSize
+		if end > len(zMembers) {
+			end = len(zMembers)
+		}
+		pipe.ZAdd(ctx, key, zMembers[start:end]...)
+	}
+	if maxKeep > 0 {
+		pipe.ZRemRangeByRank(ctx, key, 0, -int64(maxKeep)-1)
+	}
+	if c.DefaultTTL > 0 {
+		pipe.Expire(ctx, key, c.DefaultTTL)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // ZWindowTrackAndCount purge les entrées <= cutoffMs, insère member si createdMs >= cutoffMs
@@ -487,6 +758,46 @@ func (c *Collection) ZRevRangeInt64WithRefreshTTL(ctx context.Context, id int64,
 		return nil, nil, zErr
 	}
 	return vals, expCmd.Err(), nil
+}
+
+// ZRevRangeInt64IDsWithRefreshTTL exécute ZREVRANGE et EXPIRE (si DefaultTTL > 0) en un seul aller-retour
+// et parse directement les membres en []int64 sans allouer de tranche []string intermédiaire.
+// Sur Standalone/Sentinel : script Lua retournant une chaîne CSV unique ; sur Cluster ou repli : ZRevRangeInt64WithRefreshTTL.
+// Retourne les IDs parsés, une éventuelle erreur non-fatale de RefreshTTL, et l'erreur fatale de lecture.
+func (c *Collection) ZRevRangeInt64IDsWithRefreshTTL(ctx context.Context, id int64, start, stop int64) ([]int64, error, error) {
+	if err := c.checkReady(); err != nil {
+		return nil, nil, err
+	}
+
+	if !redisgo.IsClusterClient(c.client) {
+		ttlMs := c.DefaultTTL.Milliseconds()
+		if c.DefaultTTL > 0 && ttlMs == 0 {
+			ttlMs = 1
+		}
+		csv, errLua := zRevRangeInt64CSVWithExpireCompiled.Run(ctx, c.client, nil, c.KeyInt64(id), start, stop, ttlMs).Result()
+		if errLua == nil {
+			str, _ := csv.(string)
+			return parseCSVInt64(str), nil, nil
+		}
+		if !numan_error.Is(errLua, goredis.Nil) {
+			return nil, nil, errLua
+		}
+	}
+
+	rawStrings, ttlErr, readErr := c.ZRevRangeInt64WithRefreshTTL(ctx, id, start, stop)
+	if readErr != nil {
+		return nil, ttlErr, readErr
+	}
+	if len(rawStrings) == 0 {
+		return nil, ttlErr, nil
+	}
+	ids := make([]int64, 0, len(rawStrings))
+	for _, s := range rawStrings {
+		if v, errParse := strconv.ParseInt(s, 10, 64); errParse == nil {
+			ids = append(ids, v)
+		}
+	}
+	return ids, ttlErr, nil
 }
 
 // ZRange récupère une liste d'éléments triés du plus petit score au plus grand.

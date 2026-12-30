@@ -56,7 +56,7 @@ func GetUserConversationsPaginated(ctx context.Context, callerID int64, input co
 
 	// ── ÉTAPE 2 : FALLBACK L2 (MONGODB - WARM STORAGE) ──────────────────────
 	if len(rawInboxItems) == 0 {
-		mongoConversations, errMongo := mongo.MongoLoadConversationPaginated(callerID, input.Limit, input.Offset)
+		mongoConversations, errMongo := mongo.MongoLoadConversationPaginated(ctx, callerID, input.Limit, input.Offset)
 		if errMongo == nil && len(mongoConversations) > 0 {
 			for _, record := range mongoConversations {
 				rawInboxItems = append(rawInboxItems, cache_service.InboxItemView{

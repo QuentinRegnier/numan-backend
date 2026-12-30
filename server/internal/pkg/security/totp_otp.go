@@ -43,16 +43,52 @@ func BuildTOTPURI(issuer, username, base32Secret string) string {
 	return fmt.Sprintf("otpauth://totp/%s:%s?%s", url.PathEscape(issuer), url.PathEscape(username), v.Encode())
 }
 
+var totpSkewOrder = [3]int{0, -totpSkew, totpSkew}
+
 // VerifyTOTP valide un code à 6 chiffres en temps constant selon la RFC 6238.
 func VerifyTOTP(base32Secret, userCode string, now time.Time) bool {
-	cleanSecret := strings.ToUpper(strings.TrimSpace(base32Secret))
-	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(cleanSecret)
-	if err != nil || len(key) == 0 {
+	trimmedCode := strings.TrimSpace(userCode)
+	if len(trimmedCode) != 6 {
 		return false
 	}
 
-	trimmedCode := strings.TrimSpace(userCode)
-	userCodeBytes := []byte(trimmedCode)
+	cleanSecret := strings.TrimSpace(base32Secret)
+	if len(cleanSecret) == 0 {
+		return false
+	}
+
+	var secretStack [64]byte
+	var secretSrc []byte
+	if len(cleanSecret) <= len(secretStack) {
+		secretSrc = secretStack[:len(cleanSecret)]
+	} else {
+		secretSrc = make([]byte, len(cleanSecret))
+	}
+	for i := 0; i < len(cleanSecret); i++ {
+		c := cleanSecret[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		secretSrc[i] = c
+	}
+
+	enc := base32.StdEncoding.WithPadding(base32.NoPadding)
+	decLen := enc.DecodedLen(len(secretSrc))
+	var keyStack [64]byte
+	var keyBuf []byte
+	if decLen <= len(keyStack) {
+		keyBuf = keyStack[:decLen]
+	} else {
+		keyBuf = make([]byte, decLen)
+	}
+	n, err := enc.Decode(keyBuf, secretSrc)
+	if err != nil || n == 0 {
+		return false
+	}
+	key := keyBuf[:n]
+
+	var codeBuf [6]byte
+	copy(codeBuf[:], trimmedCode)
 
 	mac := hmac.New(sha1.New, key)
 	var counterBuf [8]byte
@@ -60,7 +96,7 @@ func VerifyTOTP(base32Secret, userCode string, now time.Time) bool {
 	var expectedBuf [6]byte
 
 	baseCounter := uint64(domain.TimeToSeconds(now.UTC()) / totpPeriod)
-	for offset := -totpSkew; offset <= totpSkew; offset++ {
+	for _, offset := range totpSkewOrder {
 		counter := uint64(int64(baseCounter) + int64(offset))
 		binary.BigEndian.PutUint64(counterBuf[:], counter)
 		mac.Reset()
@@ -77,7 +113,7 @@ func VerifyTOTP(base32Secret, userCode string, now time.Time) bool {
 			expectedBuf[i] = byte('0' + v%10)
 			v /= 10
 		}
-		if hmac.Equal(expectedBuf[:], userCodeBytes) {
+		if hmac.Equal(expectedBuf[:], codeBuf[:]) {
 			return true
 		}
 	}

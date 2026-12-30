@@ -4,7 +4,9 @@ import (
 	"context"
 	json "github.com/goccy/go-json"
 	"strconv"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
@@ -204,14 +206,46 @@ func (c *Collection) ZScores(ctx context.Context, id any, members []string) ([]f
 	return scores, nil
 }
 
+var zAddMultipleCSVScript = goredis.NewScript(`
+local prefix = ARGV[1] .. ':'
+local score = ARGV[2]
+local member = ARGV[3]
+local ttlMs = tonumber(ARGV[4])
+local ids = ARGV[5]
+local hasTTL = ttlMs and ttlMs > 0
+for id in string.gmatch(ids, '[^,]+') do
+	local key = prefix .. id
+	redis.call('ZADD', key, score, member)
+	if hasTTL then
+		redis.call('PEXPIRE', key, ttlMs)
+	end
+end
+return 1
+`)
+
+var zAddMultipleCSVBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 4096)
+		return &b
+	},
+}
+
 // ZAddMultiple ajoute plusieurs éléments dans des ZSETs distincts (une clé = un ZSET)
-// avec le même membre et le même score, en lots bornés via Pipeline (Cluster-safe).
+// avec le même membre et le même score, en lots bornés.
+// Sur Standalone/Sentinel : 1 seul EVALSHA par lot via un buffer CSV poolé (~10 allocs au lieu de 6000).
+// Sur Cluster ou repli FakeRedisServer : Pipeline Cluster-safe utilisant KeyInt64 sans boxing.
 func (c *Collection) ZAddMultiple(ctx context.Context, ids []int64, score float64, member string) error {
 	if err := c.checkReady(); err != nil {
 		return err
 	}
 	if len(ids) == 0 {
 		return nil
+	}
+
+	isCluster := redisgo.IsClusterClient(c.client)
+	ttlMs := c.DefaultTTL.Milliseconds()
+	if c.DefaultTTL > 0 && ttlMs == 0 {
+		ttlMs = 1
 	}
 
 	for start := 0; start < len(ids); start += defaultBatchChunkSize {
@@ -224,9 +258,32 @@ func (c *Collection) ZAddMultiple(ctx context.Context, ids []int64, score float6
 		}
 		chunk := ids[start:end]
 
+		if !isCluster {
+			bufPtr := zAddMultipleCSVBufPool.Get().(*[]byte)
+			buf := (*bufPtr)[:0]
+			for i, id := range chunk {
+				if i > 0 {
+					buf = append(buf, ',')
+				}
+				buf = strconv.AppendInt(buf, id, 10)
+			}
+			idsCSV := unsafe.String(unsafe.SliceData(buf), len(buf))
+			errLua := zAddMultipleCSVScript.Run(ctx, c.client, nil, c.Prefix, score, member, ttlMs, idsCSV).Err()
+			if cap(buf) <= 64*1024 {
+				*bufPtr = buf
+				zAddMultipleCSVBufPool.Put(bufPtr)
+			}
+			if errLua == nil {
+				continue
+			}
+			if !numan_error.Is(errLua, goredis.Nil) {
+				return errLua
+			}
+		}
+
 		pipe := c.client.Pipeline()
 		for _, id := range chunk {
-			key := c.Key(id)
+			key := c.KeyInt64(id)
 			pipe.ZAdd(ctx, key, goredis.Z{
 				Score:  score,
 				Member: member,
@@ -264,7 +321,7 @@ func (c *Collection) ZAddAndTrimBatch(ctx context.Context, ids []int64, score fl
 
 		pipe := c.client.Pipeline()
 		for _, id := range chunk {
-			key := c.Key(id)
+			key := c.KeyInt64(id)
 			pipe.Do(ctx, "ZADD", key, score, member)
 			pipe.Do(ctx, "ZREMRANGEBYRANK", key, 0, trimStop)
 			if c.DefaultTTL > 0 {
@@ -287,9 +344,87 @@ type ZAddWithCapBatchItem struct {
 	MaxSize    int
 }
 
-// ZAddWithCapBatch exécute un lot d'opérations ZAddWithCap via Pipeline Redis (Cluster-safe).
-// Regroupe les membres par clé ZSET afin d'émettre un seul ZADD multi-membres + ZREMRANGEBYRANK + EXPIRE
-// par clé unique (au lieu d'un EVALSHA Lua par élément), ce qui élimine l'overhead Lua et les allocations eval.
+const zAddWithCapMaxLuaArgs = 4000
+
+var zAddWithCapGroupedScript = goredis.NewScript(`
+local i = 1
+local n = #ARGV
+while i <= n do
+	local key = ARGV[i]
+	local maxSize = tonumber(ARGV[i+1])
+	local ttlSec = tonumber(ARGV[i+2])
+	local cnt = tonumber(ARGV[i+3])
+	i = i + 4
+	if cnt and cnt > 0 then
+		local rem = cnt
+		while rem > 0 do
+			local batch = rem
+			if batch > 1000 then
+				batch = 1000
+			end
+			local endIdx = i + batch*2 - 1
+			redis.call('ZADD', key, unpack(ARGV, i, endIdx))
+			i = endIdx + 1
+			rem = rem - batch
+		end
+		if maxSize and maxSize > 0 then
+			redis.call('ZREMRANGEBYRANK', key, 0, -maxSize - 1)
+		end
+		if ttlSec and ttlSec >= 1 then
+			redis.call('EXPIRE', key, ttlSec)
+		end
+	end
+end
+return 1
+`)
+
+type zAddGroupedKey struct {
+	key     string
+	offset  int
+	count   int
+	maxSize int
+	ttl     time.Duration
+}
+
+func execZAddWithCapGroupedPipeline(ctx context.Context, client goredis.UniversalClient, groups []zAddGroupedKey, slab []goredis.Z) error {
+	for start := 0; start < len(groups); start += defaultBatchChunkSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + defaultBatchChunkSize
+		if end > len(groups) {
+			end = len(groups)
+		}
+		chunk := groups[start:end]
+
+		pipe := client.Pipeline()
+		for i := range chunk {
+			g := &chunk[i]
+			pipe.ZAdd(ctx, g.key, slab[g.offset:g.offset+g.count]...)
+			if g.maxSize > 0 {
+				pipe.ZRemRangeByRank(ctx, g.key, 0, -int64(g.maxSize)-1)
+			}
+			if g.ttl >= time.Second {
+				pipe.Expire(ctx, g.key, g.ttl)
+			}
+		}
+		cmds, err := pipe.Exec(ctx)
+		if err != nil && !goredis.HasErrorPrefix(err, "NOSCRIPT") {
+			return err
+		}
+		for _, cmd := range cmds {
+			if cmdErr := cmd.Err(); cmdErr != nil {
+				return cmdErr
+			}
+		}
+	}
+	return nil
+}
+
+// ZAddWithCapBatch exécute un lot d'opérations ZAddWithCap regroupées par clé avant découpage en chunks.
+// Utilise un unique slab []goredis.Z par segment client :
+// - Sur Standalone/Sentinel : 1 seul EVALSHA par chunk de groupes (élimine les centaines de commandes Cmd/pipe).
+// - Sur Cluster ou repli FakeRedisServer : Pipeline regroupé par clé (Cluster-safe).
 func ZAddWithCapBatch(ctx context.Context, items []ZAddWithCapBatchItem) error {
 	if len(items) == 0 {
 		return nil
@@ -318,15 +453,18 @@ func ZAddWithCapBatch(ctx context.Context, items []ZAddWithCapBatchItem) error {
 		readyItems = filtered
 	}
 
-	type groupedKey struct {
-		key     string
-		members []goredis.Z
-		maxSize int
-		ttl     time.Duration
+	type zAddGroupLookupKey struct {
+		kind   uint8 // 0=string, 1=int64, 2=fallback full key
+		prefix string
+		strID  string
+		intID  int64
 	}
 
 	// Parcours par segments contigus partageant le même client Redis.
 	for segStart := 0; segStart < len(readyItems); {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		client := readyItems[segStart].Collection.client
 		segEnd := segStart + 1
 		for segEnd < len(readyItems) && readyItems[segEnd].Collection.client == client {
@@ -335,62 +473,126 @@ func ZAddWithCapBatch(ctx context.Context, items []ZAddWithCapBatchItem) error {
 		seg := readyItems[segStart:segEnd]
 		segStart = segEnd
 
-		for start := 0; start < len(seg); start += defaultBatchChunkSize {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			end := start + defaultBatchChunkSize
-			if end > len(seg) {
-				end = len(seg)
-			}
-			chunk := seg[start:end]
+		// 1. Regroupement global de tout le segment par clé Redis AVANT chunking (0 doublon ZADD/EXPIRE entre chunks).
+		initCap := len(seg)
+		if initCap > 128 {
+			initCap = 128
+		}
+		itemGroup := make([]int, len(seg))
+		groupIdx := make(map[zAddGroupLookupKey]int, initCap)
+		groups := make([]zAddGroupedKey, 0, initCap)
 
-			// Regroupement par clé Redis complète (Cluster-safe : chaque commande reste mono-clé)
-			groupIdx := make(map[string]int, len(chunk))
-			groups := make([]groupedKey, 0, 16)
-			for _, it := range chunk {
-				key := it.Collection.Key(it.ID)
-				ttl := it.Collection.DefaultTTL
-				z := goredis.Z{Score: it.Score, Member: it.Member}
-				if idx, ok := groupIdx[key]; ok {
-					groups[idx].members = append(groups[idx].members, z)
-					if it.MaxSize > 0 && (groups[idx].maxSize == 0 || it.MaxSize < groups[idx].maxSize) {
-						groups[idx].maxSize = it.MaxSize
-					}
-					if ttl > groups[idx].ttl {
-						groups[idx].ttl = ttl
-					}
-				} else {
-					groupIdx[key] = len(groups)
-					groups = append(groups, groupedKey{
-						key:     key,
-						members: []goredis.Z{z},
-						maxSize: it.MaxSize,
-						ttl:     ttl,
-					})
-				}
+		for i, it := range seg {
+			var lk zAddGroupLookupKey
+			var builtKey string
+			switch v := it.ID.(type) {
+			case string:
+				lk = zAddGroupLookupKey{kind: 0, prefix: it.Collection.Prefix, strID: v}
+			case int64:
+				lk = zAddGroupLookupKey{kind: 1, prefix: it.Collection.Prefix, intID: v}
+			case int:
+				lk = zAddGroupLookupKey{kind: 1, prefix: it.Collection.Prefix, intID: int64(v)}
+			default:
+				builtKey = it.Collection.Key(it.ID)
+				lk = zAddGroupLookupKey{kind: 2, strID: builtKey}
 			}
 
-			pipe := client.Pipeline()
-			for i := range groups {
-				g := &groups[i]
-				pipe.ZAdd(ctx, g.key, g.members...)
-				if g.maxSize > 0 {
-					pipe.ZRemRangeByRank(ctx, g.key, 0, -int64(g.maxSize)-1)
+			ttl := it.Collection.DefaultTTL
+			if idx, ok := groupIdx[lk]; ok {
+				groups[idx].count++
+				if it.MaxSize > 0 && (groups[idx].maxSize == 0 || it.MaxSize < groups[idx].maxSize) {
+					groups[idx].maxSize = it.MaxSize
 				}
-				if g.ttl >= time.Second {
-					pipe.Expire(ctx, g.key, g.ttl)
+				if ttl > groups[idx].ttl {
+					groups[idx].ttl = ttl
 				}
-			}
-			cmds, err := pipe.Exec(ctx)
-			if err != nil && !goredis.HasErrorPrefix(err, "NOSCRIPT") {
-				return err
-			}
-			for _, cmd := range cmds {
-				if cmdErr := cmd.Err(); cmdErr != nil {
-					return cmdErr
+				itemGroup[i] = idx
+			} else {
+				if builtKey == "" {
+					switch lk.kind {
+					case 0:
+						builtKey = lk.prefix + ":" + lk.strID
+					case 1:
+						builtKey = it.Collection.KeyInt64(lk.intID)
+					}
 				}
+				idx = len(groups)
+				groupIdx[lk] = idx
+				groups = append(groups, zAddGroupedKey{
+					key:     builtKey,
+					count:   1,
+					maxSize: it.MaxSize,
+					ttl:     ttl,
+				})
+				itemGroup[i] = idx
 			}
+		}
+
+		// 2. Calcul des offsets et remplissage d'un unique slab contigu []goredis.Z.
+		total := 0
+		for i := range groups {
+			groups[i].offset = total
+			total += groups[i].count
+		}
+		slab := make([]goredis.Z, len(seg))
+		for i, it := range seg {
+			idx := itemGroup[i]
+			pos := groups[idx].offset
+			groups[idx].offset = pos + 1
+			slab[pos] = goredis.Z{Score: it.Score, Member: it.Member}
+		}
+		for i := range groups {
+			groups[i].offset -= groups[i].count
+		}
+
+		// 3. Exécution : 1 EVALSHA par chunk de groupes sur Standalone/Sentinel, pipeline groupé sur Cluster.
+		if !redisgo.IsClusterClient(client) {
+			for gStart := 0; gStart < len(groups); {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				gEnd := gStart
+				totalArgs := 0
+				for gEnd < len(groups) {
+					needed := 4 + groups[gEnd].count*2
+					if gEnd > gStart && totalArgs+needed > zAddWithCapMaxLuaArgs {
+						break
+					}
+					totalArgs += needed
+					gEnd++
+				}
+
+				args := make([]any, 0, totalArgs)
+				for i := gStart; i < gEnd; i++ {
+					g := &groups[i]
+					ttlSec := int64(g.ttl / time.Second)
+					args = append(args, g.key, g.maxSize, ttlSec, g.count)
+					members := slab[g.offset : g.offset+g.count]
+					for _, z := range members {
+						args = append(args, z.Score, z.Member)
+					}
+				}
+
+				errLua := zAddWithCapGroupedScript.Run(ctx, client, nil, args...).Err()
+				if errLua == nil {
+					gStart = gEnd
+					continue
+				}
+				if !numan_error.Is(errLua, goredis.Nil) {
+					return errLua
+				}
+
+				// Repli FakeRedisServer (EVALSHA inconnu retournant redis.Nil) : pipeline groupé sur ce chunk.
+				if errPipe := execZAddWithCapGroupedPipeline(ctx, client, groups[gStart:gEnd], slab); errPipe != nil {
+					return errPipe
+				}
+				gStart = gEnd
+			}
+			continue
+		}
+
+		if err := execZAddWithCapGroupedPipeline(ctx, client, groups, slab); err != nil {
+			return err
 		}
 	}
 	return nil

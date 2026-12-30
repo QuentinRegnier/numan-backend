@@ -27,7 +27,17 @@ func TestMongoGetDirectConversation(t *testing.T) {
 
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 
-	// 2. Aggregate DB error
+	// 2. Same user ID returns NotFound immediately
+	mt.Run("Identical user IDs return NotFound", func(mt *mtest.T) {
+		mongo.Members = test.NewMockCollection(mt, "members", nil)
+		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
+
+		c, err := mongo.MongoGetDirectConversation(ctx, 7, 7)
+		assert.Empty(mt, c.ID)
+		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
+	})
+
+	// 3. Aggregate DB error
 	mt.Run("Aggregate DB error", func(mt *mtest.T) {
 		mongo.Members = test.NewMockCollection(mt, "members", nil)
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
@@ -38,7 +48,7 @@ func TestMongoGetDirectConversation(t *testing.T) {
 		test.AssertDatabaseError_Mongo(mt, err)
 	})
 
-	// 3. Not found (empty results)
+	// 4. Not found (empty results)
 	mt.Run("Not found (empty results)", func(mt *mtest.T) {
 		mongo.Members = test.NewMockCollection(mt, "members", nil)
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
@@ -49,12 +59,12 @@ func TestMongoGetDirectConversation(t *testing.T) {
 		test.AssertNotFoundError_Mongo(mt, err, numan_error.CodeNotFound)
 	})
 
-	// 4. Type assertion error for "conv"
+	// 5. Invalid conv field type / deserialization error
 	mt.Run("Invalid conv field type", func(mt *mtest.T) {
 		mongo.Members = test.NewMockCollection(mt, "members", nil)
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.members", mtest.FirstBatch, bson.D{
-			{Key: "conv", Value: "not_a_bson_m"},
+			{Key: "conv", Value: "not_a_document"},
 		}))
 
 		c, err := mongo.MongoGetDirectConversation(ctx, 1, 2)
@@ -62,12 +72,12 @@ func TestMongoGetDirectConversation(t *testing.T) {
 		test.AssertDatabaseError_Mongo(mt, err)
 	})
 
-	// 5. Deserialization error
+	// 6. Deserialization error
 	mt.Run("Deserialization error", func(mt *mtest.T) {
 		mongo.Members = test.NewMockCollection(mt, "members", nil)
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.members", mtest.FirstBatch, bson.D{
-			{Key: "conv", Value: bson.M{"id": "not_an_int"}},
+			{Key: "conv", Value: bson.D{{Key: "id", Value: "not_an_int"}}},
 		}))
 
 		c, err := mongo.MongoGetDirectConversation(ctx, 1, 2)
@@ -75,14 +85,14 @@ func TestMongoGetDirectConversation(t *testing.T) {
 		test.AssertDatabaseError_Mongo(mt, err)
 	})
 
-	// 6. Success
+	// 7. Success
 	mt.Run("Success", func(mt *mtest.T) {
 		mongo.Members = test.NewMockCollection(mt, "members", nil)
 		mongo.Conversations = test.NewMockCollection(mt, "conversations", nil)
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, "test.members", mtest.FirstBatch, bson.D{
-			{Key: "conv", Value: bson.M{
-				"id":    int64(42),
-				"title": "Private Chat",
+			{Key: "conv", Value: bson.D{
+				{Key: "id", Value: int64(42)},
+				{Key: "title", Value: "Private Chat"},
 			}},
 		}))
 

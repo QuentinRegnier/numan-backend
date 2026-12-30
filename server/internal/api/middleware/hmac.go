@@ -91,6 +91,19 @@ func HMACMiddleware() gin.HandlerFunc {
 		}
 
 		firebaseInstallationID := fmt.Sprintf("%v", firebaseInstallationIDRaw)
+		reqCtx := c.Request.Context()
+
+		// ── BOUCLIER NL-10 : VÉRIFICATION FAIL-CLOSED BLOCAGE & RÉVOCATION (TIER 1 CORE) ──
+		if errBlock := cache_service.CheckUserBlockedFailClosed(reqCtx, userID); errBlock != nil {
+			numan_error.RespondWithError(c, errBlock)
+			c.Abort()
+			return
+		}
+		if errRev := cache_service.CheckSessionBlacklistedFailClosed(reqCtx, userID, firebaseInstallationID); errRev != nil {
+			numan_error.RespondWithError(c, errRev)
+			c.Abort()
+			return
+		}
 
 		var session auth_models.SessionsPayload
 		var sessionFound = false
@@ -139,6 +152,11 @@ func HMACMiddleware() gin.HandlerFunc {
 
 		if !sessionFound {
 			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session invalide ou expirée.", nil))
+			c.Abort()
+			return
+		}
+		if session.ExpiresAt > 0 && domain.NowMillis() > session.ExpiresAt {
+			numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session expirée.", nil))
 			c.Abort()
 			return
 		}

@@ -146,6 +146,22 @@ func RefreshMaster(c *gin.Context) {
 		return
 	}
 
+	// NL-10 : Anti-rejeu X-Timestamp + vérification fail-closed du blocage utilisateur avant toute lecture session
+	tsInt, errTs := pkg.ParseInt64Strict(clientTs)
+	if errTs != nil {
+		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidTimestamp, "Timestamp invalide.", errTs))
+		return
+	}
+	nowSec := domain.TimeToSeconds(domain.NowTime())
+	if tsInt < nowSec-int64(variables.ToleranceTimeSeconds) || tsInt > nowSec+int64(variables.ToleranceTimeSeconds) {
+		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeRequestExpired, "Requête expirée.", nil))
+		return
+	}
+	if errBlock := cache_service.CheckUserBlockedFailClosed(c.Request.Context(), input.UserID); errBlock != nil {
+		numan_error.RespondWithError(c, errBlock)
+		return
+	}
+
 	// ── ÉTAPE 3 : RECHERCHE DE SESSION EN CASCADE (L1 -> L2 -> L3) ─────────
 
 	var sessionRaw auth_models.SessionsPayload
@@ -191,6 +207,14 @@ func RefreshMaster(c *gin.Context) {
 
 	if !sessionFound || sessionRaw.ID == 0 {
 		numan_error.RespondWithError(c, numan_error.NewForbidden(numan_error.CodeForbidden, "Session introuvable.", nil))
+		return
+	}
+	if sessionRaw.ExpiresAt > 0 && domain.NowMillis() > sessionRaw.ExpiresAt {
+		numan_error.RespondWithError(c, numan_error.NewUnauthorized(numan_error.CodeInvalidSession, "Session expirée.", nil))
+		return
+	}
+	if errRev := cache_service.CheckSessionBlacklistedFailClosed(c.Request.Context(), input.UserID, sessionRaw.FirebaseInstallationID); errRev != nil {
+		numan_error.RespondWithError(c, errRev)
 		return
 	}
 

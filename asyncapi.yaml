@@ -1,8 +1,12 @@
 asyncapi: 3.0.0
 info:
   title: Numan WebSocket API
-  version: 1.0.0
-  description: WebSocket API for real-time interactions and synchronization.
+  version: 2.0.0
+  description: >
+    Universal WebSocket protocol for real-time interactions and 4-layer revision synchronization (NL-11).
+    Every outbound server frame carries exactly ONE JSON WSEnvelope object (never coalesced) with
+    schema_version, event_id, event_type, emitted_at_ms, domain, resource_id, revision, prev_revision,
+    mode (notify | data | ack), request_id, status, error_code, error_message, and payload.
 servers:
   websocket:
     host: '{domain}'
@@ -57,6 +61,10 @@ channels:
         $ref: '#/components/messages/SessionRevokedEvent'
       BillingEntitlementUpdatedEvent:
         $ref: '#/components/messages/BillingEntitlementUpdatedEvent'
+      RevisionUpdatedEvent:
+        $ref: '#/components/messages/RevisionUpdatedEvent'
+      InteractionUpdatedEvent:
+        $ref: '#/components/messages/InteractionUpdatedEvent'
 
 operations:
   receiveRequest:
@@ -174,6 +182,65 @@ components:
     SessionRevokedEvent:
       payload:
         $ref: '#/components/schemas/WsEventSessionRevoked'
+    RevisionUpdatedEvent:
+      summary: Universal domain revision invalidation event (mode notify).
+      payload:
+        type: object
+        properties:
+          schema_version:
+            type: integer
+          event_id:
+            type: integer
+          event_type:
+            type: string
+            const: revision.updated
+          emitted_at_ms:
+            type: integer
+          domain:
+            type: string
+          resource_id:
+            type: integer
+          revision:
+            type: integer
+          prev_revision:
+            type: integer
+          mode:
+            type: string
+            const: notify
+    InteractionUpdatedEvent:
+      summary: Real-time NL-7 interaction mutation event (mode data).
+      payload:
+        type: object
+        properties:
+          schema_version:
+            type: integer
+          event_id:
+            type: integer
+          event_type:
+            type: string
+            const: INTERACTION_UPDATED
+          emitted_at_ms:
+            type: integer
+          domain:
+            type: string
+            const: interactions
+          resource_id:
+            type: integer
+          revision:
+            type: integer
+          prev_revision:
+            type: integer
+          mode:
+            type: string
+            const: data
+          payload:
+            type: object
+            properties:
+              op:
+                type: string
+                enum: [LIKE_ADD, LIKE_REMOVE, SAVE_ADD, SAVE_REMOVE]
+              post_id:
+                type: string
   schemas:
     WsRequestPing:
       type: object

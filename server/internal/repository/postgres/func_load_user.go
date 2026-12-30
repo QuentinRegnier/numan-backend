@@ -13,6 +13,7 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/variables"
+	json "github.com/goccy/go-json"
 	"github.com/lib/pq"
 )
 
@@ -355,8 +356,18 @@ type UserLiteJoinedRow struct {
 	Desactivated bool
 }
 
+type userLitePrivacyJSON struct {
+	ConversationPermission int  `json:"conversation_permission"`
+	AddGroupPermission     int  `json:"add_group_permission"`
+	HideConnections        int  `json:"hide_connections"`
+	ShowOnlineStatus       bool `json:"show_online_status"`
+	AllowTagging           int  `json:"allow_tagging"`
+	AllowMentions          int  `json:"allow_mentions"`
+}
+
 // FuncLoadUsersLiteByIDs charge en 1 seule requête SQL LEFT JOIN les champs exacts de UserLiteRequest
 // sans charger password_hash, totp_secret, notifications ni les vecteurs télémétriques 224D.
+// Utilise NULLIF(..., '{}'::jsonb) et sql.RawBytes pour éviter les allocations sur badges/privacy vides ou absents.
 func FuncLoadUsersLiteByIDs(ctx context.Context, userIDs []int64) ([]UserLiteJoinedRow, error) {
 	if len(userIDs) == 0 {
 		return []UserLiteJoinedRow{}, nil
@@ -374,13 +385,8 @@ func FuncLoadUsersLiteByIDs(ctx context.Context, userIDs []int64) ([]UserLiteJoi
 	const query = `
 		SELECT u.id, u.username, u.first_name, u.last_name,
 		       COALESCE(u.profile_picture_id, 0), COALESCE(u.bio, ''),
-		       u.grade, u.trust_score, u.badges, u.desactivated, u.banned,
-		       COALESCE((s.privacy->>'conversation_permission')::int, 0),
-		       COALESCE((s.privacy->>'add_group_permission')::int, 0),
-		       COALESCE((s.privacy->>'hide_connections')::int, 0),
-		       COALESCE((s.privacy->>'show_online_status')::boolean, false),
-		       COALESCE((s.privacy->>'allow_tagging')::int, 0),
-		       COALESCE((s.privacy->>'allow_mentions')::int, 0),
+		       u.grade, u.trust_score, NULLIF(u.badges, '{}'::jsonb), u.desactivated, u.banned,
+		       NULLIF(s.privacy, '{}'::jsonb),
 		       COALESCE((s.display_and_content->>'language')::int, 0)
 		FROM auth.users u
 		LEFT JOIN auth.user_settings s ON s.user_id = u.id
@@ -402,18 +408,17 @@ func FuncLoadUsersLiteByIDs(ctx context.Context, userIDs []int64) ([]UserLiteJoi
 	}()
 
 	results := make([]UserLiteJoinedRow, 0, len(userIDs))
+	var badgesRaw sql.RawBytes
+	var privacyRaw sql.RawBytes
 	for rows.Next() {
 		var r UserLiteJoinedRow
+		badgesRaw = nil
+		privacyRaw = nil
 		if errScan := rows.Scan(
 			&r.Lite.ID, &r.Lite.Username, &r.Lite.FirstName, &r.Lite.LastName,
 			&r.Lite.ProfilePictureID, &r.Lite.Bio,
-			&r.Lite.Grade, &r.Lite.TrustScore, &r.Lite.Badges, &r.Desactivated, &r.Banned,
-			&r.Lite.ConversationPermission,
-			&r.Lite.AddGroupPermission,
-			&r.Lite.HideConnections,
-			&r.Lite.ShowOnlineStatus,
-			&r.Lite.AllowTagging,
-			&r.Lite.AllowMentions,
+			&r.Lite.Grade, &r.Lite.TrustScore, &badgesRaw, &r.Desactivated, &r.Banned,
+			&privacyRaw,
 			&r.Language,
 		); errScan != nil {
 			return nil, numan_error.NewAppError(
@@ -423,8 +428,29 @@ func FuncLoadUsersLiteByIDs(ctx context.Context, userIDs []int64) ([]UserLiteJoi
 				errScan,
 			)
 		}
+		if len(badgesRaw) > 0 {
+			if errBadges := r.Lite.Badges.Scan([]byte(badgesRaw)); errBadges != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeDatabaseError,
+					"Impossible de lire les badges des profils allégés en lot.",
+					errBadges,
+				)
+			}
+		}
 		if r.Lite.Badges == nil {
 			r.Lite.Badges = lite_models.UserBadges{}
+		}
+		if len(privacyRaw) > 0 {
+			var p userLitePrivacyJSON
+			if errPriv := json.Unmarshal(privacyRaw, &p); errPriv == nil {
+				r.Lite.ConversationPermission = p.ConversationPermission
+				r.Lite.AddGroupPermission = p.AddGroupPermission
+				r.Lite.HideConnections = p.HideConnections
+				r.Lite.ShowOnlineStatus = p.ShowOnlineStatus
+				r.Lite.AllowTagging = p.AllowTagging
+				r.Lite.AllowMentions = p.AllowMentions
+			}
 		}
 		if r.Lite.TrustScore == 0 && !r.Banned {
 			r.Lite.TrustScore = variables.TrustScoreInitial

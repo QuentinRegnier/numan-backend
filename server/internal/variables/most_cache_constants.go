@@ -1,7 +1,6 @@
 package variables
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -65,12 +64,20 @@ func NormalizeLangForCache(lang int) int {
 
 // TrendGlobalHourlySubKey génère la sous-clé pour redis.TrendGlobalHourly ("trend:global:hourly:{lang}:{hourStr}").
 func TrendGlobalHourlySubKey(lang int, hourStr string) string {
-	return fmt.Sprintf("%d:%s", NormalizeLangForCache(lang), hourStr)
+	var stack [32]byte
+	buf := strconv.AppendInt(stack[:0], int64(NormalizeLangForCache(lang)), 10)
+	buf = append(buf, ':')
+	buf = append(buf, hourStr...)
+	return string(buf)
 }
 
 // TrendGlobalDailySubKey génère la sous-clé pour redis.TrendGlobalDaily ("trend:global:daily:{lang}:{dateStr}").
 func TrendGlobalDailySubKey(lang int, dateStr string) string {
-	return fmt.Sprintf("%d:%s", NormalizeLangForCache(lang), dateStr)
+	var stack [32]byte
+	buf := strconv.AppendInt(stack[:0], int64(NormalizeLangForCache(lang)), 10)
+	buf = append(buf, ':')
+	buf = append(buf, dateStr...)
+	return string(buf)
 }
 
 // TrendTagDailySubKey génère la sous-clé pour redis.TrendTagDaily ("trend:tag:daily:{lang}:{slug}:{dateStr}").
@@ -97,7 +104,7 @@ func TrendTagWeeklySubKey(lang int, slug, weekStr string) string {
 
 // HashtagLeaderboardSubKey génère la sous-clé pour redis.HashtagLeaderboard ("hashtag:leaderboard:{lang}").
 func HashtagLeaderboardSubKey(lang int) string {
-	return fmt.Sprintf("%d", NormalizeLangForCache(lang))
+	return strconv.Itoa(NormalizeLangForCache(lang))
 }
 
 // NormalizeStrictRankType normalise les variantes d'identifiants de classement strict ("strict:likes", "most_cache:strict:likes", "likes").
@@ -117,7 +124,11 @@ func NormalizeStrictRankType(rankType string) string {
 
 // StrictRankSubKey génère la sous-clé pour redis.RankedPosts ("most_cache:strict:{type}:{lang}").
 func StrictRankSubKey(rankType string, lang int) string {
-	return fmt.Sprintf("%s:%d", NormalizeStrictRankType(rankType), NormalizeLangForCache(lang))
+	var stack [32]byte
+	buf := append(stack[:0], NormalizeStrictRankType(rankType)...)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, int64(NormalizeLangForCache(lang)), 10)
+	return string(buf)
 }
 
 // TagIndexSubKey génère la sous-clé pour redis.TagPosts ("most_cache:idx:tag:{lang}:{slug}").
@@ -131,20 +142,33 @@ func TagIndexSubKey(lang int, slug string) string {
 
 // GraphEdgesSubKey génère la sous-clé pour redis.GraphEdges ("graph_cache:tag_edges:{lang}:{tag}").
 func GraphEdgesSubKey(lang int, tag string) string {
-	return fmt.Sprintf("%d:%s", NormalizeLangForCache(lang), tag)
+	var stack [96]byte
+	buf := strconv.AppendInt(stack[:0], int64(NormalizeLangForCache(lang)), 10)
+	buf = append(buf, ':')
+	buf = append(buf, tag...)
+	return string(buf)
 }
 
 // ActiveTagsSubKey génère la sous-clé pour redis.Tags ("tags:active:{lang}").
 func ActiveTagsSubKey(lang int) string {
-	return fmt.Sprintf("active:%d", NormalizeLangForCache(lang))
+	var stack [24]byte
+	buf := append(stack[:0], "active:"...)
+	buf = strconv.AppendInt(buf, int64(NormalizeLangForCache(lang)), 10)
+	return string(buf)
 }
 
 // ActiveTagsLexSubKey génère la sous-clé pour redis.TagsLex ("tags:lex:active:{lang}").
 func ActiveTagsLexSubKey(lang int) string {
-	return fmt.Sprintf("active:%d", NormalizeLangForCache(lang))
+	var stack [24]byte
+	buf := append(stack[:0], "active:"...)
+	buf = strconv.AppendInt(buf, int64(NormalizeLangForCache(lang)), 10)
+	return string(buf)
 }
 
 // HashtagCanonSubKey génère la sous-clé pour redis.HashtagCanon ("hashtag:canon:map:{lang}").
 func HashtagCanonSubKey(lang int) string {
-	return fmt.Sprintf("map:%d", NormalizeLangForCache(lang))
+	var stack [24]byte
+	buf := append(stack[:0], "map:"...)
+	buf = strconv.AppendInt(buf, int64(NormalizeLangForCache(lang)), 10)
+	return string(buf)
 }

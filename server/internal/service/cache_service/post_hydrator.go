@@ -53,14 +53,20 @@ func fetchAndHydrateFromCollection(ctx context.Context, redisCollection *redis.C
 		return nil, err
 	}
 
-	// Filet de sécurité P0 : Ne jamais retourner de post non-public depuis un index de classement public
-	publicPosts := make([]post_models.PostPayload, 0, len(posts))
-	for _, p := range posts {
-		if p.Visibility == variables.PostVisibilityAll {
-			publicPosts = append(publicPosts, p)
+	// Filet de sécurité P0 : Ne jamais retourner de post non-public depuis un index de classement public (filtrage in-place)
+	n := 0
+	for i := range posts {
+		if posts[i].Visibility == variables.PostVisibilityAll {
+			if n != i {
+				posts[n] = posts[i]
+			}
+			n++
 		}
 	}
-	return publicPosts, nil
+	for i := n; i < len(posts); i++ {
+		posts[i] = post_models.PostPayload{}
+	}
+	return posts[:n], nil
 }
 
 // getPostsFromMongoPaginated interroge directement le Warm Storage MongoDB (uniquement visibility == 0).
@@ -80,7 +86,7 @@ func getPostsFromMongoPaginated(fieldName string, expectedValue any, offset int6
 		return []post_models.PostPayload{}, errMongo
 	}
 
-	var hydratedPosts []post_models.PostPayload
+	hydratedPosts := make([]post_models.PostPayload, 0, len(mongoDocuments))
 	for _, document := range mongoDocuments {
 		var postPayload post_models.PostPayload
 		if errStruct := pkg.ToStruct(document, &postPayload); errStruct == nil {

@@ -11,7 +11,6 @@ import (
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/post_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
-	"github.com/QuentinRegnier/numan-backend/server/internal/pkg"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/mongo"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/postgres"
 	"github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
@@ -96,6 +95,12 @@ func GetComments(ctx context.Context, callerID int64, input comment_models.GetCo
 		if postPayload.Visibility < variables.PostVisibilityAll || postPayload.Visibility > variables.PostVisibilityFriend {
 			return nil, numan_error.NewForbidden(numan_error.CodeForbidden, "Accès refusé.", nil)
 		}
+	}
+
+	// Court-circuit direct via le compteur du Post parent déjà chargé (L1/L2/L3) :
+	// évite un fallback L1 ZSET -> L2 Mongo -> L3 Postgres lorsqu'un post a 0 commentaire.
+	if postPayload.CommentCount <= 0 {
+		return []comment_models.GetCommentOutput{}, nil
 	}
 
 	// ── ÉTAPE 1 : TENTATIVE L1 (VIP PARKING ZSET REDIS) ─────────────────────
@@ -240,47 +245,53 @@ func GetCommentsBatchForVisiblePosts(ctx context.Context, callerID int64, postID
 	return GetCommentsBatchForVisiblePostsWithAuthors(ctx, callerID, postIDs, limit, nil)
 }
 
-// GetCommentsBatchForVisiblePostsWithAuthors est la variante de GetCommentsBatchForVisiblePosts
-// réutilisant une map d'auteurs déjà préchargée par l'appelant pour éviter un MGET Redis redondant.
-func GetCommentsBatchForVisiblePostsWithAuthors(ctx context.Context, callerID int64, postIDs []int64, limit int64, preloadedAuthors map[int64]lite_models.UserLiteRequest) map[int64][]comment_models.GetCommentOutput {
-	result := make(map[int64][]comment_models.GetCommentOutput, len(postIDs))
+// PreloadTopCommentRawIDsBatch lit en 1 seul pipeline L1 les IDs bruts des top commentaires
+// d'un lot de posts candidats afin de recouvrir ce RTT avec la vague 1 de post_service.
+func PreloadTopCommentRawIDsBatch(ctx context.Context, postIDs []int64, limit int64) [][]string {
 	if len(postIDs) == 0 || limit <= 0 || redis.PostComments == nil || !redis.PostComments.IsReady() {
-		return result
+		return nil
 	}
-
-	// Fast-path: single post avoids []any boxing, pipeline overhead, and intermediate maps.
 	if len(postIDs) == 1 {
-		pid := postIDs[0]
-		rawIDs, err := redis.PostComments.ZRevRange(ctx, pid, 0, limit-1)
-		if err != nil || len(rawIDs) == 0 {
-			return result
+		rawIDs, err := redis.PostComments.ZRevRange(ctx, postIDs[0], 0, limit-1)
+		if err != nil {
+			return nil
 		}
-		allCommentIDs := pkg.ParseInt64List(rawIDs)
-		if len(allCommentIDs) == 0 {
-			return result
-		}
-		hydratedCommentsMap := fetchCommentsCascade(ctx, allCommentIDs)
-		authorsMap := preloadAuthorsLiteFromMap(ctx, allCommentIDs, hydratedCommentsMap, preloadedAuthors)
-		avatarCache := preloadAuthorAvatarsBatchForComments(ctx, callerID, allCommentIDs, hydratedCommentsMap, authorsMap, nil)
-
-		out := make([]comment_models.GetCommentOutput, 0, len(allCommentIDs))
-		for _, cid := range allCommentIDs {
-			commentPayload, exists := hydratedCommentsMap[cid]
-			if !exists || commentPayload.Visibility == -1 {
-				out = append(out, comment_models.GetCommentOutput{
-					CommentID: cid,
-					Error:     "Ce commentaire est introuvable ou a été supprimé.",
-				})
-			} else {
-				out = append(out, hydrateCommentOutputFromBatch(ctx, callerID, commentPayload, authorsMap, avatarCache))
-			}
-		}
-		result[pid] = out
-		return result
+		return [][]string{rawIDs}
 	}
-
 	rawLists, err := redis.PostComments.ZRevRangeBatchInt64(ctx, postIDs, 0, limit-1)
 	if err != nil {
+		return nil
+	}
+	return rawLists
+}
+
+// HydrateCommentsFromRawIDsWithAvatarReady hydrate les commentaires L1 à partir de listes d'IDs bruts
+// déjà lues en vague 1, en réutilisant les auteurs et (via avatarReady) les avatars déjà résolus.
+func HydrateCommentsFromRawIDsWithAvatarReady(
+	ctx context.Context,
+	callerID int64,
+	postIDs []int64,
+	rawLists [][]string,
+	preloadedAuthors map[int64]lite_models.UserLiteRequest,
+	avatarReady func() map[int64]media_models.MediaView,
+) map[int64][]comment_models.GetCommentOutput {
+	return HydrateCommentsFromRawIDsWithPreloadedL1(ctx, callerID, postIDs, rawLists, nil, preloadedAuthors, avatarReady)
+}
+
+// HydrateCommentsFromRawIDsWithPreloadedL1 hydrate les commentaires L1 en réutilisant optionnellement
+// des payloads MsgPack déjà chargés dans un RTT composite (ex: self-profile L1 fast-path) afin d'éviter
+// tout MGET Redis redondant sur Comments. Les IDs absents retombent sur fetchCommentsCascade (L1->L2->L3).
+func HydrateCommentsFromRawIDsWithPreloadedL1(
+	ctx context.Context,
+	callerID int64,
+	postIDs []int64,
+	rawLists [][]string,
+	preloadedRawComments map[int64]string,
+	preloadedAuthors map[int64]lite_models.UserLiteRequest,
+	avatarReady func() map[int64]media_models.MediaView,
+) map[int64][]comment_models.GetCommentOutput {
+	result := make(map[int64][]comment_models.GetCommentOutput, len(postIDs))
+	if len(postIDs) == 0 || len(rawLists) != len(postIDs) {
 		return result
 	}
 
@@ -296,46 +307,70 @@ func GetCommentsBatchForVisiblePostsWithAuthors(ctx context.Context, callerID in
 		return result
 	}
 
-	commentIDsByPost := make(map[int64][]int64, nonEmptyPosts)
-	allCommentIDs := make([]int64, 0, totalRaw)
-	var seenCommentIDs map[int64]struct{}
-	if nonEmptyPosts > 1 {
-		seenCommentIDs = make(map[int64]struct{}, totalRaw)
+	type postCommentSpan struct {
+		postID int64
+		start  int
+		end    int
 	}
-
+	spans := make([]postCommentSpan, 0, nonEmptyPosts)
+	flatIDs := make([]int64, 0, totalRaw)
 	for i, rawIDs := range rawLists {
 		if len(rawIDs) == 0 {
 			continue
 		}
-		parsed := pkg.ParseInt64List(rawIDs)
-		if len(parsed) == 0 {
-			continue
-		}
-		pid := postIDs[i]
-		commentIDsByPost[pid] = parsed
-		if seenCommentIDs == nil {
-			allCommentIDs = append(allCommentIDs, parsed...)
-		} else {
-			for _, cid := range parsed {
-				if _, seen := seenCommentIDs[cid]; !seen {
-					seenCommentIDs[cid] = struct{}{}
-					allCommentIDs = append(allCommentIDs, cid)
-				}
+		start := len(flatIDs)
+		for _, s := range rawIDs {
+			if cid, err := strconv.ParseInt(s, 10, 64); err == nil {
+				flatIDs = append(flatIDs, cid)
 			}
 		}
+		if len(flatIDs) > start {
+			spans = append(spans, postCommentSpan{postID: postIDs[i], start: start, end: len(flatIDs)})
+		}
 	}
-
-	if len(allCommentIDs) == 0 {
+	if len(flatIDs) == 0 {
 		return result
 	}
 
-	hydratedCommentsMap := fetchCommentsCascade(ctx, allCommentIDs)
-	authorsMap := preloadAuthorsLiteFromMap(ctx, allCommentIDs, hydratedCommentsMap, preloadedAuthors)
-	avatarCache := preloadAuthorAvatarsBatchForComments(ctx, callerID, allCommentIDs, hydratedCommentsMap, authorsMap, nil)
+	var hydratedCommentsMap map[int64]comment_models.CommentPayload
+	if len(preloadedRawComments) > 0 {
+		hydratedCommentsMap = make(map[int64]comment_models.CommentPayload, len(flatIDs))
+		var missingIDs []int64
+		for _, cid := range flatIDs {
+			if _, already := hydratedCommentsMap[cid]; already {
+				continue
+			}
+			if raw, ok := preloadedRawComments[cid]; ok && len(raw) > 0 {
+				var cp comment_models.CommentPayload
+				if errUn := redis.UnmarshalMsgPackString(raw, &cp); errUn == nil && cp.ID != 0 {
+					hydratedCommentsMap[cid] = cp
+					continue
+				}
+			}
+			missingIDs = append(missingIDs, cid)
+		}
+		if len(missingIDs) > 0 {
+			fallbackMap := fetchCommentsCascade(ctx, missingIDs)
+			for cid, cp := range fallbackMap {
+				hydratedCommentsMap[cid] = cp
+			}
+		}
+	} else {
+		hydratedCommentsMap = fetchCommentsCascade(ctx, flatIDs)
+	}
 
-	for pid, cids := range commentIDsByPost {
-		out := make([]comment_models.GetCommentOutput, 0, len(cids))
-		for _, cid := range cids {
+	authorsMap := preloadAuthorsLiteFromMap(ctx, flatIDs, hydratedCommentsMap, preloadedAuthors)
+	var preloadedAvatars map[int64]media_models.MediaView
+	if avatarReady != nil {
+		preloadedAvatars = avatarReady()
+	}
+	avatarCache := preloadAuthorAvatarsBatchForComments(ctx, callerID, flatIDs, hydratedCommentsMap, authorsMap, preloadedAvatars)
+
+	// Un seul backing array pour toutes les enveloppes commentaires de la page.
+	outSlab := make([]comment_models.GetCommentOutput, len(flatIDs))
+	for _, sp := range spans {
+		out := outSlab[sp.start:sp.start:sp.end]
+		for _, cid := range flatIDs[sp.start:sp.end] {
 			commentPayload, exists := hydratedCommentsMap[cid]
 			if !exists || commentPayload.Visibility == -1 {
 				out = append(out, comment_models.GetCommentOutput{
@@ -346,10 +381,20 @@ func GetCommentsBatchForVisiblePostsWithAuthors(ctx context.Context, callerID in
 				out = append(out, hydrateCommentOutputFromBatch(ctx, callerID, commentPayload, authorsMap, avatarCache))
 			}
 		}
-		result[pid] = out
+		result[sp.postID] = out
 	}
 
 	return result
+}
+
+// GetCommentsBatchForVisiblePostsWithAuthors est la variante de GetCommentsBatchForVisiblePosts
+// réutilisant une map d'auteurs déjà préchargée par l'appelant pour éviter un MGET Redis redondant.
+func GetCommentsBatchForVisiblePostsWithAuthors(ctx context.Context, callerID int64, postIDs []int64, limit int64, preloadedAuthors map[int64]lite_models.UserLiteRequest) map[int64][]comment_models.GetCommentOutput {
+	rawLists := PreloadTopCommentRawIDsBatch(ctx, postIDs, limit)
+	if len(rawLists) == 0 {
+		return make(map[int64][]comment_models.GetCommentOutput, len(postIDs))
+	}
+	return HydrateCommentsFromRawIDsWithAvatarReady(ctx, callerID, postIDs, rawLists, preloadedAuthors, nil)
 }
 
 // GetCommentsBatchFallbackForVisiblePostsWithAuthors résout en lot les top commentaires des posts
@@ -364,6 +409,25 @@ func GetCommentsBatchFallbackForVisiblePostsWithAuthors(
 	limit int64,
 	preloadedAuthors map[int64]lite_models.UserLiteRequest,
 	preloadedAvatars ...map[int64]media_models.MediaView,
+) (map[int64][]comment_models.GetCommentOutput, error) {
+	var avatarReady func() map[int64]media_models.MediaView
+	if len(preloadedAvatars) > 0 && preloadedAvatars[0] != nil {
+		av := preloadedAvatars[0]
+		avatarReady = func() map[int64]media_models.MediaView { return av }
+	}
+	return GetCommentsBatchFallbackForVisiblePostsWithAvatarReady(ctx, callerID, postIDs, limit, preloadedAuthors, avatarReady)
+}
+
+// GetCommentsBatchFallbackForVisiblePostsWithAvatarReady exécute le fallback batch L2/L3 des commentaires
+// en parallèle de la résolution des avatars de posts, et attend avatarReady uniquement juste avant
+// l'hydratation des avatars d'auteurs de commentaires.
+func GetCommentsBatchFallbackForVisiblePostsWithAvatarReady(
+	ctx context.Context,
+	callerID int64,
+	postIDs []int64,
+	limit int64,
+	preloadedAuthors map[int64]lite_models.UserLiteRequest,
+	avatarReady func() map[int64]media_models.MediaView,
 ) (map[int64][]comment_models.GetCommentOutput, error) {
 	result := make(map[int64][]comment_models.GetCommentOutput, len(postIDs))
 	if len(postIDs) == 0 || limit <= 0 {
@@ -456,11 +520,6 @@ func GetCommentsBatchFallbackForVisiblePostsWithAuthors(
 		}(l2Items)
 	}
 
-	var existingAvatars map[int64]media_models.MediaView
-	if len(preloadedAvatars) > 0 {
-		existingAvatars = preloadedAvatars[0]
-	}
-
 	// ── ÉTAPE 3 & 4 EN PARALLÈLE : RÉHYDRATATION L1 + HYDRATATION AUTEURS/AVATARS ──
 	var (
 		authorsMap  map[int64]lite_models.UserLiteRequest
@@ -484,6 +543,10 @@ func GetCommentsBatchFallbackForVisiblePostsWithAuthors(
 	go func() {
 		defer wgHeal.Done()
 		authorsMap = preloadAuthorsLiteFromMap(ctx, allCommentIDs, hydratedCommentsMap, preloadedAuthors)
+		var existingAvatars map[int64]media_models.MediaView
+		if avatarReady != nil {
+			existingAvatars = avatarReady()
+		}
 		avatarCache = preloadAuthorAvatarsBatchForComments(ctx, callerID, allCommentIDs, hydratedCommentsMap, authorsMap, existingAvatars)
 	}()
 	wgHeal.Wait()

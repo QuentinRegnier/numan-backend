@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/notification_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_error"
 	"github.com/QuentinRegnier/numan-backend/server/internal/infrastructure/test"
 	"github.com/stretchr/testify/assert"
@@ -72,5 +73,43 @@ func TestNotificationCacheService(t *testing.T) {
 		err = PurgeNotificationsZSET(ctx, 1)
 		require.ErrorAs(t, err, &appErr)
 		assert.Equal(t, numan_error.CodeCacheError, appErr.Code)
+	})
+
+	t.Run("AddUserNotificationsToZSETBatch and AddNotificationsToZSETBatch", func(t *testing.T) {
+		_ = test.SetupTestRedis(t)
+		userID := int64(77)
+
+		batch := make([]notification_models.NotificationPayload, 105)
+		for i := range batch {
+			batch[i] = notification_models.NotificationPayload{
+				ID:        int64(5000 + i),
+				UserID:    userID,
+				ActorID:   2000,
+				Type:      "post_like",
+				CreatedAt: int64(1700000000000 + i*1000),
+			}
+		}
+		require.NoError(t, AddUserNotificationsToZSETBatch(ctx, userID, batch))
+
+		ids, err := GetNotificationIDsFromZSET(ctx, userID, 0, 100)
+		require.NoError(t, err)
+		require.Len(t, ids, 100)
+		assert.Equal(t, int64(5104), ids[0])
+		assert.Equal(t, int64(5005), ids[99])
+
+		// Multi-user batch via AddNotificationsToZSETBatch
+		multi := []notification_models.NotificationPayload{
+			{ID: 6001, UserID: 88, ActorID: 2001, Type: "repost", CreatedAt: 1700000001000},
+			{ID: 6002, UserID: 89, ActorID: 2002, Type: "repost", CreatedAt: 1700000002000},
+		}
+		require.NoError(t, AddNotificationsToZSETBatch(ctx, multi))
+
+		ids88, err := GetNotificationIDsFromZSET(ctx, 88, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{6001}, ids88)
+
+		ids89, err := GetNotificationIDsFromZSET(ctx, 89, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{6002}, ids89)
 	})
 }

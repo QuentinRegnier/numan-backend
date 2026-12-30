@@ -112,30 +112,37 @@ func FuncArchiveAndPurgeModeration(ctx context.Context, activeCutoffMs, archiveT
 	return archived, purged, nil
 }
 
-// FuncPurgeExpiredSteganoBans deletes expired stegano bans and returns the affected user IDs for Redis SRem.
-func FuncPurgeExpiredSteganoBans(ctx context.Context, nowMs int64, limit int) ([]int64, error) {
+// ExpiredSteganoBanItem représente un bannissement stéganographique expiré purgé (NL-6 : inclut email_hash/phone_hash pour SRem L1).
+type ExpiredSteganoBanItem struct {
+	UserID    int64
+	EmailHash string
+	PhoneHash string
+}
+
+// FuncPurgeExpiredSteganoBans deletes expired stegano bans and returns the affected user IDs and identity hashes for Redis SRem.
+func FuncPurgeExpiredSteganoBans(ctx context.Context, nowMs int64, limit int) ([]ExpiredSteganoBanItem, error) {
 	db := pgInfra.WriteDB()
 	if db == nil {
 		return nil, numan_error.NewInternal(numan_error.New("PostgreSQL DB not initialized"))
 	}
-	rows, err := db.QueryContext(ctx, `SELECT user_id FROM moderation.func_purge_expired_stegano_bans($1, $2)`, nowMs, limit)
+	rows, err := db.QueryContext(ctx, `SELECT user_id, email_hash, phone_hash FROM moderation.func_purge_expired_stegano_bans($1, $2)`, nowMs, limit)
 	if err != nil {
 		return nil, complianceDBError("échec de purge des bannissements stéganographiques expirés", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
-	var userIDs []int64
+	var items []ExpiredSteganoBanItem
 	for rows.Next() {
-		var uid int64
-		if scanErr := rows.Scan(&uid); scanErr != nil {
-			return nil, complianceDBError("erreur scan user_id stegano_bans", scanErr)
+		var item ExpiredSteganoBanItem
+		if scanErr := rows.Scan(&item.UserID, &item.EmailHash, &item.PhoneHash); scanErr != nil {
+			return nil, complianceDBError("erreur scan stegano_bans expirés", scanErr)
 		}
-		userIDs = append(userIDs, uid)
+		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, complianceDBError("erreur itération stegano_bans expirés", err)
 	}
-	return userIDs, nil
+	return items, nil
 }
 
 // FuncExpireLegalHolds marks expired legal holds as released and returns their MinIO Legal Vault media paths
@@ -149,7 +156,7 @@ func FuncExpireLegalHolds(ctx context.Context, nowMs int64, limit int) ([]Expire
 	if err != nil {
 		return nil, complianceDBError("échec d'expiration des gels judiciaires", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []ExpiredLegalHoldItem
 	for rows.Next() {
@@ -177,7 +184,7 @@ func FuncPurgeOrphanConversations(ctx context.Context, cutoffMs int64, limit int
 	if err != nil {
 		return nil, complianceDBError("échec de purge des conversations orphelines", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []OrphanConversationPurgeItem
 	for rows.Next() {
@@ -294,7 +301,7 @@ func FuncQueryLCENActivityLogs(ctx context.Context, userID int64, fromMs, toMs i
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des logs LCEN", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var logs []compliance_models.LCENActivityLogPayload
 	for rows.Next() {
@@ -320,7 +327,7 @@ func FuncListCompletedErasuresSince(ctx context.Context, sinceMs int64) ([]Compl
 	if err != nil {
 		return nil, complianceDBError("échec de récupération des effacements complétés", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []CompletedErasureSummary
 	for rows.Next() {
@@ -418,7 +425,7 @@ func FuncListActiveLegalHoldsForUser(ctx context.Context, userID int64) ([]compl
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des gels judiciaires actifs", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var holds []compliance_models.LegalHoldRecord
 	for rows.Next() {
@@ -461,7 +468,7 @@ func FuncListActiveLegalHoldsByTarget(ctx context.Context, targetType int16, tar
 	if err != nil {
 		return nil, complianceDBError("échec de lecture des gels judiciaires actifs pour la cible", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var holds []compliance_models.LegalHoldRecord
 	for rows.Next() {
@@ -507,7 +514,7 @@ func FuncFilterUnreferencedVaultPaths(ctx context.Context, paths []string) ([]st
 	if err != nil {
 		return nil, complianceDBError("échec de vérification des références actives du Legal Vault", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var unreferenced []string
 	for rows.Next() {

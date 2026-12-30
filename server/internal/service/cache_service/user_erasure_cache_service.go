@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/QuentinRegnier/numan-backend/server/internal/domain/models/two_factor_models"
 	"github.com/QuentinRegnier/numan-backend/server/internal/domain/numan_log"
 	repoRedis "github.com/QuentinRegnier/numan-backend/server/internal/repository/redis"
 	"github.com/QuentinRegnier/numan-backend/server/internal/service/realtime_service"
@@ -51,7 +52,21 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	}
 
 	// 2. Auth & Security (Sessions, SessionIndexes, Passkeys, PreAuth, WebSocket Kick)
-	batch.UnlinkInt64(repoRedis.Passkeys, userID)
+	// NL-9 : Purge exacte des clés réelles Passkey (passkey:user:<uid>, cred:<credID> et SET global passkey:users_with_passkeys).
+	if repoRedis.Passkeys != nil && repoRedis.Passkeys.IsReady() {
+		var cachedPasskeys []two_factor_models.PasskeyPayload
+		if errPk := repoRedis.Passkeys.GetObjectString(ctx, "user:"+uidStr, &cachedPasskeys); errPk == nil {
+			for i := range cachedPasskeys {
+				if cachedPasskeys[i].CredentialID != "" {
+					batch.UnlinkString(repoRedis.Passkeys, "cred:"+cachedPasskeys[i].CredentialID)
+				}
+			}
+		}
+		batch.UnlinkString(repoRedis.Passkeys, "user:"+uidStr)
+	}
+	if repoRedis.PasskeyUsersSet != nil && repoRedis.PasskeyUsersSet.IsReady() {
+		batch.SRem(repoRedis.PasskeyUsersSet, "global", uidStr)
+	}
 	batch.UnlinkInt64(repoRedis.PreAuth, userID)
 	for _, sid := range opt.SessionIDs {
 		if sid > 0 {
@@ -68,7 +83,26 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 	batch.UnlinkInt64(repoRedis.UserTimeline, userID)
 	batch.UnlinkInt64(repoRedis.Saved, userID)
 	batch.UnlinkInt64(repoRedis.SpeedRelations, userID)
-	batch.UnlinkInt64(repoRedis.SpeedRelationsIndex, userID)
+	// NL-9 : Nettoie les arêtes sortantes dans les Hashes SpeedRelations des cibles + les 5 index réels SpeedRelationsIndex.
+	if repoRedis.SpeedRelationsIndex != nil && repoRedis.SpeedRelationsIndex.IsReady() {
+		outStates := [3]int{variables.RelationStateFollow, variables.RelationStateFriend, variables.RelationStateBlocked}
+		for _, st := range outStates {
+			outKey := "out:" + strconv.Itoa(st) + ":" + uidStr
+			if targets, errOut := repoRedis.SpeedRelationsIndex.ZRevRange(ctx, outKey, 0, -1); errOut == nil {
+				for _, targetStr := range targets {
+					if tid, errT := strconv.ParseInt(targetStr, 10, 64); errT == nil && tid > 0 {
+						batch.HDel(repoRedis.SpeedRelations, tid, uidStr)
+					}
+				}
+			}
+			batch.UnlinkString(repoRedis.SpeedRelationsIndex, outKey)
+		}
+		inStates := [2]int{variables.RelationStateFollow, variables.RelationStateFriend}
+		for _, st := range inStates {
+			inKey := "in:" + strconv.Itoa(st) + ":" + uidStr
+			batch.UnlinkString(repoRedis.SpeedRelationsIndex, inKey)
+		}
+	}
 	batch.UnlinkInt64(repoRedis.SpeedAddable, userID)
 	batch.UnlinkInt64(repoRedis.AuthorPostWindows, userID)
 	batch.UnlinkInt64(repoRedis.FanOutAuthorWindows, userID)
@@ -86,10 +120,12 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 		if cid <= 0 {
 			continue
 		}
+		compositeKey := strconv.FormatInt(cid, 10) + ":" + uidStr
 		batch.SRem(repoRedis.ConvParticipants, cid, uidStr)
-		batch.HDel(repoRedis.ConvMembers, cid, uidStr)
+		// NL-9 : ConvMembers est une clé STRING plate (<convID>:<userID>), pas un Hash -> UnlinkString.
+		batch.UnlinkString(repoRedis.ConvMembers, compositeKey)
 		batch.UnlinkInt64(repoRedis.ConvMeta, cid)
-		batch.UnlinkString(repoRedis.Members, strconv.FormatInt(cid, 10)+":"+uidStr)
+		batch.UnlinkString(repoRedis.Members, compositeKey)
 	}
 
 	// 5. Algorithms, Feeds & Recommendations
@@ -146,8 +182,9 @@ func PurgeAllUserDataFromL1(ctx context.Context, userID int64, username string, 
 			reason = "account_erased"
 		}
 		if errWS := realtime_service.DistributeToUsers(ctx, "session.revoked", map[string]any{
-			"user_id": userID,
-			"reason":  reason,
+			"user_id":       userID,
+			"reason":        reason,
+			"wipe_local_db": true,
 		}, []int64{userID}); errWS != nil {
 			failedOps++
 			numan_log.Warn(ctx).Err(errWS).Dep(numan_log.DepWebSocket).TargetUserID(userID).Msg("gdpr_l1_purge_ws_kick_failed")

@@ -116,22 +116,24 @@ func DefaultLangWeights(primaryLang int) map[int]float64 {
 		primaryWeight = 0.90
 	}
 
-	others := make([]int, 0, len(variables.SupportedLanguageCodes))
+	otherCount := 0
 	for _, code := range variables.SupportedLanguageCodes {
 		if code != normPrimary && variables.IsSupportedLanguage(code) {
-			others = append(others, code)
+			otherCount++
 		}
 	}
 
-	if len(others) == 0 || primaryWeight >= 1.0 {
+	if otherCount == 0 || primaryWeight >= 1.0 {
 		return map[int]float64{normPrimary: 1.0}
 	}
 
-	weights := make(map[int]float64, len(others)+1)
+	weights := make(map[int]float64, otherCount+1)
 	weights[normPrimary] = primaryWeight
-	sharePerOther := (1.0 - primaryWeight) / float64(len(others))
-	for _, code := range others {
-		weights[code] = sharePerOther
+	sharePerOther := (1.0 - primaryWeight) / float64(otherCount)
+	for _, code := range variables.SupportedLanguageCodes {
+		if code != normPrimary && variables.IsSupportedLanguage(code) {
+			weights[code] = sharePerOther
+		}
 	}
 	return weights
 }

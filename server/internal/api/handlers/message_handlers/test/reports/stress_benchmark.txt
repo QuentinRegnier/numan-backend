@@ -1,13 +1,13 @@
 ========================================================================================================================
   STRESS BENCHMARK REPORT — message_handlers (modes: redis, mongo, postgres)
-  Date: 2026-12-25T22:43:11+01:00
+  Date: 2026-12-27T12:40:09+01:00
 ========================================================================================================================
 Benchmark                                    | Route                        | Mode     | Volume       |        N |        ns/op |      ms/op |       B/op |  allocs/op
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-BenchmarkStressGetMessages_Redis             | POST /messages/get           | redis    | 300 msgs     |      364 |       843817 |     0.8438 |     144769 |        792
-BenchmarkStressGetMessages_Mongo             | POST /messages/get           | mongo    | 300 msgs     |      130 |      2431412 |     2.4314 |     239453 |       2188
-BenchmarkStressGetMessages_Postgres          | POST /messages/get           | postgres | 300 msgs     |       86 |      3375329 |     3.3753 |     240559 |       2382
-BenchmarkStressGetMessageReactions_Redis     | POST /messages/reactions/list | redis    | 120 reacts   |      321 |       878184 |     0.8782 |     157089 |        868
-BenchmarkStressGetMessageReactions_Mongo     | POST /messages/reactions/list | mongo    | 120 reacts   |      118 |      2582982 |     2.5830 |     320765 |       2062
-BenchmarkStressGetMessageReactions_Postgres  | POST /messages/reactions/list | postgres | 120 reacts   |       82 |      3440063 |     3.4401 |     325359 |       2738
+BenchmarkStressGetMessages_Redis             | POST /messages/get           | redis    | 300 msgs     |      298 |      1001056 |     1.0011 |     120762 |        347
+BenchmarkStressGetMessages_Mongo             | POST /messages/get           | mongo    | 300 msgs     |      126 |      2321613 |     2.3216 |     204411 |       1871
+BenchmarkStressGetMessages_Postgres          | POST /messages/get           | postgres | 300 msgs     |       86 |      3616134 |     3.6161 |     211083 |       2087
+BenchmarkStressGetMessageReactions_Redis     | POST /messages/reactions/list | redis    | 120 reacts   |      297 |      1077820 |     1.0778 |     141216 |        526
+BenchmarkStressGetMessageReactions_Mongo     | POST /messages/reactions/list | mongo    | 120 reacts   |      111 |      2495572 |     2.4956 |     252745 |       1226
+BenchmarkStressGetMessageReactions_Postgres  | POST /messages/reactions/list | postgres | 120 reacts   |       82 |      3395951 |     3.3960 |     272037 |       2058
 ========================================================================================================================

@@ -15,9 +15,10 @@ const (
 	EventFriendshipEst    = "friendship_established"
 	EventGroupInvited     = "group_invited"
 
-	// Noms des files d'attente asynchrones Redis pour les Push Firebase et la Réputation
-	WorkerQueueFirebase   = "firebase"
-	WorkerQueueTrustScore = "trust_score"
+	// Noms des files d'attente asynchrones Redis pour les Push Firebase, la Réputation et la Télémétrie MOST
+	WorkerQueueFirebase       = "firebase"
+	WorkerQueueTrustScore     = "trust_score"
+	WorkerQueueTelemetryViews = "telemetry_views"
 )
 
 // ############################################################################

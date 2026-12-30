@@ -207,7 +207,8 @@ func TestLikeHandlers_NominalWriteBehindAndStructuredLogging(t *testing.T) {
 	// 1. POST /like/post/set (like + unlike) -> L1 LikeCount + Write-Behind enqueue
 	wPostLike := performLikeRequest(router, "/like/post/set", []byte(`{"post_id":7101,"action":"like"}`), secrets)
 	require.Equal(t, http.StatusOK, wPostLike.Code, "body=%s", wPostLike.Body.String())
-	assert.Contains(t, wPostLike.Body.String(), "Action prise en compte")
+	assert.Contains(t, wPostLike.Body.String(), `"operation":"LIKE_ADD"`)
+	assert.Contains(t, wPostLike.Body.String(), `"interactions_rev":`)
 
 	cachedPost, errPost := object_cache_service.GetPostFromObjectCache(ctx, postID)
 	require.NoError(t, errPost)

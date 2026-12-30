@@ -23,6 +23,21 @@ const (
 	PlatformIOS     = "ios"
 	PlatformAndroid = "android"
 	PlatformWeb     = "web"
+
+	// États autoritaires d'évaluation anti-ban-evasion à l'inscription (NL-6)
+	SignupRiskStatusMissing  = -1
+	SignupRiskStatusPending  = 0
+	SignupRiskStatusApproved = 1
+	SignupRiskStatusRejected = 2
+	SignupRiskStatusFailed   = 3
+
+	// Marqueur de complétude L1 Tier 1 Core des blacklists d'inscription (NL-6)
+	BanEvasionBlacklistReadinessKey = "ban_evasion_blacklist"
+
+	// Redis Stream accélérateur pour l'évaluation asynchrone EvaluateSignupRisk (NL-6)
+	SignupRiskStreamKey          = "stream:signup_risk_eval"
+	SignupRiskStreamGroup        = "signup_risk_workers"
+	SignupRiskDefaultMaxAttempts = 5
 )
 
 // Paramètres runtime configurables (valeurs sûres par défaut pour local/CI,

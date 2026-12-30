@@ -703,4 +703,10 @@ func (e *RealBenchEnv) SeedRealDataset(tb testing.TB, ctx context.Context, ds *S
 	e.SeedRealPostgres(tb, ctx, ds)
 	e.SeedRealMongo(tb, ctx, ds)
 	e.SeedRealRedis(tb, ctx, ds)
+	// Mark Tier 1 Core authoritative collections ready after full dataset seeding (NL-6 / NL-9)
+	if repoRedis.SystemReadiness != nil && repoRedis.SystemReadiness.IsReady() {
+		_ = repoRedis.SystemReadiness.SetPrimitive(ctx, variables.BanEvasionBlacklistReadinessKey, "1")
+		_ = repoRedis.SystemReadiness.SetPrimitive(ctx, "speed_relations", "1")
+		_ = repoRedis.SystemReadiness.SetPrimitive(ctx, "passkey_users_set", "1")
+	}
 }

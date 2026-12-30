@@ -15,7 +15,7 @@ import (
 // ############################################################################
 
 // hydrateNotificationView assemble l'output final de la notification en récupérant
-// le pseudo et l'avatar signé cryptographiquement de l'acteur (Actor) via le Speed Cache L1.
+// le pseudo et l'avatar signé cryptographiquement de l'acteur (Actor) via la projection minimale UserIdentity.
 func hydrateNotificationView(ctx context.Context, callerID int64, notificationPayload notification_models.NotificationPayload) notification_models.NotificationView {
 
 	hydratedView := notification_models.NotificationView{
@@ -27,19 +27,22 @@ func hydrateNotificationView(ctx context.Context, callerID int64, notificationPa
 		ActorID:   notificationPayload.ActorID,
 	}
 
-	// ── ÉTAPE 1 : LECTURE DE L'EMPREINTE LITE EN RAM L1 (O(1)) ──────────────
+	// ── ÉTAPE 1 : LECTURE DE L'IDENTITÉ MINIMALE (ID, USERNAME, AVATAR) ────
 
-	if actorUserLite, errLite := cache_service.GetUserLite(ctx, notificationPayload.ActorID); errLite != nil {
-		numan_log.Warn(ctx).Err(errLite).Entity("notification", notificationPayload.ID).TargetUserID(notificationPayload.ActorID).Action(numan_log.ActionHydrate).Msg("notification_actor_profile_load_failed")
+	actorIDs := [1]int64{notificationPayload.ActorID}
+	identities, found := cache_service.GetUsersIdentitySlice(ctx, actorIDs[:])
+	if len(found) == 0 || !found[0] {
+		numan_log.Warn(ctx).Entity("notification", notificationPayload.ID).TargetUserID(notificationPayload.ActorID).Action(numan_log.ActionHydrate).Msg("notification_actor_profile_load_failed")
 	} else {
-		hydratedView.ActorUsername = actorUserLite.Username
+		actor := identities[0]
+		hydratedView.ActorUsername = actor.Username
 
-		// ── ÉTAPE 2 : SIGNATURE HMAC DE L'AVATAR (DOMAINE MÉDIA) ────────────
+		// ── ÉTAPE 2 : SIGNATURE DE L'AVATAR (DOMAINE MÉDIA) ────────────────
 
-		if actorUserLite.ProfilePictureID > 0 {
+		if actor.ProfilePictureID > 0 {
 			// contextID = 0 (L'avatar n'est attaché ni à un Post ni à une Conversation)
-			if generatedAvatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, actorUserLite.ProfilePictureID, actorUserLite.ID, 0, callerID); errMedia != nil {
-				numan_log.Warn(ctx).Err(errMedia).Entity("notification", notificationPayload.ID).TargetUserID(actorUserLite.ID).MediaID(actorUserLite.ProfilePictureID).Action(numan_log.ActionHydrate).Msg("notification_actor_avatar_generate_failed")
+			if generatedAvatarView, errMedia := media_service.GenerateMediaViewCascade(ctx, actor.ProfilePictureID, actor.ID, 0, callerID); errMedia != nil {
+				numan_log.Warn(ctx).Err(errMedia).Entity("notification", notificationPayload.ID).TargetUserID(actor.ID).MediaID(actor.ProfilePictureID).Action(numan_log.ActionHydrate).Msg("notification_actor_avatar_generate_failed")
 			} else {
 				hydratedView.ActorAvatar = generatedAvatarView
 			}
@@ -49,7 +52,7 @@ func hydrateNotificationView(ctx context.Context, callerID int64, notificationPa
 	return hydratedView
 }
 
-// hydrateNotificationViewsBatch hydrate un lot de notifications en 2 RTT maximum (Acteurs L1 + Avatars L1)
+// hydrateNotificationViewsBatch hydrate un lot de notifications en 2 RTT maximum (Identités L1 + Avatars L1)
 // avec déduplication des acteurs et conservation exacte de la sémantique de fallback et de logs.
 func hydrateNotificationViewsBatch(ctx context.Context, callerID int64, payloads []notification_models.NotificationPayload) []notification_models.NotificationView {
 	n := len(payloads)
@@ -62,7 +65,14 @@ func hydrateNotificationViewsBatch(ctx context.Context, callerID int64, payloads
 
 	// 1. Déduplication des ActorIDs avec fast-path sans map pour <= 4 notifications.
 	var uniqueActorIDs []int64
-	actorIndexByNotif := make([]int, n)
+	var stackActorIdx [64]int
+	var actorIndexByNotif []int
+	if n <= len(stackActorIdx) {
+		actorIndexByNotif = stackActorIdx[:n]
+	} else {
+		actorIndexByNotif = make([]int, n)
+	}
+
 	if n <= 4 {
 		var stackActors [4]int64
 		uniqueCount := 0
@@ -97,11 +107,17 @@ func hydrateNotificationViewsBatch(ctx context.Context, callerID int64, payloads
 		}
 	}
 
-	// 2. Chargement batch des acteurs en 1 RTT (fallback L2/L3 automatique sur miss).
-	actors, actorsFound := cache_service.GetUsersLiteSlice(ctx, uniqueActorIDs)
+	// 2. Chargement batch des identités minimales (ID, Username, ProfilePictureID) sans charger UserSettings.
+	actors, actorsFound := cache_service.GetUsersIdentitySlice(ctx, uniqueActorIDs)
 
 	// 3. Collecte des avatars uniques à résoudre/signer en 1 RTT.
-	avatarIdxByActor := make([]int, len(uniqueActorIDs))
+	var stackAvatarIdx [64]int
+	var avatarIdxByActor []int
+	if len(uniqueActorIDs) <= len(stackAvatarIdx) {
+		avatarIdxByActor = stackAvatarIdx[:len(uniqueActorIDs)]
+	} else {
+		avatarIdxByActor = make([]int, len(uniqueActorIDs))
+	}
 	avatarReqs := make([]media_service.AvatarMediaRequest, 0, len(uniqueActorIDs))
 	for i, ok := range actorsFound {
 		avatarIdxByActor[i] = -1

@@ -22,12 +22,19 @@ func MongoLoadSavedPosts(ctx context.Context, userID int64, limit int64, offset 
 		)
 	}
 
-	filter := bson.M{"user_id": userID}
+	filter := bson.D{{Key: "user_id", Value: userID}}
 	sort := bson.D{{Key: "created_at", Value: -1}}
 
-	// Fast-path : décodage BSON direct sans map[string]any ni pkg.ToStruct.
+	// Fast-path : décodage BSON brut direct sans map[string]any, pkg.ToStruct ni réflexion StructCodec.
 	if Saved.DB != nil {
-		opts := options.Find().SetSort(sort).SetSkip(offset).SetLimit(limit)
+		projection := bson.D{
+			{Key: "id", Value: 1},
+			{Key: "user_id", Value: 1},
+			{Key: "post_id", Value: 1},
+			{Key: "created_at", Value: 1},
+			{Key: "_id", Value: 0},
+		}
+		opts := options.Find().SetSort(sort).SetSkip(offset).SetLimit(limit).SetProjection(projection)
 		cursor, err := Saved.DB.Collection(Saved.Name).Find(ctx, filter, opts)
 		if err != nil {
 			return nil, numan_error.NewAppError(
@@ -43,8 +50,26 @@ func MongoLoadSavedPosts(ctx context.Context, userID int64, limit int64, offset 
 			}
 		}()
 
-		saveds := make([]saved_models.SavedPayload, 0, limit)
-		if err := cursor.All(ctx, &saveds); err != nil {
+		capLimit := int(limit)
+		if capLimit < 0 {
+			capLimit = 0
+		} else if capLimit > 100 {
+			capLimit = 100
+		}
+		saveds := make([]saved_models.SavedPayload, 0, capLimit)
+		for cursor.Next(ctx) {
+			var s saved_models.SavedPayload
+			if err := decodeSavedPayloadFast(cursor.Current, &s); err != nil {
+				return nil, numan_error.NewAppError(
+					http.StatusInternalServerError,
+					numan_error.CodeDatabaseError,
+					"Impossible de traiter les posts sauvegardés.",
+					err,
+				)
+			}
+			saveds = append(saveds, s)
+		}
+		if err := cursor.Err(); err != nil {
 			return nil, numan_error.NewAppError(
 				http.StatusInternalServerError,
 				numan_error.CodeDatabaseError,
@@ -55,7 +80,7 @@ func MongoLoadSavedPosts(ctx context.Context, userID int64, limit int64, offset 
 		return saveds, nil
 	}
 
-	docs, err := Saved.GetPaginatedContext(ctx, filter, sort, offset, limit)
+	docs, err := Saved.GetPaginatedContext(ctx, bson.M{"user_id": userID}, sort, offset, limit)
 	if err != nil {
 		// Error already wrapped by Collection.GetPaginated; propagate it without wrapping again.
 		return nil, err
